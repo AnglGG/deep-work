@@ -32,7 +32,10 @@ final class StateStore {
     func write(_ text: String) throws {
         guard let data = text.data(using: .utf8), data.count < 20_000_000,
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-            object["version"] as? Int == 1, object["sessions"] is [Any]
+            // Same rule as StateSchema (supported = 1): a newer document is written only when it declares
+            // that schema 1 can still read it; a bare higher version is refused as before.
+            let version = object["version"] as? Int, version >= 1, (object["readableBy"] as? Int ?? version) == 1,
+            object["sessions"] is [Any]
         else {
             throw NSError(domain: "DeepWork", code: 1)
         }

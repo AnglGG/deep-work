@@ -296,3 +296,12 @@ copias de `local.angel.deepwork` (backups y builds de worktrees) con iconos dist
   un único backup en zip (no se registra), `diff -r`, `state.json` sin cambios y deja la
   instalada como única copia registrada. No hagas copias `.app` de respaldo a mano.
 - Trabaja en ramas cortas desde `main` y llévalas a `main` al terminar; borra la rama y su worktree.
+
+## Actualizaciones y entregas — 21/12/2026
+
+Detalle en [docs/RELEASES.md](docs/RELEASES.md). Sparkle 2 (descarga fijada en `scripts/sparkle.py`) instala
+al salir y nunca con una sesión de foco activa (`native-entry/Updates.swift`); canal nightly/estable en el menú
+de la app. `CFBundleVersion` = commits de HEAD. `state.json` lleva `version` + `readableBy` (`StateSchema`): un
+cambio que las builds anteriores corromperían sube `readableBy`; añade siempre su prueba a `SchemaChecks` y pasa
+`python3 scripts/state_roundtrip.py --base main`. `install.py --check` (CI) y `--latest` (primera instalación).
+Publicar, subir secrets, crear tags/releases o activar el workflow: solo con permiso de Ángel.

@@ -1,0 +1,91 @@
+# Continuous delivery for Deep Work (model: pingdotgg/t3code release.yml + release-desktop.yml).
+# push to main → nightly · tag v*.*.* → stable · manual run → either. Everything is in scripts/ci_release.sh.
+# Secrets (repository → Settings → Secrets and variables → Actions):
+#   BUILD_CERTIFICATE_BASE64  Apple Development .p12 (FYT3CY62ZP), base64
+#   P12_PASSWORD              its export password
+#   KEYCHAIN_PASSWORD         any random string for the temporary keychain
+#   SPARKLE_PRIVATE_KEY       EdDSA private key (scripts/release.py keys); its public half is scripts/sparkle-public-key.txt
+#   RELEASES_TOKEN            fine-grained token with Contents: write on RELEASES_REPO
+# Variable: RELEASES_REPO (owner/repo of the public releases-only repository).
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      skip_check:
+        description: Skip check.sh (packaging only)
+        type: boolean
+        default: false
+  # Nightly by schedule like T3 Code (8,38 * * * *) stays off: every push to main already publishes one.
+  # schedule:
+  #   - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-feed          # one writer of appcast.xml at a time
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26           # arm64 (M1, 3 cores); the product is built against the macOS 26+ SDK
+    timeout-minutes: 75
+    env:
+      RELEASES_REPO: ${{ vars.RELEASES_REPO }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0       # CFBundleVersion = git rev-list --count HEAD
+
+      - name: Cache Sparkle
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/local.angel.deepwork.build
+          key: sparkle-${{ hashFiles('scripts/sparkle.py') }}
+
+      # https://docs.github.com/en/actions/use-cases-and-examples/deploying/installing-an-apple-certificate-on-macos-runners-for-xcode-development
+      - name: Import signing certificate into a temporary keychain
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          certificate="$RUNNER_TEMP/build_certificate.p12"
+          keychain="$RUNNER_TEMP/app-signing.keychain-db"
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$certificate"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security import "$certificate" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$keychain"
+          security list-keychain -d user -s "$keychain"
+          rm -f "$certificate"
+          security find-identity -v -p codesigning "$keychain" | grep -q 'FYT3CY62ZP'
+
+      - name: Check, build, sign and publish
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          DEEPWORK_SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          CHECK_BASE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && !startsWith(github.ref, 'refs/tags/') && github.event.before || 'HEAD~1' }}
+          SKIP_CHECK: ${{ inputs.skip_check && '1' || '0' }}
+          PUBLISH: '1'
+        run: zsh scripts/ci_release.sh
+
+      - name: Keep the check evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-${{ github.run_number }}
+          path: |
+            verification/runtime/*/summary.json
+            verification/runtime/*/*/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Remove the temporary keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true

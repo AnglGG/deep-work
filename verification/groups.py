@@ -28,7 +28,7 @@ def scenario_groups(path):
 def impact_details(paths):
     details = []
     for path in paths:
-        if path.startswith(('docs/', 'verification/runtime/')) or path in ('AGENTS.md', 'CLAUDE.md', 'README.md', 'DESIGN.md', 'verification/RESULTS.md'):
+        if path.startswith(('docs/', 'verification/runtime/', '.github/', 'packaging/')) or path in ('AGENTS.md', 'CLAUDE.md', 'README.md', 'DESIGN.md', 'verification/RESULTS.md'):
             details.append({'path': path, 'rule': 'documentation', 'groups': ['unit']})
             continue
         if '/tests/scenarios/' in path or path.startswith('native/') and '/tests/' in path:

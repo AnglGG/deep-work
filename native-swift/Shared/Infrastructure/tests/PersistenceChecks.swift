@@ -4,6 +4,7 @@ import Infrastructure
 import Contracts
 
 func persistenceChecks(_ root: URL, _ checks: Checks) throws {
+    try schemaChecks(root, checks)
     let directory = root.appendingPathComponent("document")
     let storage = try fixtureStore(directory)
     let document = CompatibleDocument.open(directory: directory)

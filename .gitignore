@@ -4,3 +4,4 @@ verification/runtime/
 
 __pycache__/
 *.pyc
+dist/

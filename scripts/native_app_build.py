@@ -10,6 +10,8 @@ import subprocess
 from swift_targets import build
 from swift_registry import load, ordered
 from app_icon import ICON_SOURCE_KEY, ensure_icon, icon_source_hash
+import release_info
+import sparkle
 
 
 def package(project, app, identity, log=None, modules=None):
@@ -23,8 +25,9 @@ def package(project, app, identity, log=None, modules=None):
     names = ordered(registry, ['DesktopComposition'])
     command = ['xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
                '-I', str(output), '-L', str(output)] + ['-l' + name for name in names]
-    command += ['-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
-                str(project / 'native-entry/main.swift'), '-o', str(contents / 'MacOS/DeepWork')]
+    command += sparkle.compile_flags() + ['-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks']
+    command += sorted(str(path) for path in (project / 'native-entry').glob('*.swift'))
+    command += ['-o', str(contents / 'MacOS/DeepWork')]
     subprocess.run(command, check=True, stdout=log, stderr=log)
     for name in names:
         target = contents / 'Frameworks' / ('lib' + name + '.dylib')
@@ -32,6 +35,7 @@ def package(project, app, identity, log=None, modules=None):
         subprocess.run(['codesign', '--force', '--sign', identity, str(target)], check=True, stdout=log, stderr=log)
     # A module retired from the registry leaves no library behind in an existing bundle.
     shipped = {'lib' + name + '.dylib' for name in names}
+    sparkle.embed(app, identity, log)
     for stale in (contents / 'Frameworks').glob('lib*.dylib'):
         if stale.name not in shipped: stale.unlink()
     resources = contents / 'Resources'
@@ -44,7 +48,7 @@ def package(project, app, identity, log=None, modules=None):
     (contents / 'Info.plist').write_bytes(plistlib.dumps({
         'CFBundleExecutable': 'DeepWork', 'CFBundleIdentifier': 'local.angel.deepwork',
         'CFBundleName': 'Deep Work', 'CFBundleDisplayName': 'Deep Work', 'CFBundleIconFile': 'AppIcon',
-        'CFBundlePackageType': 'APPL', 'CFBundleVersion': '1', 'CFBundleShortVersionString': '0.1.0',
+        'CFBundlePackageType': 'APPL', **release_info.info(project),
         'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True,
         'NSSupportsAutomaticTermination': False, ICON_SOURCE_KEY: icon_source_hash(project),
         'NSCalendarsFullAccessUsageDescription': 'Deep Work guarda las sesiones en el calendario que elijas y elimina su evento cuando borras una sesión.',

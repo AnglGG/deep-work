@@ -1,6 +1,9 @@
 """Install a verified candidate as ~/Applications/Deep Work.app — the only way Deep Work should be installed.
 
 Usage: python3 scripts/install.py [candidate.app] [--dry-run]
+       python3 scripts/install.py --check candidate.app     # CI: icon + bundle id + signature, ignores a running app
+       python3 scripts/install.py --latest [--channel nightly|stable] [--feed URL] [--dry-run]
+                                                             # first install: newest release from the signed feed
 
 Refuses while Deep Work runs, when the candidate's signature fails or when its icon is not the approved
 one (`app_icon.APPROVED_ICON_SOURCE`). Swaps atomically (renamex_np RENAME_SWAP), keeps one backup as a
@@ -9,6 +12,7 @@ the installed tree equals the candidate and that state.json did not change, then
 app as the only `local.angel.deepwork` registered with LaunchServices.
 """
 import argparse
+import base64
 import ctypes
 import hashlib
 import os
@@ -18,10 +22,15 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.request
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from app_icon import APPROVED_ICON_SOURCE, ICON_SOURCE_KEY
+import ed25519
+import release_info
 
 BUNDLE_ID = 'local.angel.deepwork'
 HOME = Path.home()
@@ -31,6 +40,8 @@ STATE = HOME / 'Library/Application Support/Deep Work/state.json'
 LSREGISTER = ('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework'
               '/Support/lsregister')
 RENAME_SWAP = 0x2
+TEAM_ID = 'P8S62G64UF'  # Apple Development: Ángel Gallego (FYT3CY62ZP)
+SPARKLE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
 
 
 class InstallError(RuntimeError):
@@ -50,6 +61,52 @@ def candidate_problems(app):
                         '(built from an old branch?)')
     if not (app / 'Contents/Resources/AppIcon.icns').exists(): problems.append('AppIcon.icns missing')
     return problems
+
+
+def check(candidate):
+    """What CI runs on a build: the install checks that do not depend on this Mac (no running-app check)."""
+    candidate = candidate.resolve()
+    problems = candidate_problems(candidate)
+    if subprocess.run(['codesign', '--verify', '--deep', '--strict', str(candidate)], capture_output=True).returncode:
+        problems.append('signature does not verify (strict/deep)')
+    if problems: raise InstallError('; '.join(problems))
+    return f'{candidate}: installable (icon {APPROVED_ICON_SOURCE[:12]}, signature strict/deep)'
+
+
+def team(app):
+    details = subprocess.run(['codesign', '-dv', str(app)], capture_output=True, text=True).stderr
+    match = re.search(r'^TeamIdentifier=(\S+)$', details, re.M)
+    return match.group(1) if match else None
+
+
+def newest(feed_xml, channel):
+    """Newest appcast item a user on `channel` would get (nightly also sees stable)."""
+    found = []
+    for item in ET.fromstring(feed_xml).iter('item'):
+        node = item.find(SPARKLE + 'channel')
+        item_channel = node.text if node is not None else 'stable'
+        if item_channel == 'stable' or item_channel == channel:
+            found.append((int(item.find(SPARKLE + 'version').text), item))
+    if not found: raise InstallError(f'no {channel} release in the feed')
+    return max(found, key=lambda pair: pair[0])[1]
+
+
+def download_latest(channel, feed, public_key, work):
+    """Downloads the newest release and checks its EdDSA signature against the pinned key before unpacking."""
+    with urllib.request.urlopen(feed, timeout=60) as response: item = newest(response.read(), channel)
+    enclosure = item.find('enclosure')
+    archive = work / 'release.zip'
+    with urllib.request.urlopen(enclosure.get('url'), timeout=600) as response, archive.open('wb') as output:
+        shutil.copyfileobj(response, output)
+    data = archive.read_bytes()
+    if str(len(data)) != enclosure.get('length'): raise InstallError('download length differs from the feed')
+    signature = base64.b64decode(enclosure.get(SPARKLE + 'edSignature') or '')
+    if not ed25519.verify(base64.b64decode(public_key), data, signature):
+        raise InstallError('EdDSA signature of the download does not match the pinned public key')
+    subprocess.run(['ditto', '-x', '-k', str(archive), str(work / 'app')], check=True, capture_output=True)
+    candidate = next((work / 'app').glob('*.app'))
+    if team(candidate) != TEAM_ID: raise InstallError(f'code signature team {team(candidate)} is not {TEAM_ID}')
+    return candidate
 
 
 def running():
@@ -124,8 +181,21 @@ if __name__ == '__main__':
     parser.add_argument('candidate', type=Path, nargs='?',
                         default=Path(__file__).resolve().parents[1] / 'build/Deep Work.app')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--check', action='store_true', help='only the checks CI can run on a build')
+    parser.add_argument('--latest', action='store_true', help='download and install the newest release')
+    parser.add_argument('--channel', choices=release_info.CHANNELS, help='with --latest: also remember this update channel')
+    parser.add_argument('--feed', default=release_info.FEED_URL)
     args = parser.parse_args()
     try:
-        print(install(args.candidate, args.dry_run))
+        if args.check: print(check(args.candidate)); sys.exit(0)
+        if not args.latest: print(install(args.candidate, args.dry_run)); sys.exit(0)
+        key = release_info.public_key(Path(__file__).resolve().parents[1])
+        if not key: raise InstallError('no public EdDSA key (scripts/sparkle-public-key.txt)')
+        channel = args.channel or 'nightly'
+        with tempfile.TemporaryDirectory() as work:
+            candidate = download_latest(channel, args.feed, key, Path(work))
+            print(install(candidate, args.dry_run))
+        if args.channel and not args.dry_run:
+            subprocess.run(['defaults', 'write', BUNDLE_ID, release_info.CHANNEL_KEY, args.channel], check=True)
     except InstallError as error:
         sys.exit(f'install refused: {error}')

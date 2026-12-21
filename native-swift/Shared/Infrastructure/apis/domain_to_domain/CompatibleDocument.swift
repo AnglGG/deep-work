@@ -21,12 +21,14 @@ public final class CompatibleDocument {
     private func loaded() throws -> [String: Any] {
         if let envelope { return envelope }
         guard let text = try store.loadJSON() else {
-            let initial: [String: Any] = ["version": 1, "settings": [:], "sessions": [], "active": NSNull()]
+            let initial: [String: Any] = [StateSchema.versionKey: StateSchema.supported, StateSchema.readableByKey: 1,
+                                          "settings": [:], "sessions": [], "active": NSNull()]
             envelope = initial
             return initial
         }
         guard let value = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
         else { throw DocumentFailure.invalidEnvelope }
+        try StateSchema.check(value) // a newer, incompatible document is refused before anything reads or writes it
         envelope = value
         return value
     }
@@ -40,6 +42,7 @@ public final class CompatibleDocument {
         defer { lock.unlock() }
         var next = try loaded()
         try change(&next)
+        StateSchema.stamp(&next)
         let data = try JSONSerialization.data(withJSONObject: next, options: [.sortedKeys])
         try store.write(String(decoding: data, as: UTF8.self))
         envelope = next // Publish only after the atomic write acknowledges success.

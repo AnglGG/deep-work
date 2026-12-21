@@ -12,6 +12,8 @@ import tempfile
 PROJECT = Path(__file__).resolve().parents[1]
 APP = PROJECT / 'build/Deep Work.app'
 MANIFEST = PROJECT / 'build/source-manifest.json'
+RELEASE_ENVIRONMENT = ('DEEPWORK_BUILD_NUMBER', 'DEEPWORK_SHORT_VERSION', 'DEEPWORK_CHANNEL', 'DEEPWORK_FEED_URL',
+                       'DEEPWORK_SPARKLE_PUBLIC_KEY', 'DEEPWORK_SIGN_IDENTITY')
 
 
 def digest(paths, base=PROJECT):
@@ -27,12 +29,14 @@ def fingerprints(project=PROJECT):
     return {
         'native': digest([p for name in ('native', 'native-swift', 'native-entry') for p in (project / name).rglob('*') if p.name != '.DS_Store' and 'tests' not in p.relative_to(project).parts], project),
         'resources': digest([p for name in ('web', 'music', 'vendor') for p in (project / name).rglob('*') if p.name != '.DS_Store' and 'tests' not in p.relative_to(project).parts], project),
-        'recipe': digest([project / 'scripts/build.sh', project / 'scripts/build_state.py', project / 'scripts/icon.swift', project / 'scripts/native_app_build.py', project / 'scripts/app_icon.py', project / 'scripts/swift_targets.py', project / 'scripts/swift_registry.py', project / 'scripts/swift_sources.py', project / 'scripts/swift_test_contracts.py', project / 'scripts/build_legacy_reference.sh'], project),
+        'recipe': digest([project / 'scripts/build.sh', project / 'scripts/build_state.py', project / 'scripts/icon.swift', project / 'scripts/native_app_build.py', project / 'scripts/app_icon.py', project / 'scripts/swift_targets.py', project / 'scripts/swift_registry.py', project / 'scripts/swift_sources.py', project / 'scripts/swift_test_contracts.py', project / 'scripts/build_legacy_reference.sh', project / 'scripts/sparkle.py', project / 'scripts/release_info.py', project / 'scripts/sparkle-public-key.txt'], project),
+        # Release identity given by the environment (CI, rehearsals); the local commit count alone does not force a build.
+        'release': hashlib.sha256(json.dumps({key: os.environ.get(key, '') for key in RELEASE_ENVIRONMENT}, sort_keys=True).encode()).hexdigest(),
     }
 
 
 def build_action(current, previous, binary_exists):
-    if not binary_exists or any(current[key] != previous.get(key) for key in ('native', 'recipe')):
+    if not binary_exists or any(current[key] != previous.get(key) for key in ('native', 'recipe', 'release')):
         return 'compile'
     return 'resources' if current['resources'] != previous.get('resources') else 'reuse'
 
@@ -64,7 +68,7 @@ def ensure_build(force=False, snapshot=None, legacy_reference=False):
                 json.dump(current, output, indent=2)
                 temporary = output.name
             os.replace(temporary, manifest)
-        if fingerprints() != {key: current[key] for key in ('native', 'resources', 'recipe')}:
+        if fingerprints() != {key: current[key] for key in ('native', 'resources', 'recipe', 'release')}:
             raise RuntimeError('Las fuentes cambiaron durante la build; ejecuta de nuevo.')
         if snapshot is not None:
             shutil.copytree(app, snapshot)
