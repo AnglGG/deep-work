@@ -149,6 +149,7 @@ extension ShellNotchView {
         guard state.isOpen else { return [] }
         if state.tabsEnabled {
             items += state.tabs.compactMap { visible(tabButtons[$0]) }
+            if let cup = visible(keepAwakeButton) { items.append(cup) }
             if state.sessionActive && state.shownTab == .block {
                 items.append(text("status", blockStatus.text, blockStatusRect))
                 items += [visible(buttons["more"])].compactMap { $0 }
@@ -196,7 +197,7 @@ extension ShellNotchView {
     /// The visible controls of the open notch in reading order, for Tab (`NotchKeyboard.chain`).
     var keyViews: [NSView] {
         guard state.isOpen else { return [] }
-        var views: [NSView?] = state.tabsEnabled ? state.tabs.map { tabButtons[$0] } : []
+        var views: [NSView?] = state.tabsEnabled ? state.tabs.map { tabButtons[$0] } + [keepAwakeButton] : []
         if !state.tabsEnabled || state.shownTab == .block {
             views += [buttons["more"], buttons["toggle"], buttons["extend"], buttons["rest"], buttons["finish"]]
             views += blockChecks.map { $0 }

@@ -30,7 +30,7 @@ Unidades Swift y manifiestos anidados bajo native-swift/:
 - Sound/{Domain,Adapter,UI}; Calendar/{Domain,Adapter,UI}.
 - Tasks/{Domain,Adapter,UI}; Activity/{Domain,Adapter}.
 - Planner/UI; Routines/Domain; Capture/{Domain,UI}.
-- Session/{Domain,UI}; History/{UI,Progress}.
+- Session/{Domain,UI}; History/{UI,Progress}; Power/{Domain,Adapter,UI}.
 - Shell; Composition/{Session,Application,Desktop}; Shared/{Contracts,Infrastructure}.
 Cada unidad conserva nombre Swift, dueño/estado/API, dependencias y tests propios.
 Comunicación por apis/domain_to_domain mediante interfaces; solo composición
@@ -107,6 +107,17 @@ serie, agrupado (≤1 escritura cada 2 s), nada sin carpeta. Horas y bloques fut
 que antes. Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en
 state.json; las claves retiradas (`closeDay`, `gestorPlans`, distracciones, `dayReview`, `usageStrip`,
 `importedCaptures`) se ignoran al leerlo.
+Mantener despierto (`Power`, 20/12/2026): modos despierto / pantalla apagada / tapa cerrada.
+Los dos primeros son aserciones IOKit del propio proceso (macOS las suelta si Deep Work muere). Tapa cerrada
+es un bloqueo de hombre muerto: una conexión al socket launchd de `Power/Adapter/watcher/power-watcher.c`
+(C, kqueue sin temporizador; libera por EOF o NOTE_EXIT y sale; no está en memoria sin bloqueo). Lo único
+privilegiado es `sudo -n pmset -a disablesleep 0|1` (`/etc/sudoers.d/deepwork-power`). Instalación con
+`Power/Adapter/launchd/install.py` (nunca desde build ni pruebas). Batería/cargador/temperatura solo por
+avisos (notify IOPS, thermalStateDidChange) y solo con un modo activo. Al arrancar, `recoverAtLaunch` lee
+SleepDisabled y, si quedó a 1 sin dueño, pide al vigilante ponerlo a 0. El interruptor es la taza tras las pestañas
+del notch abierto (`ShellNotchEvents.keepAwakeMenu`, rellena con `ShellNotchFeed.keepAwake`), que abre
+`PowerUI.KeepAwakeMenu` desde `OrganizerKeepAwake`; cada arranque empieza en «Dormir con normalidad» y salir lo suelta todo.
+Valores: batería mínima 20 %, tapa cerrada solo con cargador. Cifras en RESULTS («Mantener despierto»).
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo
 extraSource explícito de Infrastructure. native/web no se empaquetan; las suites

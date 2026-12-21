@@ -52,6 +52,8 @@ public struct ShellNotchFeed: Equatable {
     /// The last change made from the notch (a delete, a completion), still undoable: shown in Tareas' footer and in
     /// Bloque in place of «Después»; nil hides it. Composition clears it after its time (8 s) or once `undo` runs.
     public var undo: ShellNotchUndoNotice?
+    /// «Mantener despierto» is on (any mode): its cup at the end of the tab bar is filled.
+    public var keepAwake = false
     public init() {}
 }
 
@@ -73,5 +75,7 @@ public struct ShellNotchEvents {
     public var delete: ((String) -> Void)?
     /// «Deshacer» of `ShellNotchFeed.undo` (either tab): reverts the change it names.
     public var undo: () -> Void = {}
+    /// «Mantener despierto»: the menu its cup (right after the tabs) opens, built fresh on each press. Nil hides the cup.
+    public var keepAwakeMenu: (() -> NSMenu)?
     public init() {}
 }

@@ -2,6 +2,7 @@ import AppKit
 import TasksDomain
 import TasksAdapter
 import CaptureUI
+import PowerAdapter
 
 /// The organizer's real services and the process that lives with the app (⌥Space). Built only by
 /// `DesktopProduction`, which only the installed app entry calls.
@@ -99,7 +100,7 @@ import CaptureUI
         return configured
     }
 
-    /// At launch: ⌥Space, and the one question for Reminders (the system's dialog) the first time.
+    /// At launch: ⌥Space, the lid-lock recovery and the one question for Reminders (the system's dialog) the first time.
     func start(_ organizer: DesktopOrganizer, showWindow: @escaping () -> Void) {
         if RemindersSource.undetermined {
             let source = organizer.services.sources.compactMap { $0 as? RemindersSource }.first ?? RemindersSource()
@@ -110,6 +111,9 @@ import CaptureUI
                 }
             }
         }
+        // SleepDisabled left at 1 by a crash or a reboot with the lid lock held returns to 0 when nobody holds it.
+        // A clean start only reads the flag: no connection, no process.
+        DispatchQueue.global(qos: .utility).async { KeepAwakeController.recoverAtLaunch() }
         organizer.showWindow = showWindow
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in

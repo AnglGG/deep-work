@@ -12,6 +12,8 @@ extension ShellNotchView {
     /// Right under the physical notch (2 pt), so the panel carries no black band above the tabs.
     func tabFrame(_ index: Int) -> NSRect { NSRect(x: tabsLeft + CGFloat(index) * 40, y: state.notchHeight + 2, width: 34, height: 28) }
     var tabsLeft: CGFloat { contentLeft - 4 }
+    /// Where the left group of the tab bar ends: the last tab, or «Mantener despierto»'s cup when it is shown.
+    var tabBarLeftEnd: CGFloat { keepAwakeShown ? keepAwakeFrame.maxX + 4 : tabFrame(state.tabs.count).minX }
     /// What each tab's content needs, so the panel ends 16 pt under it (no empty band).
     func contentHeight(for tab: ShellNotchTab) -> CGFloat {
         switch tab {
@@ -44,6 +46,7 @@ extension ShellNotchView {
             button.contentTintColor = NSColor.white.withAlphaComponent(tab == shown ? 1 : 0.62)
             button.setAccessibilityValue(tab == shown ? "seleccionada" : nil)
         }
+        layoutKeepAwake(open: open)
         let frame = NSRect(x: contentLeft, y: contentTop, width: contentWidth, height: CGFloat(state.contentHeight))
         if open && shown == .tasks && tasksView == nil {
             let view = NotchTasksView(); tasksView = view; addSubview(view)

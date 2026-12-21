@@ -56,9 +56,9 @@ public enum DesktopProduction {
         launch.onLaunch = { [weak launch, weak application] in
             guard let window = launch?.window, let owner = application?.organizer else { return }
             organizer.start(owner, showWindow: { [weak window] in window?.reopen() })
-            if let notch { notchTabs = OrganizerNotch(notch: notch, organizer: owner) }
+            if let notch { notchTabs = OrganizerNotch(notch: notch, organizer: owner, keepAwake: OrganizerKeepAwake()) }
         }
-        launch.onTerminate = { notchTabs?.stop(); organizer.stop() }
+        launch.onTerminate = { notchTabs?.keepAwake?.stop(); notchTabs?.stop(); organizer.stop() }
         return launch
     }
 }
