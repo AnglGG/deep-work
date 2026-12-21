@@ -30,9 +30,30 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     let style: TaskStyle
 
     private(set) var checkbox: TaskButton?
-    let playButton: TaskButton
+    private var _playButton: TaskButton?
+    private var _moreButton: TaskButton?
+    /// Created on first hover/focus (or direct test inspection) so idle offscreen rows don't retain two hidden NSButtons.
+    var playButton: TaskButton {
+        if let button = _playButton { return button }
+        let button = TaskButton(.play, label: "", style: style) { [weak self] in self?.start() }
+        configurePlayButton(button)
+        button.isHidden = !showsPlay
+        button.frame = playButtonFrame()
+        addSubview(button)
+        _playButton = button
+        return button
+    }
     /// «⋯»: the row's actions (Para hoy, Algún día, Eliminar…), also on right click and on the row's keys.
-    let moreButton: TaskButton
+    var moreButton: TaskButton {
+        if let button = _moreButton { return button }
+        let button = TaskButton(.more, label: "", style: style) { [weak self] in self?.showActions() }
+        configureMoreButton(button)
+        button.isHidden = !showsMore
+        button.frame = moreButtonFrame()
+        addSubview(button)
+        _moreButton = button
+        return button
+    }
     private(set) var keepButton: TaskButton?
     private(set) var childBoxes: [TaskButton] = []
     /// `base` is the task as it was when editing began: only fields the user changed are emitted, so a refresh
@@ -61,10 +82,19 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     private var shownHover = false
     private func hoverChanged() {
         guard showsHover != shownHover else { return }
-        shownHover = showsHover; feedback.hover(shownHover); syncPlay(); needsDisplay = true
+        shownHover = showsHover
+        if shownHover || _feedback != nil {
+            let fb = _feedback ?? {
+                let value = ControlFeedback(self, scales: false, tracks: false)
+                _feedback = value
+                return value
+            }()
+            fb.hover(shownHover)
+        }
+        syncPlay(); needsDisplay = true
     }
-    /// The hover fill eases in and out like every control's; the row keeps its own pointer tracking.
-    private lazy var feedback = ControlFeedback(self, scales: false, tracks: false)
+    /// The hover fill eases in and out like every control's; created only on first hover.
+    private var _feedback: ControlFeedback?
     private var dragStart: NSPoint?
     /// Hover that came from the pointer (not `showHover`), so a stale one can be checked against the pointer.
     private var pointerInside = false
@@ -74,19 +104,12 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
     init(item: TaskItem, today: Date, calendar: Calendar, compact: Bool, style: TaskStyle) {
         self.item = item; self.today = today; self.calendar = calendar; self.compact = compact; self.style = style
-        playButton = TaskButton(.play, label: "Empezar «\(item.title)»", style: style) {}
-        moreButton = TaskButton(.more, label: "Acciones de «\(item.title)»", style: style) {}
         super.init(frame: NSRect(x: 0, y: 0, width: 304, height: 56))
         // All content, including the focus ring, fits inside the card. This lets AppKit
         // skip the entire subtree when scrolling an offscreen card past the viewport.
         clipsToBounds = true
         // AppKit follows the visible part of the row as the clip view moves.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
-        playButton.handler = { [weak self] in self?.start() }
-        playButton.toolTip = "Hacer ahora (crea su bloque desde ya)"
-        moreButton.handler = { [weak self] in self?.showActions() }
-        moreButton.toolTip = "Hoy, mañana, otro día, Algún día, prioridad, eliminar…"
-        addSubview(playButton); addSubview(moreButton)
         meta = TaskRowView.defaultMeta(item)
         rebuild()
     }
@@ -202,17 +225,47 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         return text + style.width("Quedarme con esta", style.font(11, .medium)) + 20 + 16 > bounds.width - textX - 8
     }
 
+    private func configurePlayButton(_ button: TaskButton) {
+        let title = item.title
+        button.kind = switching ? .switchTask : .play
+        button.setAccessibilityLabel(switching ? "Cambiar a «\(title)» en el bloque en curso" : "Empezar «\(title)»")
+        button.toolTip = switching ? "Cambiar a esta tarea (el bloque en curso sigue; no empieza otra sesión)"
+            : "Hacer ahora (crea su bloque desde ya)"
+    }
+    private func configureMoreButton(_ button: TaskButton) {
+        button.setAccessibilityLabel("Acciones de «\(item.title)»")
+        button.toolTip = "Hoy, mañana, otro día, Algún día, prioridad, eliminar…"
+    }
+    private func playButtonFrame() -> NSRect {
+        let w = bounds.width, p = padding
+        let right = rightWidth > 0 ? rightWidth + 10 : 0
+        let actionY = p + (lowerActions ? titleHeight + metaGap + 10 : topHeight / 2)
+        return NSRect(x: w - Self.inset - right - 28, y: actionY - 14, width: 28, height: 28)
+    }
+    private func moreButtonFrame() -> NSRect {
+        let w = bounds.width, p = padding
+        let right = rightWidth > 0 ? rightWidth + 10 : 0
+        let actionY = p + (lowerActions ? titleHeight + metaGap + 10 : topHeight / 2)
+        let moreRight = showsPlay ? (w - Self.inset - right - 28) - 6 : w - Self.inset - right
+        return NSRect(x: moreRight - 26, y: actionY - 13, width: 26, height: 26)
+    }
+
     func rebuild() {
         wrappedTitle = nil
         measuredTitle = compact ? 0 : style.width(item.title, Self.titleFont)
         measuredRight = badge.map(tagWidth) ?? 0
-        for view in [checkbox, keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
-        checkbox = nil; keepButton = nil; childBoxes = []
+        for view in [keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
+        keepButton = nil; childBoxes = []
         let title = item.title
         if !compact && !placeholder {
-            let box = TaskButton(.checkbox(done: item.completed, small: false),
-                                 label: item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»", style: style) { [weak self] in self?.toggleComplete() }
-            addSubview(box); checkbox = box
+            let label = item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»"
+            let kind: TaskButton.Kind = .checkbox(done: item.completed, small: false)
+            if let box = checkbox {
+                box.kind = kind; box.setAccessibilityLabel(label)
+            } else {
+                let box = TaskButton(kind, label: label, style: style) { [weak self] in self?.toggleComplete() }
+                addSubview(box); checkbox = box
+            }
             for child in children {
                 let box = TaskButton(.checkbox(done: child.completed, small: true),
                                      label: child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»", style: style) { [weak self] in
@@ -220,6 +273,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
                 }
                 addSubview(box); childBoxes.append(box)
             }
+        } else if let box = checkbox {
+            box.removeFromSuperview(); checkbox = nil
         }
         if state == .conflict {
             let button = TaskButton(.text(prominent: true), title: "Quedarme con esta", label: "Quedarme con esta", style: style) { [weak self] in
@@ -227,16 +282,12 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             }
             addSubview(button); keepButton = button
         }
-        playButton.kind = switching ? .switchTask : .play
-        playButton.setAccessibilityLabel(switching ? "Cambiar a «\(title)» en el bloque en curso" : "Empezar «\(title)»")
-        playButton.toolTip = switching ? "Cambiar a esta tarea (el bloque en curso sigue; no empieza otra sesión)"
-            : "Hacer ahora (crea su bloque desde ya)"
-        moreButton.setAccessibilityLabel("Acciones de «\(title)»")
+        if let button = _playButton { configurePlayButton(button) }
+        if let button = _moreButton { configureMoreButton(button) }
         toolTip = item.title
         setAccessibilityElement(true); setAccessibilityRole(.group)
         setAccessibilityLabel(TaskText.accessibility(item, children: children, state: state, today: today, calendar: calendar,
                                                   meta: header.map { [$0] + meta } ?? meta, active: active))
-        setAccessibilityCustomActions(customActions())
         frame.size.height = preferredHeight
         needsLayout = true; needsDisplay = true; syncPlay()
     }
@@ -245,11 +296,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         super.layout()
         let w = bounds.width, p = padding
         checkbox?.frame = NSRect(x: Self.inset - 5, y: p - 3, width: 24, height: 24)
-        let right = rightWidth > 0 ? rightWidth + 10 : 0
-        let actionY = p + (lowerActions ? titleHeight + metaGap + 10 : topHeight / 2)
-        playButton.frame = NSRect(x: w - Self.inset - right - 28, y: actionY - 14, width: 28, height: 28)
-        let moreRight = showsPlay ? playButton.frame.minX - 6 : w - Self.inset - right
-        moreButton.frame = NSRect(x: moreRight - 26, y: actionY - 13, width: 26, height: 26)
+        if let button = _playButton { button.frame = playButtonFrame() }
+        if let button = _moreButton { button.frame = moreButtonFrame() }
         let childTop = p + topHeight + 8
         for (index, box) in childBoxes.enumerated() {
             box.frame = NSRect(x: Self.inset + 25 - 4, y: childTop + CGFloat(index) * (Self.childHeight + 4), width: 24, height: 24)
@@ -284,7 +332,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         if active { style.activeBackground.setFill(); shape.fill() }
         else {
             if !compact { style.card.withAlphaComponent(0.65).setFill(); shape.fill() }
-            if editor != nil { EditorTokens.card.setFill(); shape.fill() } else { feedback.fill(shape) }
+            if editor != nil { EditorTokens.card.setFill(); shape.fill() } else { _feedback?.fill(shape) }
         }
         // Apple-style outline, only where it says something: the task in progress, the row under the pointer, and every
         // row with «Aumentar contraste» (the fill alone carries the card otherwise: fewer lines on screen).
@@ -366,11 +414,13 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// ▶ and «⋯» take room from the title line, so the meta can wrap: the row then takes its new height too
     /// (focus alone, without hover, used to leave the subtasks over the meta and the last one cut).
     private func syncPlay() {
-        playButton.isHidden = !showsPlay; moreButton.isHidden = !showsMore; needsLayout = true; needsDisplay = true
+        if showsPlay { playButton.isHidden = false } else { _playButton?.isHidden = true }
+        if showsMore { moreButton.isHidden = false } else { _moreButton?.isHidden = true }
+        needsLayout = true; needsDisplay = true
         if frame.height != preferredHeight { onResize() }
     }
 
-    var onPlan: (() -> Void)? { didSet { setAccessibilityCustomActions(customActions()) } }
+    var onPlan: (() -> Void)?
     /// Blocks not ended yet the task can join (the composition's, through the column): the keyboard and VoiceOver
     /// equivalent of dropping the row on a block. Empty hides «Añadir a un bloque».
     var blockOptions: () -> [TaskBlockOption] = { [] }
@@ -419,8 +469,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     public override func becomeFirstResponder() -> Bool { onFocus(); needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
     public override func resignFirstResponder() -> Bool { needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
 
-    /// Rebuilds VoiceOver's actions (the blocks offered changed).
-    func refreshActions() { setAccessibilityCustomActions(customActions()) }
+    /// VoiceOver actions are built on demand so offscreen rows don't retain dozens of closures and action objects.
+    func refreshActions() {}
+    public override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? { customActions() }
 
     private func customActions() -> [NSAccessibilityCustomAction] {
         var actions: [NSAccessibilityCustomAction] = []

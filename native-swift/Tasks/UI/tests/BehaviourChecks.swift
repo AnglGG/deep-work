@@ -497,6 +497,14 @@ func performanceChecks(_ checks: Checks) throws {
     let window = host(column, dark: false)
     let day = paddedDay(3)
     column.update(items: day, today: today, states: dayStates); column.layoutSubtreeIfNeeded()
+    let idleRow = column.rows["meeting-1"]!
+    try checks.check("Idle rows defer hover-only play/more buttons until hovered or focused",
+        idleRow.subviews.count == 1 && idleRow.subviews[0] === idleRow.checkbox
+            && (idleRow.accessibilityCustomActions()?.map(\.name) ?? []).contains("Empezar"))
+    hover(idleRow, true)
+    try checks.check("Hovering an idle row materializes its play and more buttons",
+        !idleRow.playButton.isHidden && !idleRow.moreButton.isHidden)
+    hover(idleRow, false)
     var states = dayStates; states["essay-1"] = .pending
     let start = Date()
     column.update(items: day, today: today, states: states); column.layoutSubtreeIfNeeded(); column.display()

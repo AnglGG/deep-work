@@ -1,11 +1,10 @@
 import AppKit
-import SwiftUI
 
 // Presentation animation only. Session time is never driven by this animation.
 final class NotchTransition: NSAnimation {
-    // Same spring as native/Notch/notch.swift, rather than a duration-only approximation.
-    static let spring = Spring(response: 0.46, dampingRatio: 0.8)
-    static let phaseSpring = Spring(response: 0.5, dampingRatio: 0.6)
+    // Same damped harmonic spring as native/Notch/notch.swift (0.46/0.8 and 0.5/0.6), without linking SwiftUI.
+    static let spring = MotionSpring(response: 0.46, damping: 0.8)
+    static let phaseSpring = MotionSpring(response: 0.5, damping: 0.6)
     let phaseChange: Bool
     weak var panel: NSPanel?
     let origin: NSRect
@@ -24,7 +23,7 @@ final class NotchTransition: NSAnimation {
         if progress <= 0 { return 0 }
         if progress >= 1 { return 1 }
         let curve = phaseChange ? phaseSpring : spring
-        return curve.value(target: 1.0, time: progress * curve.settlingDuration)
+        return curve.value(at: progress * curve.settlingDuration)
     }
     override var currentProgress: NSAnimation.Progress {
         didSet {

@@ -176,6 +176,7 @@ struct OrganizerState: Codable, Equatable {
         render()
         await refresh()
         await rewriteYesterday()
+        malloc_zone_pressure_relief(nil, 0)
         timer = Timer.scheduledTimer(withTimeInterval: services.refreshInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refreshOnSchedule() }
         }
@@ -319,6 +320,13 @@ struct OrganizerState: Codable, Equatable {
             var day = calendar.startOfDay(for: range.start)
             while day < range.end { readDays.insert(RoutineDays.key(day, calendar)); day = calendar.date(byAdding: .day, value: 1, to: day)! }
             googleCache = googleCache.filter { !inRange($0) && !fresh.contains($0.occurrenceKey) } + events; googleUpdated = query.updatedAt
+            if googleCache.count > 600 {
+                let keepStart = now().addingTimeInterval(-45 * 86400), keepEnd = now().addingTimeInterval(90 * 86400)
+                googleCache.removeAll { event in
+                    guard !inRange(event), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return false }
+                    return end < keepStart || start > keepEnd
+                }
+            }
         case "signin":
             events = googleCache.filter(inRange); stale = true
         case "loading":

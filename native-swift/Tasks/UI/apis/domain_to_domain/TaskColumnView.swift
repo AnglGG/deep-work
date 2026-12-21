@@ -121,7 +121,10 @@ public final class TaskColumnView: NSView {
         render()
     }
     required init?(coder: NSCoder) { fatalError() }
-    deinit { if let scrollToken { NotificationCenter.default.removeObserver(scrollToken) } }
+    deinit {
+        if let scrollToken { NotificationCenter.default.removeObserver(scrollToken) }
+        if let detailMonitor { NSEvent.removeMonitor(detailMonitor) }
+    }
     public override var isFlipped: Bool { true }
     private var scrollToken: NSObjectProtocol?
 

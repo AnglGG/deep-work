@@ -21,7 +21,7 @@ public enum DesktopProduction {
         let calendar = makeGoogleCalendarService(clientFile: googleClient, cacheDirectory: directory.appendingPathComponent("Calendar", isDirectory: true), open: { NSWorkspace.shared.open($0) }) ?? EventKitCalendarService()
         let runtime = try NativeRuntime(directory: directory, clock: clock, service: calendar)
         let engine = try NativeSoundEngine(directory: directory,
-            bundledDirectory: resources.appendingPathComponent("music"), youtube: IFramePlayback())
+            bundledDirectory: resources.appendingPathComponent("music"), youtube: IFramePlayback(), deferBundledScan: true)
         let preferences = ShellDefaultsPreferences(defaults: defaults)
         var notch: SystemNotchSurface?
         let factories = ShellAdapterFactories(pulse: { ShellTimerPulse() }, surfaces: { action in

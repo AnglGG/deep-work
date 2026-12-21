@@ -182,5 +182,17 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Successful termination stops sole timer and surfaces", window.shouldTerminate() == .terminateNow && surface.stopped && pulse.callback == nil)
     let json = try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("state.json"))) as! [String: Any]
     try checks.expect("Legacy settings and compensation envelope survive shell persistence", json["foreign"] as? String == "retained" && (json["calendarDeletions"] as? [[String: String]])?.first?["id"] == "keep")
-    try checks.expect("All local actions keep fixture hidden and inactive", !window.window.isVisible && !NSApp.isActive)
+    let singleSession = NSView(), singleHistory = NSView(), singleCalendar = NSView()
+    let singleHost = try ShellHost(commands: proxy, reading: owner, clock: clock, appearance: appearance,
+        slots: ShellSlots(session: ShellContent(view: singleSession), history: ShellContent(view: singleHistory),
+            calendar: ShellContent(view: singleCalendar), sound: ShellContent(view: NSView())),
+        factories: ShellAdapterFactories(pulse: { Pulse() }, surfaces: { _ in [] }))
+    singleHost.singleScreen = true
+    let singleWindow = ShellWindowController(host: singleHost)
+    try checks.expect("Single-screen organizer uses sRGB backing stores and unmounts unused legacy views",
+        singleWindow.window.colorSpace?.cgColorSpace?.name == CGColorSpace.sRGB
+            && singleSession.superview == nil && singleHistory.superview == nil
+            && singleHost.view.header.superview == nil && singleHost.view.soundOverlay.superview == nil
+            && singleCalendar.superview === singleHost.view)
+    try checks.expect("All local actions keep fixture hidden and inactive", !window.window.isVisible && !singleWindow.window.isVisible && !NSApp.isActive)
 }

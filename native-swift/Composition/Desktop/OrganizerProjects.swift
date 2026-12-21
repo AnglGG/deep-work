@@ -126,34 +126,74 @@ struct ProjectCatalog: Equatable {
     }
 }
 
-/// Logos read at runtime from Ángel's files (never bundled), lucide icons drawn in violet, cached by source.
+/// Logos read at runtime from Ángel's files (never bundled), downsampled to thumbnail size (64 px) so
+/// multi-megapixel PNGs never sit decoded in ImageIO, lucide icons drawn in violet, and combined logos
+/// rasterized once and cached by source so repeated renders never recreate NSImage instances or rebuild rows.
 enum ProjectLogos {
+    private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [String: NSImage] = [:]
     /// lucide names T3 Code uses for projects without an image.
     static let lucide: [String: ThemeIcon] = ["fingerprint": .fingerprint, "calendar-days": .calendarDays, "server": .server]
+    /// Maximum pixel dimension for project logos (drawn at 14–28 pt; 64 px covers @2x cleanly at ~16 KB each).
+    static let maxThumbnailPixels = 64
+
+    private static func loadThumbnail(at path: String) -> NSImage? {
+        let url = URL(fileURLWithPath: path)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return NSImage(contentsOfFile: path)
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxThumbnailPixels
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return NSImage(contentsOfFile: path)
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: max(1, CGFloat(cgImage.width) / 2), height: max(1, CGFloat(cgImage.height) / 2)))
+    }
+
+    private static func rasterize(width: Int, height: Int, _ draw: (NSRect) -> Void) -> NSImage? {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        draw(NSRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let cgImage = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: CGFloat(width) / 2, height: CGFloat(height) / 2))
+    }
 
     static func image(_ project: ProjectSettings.Project, in list: [ProjectSettings.Project] = []) -> NSImage? {
         if let path = project.logo, !path.isEmpty {
             let expanded = (path as NSString).expandingTildeInPath
-            if let cached = cache[expanded] { return cached }
-            if let image = NSImage(contentsOfFile: expanded) { cache[expanded] = image; return image }
+            if let cached = lock.withLock({ cache[expanded] }) { return cached }
+            if let image = loadThumbnail(at: expanded) {
+                lock.withLock { cache[expanded] = image }
+                return image
+            }
         }
         if let name = project.icon, let icon = lucide[name] {
             let key = "icon:" + name
-            if let cached = cache[key] { return cached }
+            if let cached = lock.withLock({ cache[key] }) { return cached }
             // The lucide shape T3 Code shows, in the same violet, on a square canvas.
             let image = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
                 icon.draw(in: rect.insetBy(dx: 2, dy: 2), color: Theme.projectViolet)
                 return true
             }
-            cache[key] = image
+            lock.withLock { cache[key] = image }
             return image
         }
         if let names = project.combines {
-            // «Ambos»: each logo fills its half of the square (cover), a thin gap between them.
-            let parts = names.compactMap { name in list.first { $0.name == name && $0.combines == nil } }.compactMap { image($0) }
+            // «Ambos»: each logo fills its half of the square (cover), a thin gap between them, rasterized and cached.
+            let resolved = names.compactMap { name in list.first { $0.name == name && $0.combines == nil } }
+            let key = "combines:" + resolved.map { $0.logo ?? $0.icon ?? $0.name }.joined(separator: "|")
+            if let cached = lock.withLock({ cache[key] }) { return cached }
+            let parts = resolved.compactMap { image($0) }
             guard parts.count > 1 else { return parts.first }
-            return NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+            guard let combined = rasterize(width: maxThumbnailPixels, height: maxThumbnailPixels, { rect in
                 let width = rect.width / CGFloat(parts.count)
                 for (index, part) in parts.enumerated() where part.size.width > 0 && part.size.height > 0 {
                     let slot = NSRect(x: CGFloat(index) * width, y: 0, width: width, height: rect.height).insetBy(dx: index == 0 ? 0 : 2, dy: 0)
@@ -164,8 +204,9 @@ enum ProjectLogos {
                     part.draw(in: NSRect(x: slot.midX - size.width / 2, y: slot.midY - size.height / 2, width: size.width, height: size.height))
                     NSGraphicsContext.restoreGraphicsState()
                 }
-                return true
-            }
+            }) else { return parts.first }
+            lock.withLock { cache[key] = combined }
+            return combined
         }
         return nil
     }
