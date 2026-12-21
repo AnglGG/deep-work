@@ -46,6 +46,12 @@ check("off releases the lock after the assertion",a2.log.suffix(1) == ["none"] &
 let k3=KeepAwakeController(assertion:FakeAssertion(),conditions:FakeConditions(),lidLock:l2)
 k3.request(.awake);l2.state?(.failed("x"))
 check("lock failure is reported",k3.status.lidLock == .failed("x"))
+let c3=FakeConditions(),l3=FakeLock(),k4=KeepAwakeController(assertion:FakeAssertion(),conditions:c3,lidLock:l3)
+k4.request(.awake);l3.state?(.failed("x"));let asks=l3.log.count
+c3.send(PowerConditions(onCharger:true,batteryPercent:70,thermal:.fair))
+check("a failed lock is not retried on battery or thermal notices",l3.log.count == asks)
+c3.send(PowerConditions(onCharger:false,batteryPercent:70,thermal:.fair));c3.send(PowerConditions(onCharger:true,batteryPercent:70,thermal:.fair))
+check("a failed lock is retried when the charger comes back",l3.log.last == true && l3.log.count > asks && k4.status.lidLock == .held)
 k3.request(.off);l2.state?(.held)
 check("a late lock callback never resurrects it",k3.status.lidLock == .released || k3.status.lidLock == .failed("x"))
 
@@ -168,6 +174,28 @@ if cc.terminationStatus == 0{
     _=pending(lfd);try w8.run()
     check("refused pmset answers err",waitFor{refusedDone} && refused)
     check("refused pmset exits 0 (no launchd restart loop)",waitFor{!w8.isRunning} && w8.terminationStatus == (KeepAwakeController.sleepDisabled() == true ? 1 : 0))
+    // Guard (Amphetamine-Enhancer #42/#46): something else writes SleepDisabled=0 while the lock is held; the watcher
+    // reads the flag on its background timer and writes 1 again. The stub also keeps a flag file the watcher reads.
+    let flag=work.appendingPathComponent("flag").path,flagStub=work.appendingPathComponent("pmsetflag").path
+    try "#!/bin/sh\necho \"$3\" >> \(stubLog)\nprintf %s \"$3\" > \(flag)\n".write(toFile:flagStub,atomically:true,encoding:.utf8);chmod(flagStub,0o755)
+    let w9=Process();w9.executableURL=URL(fileURLWithPath:watcher);w9.arguments=["--listen-fd","0"]
+    w9.environment=["DEEPWORK_POWER_PMSET":flagStub,"DEEPWORK_POWER_FLAG":flag,"DEEPWORK_POWER_GUARD":"1"];w9.standardInput=FileHandle(fileDescriptor:lfd)
+    let holder9=run(["/usr/bin/python3","-c","import socket,signal;s=socket.socket(socket.AF_UNIX);s.connect('\(sock)');s.sendall(b'lock\\n');s.recv(4);signal.pause()"])
+    let mark9=stubLines().count
+    _=pending(lfd);try w9.run()
+    check("guard: lock sets the flag",waitFor{stubLines().count == mark9 + 1 && (try? String(contentsOfFile:flag,encoding:.utf8)) == "1"})
+    try "0".write(toFile:flag,atomically:true,encoding:.utf8)
+    let cleared=Date()
+    var restored=false
+    for _ in 0..<1500 where !restored{RunLoop.current.run(until:Date().addingTimeInterval(0.01));restored=(try? String(contentsOfFile:flag,encoding:.utf8)) == "1"}
+    let guardLatency=Date().timeIntervalSince(cleared)
+    values.append(["name":"guard latency with a 1 s period (s)","passed":true,"value":guardLatency])
+    check("guard: a flag cleared behind its back is written again while the lock is held",restored && stubLines().suffix(2) == ["1","1"])
+    kill(holder9.processIdentifier,SIGKILL)
+    check("guard: the holder's death still restores 0 and the watcher exits",waitFor{stubLines().last == "0"} && waitFor{!w9.isRunning})
+    let mark9b=stubLines().count
+    for _ in 0..<3{RunLoop.current.run(until:Date().addingTimeInterval(1))}
+    check("guard: nothing runs once the lock is gone",stubLines().count == mark9b)
     close(lfd)
 }
 try? FileManager.default.removeItem(at:work)

@@ -58,4 +58,35 @@ private final class FakeLid: LidLocking {
     try check("Keep awake: «Este bloque» ends with the block", !tab.on && !tab.durations.contains("Este bloque") && tab.selected == 0)
     surface.view.events.keepAwakeSwitch(true); keepAwake.stop()
     try check("Keep awake: quitting releases the assertion and stops observing", !tab.on && assertion.held.last == .some(nil) && conditions.stopped >= 1)
+
+    // A relaunch (an update, a crash) brings back what was on: «Sin límite» and an unfinished duration, not «Este bloque».
+    let suite = "deepwork.checks.keepawake.\(getpid())"
+    let store = UserDefaults(suiteName: suite)!
+    defer { store.removePersistentDomain(forName: suite) }
+    var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    func launch() -> (OrganizerKeepAwake, FakeAssertion, FakeLid) {
+        let a = FakeAssertion(), l = FakeLid()
+        let k = OrganizerKeepAwake(controller: KeepAwakeController(assertion: a, conditions: FakeConditions(), lidLock: l), store: store, now: { clock })
+        k.restore(); return (k, a, l)
+    }
+    var (first, _, _) = launch()
+    first.setDisplaySleeps(true); first.setOn(true); first.quit()
+    var (second, a2, l2) = launch()
+    try check("Keep awake: «Sin límite» survives a relaunch, screen option included",
+        second.on && second.duration == .indefinite && second.displaySleeps && a2.held.last == .preventSystemSleep && l2.asked.last == true)
+    second.choose(2); second.quit()
+    clock = clock.addingTimeInterval(30 * 60)
+    (first, a2, l2) = launch()
+    try check("Keep awake: an hour started 30 min ago comes back with its own end", first.on && first.duration == .minutes(60)
+        && first.until == Date(timeIntervalSince1970: 1_800_000_000 + 3600) && a2.held.last == .preventSystemSleep)
+    first.quit()
+    clock = clock.addingTimeInterval(40 * 60)
+    (second, a2, _) = launch()
+    try check("Keep awake: a duration that ended while Deep Work was closed stays off", !second.on && a2.held.isEmpty)
+    second.blockRunning(true); second.choose(5); second.quit()
+    (first, a2, _) = launch()
+    try check("Keep awake: «Este bloque» does not come back after a relaunch", !first.on && a2.held.isEmpty)
+    first.setOn(false)
+    (second, a2, _) = launch()
+    try check("Keep awake: switched off stays off", !second.on && a2.held.isEmpty)
 }

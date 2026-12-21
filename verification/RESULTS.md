@@ -7439,3 +7439,17 @@ pero solo las necesarias): tercera pestaña del notch «Despierto» con un inter
 Se retira el menú de cuatro modos (`KeepAwakeMenu`) y el modo `lidClosed`. Coste: sin cambio en reposo; una duración
 arma un único temporizador de un disparo (60 s de margen). Pruebas: `NotchKeepAwakeChecks` (swift-shell; renders
 `notch-keep-awake-off|on|warning.png`), `OrganizerKeepAwakeChecks` (swift-desktop), dominio y adaptador con los dos modos.
+
+Por qué Amphetamine se apagaba tras días (21/12/2026, investigado en GitHub; X no dio resultados útiles):
+- x74353/Amphetamine-Enhancer #46 y #42: la sesión sigue activa con su aserción, pero `SleepDisabled` vuelve a 0 (una
+  carrera al sustituir la sesión, o algo externo; un caso tras 34 h) y nada lo repone: al cerrar la tapa, «Clamshell Sleep».
+- macOS no publica ningún aviso al cambiar `SleepDisabled` (probado: ni notify, ni SCDynamicStore, ni interés IOKit del
+  root domain). Solución: el vigilante, solo mientras sostiene el bloqueo, relee el flag en cada cambio de cargador y con
+  un temporizador kqueue de 60 s `NOTE_BACKGROUND`, y lo repone. Real (launchd + sudo), 5 repeticiones borrándolo con
+  `pmset -a disablesleep 0` desde fuera: repuesto en 56,5–59,6 s. Coste con bloqueo: ~0,02 despertares/s, 0,01–0,02 ms
+  CPU/s en las muestras con disparo; footprint 2,0 MB (antes 1,07 MB: carga CoreFoundation/IOKit para leer el flag).
+  Sin bloqueo sigue sin existir. Prueba automática con periodo de 1 s: repuesto en 1,1 s y nada corre al soltar.
+- Reinicios de la app (Amphetamine se actualiza por la App Store y la sesión muere): ahora la elección se guarda y vuelve
+  al reabrir («Sin límite» y duraciones sin terminar).
+- Batería baja o calor: aquí no terminan la sesión, solo la pausan; vuelve sola al enchufar o enfriarse. Un bloqueo de tapa
+  fallido se reintenta al enchufar/desenchufar.

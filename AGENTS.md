@@ -111,14 +111,17 @@ Mantener despierto (`Power`, 20/12/2026; rediseño 21/12): un interruptor con do
 «Dejar que la pantalla se apague» (`displayOff`); la tapa cerrada va incluida en ambos (no es opción aparte). Pantalla:
 aserciones IOKit del propio proceso (macOS las suelta si Deep Work muere). Tapa: bloqueo de hombre muerto, una conexión
 al socket launchd de `Power/Adapter/watcher/power-watcher.c` (C, kqueue sin temporizador; libera por EOF o NOTE_EXIT y
-sale; no está en memoria sin bloqueo). Lo único privilegiado es `sudo -n pmset -a disablesleep 0|1`
+sale; no está en memoria sin bloqueo). Con el bloqueo puesto relee SleepDisabled en cada cambio de cargador y con un
+temporizador kqueue de 60 s en segundo plano, y lo vuelve a poner a 1 si otro proceso lo borró (Amphetamine-Enhancer #42/#46). Lo único privilegiado es `sudo -n pmset -a disablesleep 0|1`
 (`/etc/sudoers.d/deepwork-power`). Instalación con `Power/Adapter/launchd/install.py` (nunca desde build ni pruebas).
 Batería/cargador/temperatura solo por avisos (notify IOPS, thermalStateDidChange) y solo con el interruptor encendido;
 la tapa solo con cargador, batería mínima 20 %. Al arrancar, `recoverAtLaunch` lee SleepDisabled y, si quedó a 1 sin
 dueño, pide al vigilante ponerlo a 0. UI: tercera pestaña del notch (taza, `ShellNotchTab.awake`, `NotchKeepAwakeView`)
 con interruptor, duraciones (Sin límite, 30 min, 1/2/4 h, «Este bloque» solo con un bloque en marcha) y la línea de la
 tapa; estado en `OrganizerKeepAwake` (un único temporizador de un disparo con 60 s de margen para las duraciones; ninguno
-sin límite o con «Este bloque»). Cada arranque empieza apagado y salir lo suelta todo. Cifras en RESULTS («Mantener despierto»).
+sin límite o con «Este bloque»). Salir lo suelta todo, pero la elección se guarda (`UserDefaults` «keepAwake»): al reabrir (actualización, cuelgue)
+vuelven «Sin límite» y una duración sin terminar; «Este bloque» no. Un bloqueo de tapa fallido se reintenta al
+enchufar o desenchufar el cargador. Cifras en RESULTS («Mantener despierto»).
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo
 extraSource explícito de Infrastructure. native/web no se empaquetan; las suites

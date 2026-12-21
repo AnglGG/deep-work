@@ -59,11 +59,13 @@ public final class KeepAwakeController{
 
     private func conditionsChanged(_ now:PowerConditions){
         guard observing,now != status.conditions else{return}
-        status.conditions=now;apply(retryFailed:false)
+        let plugged=status.conditions.map{$0.onCharger != now.onCharger} ?? false
+        status.conditions=now;apply(retryFailed:plugged)
     }
 
-    /// A failed lid lock is retried only when the person acts (request/policy), never on a passive
-    /// battery or thermal notification, so a missing watcher or sudoers rule costs nothing while idle.
+    /// A failed lid lock is retried when the person acts (request/policy) and when the charger is plugged or
+    /// unplugged (a rare event), never on battery percentage or thermal notices, so a missing watcher or
+    /// sudoers rule costs nothing while idle and a lock lost over days comes back at the next plug.
     private func apply(retryFailed:Bool){
         let decision=status.conditions.map{KeepAwakeRules.decide(status.requested,$0,policy)} ?? KeepAwakeDecision(effective:.off)
         let lidChanged=decision.lidLock != status.decision.lidLock || (retryFailed && decision.lidLock && isFailed(status.lidLock))
