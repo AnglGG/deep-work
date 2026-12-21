@@ -68,6 +68,7 @@ jobs:
           CHECK_BASE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || 'HEAD~1' }}
           SKIP_CHECK: ${{ inputs.skip_check && '1' || '0' }}
           PUBLISH: '1'
+          DEEPWORK_UNIT_BUDGET_SECONDS: '5'   # the 1 s budget is measured on the Mac; this runner took 1.7 s
         run: zsh scripts/ci_release.sh
 
       - name: Keep the check evidence
