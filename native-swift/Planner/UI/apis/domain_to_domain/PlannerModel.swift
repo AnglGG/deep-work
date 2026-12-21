@@ -133,6 +133,9 @@ public struct PlannerItem: Equatable {
     public var resumable = false
     /// Block only: the pauses between its session's worked stretches, left unfilled and named «Pausa · N min».
     public var pauses: [DateInterval] = []
+    /// Block only: the task the block's title names (its `taskID`, kept out of `parts`) is the one in focus while its
+    /// session runs. VoiceOver then says «Ahora: «título»», and a one-line box marks it as its active task.
+    public var titleTaskActive = false
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,

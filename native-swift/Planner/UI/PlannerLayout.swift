@@ -121,10 +121,43 @@ enum PlannerText {
     static func freedState(_ item: PlannerItem, _ calendar: Calendar) -> String? {
         item.freedFrom.map { "Libre desde las " + clock($0, calendar) }
     }
-    /// The task a running block is on, from its parts: «Ahora: «Conectar pagos»» (nil with no active part).
-    static func activeTask(_ item: PlannerItem) -> String? {
-        guard item.kind == .block, item.active, let part = item.parts.first(where: { $0.active && !$0.done }) else { return nil }
-        return "Ahora: «" + part.title + "»"
+    /// The task a running block is on: its active part, or the task its title names (`titleTaskActive`). Nil with
+    /// neither, or when the block is not running.
+    static func activeTaskTitle(_ item: PlannerItem) -> String? {
+        guard item.kind == .block, item.active else { return nil }
+        if let part = item.parts.first(where: { $0.active && !$0.done }) { return part.title }
+        return item.titleTaskActive ? item.title : nil
+    }
+    /// «Ahora: «Conectar pagos»», always, even when the task's title is the block's own (it is said twice then: once
+    /// as the block, once as what is being done).
+    static func activeTask(_ item: PlannerItem) -> String? { activeTaskTitle(item).map { "Ahora: «" + $0 + "»" } }
+    /// The one line of a short running box (15–30 min) whose task list does not fit: the active task is named, the
+    /// rest counted. «Título · Ahora: tarea +N» while the block's title keeps 36 px (or all it needs); otherwise
+    /// «Ahora: tarea +N», and «tarea +N» in a very narrow box. When the title itself is the active task, the title is
+    /// not repeated: «Ahora: título +N». Nil when the block has no active task.
+    static func compactActive(_ item: PlannerItem, width: CGFloat, titleFont: NSFont = titleFont) -> PlannerCompactLine? {
+        guard let task = activeTaskTitle(item) else { return nil }
+        let ownTitle = !item.parts.contains { $0.active && !$0.done }
+        let hidden = ownTitle ? item.parts.count : item.parts.count - 1
+        let prefix = "Ahora: ", more = hidden > 0 ? "+\(hidden)" : nil
+        let gap = PlannerCompactLine.gap
+        let prefixWidth = self.width(prefix, subFont), moreWidth = more.map { gap + self.width($0, subFont) } ?? 0
+        let taskWidth = self.width(task, bandActiveFont), taskMinimum = min(taskWidth, 40)
+        if !ownTitle {
+            let titleWidth = self.width(item.title, titleFont), titleMinimum = min(titleWidth, 36)
+            if titleMinimum + gap + prefixWidth + taskMinimum + moreWidth <= width {
+                let titleRoom = max(titleMinimum, min(titleWidth, width - gap - prefixWidth - taskWidth - moreWidth))
+                let taskRoom = width - titleRoom - gap - prefixWidth - moreWidth
+                return PlannerCompactLine(title: compactTitle(item.title, width: titleRoom, font: titleFont), titleRoom: titleRoom,
+                                          prefix: prefix, task: ellipsized(task, width: taskRoom, font: bandActiveFont), more: more)
+            }
+        }
+        if prefixWidth + taskMinimum + moreWidth <= width {
+            return PlannerCompactLine(prefix: prefix, task: ellipsized(task, width: width - prefixWidth - moreWidth, font: bandActiveFont), more: more)
+        }
+        let room = width - moreWidth
+        return room >= min(taskWidth, 24) ? PlannerCompactLine(task: ellipsized(task, width: room, font: bandActiveFont), more: more)
+            : PlannerCompactLine(task: compactTitle(task, width: width, font: bandActiveFont))
     }
     /// Full VoiceOver label: kind, whole title, hours, a finished block's state (and its freed hours), a running block's
     /// active task and the same figure the block draws.
@@ -494,6 +527,24 @@ struct PlannerGeometry {
         // Sessions first (under everything); higher lanes last: they are drawn on top and win hit tests.
         func order(_ p: PlannerPlacement) -> (Int, Int, Int, CGFloat) { (p.item.kind == .session ? 0 : 1, p.lane, p.day, p.frame.minY) }
         return result.sorted { order($0) < order($1) }
+    }
+}
+
+/// The one line `PlannerText.compactActive` lays out: the block's title (nil when dropped or when it is the task),
+/// «Ahora: » muted, the active task semibold, and «+N» muted for the tasks it leaves out.
+struct PlannerCompactLine: Equatable {
+    static let gap: CGFloat = 6
+    var title: String?
+    var titleRoom: CGFloat
+    var prefix: String
+    var task: String
+    var more: String?
+    init(title: String? = nil, titleRoom: CGFloat = 0, prefix: String = "", task: String, more: String? = nil) {
+        self.title = title; self.titleRoom = titleRoom; self.prefix = prefix; self.task = task; self.more = more
+    }
+    /// The line as read: «Bloque · Ahora: Conectar pagos +4».
+    var text: String {
+        [title, prefix + task + (more.map { " " + $0 } ?? "")].compactMap { $0 }.joined(separator: PlannerText.separator)
     }
 }
 

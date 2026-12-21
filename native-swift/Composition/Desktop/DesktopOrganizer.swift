@@ -1076,10 +1076,10 @@ enum OrganizerFreeSlots {
 
     /// Free gaps of `day` from now (and up to `until`): working hours minus events and blocks, each at least 30 min.
     static func gaps(items: [PlannerItem], day: Date, now: Date, calendar: Calendar, until: Date? = nil,
-                     minimum: TimeInterval = minimumGap) -> [DateInterval] {
+                     minimum: TimeInterval = minimumGap, workEnd end: Date? = nil) -> [DateInterval] {
         // Wall-clock hours (by setting, not adding): days with a DST change have 23 or 25 hours.
         let open = calendar.date(bySettingHour: workStart, minute: 0, second: 0, of: day)!
-        let close = min(calendar.date(bySettingHour: workEnd, minute: 0, second: 0, of: day)!, max(open, until ?? .distantFuture))
+        let close = min(end ?? calendar.date(bySettingHour: workEnd, minute: 0, second: 0, of: day)!, max(open, until ?? .distantFuture))
         let busy = items.filter { $0.kind != .session }
             // Clipped to the working hours on both ends: an event after the close (21:00) ends the last gap at the close.
             .map { item -> DateInterval in

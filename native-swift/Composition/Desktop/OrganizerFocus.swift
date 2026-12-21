@@ -73,7 +73,9 @@ extension DesktopOrganizer {
     /// one a few minutes ahead.
     func currentSlot(_ start: Date) -> Bool {
         let now = now()
-        return start <= now && now < start.addingTimeInterval(15 * 60)
+        // A drop rounded up to the next minute (the grid's free start right after a block ended) is still «ahora».
+        if start > now { return start.timeIntervalSince(now) < 60 }
+        return now < start.addingTimeInterval(15 * 60)
     }
 
     /// A task dropped on the own block in progress: it joins the block without asking and becomes the active task;

@@ -185,6 +185,15 @@ import TasksDomain
     let clash = planner.state.items.filter { $0.kind != .session && $0.start < slot.end && $0.occupiedEnd > slot.start }.map(\.title)
     try check("Round 10: ⌘N proposes free time only (\(slot), clashes \(clash))",
         clash.isEmpty && slot.duration >= 15 * 60 && slot.duration <= 60 * 60)
+    // Round 11. A capture that names its length («90 min») gets all of it, in free time.
+    let long = organizer.nextFreeSlot(on: fixture.at(14), durationMinutes: 90)
+    let longClash = planner.state.items.filter { $0.kind != .session && $0.start < long.end && $0.occupiedEnd > long.start }.map(\.title)
+    try check("Round 11: a capture asking 90 minutes gets 90 free minutes (\(long), clashes \(longClash))",
+        long.duration == 90 * 60 && longClash.isEmpty)
+    // Round 11. A drop the grid rounded up to the next minute (right after a block ended) still starts now.
+    let soon = Date(timeIntervalSince1970: fixture.clock.now / 1000 + 30)
+    try check("Round 11: a drop half a minute ahead is still «ahora»", organizer.currentSlot(soon)
+        && !organizer.currentSlot(soon.addingTimeInterval(14 * 60)))
     // Round 10. «Proyecto · Origen» with a configured project; origin first, then its list, without one (as the bandeja).
     if let item = organizer.tasks.item(id: call) {
         let plain = OrganizerText.place(item, project: nil)

@@ -93,12 +93,19 @@ extension PlannerGrid: NSTextFieldDelegate {
         }
     }
 
-    /// ⌥↑ / ⌥↓ while typing in the inline draft changes its duration in 15-min steps without opening the modal.
-    func adjustDraftDuration(step: Int) {
+    /// ⌥↑ / ⌥↓ while typing in the inline draft changes its duration in 15-min steps without opening the modal. A new
+    /// block stops at the next busy start after its own, as a double click and a drag do (every item but an unplanned
+    /// session; a finished block's freed hours are free, `occupiedEnd`); what already sits at the draft's start was
+    /// placed there on purpose and does not stop it. `overlap` (⇧⌥↓) runs over the next item on purpose; a draft
+    /// already past that limit can still shrink, never grow without ⇧. A task's draft stays inside its block.
+    func adjustDraftDuration(step: Int, overlap: Bool = false) {
         guard var current = draft, let day = geometry.dayIndex(current.start) else { return }
         let delta = TimeInterval(PlannerGeometry.snapMinutes * 60 * step)
         let minEnd = current.start.addingTimeInterval(TimeInterval(PlannerGeometry.snapMinutes * 60))
-        let maxEnd = draftBlock.flatMap { id in placements.first { $0.item.id == id }?.item.end } ?? geometry.dayEnd(day)
+        let next = placements.filter { $0.day == day && $0.item.kind != .session && $0.item.start > current.start
+            && $0.item.occupiedEnd > current.start }.map(\.item.start).min()
+        let free = overlap ? geometry.dayEnd(day) : max(current.end, min(geometry.dayEnd(day), next ?? geometry.dayEnd(day)))
+        let maxEnd = draftBlock.flatMap { id in placements.first { $0.item.id == id }?.item.end } ?? free
         let nextEnd = min(maxEnd, max(minEnd, current.end.addingTimeInterval(delta)))
         guard nextEnd != current.end else { return }
         current.end = nextEnd

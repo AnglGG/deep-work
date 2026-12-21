@@ -150,6 +150,11 @@ final class PlannerItemView: NSView {
     /// The resize grip at the bottom edge: on a block selected by a click and while it is being moved or resized;
     /// gone once the pointer lets go of a drag (the block stays selected).
     var grip = false { didSet { if grip != oldValue { needsDisplay = true } } }
+    /// The grip is drawn only where the bottom edge resizes: an own block, tall enough, and not finished (its worked
+    /// part never resizes, so a finished block shows no handle; the grid gives it no resize cursor either).
+    var showsGrip: Bool {
+        grip && item.editable && item.kind == .block && !(item.finished && !item.active) && bounds.height >= 24
+    }
     let play: PlannerStartButton?, check: PlannerIconButton?
     var onStart: (String) -> Void = { _ in }, onToggle: (String) -> Void = { _ in }, onFinish: (String) -> Void = { _ in }
     var onResume: (String) -> Void = { _ in }
@@ -282,7 +287,7 @@ final class PlannerItemView: NSView {
         }
         if item.stale { box.setLineDash([4.5, 3], count: 2, phase: 0); palette.event.setStroke() }
         box.stroke()
-        if grip && item.editable && item.kind == .block && bounds.height >= 24 {
+        if showsGrip {
             (item.color ?? palette.active).setFill()
             NSBezierPath(continuousRect: NSRect(x: bounds.midX - 14, y: bounds.maxY - 7, width: 28, height: 4), radius: 2).fill()
         }
@@ -319,8 +324,30 @@ final class PlannerItemView: NSView {
         if let last = textGuards.last, last.minY == rect.minY, last.maxX >= rect.minX { textGuards[textGuards.count - 1] = last.union(rect) }
         else { textGuards.append(rect) }
     }
+    /// The active-task line a one-line box drew last (`PlannerText.compactActive`); nil when it drew its plain line.
+    private(set) var compactShown: PlannerCompactLine?
+    private func drawCompact(_ line: PlannerCompactLine, x: CGFloat, middle: CGFloat) {
+        let top = middle - PlannerText.titleLine / 2, subTop = middle - PlannerText.subLine / 2
+        var cursor = x
+        func piece(_ text: String, _ font: NSFont, _ color: NSColor, height: CGFloat, top: CGFloat) {
+            let width = PlannerText.width(text, font)
+            guardText(x: cursor, top: middle - PlannerText.titleLine / 2, width: width, height: PlannerText.titleLine)
+            PlannerText.draw(text, x: cursor, top: top, height: height, font: font, color: color)
+            cursor += width
+        }
+        if let title = line.title {
+            piece(title, titleFont, titleColor, height: PlannerText.titleLine, top: top)
+            cursor = x + min(line.titleRoom, PlannerText.width(title, titleFont)) + PlannerCompactLine.gap
+        }
+        if !line.prefix.isEmpty { piece(line.prefix, PlannerText.subFont, palette.muted, height: PlannerText.subLine, top: subTop) }
+        piece(line.task, PlannerText.bandActiveFont, palette.foreground, height: PlannerText.subLine, top: subTop)
+        if let more = line.more {
+            cursor += PlannerCompactLine.gap
+            piece(more, PlannerText.subFont, palette.muted, height: PlannerText.subLine, top: subTop)
+        }
+    }
     private func drawText() {
-        textGuards = []
+        textGuards = []; compactShown = nil
         let x = border + textInset, routine = item.kind == .routine
         let status = item.stale ? "!" : item.writeStatus?.mark
         let statusWidth: CGFloat = status != nil && textWidth > controlReserve + 44 ? 16 : 0
@@ -346,6 +373,10 @@ final class PlannerItemView: NSView {
             let explicit = sub.explicit && draft == nil ? sub.text : nil
             let subText = explicit.flatMap { PlannerText.width($0, PlannerText.subFont) + 6 + 36 <= lineWidth ? $0 : nil }
             let subWidth = subText.map { PlannerText.width($0, PlannerText.subFont) } ?? 0
+            // A running block whose task list does not fit on this line names its active task, the rest as «+N».
+            compactShown = draft == nil && !(item.subtitle != nil && subText != nil)
+                ? PlannerText.compactActive(item, width: lineWidth, titleFont: titleFont) : nil
+            if let line = compactShown { drawCompact(line, x: titleX, middle: middle); return }
             let room = draft != nil ? draftTitleRoom : max(0, lineWidth - (subText == nil ? 0 : subWidth + 6))
             let title = PlannerText.compactTitle(item.title, width: room, font: titleFont)
             guardText(x: titleX, top: middle - PlannerText.titleLine / 2, width: PlannerText.width(title, titleFont), height: PlannerText.titleLine)
@@ -1124,8 +1155,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         if draft != nil, flags == .command, event.keyCode == 36 || event.keyCode == 76 { commitDraft(more: true); return true }
-        if draft != nil, flags == .option, event.keyCode == 126 || event.keyCode == 125 {
-            adjustDraftDuration(step: event.keyCode == 125 ? 1 : -1); return true
+        // ⌥↑ ⌥↓ resize the draft; ⇧⌥↓ lets it run over the next busy item on purpose (as ⇧ while dragging).
+        if draft != nil, flags == .option || flags == [.option, .shift], event.keyCode == 126 || event.keyCode == 125 {
+            adjustDraftDuration(step: event.keyCode == 125 ? 1 : -1, overlap: flags.contains(.shift)); return true
         }
         if draft != nil, event.keyCode != 53 { return false }
         if event.keyCode == 53 { if gesture != nil || draft != nil || selectedID != nil { cancel(); return true }; return false }

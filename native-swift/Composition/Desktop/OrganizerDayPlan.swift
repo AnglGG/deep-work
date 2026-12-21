@@ -104,11 +104,12 @@ extension DesktopOrganizer {
         return PlannerDropPreview(start: start, end: end, action: action + (overlaps ? " · Se solapa" : ""))
     }
 
-    /// One hour from `start`, or up to the next busy stretch when that leaves at least 15 minutes.
+    /// One hour from `start`, or up to the next busy stretch (a meeting is never covered by an automatic hour; only a
+    /// stretch under five minutes keeps the hour, and its preview says «Se solapa»).
     func dropEnd(_ start: Date) -> Date {
         let hour = start.addingTimeInterval(TimeInterval(OrganizerDrop.blockMinutes * 60))
         let next = screen.planner.state.items.filter { $0.kind != .session && $0.start >= start && $0.start < hour }.map(\.start).min()
-        guard let next, next.timeIntervalSince(start) >= 15 * 60 else { return hour }
+        guard let next, next.timeIntervalSince(start) >= 5 * 60 else { return hour }
         return next
     }
 
@@ -330,8 +331,11 @@ extension DesktopOrganizer {
             // to something else shows that task as a row like the others).
             let titled = item.taskID.flatMap { tasks.item(id: $0)?.title } == item.title
             let rows = list.filter { !(titled && $0.taskID == item.taskID) }
-            guard !rows.isEmpty else { return item }
             var item = item
+            // The task it is titled by, in focus: VoiceOver still says «Ahora» though it is not a row.
+            item.titleTaskActive = titled && item.taskID != nil
+                && open.flatMap { sessionBlock($0) == item.id ? focusTask($0.id) : nil } == item.taskID
+            guard !rows.isEmpty else { return item }
             item.subtitle = rows.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
             let active = open.flatMap { sessionBlock($0) == item.id ? focusTask($0.id) : nil }
             item.parts = rows.map { entry in

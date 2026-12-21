@@ -184,23 +184,30 @@ extension DesktopOrganizer {
     func quickCreateBlock() {
         guard screen.blockEditor == nil else { return }
         guard canPlan else { calendarSetup(); return }
-        let slot = nextFreeSlot(on: anchor, durationMinutes: 60)
+        let slot = nextFreeSlot(on: anchor, durationMinutes: 60, shorter: true)
         screen.planner.beginQuickDraft(start: slot.start, end: slot.end)
     }
     /// The first free time of `day` that holds at least 15 minutes, `durationMinutes` long or up to where it ends (the
     /// same rule as a drop's block), from the next quarter; with none, the usual suggestion.
-    func nextFreeSlot(on day: Date, durationMinutes: Int) -> DateInterval {
+    /// `shorter`: ⌘N may take a gap shorter than asked (15 minutes or more); a capture that names its length
+    /// («90 min») needs the whole of it. With no such gap in working hours, the rest of the day is searched before the
+    /// usual suggestion.
+    func nextFreeSlot(on day: Date, durationMinutes: Int, shorter: Bool = false) -> DateInterval {
         let duration = TimeInterval(max(15, durationMinutes) * 60)
         let targetDay = calendar.startOfDay(for: max(day, calendar.startOfDay(for: now())))
         let items = calendar.isDate(targetDay, inSameDayAs: now())
             ? todayItems(now())
             : OrganizerPlan.items(read(visibleRange(mode: .day, anchor: targetDay)), now: now())
-        let gaps = OrganizerFreeSlots.gaps(items: items, day: targetDay, now: now(), calendar: calendar, minimum: 15 * 60)
-        for gap in gaps {
+        let need = shorter ? 15 * 60 : duration
+        let midnight = calendar.date(byAdding: .day, value: 1, to: targetDay) ?? targetDay.addingTimeInterval(86400)
+        let working = OrganizerFreeSlots.gaps(items: items, day: targetDay, now: now(), calendar: calendar, minimum: need)
+        let evening = OrganizerFreeSlots.gaps(items: items, day: targetDay, now: now(), calendar: calendar, minimum: need,
+                                              workEnd: midnight)
+        for gap in working + evening {
             let snapped = Date(timeIntervalSince1970: ceil(gap.start.timeIntervalSince1970 / 900) * 900)
-            let start = gap.end.timeIntervalSince(snapped) >= 15 * 60 ? snapped : gap.start
+            let start = gap.end.timeIntervalSince(snapped) >= need ? snapped : gap.start
             let end = min(start.addingTimeInterval(duration), gap.end)
-            if end.timeIntervalSince(start) >= 15 * 60 { return DateInterval(start: start, end: end) }
+            if end.timeIntervalSince(start) >= need { return DateInterval(start: start, end: end) }
         }
         let fallback = suggestedStart(targetDay)
         return DateInterval(start: fallback, end: fallback.addingTimeInterval(duration))
