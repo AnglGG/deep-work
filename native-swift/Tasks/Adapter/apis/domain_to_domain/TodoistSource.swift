@@ -74,12 +74,15 @@ public final class TodoistSource: TaskSource {
             if add { labels.append(label) }
             args["labels"] = labels
         case .setStatus: throw TaskSourceError.rejected(status: 0, message: "status is a Notion property")
-        case let .create(title, due, _, _):
+        case let .create(title, due, _, _, place):
             type = "item_add"
             args["content"] = title
             if let due { args["due"] = Self.due(due) }
             if let parent = write.parentOriginID { args["parent_id"] = parent }
-            else { createProjectID.map { args["project_id"] = $0 }; createSectionID.map { args["section_id"] = $0 } }
+            else if let place = place?.split(separator: "/").map(String.init), let project = place.first {
+                args["project_id"] = project
+                if place.count > 1 { args["section_id"] = place[1] }
+            } else { createProjectID.map { args["project_id"] = $0 }; createSectionID.map { args["section_id"] = $0 } }
         case .delete: type = "item_delete"
         case let .restore(copy):
             // A new task with the deleted one's fields; comments and the old id do not come back.

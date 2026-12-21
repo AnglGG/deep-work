@@ -60,7 +60,7 @@ final class FakeSource: TaskSource {
         var result: String? = nil
         if let done = appliedOps[write.operationID], idempotentCreates || write.originID != nil {
             result = done
-        } else if case let .create(title, due, _, parent) = write.change {
+        } else if case let .create(title, due, _, parent, _) = write.change {
             let id = "r\(remote.count + deleted.count + 1)"
             remote[id] = TaskItem(origin: .todoist, originID: id, title: title, due: due, parentOriginID: write.parentOriginID ?? parent, version: "")
             touch(id); appliedOps[write.operationID] = id; result = id

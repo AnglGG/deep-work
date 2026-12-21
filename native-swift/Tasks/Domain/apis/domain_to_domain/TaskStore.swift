@@ -63,8 +63,8 @@ public final class TaskStore {
         for unit in units.indices {
             for index in units[unit].writes.indices {
                 if units[unit].writes[index].taskID == old { units[unit].writes[index].taskID = new }
-                if case let .create(title, due, origin, parent?) = units[unit].writes[index].change, parent == old {
-                    units[unit].writes[index].change = .create(title: title, due: due, origin: origin, parent: new)
+                if case let .create(title, due, origin, parent?, place) = units[unit].writes[index].change, parent == old {
+                    units[unit].writes[index].change = .create(title: title, due: due, origin: origin, parent: new, place: place)
                 }
             }
         }

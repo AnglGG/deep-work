@@ -31,23 +31,41 @@ import RoutinesDomain
         && capture.context.defaultDestination.label == "Todoist")
     capture.text = "Comprar pilas mañana"
     capture.confirm()
-    let created = spin { source.items.values.contains { $0.title == "Comprar pilas" } }
+    let created = spin { source.items.values.contains { $0.title == "Comprar pilas mañana" } }
     let createWrite = source.writes.last
-    try check("⌘K creates the task in its origin through the engine, with its day", created
-        && { if case let .create(title, due, origin, parent)? = createWrite?.change { title == "Comprar pilas" && due?.date == tomorrowKey && origin == .todoist && parent == nil } else { false } }())
-    try check("The created task joins the column", spin { organizer.tasks.items.contains { $0.title == "Comprar pilas" } })
+    try check("⌘K creates the task in its origin through the engine, its title as typed (no date read out of it)", created
+        && { if case let .create(title, due, origin, parent, _)? = createWrite?.change { title == "Comprar pilas mañana" && due == nil && origin == .todoist && parent == nil } else { false } }())
+    try check("The created task joins the column", spin { organizer.tasks.items.contains { $0.title == "Comprar pilas mañana" } })
     spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
-    try check("Undo removes the created task from its origin", spin { !source.items.values.contains { $0.title == "Comprar pilas" } })
+    try check("Undo removes the created task from its origin", spin { !source.items.values.contains { $0.title == "Comprar pilas mañana" } })
     try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "CutMax", "Personal"])
-        && capture.context.projects.allSatisfy { $0.destination.label == "Todoist" })
-    capture.text = "Comprar cables mañana #cutmax 45 min"
+        && capture.context.projects.allSatisfy { $0.destination.label.hasPrefix("Todoist · ") })
+    capture.text = "Comprar cables #cutmax"
+    capture.chosenPriority = 1
     capture.confirm()
-    try check("⌘K creates in the project's origin and saves its duration through the engine", spin {
-        source.items.values.contains { $0.title == "Comprar cables" && $0.estimateMinutes == 45 && $0.due?.date == tomorrowKey } })
+    try check("⌘K creates in the project's origin and saves its priority through the engine", spin {
+        source.items.values.contains { $0.title == "Comprar cables" && $0.priority == 1 } })
     spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
-    try check("One undo removes the task created with its duration", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
+    try check("One undo removes the task created with its priority", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
+    // A project's tasks live in a Todoist project: «#» writes there, not in the default list.
+    for (id, item) in source.items where item.project == "CutMax" { source.items[id]?.placeID = "p-cutmax/sec" }
+    var refreshed = false
+    Task { await organizer.refresh(); refreshed = true }
+    spin { refreshed }
+    organizer.openCapture()
+    try check("«#» offers the project with its Todoist project", capture.context.projects.first { $0.name == "CutMax" }?.place == "p-cutmax")
+    capture.text = "Revisar logo #cut"
+    try check("«#cut» lists CutMax to pick", capture.lines.first?.title == "CutMax")
+    capture.confirm()
+    try check("Picking completes the tag without creating", capture.text == "Revisar logo #CutMax " && !source.items.values.contains { $0.title == "Revisar logo" })
+    capture.confirm()
+    try check("The task is created inside the project's Todoist project", spin {
+        source.writes.contains { if case let .create(title, _, _, _, place) = $0.change { title == "Revisar logo" && place == "p-cutmax" } else { false } } })
+    spin { !shell.view.undoButton.isHidden }
+    shell.undoNotice()
+    spin { !source.items.values.contains { $0.title == "Revisar logo" } }
     capture.text = "Meditar cada día 7:30"
     capture.confirm()
     try check("⌘K «Crear rutina» is unhooked: nothing is written for it", !source.items.values.contains { $0.title.hasPrefix("Meditar") })

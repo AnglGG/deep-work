@@ -6,6 +6,8 @@ enum CaptureAction: Equatable {
     case createRoutine(RoutineDraft)
     case createBlock(CaptureBlock)
     case open(CaptureRow)
+    /// Completes the «#» being typed with this project; the panel stays open.
+    case pickProject(CaptureProject)
     /// Explains why nothing can be created yet; not selectable.
     case problem
 }
@@ -22,11 +24,19 @@ struct CaptureLine: Equatable {
 /// Turns the parse and the search results into rows and chip texts. Pure, so tests read it directly.
 enum CapturePresentation {
     static let resultLimit = 6
+    static let projectLimit = 8
 
-    static func lines(text: String, parse: CaptureParse, index: CaptureIndex) -> [CaptureLine] {
+    static func lines(text: String, parse: CaptureParse, index: CaptureIndex, projects: [CaptureProject] = []) -> [CaptureLine] {
         var lines: [CaptureLine] = []
         let query = text.trimmingCharacters(in: .whitespaces)
         if query.isEmpty { return lines }
+        // «#…» at the end: the projects come first, so ⏎ or ⇥ picks one before creating the task. With no match the
+        // task row stays, and its chip says «#… no es un proyecto».
+        if let suggestions = CaptureParser.projectSuggestions(text, projects: projects), !suggestions.isEmpty {
+            return suggestions.prefix(projectLimit).map {
+                CaptureLine(action: .pickProject($0), title: $0.name, detail: $0.destination.label)
+            }
+        }
         var resultQuery: String?
         switch parse.intent {
         case let .createTask(task):
