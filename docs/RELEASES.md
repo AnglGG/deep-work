@@ -11,7 +11,7 @@ actualización** para todos. Versión corta `0.2.N`, `CFBundleVersion` N y relea
 | Versión e Info.plist | `scripts/release_info.py` | `CFBundleVersion` = `git rev-list --count HEAD` (monótono en `main`); claves de Sparkle solo si hay clave pública |
 | Actualizador | `native-entry/Updates.swift` | Descarga en segundo plano e instala **al salir**; ninguna comprobación, descarga ni reinicio con una sesión de foco activa (en marcha o en pausa); menú «Buscar actualizaciones…» |
 | Publicación | `scripts/release.py` | zip con `ditto`, firma EdDSA, delta con `BinaryDelta` frente a la versión anterior, appcast con las 10 últimas y **feed firmado** (`SURequireSignedFeed`) |
-| CI | `scripts/ci_release.sh` + `.github/workflows/release.yml` | `check.sh --base <anterior>`, ida y vuelta de `state.json`, build, `install.py --check`, release, subida |
+| CI | `scripts/ci_release.sh` + `.github/workflows/release.yml` | grupo `unit` (la suite completa se pasa antes de fusionar; en CI, a mano con `full_check`), ida y vuelta de `state.json`, build, `install.py --check`, release, subida |
 | Primera instalación | `python3 scripts/install.py --latest` | Lee el feed, verifica la firma EdDSA del zip con la clave fijada (`scripts/ed25519.py`, sin depender de Homebrew), exige el equipo de firma y luego hace la instalación de siempre |
 | Esquema de `state.json` | `StateSchema` (Infrastructure) | `version` + `readableBy`; una build rechaza sin escribir un documento cuyo `readableBy` supera lo que entiende |
 
@@ -36,7 +36,7 @@ y el actualizador solo arranca si coincide con `DeepWorkUpdatesBundle`.
 
 **0 €.** El repositorio es público y los runners estándar de GitHub Actions (macOS incluido) son
 gratis e ilimitados en repos públicos. Antes, en privado, se estimaban ~200–400 min/mes de macOS
-a $0,062/min (~$12–25/mes). Cada ejecución tarda 8–40 min según lo que cambie el push.
+a $0,062/min (~$12–25/mes). Cada push pasa solo `unit`; con `full_check`, la suite completa.
 
 ## Primera instalación: `install.py --latest` frente a Homebrew
 

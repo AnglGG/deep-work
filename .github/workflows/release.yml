@@ -13,6 +13,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      full_check:
+        description: Run every impact-selected check group (30-40 min)
+        type: boolean
+        default: false
       skip_check:
         description: Skip check.sh (packaging only)
         type: boolean
@@ -66,6 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEEPWORK_SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           CHECK_BASE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || 'HEAD~1' }}
+          FULL_CHECK: ${{ inputs.full_check && '1' || '0' }}
           SKIP_CHECK: ${{ inputs.skip_check && '1' || '0' }}
           PUBLISH: '1'
           DEEPWORK_UNIT_BUDGET_SECONDS: '5'   # the 1 s budget is measured on the Mac; this runner took 1.7 s

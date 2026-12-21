@@ -5,6 +5,8 @@
 # reachable from HEAD (needs a full clone); short version 0.2.N; GitHub release tag build-N. Env:
 #   RELEASES_REPO   owner/repo whose Releases host archives and the feed (required)
 #   CHECK_BASE      commit the change is measured from (check.sh --base, state round trip); default HEAD~1
+#   FULL_CHECK=1    run every impact-selected group (30-40 min on the runner); default: unit only, because
+#                   changes are verified on the Mac before they reach main
 #   SKIP_CHECK=1    skip check.sh (local rehearsal of the packaging only)
 #   PUBLISH=1       create the GitHub release and replace the feed (CI only; needs GH_TOKEN)
 #   DEEPWORK_SPARKLE_PRIVATE_KEY  EdDSA private key (secret); DEEPWORK_FEED_URL overrides the feed
@@ -23,7 +25,8 @@ base="${CHECK_BASE:-HEAD~1}"
 echo "release $tag: CFBundleVersion=$count short=$short base=$base feed=$DEEPWORK_FEED_URL"
 
 if [[ "${SKIP_CHECK:-0}" != 1 ]]; then
-  zsh scripts/check.sh --base "$base"                      # impact-selected groups (feedback mode; no attestation)
+  groups=(--group unit); [[ "${FULL_CHECK:-0}" == 1 ]] && groups=()
+  zsh scripts/check.sh --base "$base" $groups              # feedback mode; no attestation
   python3 scripts/state_roundtrip.py --base "$base"        # N (base) ↔ N+1 (this commit) on one state.json
 fi
 zsh scripts/build.sh --incremental                         # reuses check.sh's build when sources match
