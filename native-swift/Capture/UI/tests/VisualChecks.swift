@@ -28,7 +28,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             let visible = view.subviews.filter { !$0.isHidden && $0 !== view.field && !($0 is CaptureChipsView && view.chipsView.chips.isEmpty) }
             let overlaps = visible.enumerated().contains { i, a in visible.dropFirst(i + 1).contains { $0.frame.intersects(a.frame) } }
             try checks.check("\(name) \(state): no overlaps, content inside", !overlaps && visible.allSatisfy { $0.frame.maxY <= view.bounds.height + 0.5 })
-            try checks.check("\(name) \(state): project and priority chips are never cut", [view.projectChip, view.priorityChip].allSatisfy { $0.isHidden || $0.frame.width >= $0.width - 0.5 })
+            try checks.check("\(name) \(state): project and priority chips are never cut", [view.projectChip, view.priorityChip].allSatisfy { $0.isHidden || $0.frame.width >= $0.intrinsicContentSize.width - 0.5 })
             let chipFrames = view.chipsView.chipFrames
             try checks.check("\(name) \(state): chips fit the width", chipFrames.allSatisfy { $0.maxX <= width - 16 })
         }

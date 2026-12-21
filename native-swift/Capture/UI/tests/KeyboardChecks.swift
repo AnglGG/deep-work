@@ -3,21 +3,20 @@ import AppKit
 
 func keyboardChecks(_ checks: Checks) throws {
     let (panel, view) = makePanel()
-    var events: [String] = [], made: [CaptureTask] = [], menus: [String] = []
+    var events: [String] = [], made: [CaptureTask] = []
     view.onCreateTask = { made.append($0); events.append("task:\($0.title)|\($0.destination.id)|\($0.project?.name ?? "-")|\($0.priority.map(String.init) ?? "-")") }
     view.onCreateRoutine = { events.append("routine:\($0.title)|\($0.startMinutes)") }
     view.onOpenResult = { events.append("open:\($0.id)") }
     var hides = 0; panel.onHide = { hides += 1 }
     view.onDismiss = { events.append("dismiss") }
-    view.presentMenu = { menu, _ in menus.append(menu.title) }
     try checks.check("field is first responder in the hidden panel", view.field.currentEditor() != nil && !panel.isVisible)
 
     // Only the title is typed: no dates are read out of it, nothing but the chips under it.
     try checks.check("empty: the chips show, «Sin proyecto», no priority, nothing to save", !view.projectChip.isHidden && view.projectChip.title == "Sin proyecto"
-        && view.priorityChip.title == "Prioridad" && !view.saveButton.enabled && view.lines.isEmpty)
+        && view.priorityChip.title == "Prioridad" && !view.saveButton.isEnabled && view.lines.isEmpty)
     type("llamar mañana 17:30 #budgy", into: view)
     try checks.check("a task shows no rows or date chips; a typed # sets the project chip", view.lines.isEmpty && view.chipsView.isHidden
-        && view.projectChip.title == "Budgy" && view.saveButton.enabled)
+        && view.projectChip.title == "Budgy" && view.saveButton.isEnabled)
     command(#selector(NSResponder.insertNewline(_:)), view)
     try checks.check("⏎ saves the title as typed (only the #tag leaves), then dismisses and clears",
         events == ["task:llamar mañana 17:30|notion-budgy|Budgy|-", "dismiss"] && view.text.isEmpty && made.last?.day == nil)
@@ -25,14 +24,12 @@ func keyboardChecks(_ checks: Checks) throws {
 
     // The project menu: logos, where each is saved, the pick stays for the next task.
     events = []; type("comprar pan", into: view)
-    view.projectChip.press()
-    let projectMenu = view.projectMenu()
-    try checks.check("the project chip opens its menu", menus == ["Proyecto"])
+    let projectItems = view.projectItems(), projectMenu = EditorChip.menu(projectItems)
+    try checks.check("the project chip is the kit's chip with a menu", view.projectChip.items != nil && view.priorityChip.items != nil)
     try checks.check("the menu lists «Sin proyecto» and the projects with where they are saved",
-        projectMenu.items.map { $0.attributedTitle?.string.components(separatedBy: "\t").first ?? $0.title } == ["Sin proyecto", "Budgy", "CutMax"]
-        && projectMenu.items[0].state == .on
-        && projectMenu.items.allSatisfy { $0.image != nil } && projectMenu.items[1].attributedTitle?.string == "Budgy\tNotion Budgy")
-    view.pickProjectItem(projectMenu.items[2])
+        projectItems.map(\.title) == ["Sin proyecto", "Budgy", "CutMax"] && projectItems.map(\.detail) == ["Todoist", "Notion Budgy", "Todoist"]
+        && projectMenu.items[0].state == .on && projectMenu.items[1].image != nil && projectMenu.items[1].attributedTitle?.string == "Budgy\tNotion Budgy")
+    projectItems[2].action()
     try checks.check("picking a project shows it in the chip and keeps the title", view.projectChip.title == "CutMax" && view.text == "comprar pan")
     command(#selector(NSResponder.insertNewline(_:)), view)
     try checks.check("⏎ saves in the picked project", events == ["task:comprar pan|todoist|CutMax|-", "dismiss"])
@@ -46,26 +43,24 @@ func keyboardChecks(_ checks: Checks) throws {
     view.chosenProject = fixtureContext.projects[1]
     type("algo #budgy", into: view)
     try checks.check("a typed # wins over the pick", view.projectChip.title == "Budgy")
-    view.pickProjectItem(view.projectMenu().items[2])
+    view.projectItems()[2].action()
     try checks.check("picking from the menu replaces the typed #", view.text == "algo" && view.chosenProject?.name == "CutMax")
 
     // Priority: its menu or ⌘1–4, per task.
     events = []; type("llamar al banco", into: view)
-    view.priorityChip.press()
-    let priorityMenu = view.priorityMenu()
-    try checks.check("the priority chip opens its menu with ⌘1–⌘4", menus.last == "Prioridad"
-        && priorityMenu.items.map(\.title) == ["Prioridad 1", "Prioridad 2", "Prioridad 3", "Sin prioridad"]
-        && priorityMenu.items.map(\.keyEquivalent) == ["1", "2", "3", "4"] && priorityMenu.items[3].state == .on)
-    view.pickPriorityItem(priorityMenu.items[1])
-    try checks.check("picking a priority shows it", view.chosenPriority == 2 && view.priorityChip.title == "P2")
+    let priorityItems = view.priorityItems(), priorityMenu = EditorChip.menu(priorityItems)
+    try checks.check("the priority menu has its flags and ⌘1–⌘4", priorityItems.map(\.title) == ["Prioridad 1", "Prioridad 2", "Prioridad 3", "Sin prioridad"]
+        && priorityMenu.items.map(\.keyEquivalent) == ["1", "2", "3", "4"] && priorityMenu.items[3].state == .on && priorityMenu.items.allSatisfy { $0.image != nil })
+    priorityItems[1].action()
+    try checks.check("picking a priority shows it", view.chosenPriority == 2 && view.priorityChip.title == "P2" && view.priorityChip.mark == .flag(priority: 2))
     let commandOne = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
                                       characters: "1", charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18)!
     try checks.check("⌘1 sets priority 1", view.performKeyEquivalent(with: commandOne) && view.priorityChip.title == "P1")
-    view.saveButton.press()
+    _ = view.saveButton.accessibilityPerformPress()
     try checks.check("«Guardar» saves with the priority", events == ["task:llamar al banco|todoist|CutMax|1", "dismiss"])
     try checks.check("the priority is per task", view.chosenPriority == nil && view.priorityChip.title == "Prioridad")
     events = []; _ = view.saveButton.accessibilityPerformPress()
-    try checks.check("«Guardar» with no title does nothing", events.isEmpty && !view.saveButton.enabled)
+    try checks.check("«Guardar» with no title does nothing", events.isEmpty && !view.saveButton.isEnabled)
     view.chosenProject = nil
 
     // «#» typed: suggestions first; ⏎, ⇥ or a click completes the tag and keeps the panel open.
@@ -123,12 +118,13 @@ func keyboardChecks(_ checks: Checks) throws {
         && realView.rowViews.filter { !$0.isHidden }.allSatisfy { !($0.accessibilityLabel() ?? "").isEmpty && $0.accessibilityRole() == .button })
     try checks.check("row hit areas ≥ 28 px", realView.rowViews.filter { !$0.isHidden }.allSatisfy { $0.frame.height >= 28 && $0.frame.width >= 200 })
     type("x", into: realView)
-    try checks.check("chips and «Guardar» are pop-up buttons and a button, ≥ 34 px, read with their value",
+    try checks.check("chips and «Guardar» are pop-up buttons and a button at the kit's height, read with their value",
         realView.projectChip.accessibilityRole() == .popUpButton && realView.priorityChip.accessibilityRole() == .popUpButton
         && realView.saveButton.accessibilityRole() == .button
-        && [realView.projectChip, realView.priorityChip, realView.saveButton].allSatisfy { $0.frame.height >= 34 }
-        && realView.projectChip.accessibilityLabel() == "Proyecto: Sin proyecto, se guarda en Todoist"
-        && realView.priorityChip.accessibilityLabel() == "Sin prioridad")
+        && [realView.projectChip, realView.priorityChip, realView.saveButton].allSatisfy { $0.frame.height >= EditorTokens.chipHeight }
+        && realView.projectChip.accessibilityLabel() == "Proyecto, se guarda en Todoist"
+        && realView.projectChip.accessibilityValue() as? String == "Sin proyecto"
+        && realView.priorityChip.accessibilityValue() as? String == "Prioridad")
     try checks.check("chips are read as text", { type("leer cada día 8:00", into: realView); return realView.chipsView.accessibilityLabel() == "Detectado: Cada día, 08:00, 30 min por defecto" }())
 
     // Typing cost with a large task list.

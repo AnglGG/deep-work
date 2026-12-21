@@ -29,10 +29,6 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var chosenPriority: Int? { didSet { refresh() } }
     public var onHeightChange: (CGFloat) -> Void = { _ in }
     public private(set) var preferredHeight: CGFloat = 0
-    /// Shows a chip's menu; tests replace it, since a real menu runs its own loop.
-    var presentMenu: (NSMenu, NSView) -> Void = { menu, chip in
-        menu.popUp(positioning: nil, at: NSPoint(x: chip.frame.minX, y: chip.frame.maxY + 6), in: chip.superview)
-    }
 
     public var text: String {
         get { field.stringValue }
@@ -41,9 +37,9 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     let field = CaptureField()
     let chipsView = CaptureChipsView()
-    let projectChip = CaptureChipButton(label: "Proyecto")
-    let priorityChip = CaptureChipButton(label: "Prioridad")
-    let saveButton = CaptureSaveButton()
+    let projectChip = EditorChip(noProject, label: "Proyecto")
+    let priorityChip = EditorChip("Prioridad", mark: .flag(priority: 4), label: "Prioridad")
+    lazy var saveButton = EditorSaveButton("Guardar", shortcut: "↵") { [weak self] in self?.save() }
     let resultsLabel = CaptureLabel("Tareas", font: CaptureStyle.detailFont)
     let footer = CaptureLabel("", font: CaptureStyle.detailFont)
     private(set) var lines: [CaptureLine] = []
@@ -67,9 +63,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         field.setAccessibilityLabel("Título de la tarea, o / para buscar")
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Nueva tarea")
         for view in [field, chipsView, projectChip, priorityChip, saveButton, resultsLabel, footer] as [NSView] { addSubview(view) }
-        projectChip.press = { [weak self] in self?.showProjectMenu() }
-        priorityChip.press = { [weak self] in self?.showPriorityMenu() }
-        saveButton.press = { [weak self] in self?.save() }
+        projectChip.items = { [weak self] in self?.projectItems() ?? [] }
+        priorityChip.items = { [weak self] in self?.priorityItems() ?? [] }
         refresh()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -185,47 +180,32 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         return label.components(separatedBy: " · ").first ?? label
     }
 
-    /// «Sin proyecto» and the projects, each with its logo and, on the right, where it is saved.
-    func projectMenu() -> NSMenu {
-        let menu = NSMenu(title: "Proyecto"); menu.autoenablesItems = false
-        let style = self.style, current = effectiveProject?.name
-        let tab = NSMutableParagraphStyle(); tab.tabStops = [NSTextTab(textAlignment: .right, location: 260)]
-        for (offset, project) in ([nil] + context.projects).enumerated() {
-            let name = project?.name ?? Self.noProject
-            let item = NSMenuItem(title: name, action: #selector(pickProjectItem(_:)), keyEquivalent: "")
-            item.target = self; item.tag = offset
-            item.state = name == (current ?? Self.noProject) ? .on : .off
-            item.image = style.logo(project.flatMap { projectImages[$0.name] }, name: project == nil ? "" : name, size: 18)
-            let title = NSMutableAttributedString(string: name, attributes: [.font: CaptureStyle.rowFont, .paragraphStyle: tab])
-            title.append(NSAttributedString(string: "\t" + destinationName(project),
-                                            attributes: [.font: CaptureStyle.detailFont, .foregroundColor: CaptureStyle.menuSecondary, .paragraphStyle: tab]))
-            item.attributedTitle = title
-            menu.addItem(item)
-        }
-        return menu
+    /// A project's mark: its logo picture, else its initial on a grey square; none for «Sin proyecto».
+    func mark(_ project: CaptureProject?) -> EditorChip.Mark {
+        guard let project else { return .none }
+        if let image = projectImages[project.name] { return .picture(image) }
+        return .logo(EditorTokens.muted, String(project.name.prefix(1)).uppercased())
     }
 
-    /// Priority 1–3 and «Sin prioridad», with ⌘1–⌘4.
-    func priorityMenu() -> NSMenu {
-        let menu = NSMenu(title: "Prioridad"); menu.autoenablesItems = false
-        for value in 1...4 {
-            let item = NSMenuItem(title: value == 4 ? "Sin prioridad" : "Prioridad \(value)", action: #selector(pickPriorityItem(_:)), keyEquivalent: "\(value)")
-            item.keyEquivalentModifierMask = .command
-            item.target = self; item.tag = value
-            item.state = (chosenPriority ?? 4) == value ? .on : .off
-            item.image = style.flag(value)
-            menu.addItem(item)
+    /// The project chip's menu: «Sin proyecto» and the projects, each with its logo and, in grey, where it is saved.
+    func projectItems() -> [EditorChip.Item] {
+        let current = effectiveProject?.name
+        return ([nil] + context.projects).map { project in
+            EditorChip.Item(project?.name ?? Self.noProject, detail: destinationName(project), on: project?.name == current,
+                            mark: mark(project)) { [weak self] in self?.choose(project) }
         }
-        return menu
     }
 
-    func showProjectMenu() { presentMenu(projectMenu(), projectChip) }
-    func showPriorityMenu() { presentMenu(priorityMenu(), priorityChip) }
-
-    @objc func pickProjectItem(_ item: NSMenuItem) { choose(item.tag == 0 ? nil : context.projects[item.tag - 1]) }
-    @objc func pickPriorityItem(_ item: NSMenuItem) { chosenPriority = item.tag == 4 ? nil : item.tag; focusIfNeeded() }
-
-    private func focusIfNeeded() { if field.currentEditor() == nil { focusField() } }
+    /// The priority chip's menu: priority 1–3 and «Sin prioridad», with ⌘1–⌘4.
+    func priorityItems() -> [EditorChip.Item] {
+        (1...4).map { value in
+            EditorChip.Item(value == 4 ? "Sin prioridad" : "Prioridad \(value)", key: "\(value)", on: (chosenPriority ?? 4) == value,
+                            mark: .flag(priority: value)) { [weak self] in
+                self?.chosenPriority = value == 4 ? nil : value
+                if self?.field.currentEditor() == nil { self?.focusField() }
+            }
+        }
+    }
 
     /// The recognised «#tag» in `text` (with the space before it).
     static func tagRange(_ text: String) -> Range<String.Index>? {
@@ -281,12 +261,11 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         select(lines.firstIndex(where: \.selectable))
         let project = effectiveProject
         projectChip.title = project?.name ?? Self.noProject
-        projectChip.icon = style.logo(project.flatMap { projectImages[$0.name] }, name: project?.name ?? "", size: CaptureChipButton.iconSize)
-        projectChip.setAccessibilityLabel("Proyecto: \(projectChip.title), se guarda en \(destinationName(project))")
+        projectChip.mark = mark(project)
+        projectChip.setAccessibilityLabel("Proyecto, se guarda en \(destinationName(project))")
         priorityChip.title = chosenPriority.map { "P\($0)" } ?? "Prioridad"
-        priorityChip.icon = style.flag(chosenPriority ?? 4); priorityChip.iconSize = 14
-        priorityChip.setAccessibilityLabel(chosenPriority.map { "Prioridad \($0)" } ?? "Sin prioridad")
-        saveButton.enabled = task != nil
+        priorityChip.mark = .flag(priority: chosenPriority ?? 4)
+        saveButton.isEnabled = task != nil
         footer.text = showsControls ? "⇥ proyecto · ⌘1–4 prioridad · / busca · esc cerrar" : "↑↓ elegir · ↵ confirmar · esc cerrar"
         layoutContent()
     }
@@ -302,8 +281,6 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
                                                                attributes: [.font: CaptureStyle.fieldFont, .foregroundColor: style.faint])
         for row in rowViews { row.style = style }
         for label in [resultsLabel, footer] { label.style = style }
-        for chip in [projectChip, priorityChip] { chip.style = style }
-        saveButton.style = style
         chipsView.style = style; needsDisplay = true
     }
 
@@ -311,21 +288,22 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         applyStyle()
         let width = bounds.width, inset = Self.inset
         field.frame = NSRect(x: inset + 4, y: Self.fieldTop, width: width - 2 * inset - 8, height: Self.fieldHeight)
-        var y = Self.fieldTop + Self.fieldHeight + 14
+        var y = Self.fieldTop + Self.fieldHeight
         let controls = showsControls
         for view in [projectChip, priorityChip, saveButton] as [NSView] { view.isHidden = !controls }
         if controls {
-            let save = saveButton.width
-            saveButton.frame = NSRect(x: width - inset - save, y: y, width: save, height: CaptureSaveButton.height)
-            let room = saveButton.frame.minX - inset - 12
-            let priority = min(priorityChip.width, room / 2)
-            let project = min(projectChip.width, room - priority - 6)
-            projectChip.frame = NSRect(x: inset, y: y, width: project, height: CaptureChipButton.height)
-            priorityChip.frame = NSRect(x: projectChip.frame.maxX + 6, y: y, width: priority, height: CaptureChipButton.height)
-            y += CaptureChipButton.height
+            y += 14
+            let height = EditorTokens.chipHeight, save = saveButton.intrinsicContentSize.width
+            saveButton.frame = NSRect(x: width - inset - save, y: y, width: save, height: EditorTokens.buttonHeight)
+            let room = saveButton.frame.minX - inset - EditorTokens.gap
+            let priority = min(priorityChip.intrinsicContentSize.width, room / 2)
+            let project = min(projectChip.intrinsicContentSize.width, room - priority - EditorTokens.chipGap)
+            projectChip.frame = NSRect(x: inset, y: y, width: project, height: height)
+            priorityChip.frame = NSRect(x: projectChip.frame.maxX + EditorTokens.chipGap, y: y, width: priority, height: height)
+            y += height
         }
         chipsView.isHidden = chipsView.chips.isEmpty
-        if !chipsView.isHidden { chipsView.frame = NSRect(x: inset - 16, y: y - 8, width: width - 2 * inset + 32, height: CaptureChipsView.height); y += CaptureChipsView.height - 8 }
+        if !chipsView.isHidden { chipsView.frame = NSRect(x: inset - 16, y: y + 6, width: width - 2 * inset + 32, height: CaptureChipsView.height); y += 6 + CaptureChipsView.height - 6 }
         divider = nil
         if !lines.isEmpty {
             y += 10; divider = y; y += 1 + Self.listPadding
@@ -347,9 +325,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     override public func draw(_ dirtyRect: NSRect) {
         let style = self.style
-        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: CaptureStyle.cardRadius, yRadius: CaptureStyle.cardRadius)
-        style.background.setFill(); card.fill()
-        style.line.setStroke(); card.lineWidth = 1; card.stroke()
+        EditorTokens.drawCard(bounds)
         if let divider { style.line.setFill(); NSRect(x: 0, y: divider, width: bounds.width, height: 1).fill() }
     }
 }
