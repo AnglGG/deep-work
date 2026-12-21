@@ -272,8 +272,9 @@ extension PlannerItem {
     /// ↻ is the only way back into it). nil: nothing freed (not a block, not finished, running, no session, or the
     /// session reached the outline's end).
     public var freedFrom: Date? {
-        guard kind == .block, finished, !active, let session else { return nil }
-        let from = max(start, session.end)
+        guard kind == .block, finished, !active else { return nil }
+        // Finished with nothing worked: the whole outline is free again.
+        let from = session.map { max(start, $0.end) } ?? start
         return from < end ? from : nil
     }
     /// Where the block stops taking its time: `freedFrom` for a block finished early, its `end` otherwise. Anything

@@ -167,9 +167,10 @@ import TasksDomain
 
     // Round 9. A block finished early is busy only up to what was worked; a drop's block stops where the next begins.
     organizer.render()
-    if let item = planner.state.items.first(where: { $0.id == running.eventID }), item.finished, let worked = item.session?.end {
-        try check("Round 9: a block finished early is busy only up to its worked end",
-            DesktopOrganizer.busyEnd(item) == min(item.end, max(item.start, worked)) && DesktopOrganizer.busyEnd(item) <= item.end)
+    if let item = planner.state.items.first(where: { $0.id == running.eventID }), item.finished {
+        let worked = item.session.map { max(item.start, $0.end) } ?? item.start
+        try check("Round 9: a block finished early is busy only up to its worked end (nothing worked: none of it)",
+            DesktopOrganizer.busyEnd(item) == min(item.end, worked) && DesktopOrganizer.busyEnd(item) < item.end)
     } else { try check("Round 9: the finished block is drawn finished", false) }
     let next = fixture.at(20), probe = fixture.at(19, 30)
     _ = try fixture.runtime.calendar.create(title: "Siguiente", start: CalendarDates.text(next), end: CalendarDates.text(fixture.at(21)), kind: "deep", url: "")

@@ -139,7 +139,7 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
               && view.notionLink.accessibilityLabel() == "Enlace o id de la base de Notion"
               && view.notionCheck.accessibilityLabel() == "Comprobar la base de Notion"
               && view.notionName.nextKeyView === view.notionToken && view.notionToken.nextKeyView === view.notionLink
-              && view.notionLink.nextKeyView === view.notionCheck && view.notionCheck.nextKeyView === view.notionCreate
+              && view.notionLink.nextKeyView === view.notionCheck && view.notionCheck.nextKeyView === view.notionMore && view.notionMore.nextKeyView === view.notionCreate
               && view.notionCreate.nextKeyView === view.notionSave && view.notion.isEmpty
               && !view.notionSave.isEnabled && view.notionCreate.isHidden)
 
