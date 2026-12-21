@@ -15,7 +15,7 @@ MARKETING_VERSION = '0.2.0'
 BUNDLE_ID = 'local.angel.deepwork'
 # Public feed of a releases-only repository (the code repository is private, and Sparkle downloads
 # without credentials). Pending Ángel's choice: see docs/RELEASES.md.
-FEED_URL = 'https://github.com/AnglGG/deep-work-releases/releases/download/appcast/appcast.xml'
+FEED_URL = 'https://github.com/AnglGG/deep-work/releases/download/appcast/appcast.xml'
 CHANNELS = ('stable', 'nightly')
 UPDATES_BUNDLE_KEY = 'DeepWorkUpdatesBundle'
 CHANNEL_KEY = 'DeepWorkUpdateChannel'

@@ -4,13 +4,13 @@ cask "deep-work" do
   version "0.2.0-nightly.700,700"
   sha256 "REPLACE_WITH_ZIP_SHA256"
 
-  url "https://github.com/AnglGG/deep-work-releases/releases/download/nightly-#{version.csv.second}/Deep-Work-#{version.csv.first}.zip"
+  url "https://github.com/AnglGG/deep-work/releases/download/nightly-#{version.csv.second}/Deep-Work-#{version.csv.first}.zip"
   name "Deep Work"
   desc "Task viewer and focus sessions for one person"
-  homepage "https://github.com/AnglGG/deep-work-releases"
+  homepage "https://github.com/AnglGG/deep-work"
 
   livecheck do
-    url "https://github.com/AnglGG/deep-work-releases/releases/download/appcast/appcast.xml"
+    url "https://github.com/AnglGG/deep-work/releases/download/appcast/appcast.xml"
     strategy :sparkle
   end
 

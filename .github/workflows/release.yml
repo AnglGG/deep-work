@@ -5,8 +5,7 @@
 #   P12_PASSWORD              its export password
 #   KEYCHAIN_PASSWORD         any random string for the temporary keychain
 #   SPARKLE_PRIVATE_KEY       EdDSA private key (scripts/release.py keys); its public half is scripts/sparkle-public-key.txt
-#   RELEASES_TOKEN            fine-grained token with Contents: write on RELEASES_REPO
-# Variable: RELEASES_REPO (owner/repo of the public releases-only repository).
+# Releases (archives + appcast) go to this public repository with the job token (contents: write).
 name: release
 
 on:
@@ -24,7 +23,7 @@ on:
   #   - cron: '17 3 * * *'
 
 permissions:
-  contents: read
+  contents: write              # gh release create/upload on this repository
 
 concurrency:
   group: release-feed          # one writer of appcast.xml at a time
@@ -35,7 +34,7 @@ jobs:
     runs-on: macos-26           # arm64 (M1, 3 cores); the product is built against the macOS 26+ SDK
     timeout-minutes: 75
     env:
-      RELEASES_REPO: ${{ vars.RELEASES_REPO }}
+      RELEASES_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -68,7 +67,7 @@ jobs:
 
       - name: Check, build, sign and publish
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           DEEPWORK_SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           CHECK_BASE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && !startsWith(github.ref, 'refs/tags/') && github.event.before || 'HEAD~1' }}
           SKIP_CHECK: ${{ inputs.skip_check && '1' || '0' }}

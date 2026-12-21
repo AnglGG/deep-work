@@ -22,34 +22,22 @@ y el actualizador solo arranca si coincide con `DeepWorkUpdatesBundle`.
 
 ## Activarlo (cada paso necesita el visto bueno de Ángel)
 
-1. **Dónde vive el feed.** El repositorio es privado y Sparkle descarga sin credenciales. Propuesta:
-   un repositorio público solo de releases, `AnglGG/deep-work-releases` (ya es el valor de
-   `FEED_URL`). Alternativas: hacer público este repositorio, o un token en el llavero con
-   `SPUUpdater.httpHeaders` y URLs de la API (frágil: la redirección a S3 y el `Accept` por recurso).
+1. **Dónde vive el feed:** las Releases de este mismo repositorio, público desde el 21/12/2026
+   (`FEED_URL` = `…/AnglGG/deep-work/releases/download/appcast/appcast.xml`). El workflow sube con el
+   token del propio job (`contents: write`); no hace falta token ni repositorio aparte.
 2. **Clave EdDSA:** `python3 scripts/release.py keys --out <carpeta privada>` (openssl, nunca el llavero).
    La pública va a `scripts/sparkle-public-key.txt` (commit); la privada, solo al secret
    `SPARKLE_PRIVATE_KEY`, y una copia en Hush. Perderla obliga a rotar la clave con una versión puente.
 3. **Certificado:** exportar «Apple Development: Ángel Gallego (FYT3CY62ZP)» con su clave privada a
    `.p12` desde Acceso a Llaveros → `base64 -i cert.p12 | pbcopy` → secret `BUILD_CERTIFICATE_BASE64`;
    `P12_PASSWORD` y `KEYCHAIN_PASSWORD`. Caduca al año: renovarlo y actualizar el secret.
-4. `RELEASES_TOKEN` (token de grano fino, Contents: write en el repo de releases) y la variable `RELEASES_REPO`.
-5. Push del workflow a `main`. El cron nocturno queda comentado: cada push ya publica una nightly.
+4. Push del workflow a `main`. El cron nocturno queda comentado: cada push ya publica una nightly.
 
-## Coste (repo privado, runner `macos-26`, 3 núcleos M1)
+## Coste
 
-Precio publicado: **$0,062/min** (rebaja del 1/1/2026). Estimación por ejecución escalando lo medido
-en el Mac (×1,5–2 por un runner más lento; no medido en GitHub):
-
-| Push que toca… | Grupos | Minutos aprox. | Coste |
-|---|---|---|---|
-| Solo docs / scripts de release | unit + build | 8–10 | ~$0,60 |
-| Un módulo Swift | build + sus grupos | 12–20 | ~$1 |
-| Compartidos (Infrastructure, composición, `scripts/`) | completa | 30–40 | ~$2,30 |
-
-`main` recibió 11 pushes en los últimos 30 días → **~200–400 min/mes, ~$12–25/mes**. Los minutos
-incluidos del plan se gastan más deprisa con macOS (históricamente ×10: 2.000 min de Free ≈ 200 min
-de macOS); no he podido confirmar el multiplicador vigente en la documentación oficial.
-Para abaratar: `workflow_dispatch` con `skip_check` (solo empaquetar) o publicar solo tags.
+**0 €.** El repositorio es público y los runners estándar de GitHub Actions (macOS incluido) son
+gratis e ilimitados en repos públicos. Antes, en privado, se estimaban ~200–400 min/mes de macOS
+a $0,062/min (~$12–25/mes). Cada ejecución tarda 8–40 min según lo que cambie el push.
 
 ## Primera instalación: `install.py --latest` frente a Homebrew
 
