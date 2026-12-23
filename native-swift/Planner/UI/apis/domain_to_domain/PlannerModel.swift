@@ -78,6 +78,8 @@ public struct PlannerItem: Equatable {
     public var clash = false
     /// Somebody else is invited, or a room is booked: Google writes to them when its hours change, so nothing pushes it.
     public var guests = false
+    /// Own past block nobody did: the free hour «Mover a 17:00» on it takes it to. Nothing moves alone.
+    public var moveTo: Date?
     /// Its time was noted by hand («Lo hice»), not measured: said on the block, its help tag and VoiceOver.
     public var manual = false
     /// Running block only: its session is paused («Seguir» instead of «Pausar») and what its big countdown reads.
@@ -178,6 +180,8 @@ public enum PlannerPasteboard {
 }
 
 extension PlannerItem {
+    /// An own block whose hours passed with nothing measured: «Lo hice», or another hour.
+    public func missed(at now: Date) -> Bool { kind == .block && !active && session == nil && end <= now && editable && !done }
     /// The one rule for a block finished early (public so the composition shares it for gap search, drops and their
     /// previews): it keeps its planned outline, but only its worked time is taken. From its session's end (its last
     /// worked minute) to the outline's end the hours are free: a press, drag, drop or double click there makes a new

@@ -10,7 +10,7 @@ paneles, etiquetas ni IA dentro.
 
 1. **Siempre oscuro.** Fondo `#000`, tinta `#F5F5F7`, secundario `#98989D`, superficies y eventos de otros `#1C1C1E`.
 2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 2 px y título de ese color sobre negro.
-   Pasado sin medir: contorno `#48484C` y «Lo hice». El color no dice tipo, proyecto ni calendario.
+   Pasado sin medir: contorno `#48484C` y «Lo hice», con «Mover a 17:00» al lado: el primer hueco (`DayGaps.later`). El color no dice tipo, proyecto ni calendario.
 3. **Bloque en marcha.** Se llena de arriba abajo hasta ahora, con halo suave y cuenta atrás grande si mide ≥ 96 pt; +15 min,
    Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio.
 4. **Mover o estirar empuja** a los siguientes (`DayPush`). Reuniones y lo trabajado no se mueven; lo que no cabe vuelve a la

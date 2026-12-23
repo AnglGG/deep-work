@@ -14,6 +14,7 @@ import TasksDomain
     try pushedDay(root.appendingPathComponent("push"), root, check)
     try leavesTheDay(root.appendingPathComponent("overflow"), check)
     try claimed(root.appendingPathComponent("claim"), check)
+    try movedLater(root.appendingPathComponent("later"), root, check)
     try picked(root.appendingPathComponent("pick"), root, check)
     try runningGrows(root.appendingPathComponent("running"), check)
     try pastMidnight(root.appendingPathComponent("midnight"), check)
@@ -127,6 +128,103 @@ import TasksDomain
     try day.fixture.finishedSession(from: event, day.at(10), day.at(10.5))
     let over = day.add("Encima", 10, 11.5); day.organizer.render(); day.planner.onDidIt(over)
     try check("claim: never counts twice the time of another session", day.shown(over)?.realMinutes == 60)
+}
+
+/// A block nobody did goes to the free time its button says (`mover-*.png`).
+@MainActor private func movedLater(_ state: URL, _ folder: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 16, 20), service = day.fixture.service, task = day.fixture.taskID("t4")
+    let study = day.add("Repasar Bases de datos", 8, 9.25), thesis = day.add("Memoria del TFG", 9.5, 12.5, task: task), mail = day.add("Correos", 13, 13.5)
+    let lunch = day.add("Comer", 14, 15, foreign: true); day.add("Daily de CutMax", 16.25, 16.9, foreign: true)
+    let next = day.add("Práctica 4 de Redes", 17.5, 19); day.add("Cena", 21, 23, foreign: true)
+    // The fixture's next day changes the clocks: its 10:00 is 35 hours after today's midnight.
+    func on(_ days: Int, _ hour: Double) -> Date { Calendar.current.date(byAdding: .day, value: days, to: day.at(hour))! }
+    func add(_ title: String, days: Int, _ from: Double, _ to: Double, foreign: Bool = false) -> String {
+        let event = day.fixture.event(title, on(days, from), on(days, to), foreign: foreign); service.events.append(event); return event.eventID
+    }
+    _ = add("Clase", days: 1, 9, 10, foreign: true)
+    let old = add("Presentación", days: -1, 10, 11)
+    day.organizer.render()
+    try fixtureShot(day, folder.appendingPathComponent("mover-1-dia.png"))
+    func box(_ id: String) -> PlannerItemView { day.planner.grid.itemViews[id]! }
+    func tap(_ id: String) { box(id).move!.performClick(nil) }
+    try check("later: each says the first free time where it fits whole, or tomorrow", box(mail).move?.title == "Mover a 17:00" && box(study).move?.title == "Mover a 19:00" && day.shown(study)?.moveTo == day.at(19)
+        && box(thesis).move?.title == "Mover a mañana" && box(thesis).move?.toolTip == "Mover a mañana a las 10:00" && box(mail).move?.isHidden == false)
+    try check("later: not on meetings nor on what is still to come, and nothing moves alone", day.shown(lunch)?.moveTo == nil && day.shown(next)?.moveTo == nil && day.hours(mail) == [13, 13.5])
+    service.writeDelay = 0.05
+    tap(mail)
+    try check("later: one click and it is there, pushing nobody", day.shown(mail)?.start == day.at(17) && spin { day.notice == "Movido a hoy a las 17:00." } && day.hours(mail) == [17, 17.5] && day.hours(next) == [17.5, 19])
+    try fixtureShot(day, folder.appendingPathComponent("mover-2-movido.png"))
+    try day.shell.undoAction?()
+    try check("later: one «Deshacer» takes it back, with its button", spin { day.hours(mail) == [13, 13.5] } && box(mail).move?.title == "Mover a 17:00")
+    // Taken between what the button said and the click.
+    spin(timeout: 0.3) { false }
+    let taken = day.add("Reunión nueva", 17, 17.25, foreign: true)
+    tap(mail)
+    try check("later: its hour taken meanwhile, it stays and the button says the new one", day.hours(mail) == [13, 13.5] && day.notice == "Ese hueco ya no está libre. El siguiente: hoy a las 19:00." && box(mail).move?.title == "Mover a 19:00")
+    try fixtureShot(day, folder.appendingPathComponent("mover-3-ocupado.png"))
+    service.events.removeAll { $0.eventID == taken }; day.organizer.render()
+    // Tomorrow, with its task.
+    let source = day.fixture.source, today = OrganizerFixture.day(day.fixture.today), tomorrow = OrganizerFixture.day(day.fixture.today, 1)
+    source.items["t4"]?.due = TaskDue(date: today); Task { await day.organizer.refresh() }
+    try check("later: (its task is due today)", spin { day.organizer.tasks.item(id: task)?.due?.date == today })
+    tap(thesis)
+    try check("later: to tomorrow, its task's day with it", spin { day.notice == "Bloque y tarea movidos a mañana a las 10:00." && source.items["t4"]?.due?.date == tomorrow } && service.events.contains { $0.eventID == thesis && CalendarDates.parse($0.start) == on(1, 10) && CalendarDates.parse($0.end) == on(1, 13) } && day.planner.grid.itemViews[thesis] == nil)
+    try fixtureShot(day, folder.appendingPathComponent("mover-4-manana.png"))
+    // The notice says only what has happened: not the task while its origin does not answer, nor one Todoist repeats, which it would refuse.
+    try day.shell.undoAction?(); spin(timeout: 0.3) { false }
+    source.offline = ["t4"]; tap(thesis)
+    let said = spin { day.notice == "Movido a mañana a las 10:00." }; spin(timeout: 0.3) { false }
+    try check("later: with Todoist not answering, the notice names only the block", said && day.notice == "Movido a mañana a las 10:00." && source.items["t4"]?.due?.date == today)
+    try day.shell.undoAction?(); source.offline = []; spin(timeout: 0.3) { false }
+    source.items["t4"]?.repeats = "every day"; Task { await day.organizer.refresh() }
+    try check("later: (it repeats)", spin { day.organizer.tasks.item(id: task)?.repeats != nil && day.organizer.tasks.item(id: task)?.due?.date == today } && spin { day.hours(thesis) == [9.5, 12.5] })
+    let sent = source.writes.count
+    tap(thesis); spin(timeout: 0.3) { false }
+    try check("later: a task Todoist repeats is neither asked to move nor promised", day.notice == "Movido a mañana a las 10:00." && source.writes.count == sent)
+    try day.shell.undoAction?(); source.items["t4"]?.repeats = nil; Task { await day.organizer.refresh() }
+    try check("later: (and no more)", spin { day.organizer.tasks.item(id: task)?.repeats == nil && day.hours(thesis) == [9.5, 12.5] })
+    tap(thesis); spin { source.items["t4"]?.due?.date == tomorrow && day.notice.hasPrefix("Bloque y tarea") }
+    try day.shell.undoAction?()
+    try check("later: «Deshacer» brings both back", spin { day.hours(thesis) == [9.5, 12.5] && source.items["t4"]?.due?.date == today })
+    // A series would ask how much of it moves; time worked stays where it was.
+    let index = service.events.firstIndex { $0.eventID == thesis }!, plain = service.events[index]
+    service.events[index].recurrent = true; service.events[index].seriesID = "serie"; day.organizer.render()
+    try check("later: not on a series", day.shown(thesis)?.missed(at: day.at(16.4)) == true && day.shown(thesis)?.moveTo == nil && box(thesis).move?.isHidden != false)
+    // Guests or a call: Google would write to them. Not a word leaves without Ángel seeing it before.
+    service.events[index] = plain; service.events[index].hasOtherAttendees = true; day.organizer.render()
+    try check("later: not with guests, whose mail Google sends; «Lo hice» stays", day.shown(thesis)?.missed(at: day.at(16.4)) == true && day.shown(thesis)?.moveTo == nil && box(thesis).didIt?.isHidden == false)
+    day.planner.onMoveLater(thesis, on(1, 10))
+    try check("later: nor asked for from an older screen", service.events.first { $0.eventID == thesis }?.start == plain.start && day.notice == "Ahora no se puede mover.")
+    service.events[index] = plain; service.events[index].meetURL = "https://meet.google.com/abc"; day.organizer.render()
+    try check("later: nor with a call", day.shown(thesis)?.moveTo == nil)
+    service.events[index] = plain; day.organizer.render()
+    var still = day.shown(thesis)!; still.guests = true
+    try check("later: alone it is offered again, and never while the day says it stays put, whatever the reason", day.shown(thesis)?.moveTo == on(1, 10) && day.organizer.later(day.shown(thesis)!) == on(1, 10) && day.organizer.later(still) == nil)
+    // All of it done: there is nothing to move. A calendar still on its way: what looks free may not be.
+    source.items["t4"]?.completed = true; Task { await day.organizer.refresh() }
+    try check("later: not with its tasks all done", spin { day.organizer.tasks.item(id: task)?.completed == true } && { day.organizer.render(); return day.shown(thesis)?.moveTo == nil && box(thesis).didIt?.isHidden == false }())
+    source.items["t4"]?.completed = false; Task { await day.organizer.refresh() }
+    try check("later: (reopened)", spin { day.organizer.tasks.item(id: task)?.completed == false })
+    service.loading = true; day.organizer.render()
+    try check("later: not while the calendar loads", day.shown(mail) != nil && day.shown(mail)?.moveTo == nil)
+    service.loading = false; day.organizer.render()
+    try check("later: once it is whole, yes", day.shown(mail)?.moveTo == day.at(17))
+    // A session without a block takes its time too.
+    try day.fixture.runtime.commands.start(objective: "Suelta"); day.organizer.render()
+    let until = day.organizer.openSession.map { day.at(16.0 + 20.0 / 60).addingTimeInterval($0.targetMs / 1000) }!
+    try check("later: after the session under way, also without a block", day.shown(mail)?.moveTo.map { $0 >= until } == true)
+    try day.fixture.runtime.commands.finish()
+    day.organizer.render(); day.planner.onDidIt(study)
+    try check("later: not on worked time", day.shown(study)?.session != nil && day.shown(study)?.moveTo == nil)
+    try day.shell.undoAction?()
+    day.planner.select(.week); try fixtureShot(day, folder.appendingPathComponent("mover-semana.png")); day.planner.select(.day)
+    day.planner.step(-1)
+    try check("later: a past day offers today", box(old).move?.title == "Mover a hoy 19:00")
+    try fixtureShot(day, folder.appendingPathComponent("mover-5-ayer.png"))
+    tap(old)
+    try check("later: and takes it there", spin { day.notice == "Movido a hoy a las 19:00." } && day.hours(old) == [19, 20] && day.planner.grid.itemViews[old] == nil)
+    try day.shell.undoAction?()
+    try check("later: and back", spin { day.hours(old) == [-14, -13] })
 }
 
 /// The whole flow with the pointer and the keyboard, one picture per step (`hueco-*.png`).

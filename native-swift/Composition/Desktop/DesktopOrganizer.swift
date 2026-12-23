@@ -374,7 +374,7 @@ struct OrganizerState: Codable, Equatable {
         var reading = OrganizerReading()
         reading.records = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
         (events, reading.worked) = Self.planned(events, records: reading.records)
-        reading.events = events; reading.stale = stale
+        reading.events = events; reading.stale = stale; reading.ready = query.status == "ready"
         reading.kinds = Dictionary(events.map { ($0.eventID, controller.workKind($0)) }, uniquingKeysWith: { a, _ in a })
         reading.tasks = tasks.items
         reading.sessionTasks = state.sessionTasks
@@ -449,6 +449,7 @@ struct OrganizerState: Codable, Equatable {
                 planner.items[index].writeStatus = blockWrites[planner.items[index].id]?.status
             }
         }
+        offerLater(&planner.items, planned: planned)
         screen.planner.offersGaps = canPlan
         if let open = openSession, let index = planner.items.firstIndex(where: \.active) {
             planner.items[index].paused = open.phase == "paused"; planner.items[index].countdown = countdown(open)
@@ -482,7 +483,7 @@ struct OrganizerState: Codable, Equatable {
         return .failed(names.count == on.count ? [] : names)
     }
     /// What the running block's big figure counts towards: the end of its timer (past it, the overtime).
-    private func countdown(_ record: SessionRecord) -> PlannerCountdown? {
+    func countdown(_ record: SessionRecord) -> PlannerCountdown? {
         guard record.mode == "timer" else { return nil }
         let nowMs = now().timeIntervalSince1970 * 1000, running = record.phase == "running"
         let left = (record.targetMs - record.elapsedMs - (running ? max(0, nowMs - (record.since ?? nowMs)) : 0)) / 1000
@@ -675,6 +676,7 @@ struct OrganizerState: Codable, Equatable {
         planner.onPause = { [weak self] id in self?.coalescingRenders { self?.pauseBlock(id) } }
         planner.onExtend = { [weak self] id in if self?.openSession.flatMap({ self?.sessionBlock($0) }) == id { self?.coalescingRenders { self?.extendRunningBlock() } } }
         planner.onDidIt = { [weak self] id in self?.coalescingRenders { self?.claimBlock(id) } }
+        planner.onMoveLater = { [weak self] id, to in self?.coalescingRenders { self?.moveLater(id, to: to) } }
         planner.onGestureBegan = { [weak self] in self?.foldNotice() }
         planner.onDropTask = { [weak self] id, start in self?.coalescingRenders { self?.dropTask(id, at: start) } }
         planner.onRetryMove = { [weak self] id in
@@ -1211,20 +1213,21 @@ struct OrganizerState: Codable, Equatable {
         }
     }
     /// The task of a block taken to another day goes with it when it was due that day. Returns the way back.
-    func followDay(_ event: CalendarEvent, start: Date) -> (() -> Void)? {
-        guard let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let old = CalendarDates.parse(event.start),
+    /// `landed`: its origin has the new day. One Todoist repeats stays: it would refuse it (`TodoistSource`).
+    func followDay(_ event: CalendarEvent, start: Date, landed: (() -> Void)? = nil) -> (() -> Void)? {
+        guard let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), !item.completed, item.repeats == nil || item.origin != .todoist, let old = CalendarDates.parse(event.start),
               !calendar.isDate(old, inSameDayAs: start), (dueOnItsWay[taskID]?.day ?? item.due?.date) == RoutineDays.key(old, calendar) else { return nil }
-        return due(item, TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time))
+        return due(item, TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time), landed: landed)
     }
     /// Gives a task a day in its origin; the returned closure takes it back, also while the write is on its way.
-    func due(_ item: TaskItem, _ due: TaskDue) -> () -> Void {
+    func due(_ item: TaskItem, _ due: TaskDue, landed: (() -> Void)? = nil) -> () -> Void {
         // One after the other: two days in a row for the same task never cross on their way.
         let before = dueOnItsWay[item.id]?.write
         let write = Task { () -> String? in
             _ = await before?.value
             let unit = await tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)]))
             if dueOnItsWay[item.id]?.day == due.date { dueOnItsWay[item.id] = nil }
-            render(); return unit?.id
+            render(); if unit?.status == .applied { landed?() }; return unit?.id
         }
         dueOnItsWay[item.id] = (due.date, write)
         return { [weak self] in Task { if let id = await write.value { await self?.undoUnits([.unit(id)]) } } }
