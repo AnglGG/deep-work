@@ -46,6 +46,14 @@ import Foundation
             : p.phone.outcome(of: moves.id) == .conflict("En el Mac está a otra hora") && p.phone.outcome(of: leaves.id) == .conflict("En el Mac está a otra hora") && p.world.blocks["x"]?.span == span(11, 12))
     }
 
+    // Deleted, brought back and deleted again, with the origin slow to bring it back: the last one stands, and is not taken for the undo of the one before.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    let took = SyncOp.deleteTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24"))
+    try p.phone.perform([took]); await p.round(); p.world.refuses = { op in if case .createTask = op { .later("Todoist no responde") } else { nil } }
+    try p.phone.perform([.createTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24"))]); await p.round()
+    let final = try p.phone.perform([took]); await p.round(); p.world.refuses = { _ in nil }; await p.round(); await p.round()
+    try checks.check("deleted, brought back and deleted again with the origin slow: it is deleted, by the last one", p.world.tasks["a"] == nil && p.world.performed[final.id + "/0"] == 1 && p.phone.pending.isEmpty && p.phone.notices.isEmpty)
+
     // Editing what the Mac changed meanwhile.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.tasks["a"]?.title = "Pagar el agua"; p.world.blocks["x"]?.tasks.append(SyncBlockTask(id: "a", title: "Pagar"))

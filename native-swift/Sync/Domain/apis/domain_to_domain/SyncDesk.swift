@@ -374,6 +374,12 @@ public enum SyncResult: Equatable, Sendable {
             // Begun with nothing of its own on its way, it is taking back the creation of the task: without it there would be none. This one makes it again, after.
             return before.steps.isEmpty || host.waits(was.id + "/0") ? was.id : nil
         }
+        // Begun, with nothing of its own on its way and the task not there yet, it is bringing back one that was deleted: this one would find nothing to take
+        // back, and the task would come afterwards. It waits its turn and deletes it.
+        guard !was.ops.indices.contains(where: { index in
+            guard case let .createTask(id, _, _, _) = was.ops[index] else { return false }
+            return before.steps.contains(index) && !host.waits(was.id + "/\(index)") && host.task(id) == nil
+        }) else { return nil }
         // The same changes the other way round, in whatever order they are said.
         guard let back = was.undoing(at: order.at), back.count == order.ops.count else { return nil }
         return Set(back) == Set(order.ops) ? was.id : nil
