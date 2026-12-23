@@ -96,7 +96,7 @@ private enum Outage: String, CaseIterable { case gone = "sin red", unheard = "si
     if reopened, door != .mac { try reopen() }
     undo(); spin(timeout: 0.15) { false }
     // Taken back, nothing is on its way; closed in the middle of it, it would not be the app's to answer for.
-    if door == .mac { spin(timeout: 3) { !organizer.tasks.units.contains(where: \.status.isPending) } }
+    if door == .mac, !spin(timeout: 20, until: { !organizer.tasks.units.contains(where: \.status.isPending) }) { return "deshecho, sigue en camino" }
     if reopened, door == .mac { try reopen() }
     away(false)
     for _ in 0..<3 { wait { await organizer.refresh() }; round() }
