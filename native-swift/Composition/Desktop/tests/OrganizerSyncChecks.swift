@@ -252,6 +252,15 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: a delivery reopened by an order that is taken back is done again, never deleted", told && google("Rechazado").isEmpty && source.items["e1"]?.completed == true
         && !source.writes.contains { $0.change == .delete && $0.originID == "e1" })
 
+    // «Create» of a task that was already there makes nothing; its order refused, the task is not that order's to delete.
+    let call = again.picture.tasks.first { $0.title == "Llamar al gestor" }!
+    service.rejectedCreates = ["Rechazado"]
+    let twice = try again.perform([.createTask(id: call.id, title: call.title, due: call.due, detail: SyncTaskDetail(priority: call.priority)), .createBlock(id: "medias-2", title: "Rechazado", span: span(23, 23.5), tasks: [])]); pass()
+    service.rejectedCreates = []
+    let said = again.notices.map(\.id) == [twice.id]
+    try again.dismiss(twice.id)
+    try check("sync: an order taken back never deletes a task it did not make", said && source.items["t3"] != nil && !source.writes.contains { $0.change == .delete && $0.originID == "t3" })
+
     // Beyond the photo, and with a project and priority.
     source.items["t2"]?.project = "CutMax"
     let far = try again.perform([.createTask(id: "lejos-t", title: "Presentar cuentas", due: nil, detail: SyncTaskDetail(project: "cutmax", priority: 1)),
