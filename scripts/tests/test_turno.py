@@ -304,18 +304,39 @@ class TestPower(unittest.TestCase):
 
     def state(self, pid): return subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1]
 
+    def bystander(self):
+        other = subprocess.Popen(['sleep', '60']); self.addCleanup(lambda: (other.kill(), other.wait())); return other.pid
+
     def test_closed_on_battery_all_of_it_stays_still_and_that_time_does_not_count(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as said:
-            pids, seen, spent, other = Path(folder) / 'pids', [], collections.Counter(), subprocess.Popen(['sleep', '30']); self.addCleanup(lambda: (other.kill(), other.wait()))
+            pids, go, seen, spent, other = Path(folder) / 'pids', Path(folder) / 'go', [], collections.Counter(), self.bystander()
             def halt():
+                # Until both are born, it is open; and they do not end until they have been seen still: with the Mac loaded they were gone before.
                 if not pids.exists() or len(pids.read_text().split()) < 2: return False
-                seen.append([self.state(pid) for pid in (*pids.read_text().split(), other.pid)])
+                seen.append([self.state(pid) for pid in (*pids.read_text().split(), other)])
+                if len(seen) == 12: go.touch()
                 return len(seen) < 12
             # The grandchild has a group of its own: stopping the one of the turn would leave it going.
-            script = f'import os,subprocess,time; c=subprocess.Popen(["sleep","0.6"],start_new_session=True); open({str(pids)!r},"w").write(f"{{os.getpid()}} {{c.pid}}"); raise SystemExit(c.wait()+7)'
-            self.assertEqual(run([sys.executable, '-c', script], 2, spent=spent, every=0.05, halt=halt, others=lambda: [other.pid], look=0.2), 7)
-            self.assertEqual(seen[2:12], [['T', 'T', 'T']] * 10); self.assertGreater(spent['parado'], 1.8); self.assertNotEqual(self.state(other.pid), 'T')
-        self.assertIn('se queda parado', said.getvalue())
+            script = f'import os,subprocess; c=subprocess.Popen(["sh","-c","while [ ! -e {go} ]; do sleep 0.05; done"],start_new_session=True); open({str(pids)!r},"w").write(f"{{os.getpid()}} {{c.pid}}"); raise SystemExit(c.wait()+7)'
+            self.assertEqual(run([sys.executable, '-c', script], 4, spent=spent, every=0.05, halt=halt, others=lambda: [other], look=0.4), 7)
+            self.assertEqual(seen[1:12], [['T', 'T', 'T']] * 11); self.assertGreater(spent['parado'], 4); self.assertNotEqual(self.state(other), 'T')
+        self.assertEqual(said.getvalue().count('se queda parado'), 1)
+
+    def test_one_that_ended_before_being_frozen_just_ends(self):
+        asked, other = [], self.bystander()
+        def halt(): asked.append(1); time.sleep(0.3 if len(asked) == 1 else 0); return len(asked) < 50
+        with contextlib.redirect_stderr(io.StringIO()): self.assertEqual(run(['sh', '-c', 'exit 7'], 5, spent=collections.Counter(), every=0.05, halt=halt, others=lambda: [other], look=0), 7)
+        self.assertLessEqual(len(asked), 2); self.assertNotEqual(self.state(other), 'T')
+
+    def test_what_is_born_later_is_frozen_too_and_a_look_that_fails_leaves_nothing_frozen(self):
+        first, late, looks, seen = self.bystander(), self.bystander(), [], []
+        def others():
+            looks.append(1)
+            if len(looks) == 2: raise subprocess.CalledProcessError(1, 'ps')  # With the first already stopped.
+            return [first] if len(looks) < 5 else [first, late]
+        def halt(): seen.append((self.state(first), self.state(late))); return len(seen) < 6
+        with contextlib.redirect_stderr(io.StringIO()): self.assertEqual(run(['sleep', '0.3'], 5, every=0.05, halt=halt, others=others, look=0.05), 0)
+        self.assertEqual((seen[1][0], seen[1][1] == 'T', seen[5]), ('T', False, ('T', 'T'))); self.assertNotIn('T', (self.state(first), self.state(late)))
 
     def test_one_that_is_ended_while_frozen_ends_and_leaves_nothing_frozen(self):
         with tempfile.TemporaryDirectory() as folder:
