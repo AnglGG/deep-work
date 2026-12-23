@@ -244,7 +244,7 @@ public final class TaskColumnView: NSView {
     static let inset: CGFloat = 4
     static let headingFont = NSFont.systemFont(ofSize: 40, weight: .bold), headingLine: CGFloat = 44
     static let questionFont = NSFont.systemFont(ofSize: 24, weight: .bold), questionLine: CGFloat = 31
-    static let footHeight: CGFloat = 44, sectionGap: CGFloat = 12, sectionTitle: CGFloat = 20
+    static let footHeight: CGFloat = 44, sectionGap: CGFloat = 10, sectionTitle: CGFloat = 20
     private(set) var headerHeight: CGFloat = 0
 
     private func hour(of date: Date) -> Double { DayColor.hour(of: date, calendar: calendar) }
@@ -284,7 +284,7 @@ public final class TaskColumnView: NSView {
         for section in listing.sections {
             open(section.title)
             if section.kind == .parked, let title = section.title {
-                parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 2, width: inner - 8, height: Self.sectionTitle + 2)
+                parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 4, width: inner - 8, height: Self.sectionTitle + 4)
                 parkedToggle.setAccessibilityLabel(title.dropLast(2) + (parkedOpen ? ", desplegado" : ", plegado"))
             }
             for item in section.items {

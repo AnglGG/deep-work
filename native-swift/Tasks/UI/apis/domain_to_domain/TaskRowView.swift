@@ -51,7 +51,8 @@ public final class TaskRowView: NSView {
     private(set) var look = Look()
 
     let style: TaskStyle, calendar: Calendar
-    var today: Date
+    /// The next day «hoy» is no longer today, with the same task and the same look.
+    var today: Date { didSet { if !calendar.isDate(today, inSameDayAs: oldValue) { rebuild() } } }
     private(set) var checkbox: TaskButton!
     let dateButton: TaskButton
     /// ▶ and «⋯», made on the first hover or focus: most rows of a long list never need them.
@@ -96,7 +97,7 @@ public final class TaskRowView: NSView {
 
     // MARK: Layout
 
-    static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 5, radius: CGFloat = 12
+    static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 6, radius: CGFloat = 12
     static let circle: CGFloat = 22, textX: CGFloat = 12 + 22 + 13
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .medium), titleLine: CGFloat = 20
     /// Where the title's first line stands, from the top of its line box.
@@ -228,9 +229,9 @@ public final class TaskRowView: NSView {
         // Its words stand where the title's do, and in the same place with the bezel (which insets them 6 pt) and without it: the pointer
         // moves nothing. With no date yet, its symbol keeps clear of ▶.
         let baseline = dateButton.firstBaselineOffsetFromTop + (24 - dateButton.intrinsicContentSize.height) / 2  // Without its bezel it is shorter, in the middle.
-        let stand = shownDate == nil ? -4 : ((Self.titleBaseline - baseline) * 2).rounded() / 2
+        let stand = shownDate == nil ? -5 : ((Self.titleBaseline - baseline) * 2).rounded() / 2
         dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 6 : 12), y: Self.padding + stand, width: dateWidth + 12, height: 24)
-        let lower = Self.padding + titleHeight + Self.metaLine / 2 + 3.5
+        let lower = Self.padding + titleHeight + Self.metaLine / 2 + 2.5
         hoverButtons?.play.frame = NSRect(x: right - 24, y: lower - 12, width: 24, height: 24)
         hoverButtons?.more.frame = NSRect(x: right - (showsPlay ? 52 : 24), y: lower - 12, width: 24, height: 24)
         for (index, box) in childBoxes.enumerated() {
