@@ -12,7 +12,7 @@ etiquetas, estados ni IA dentro.
 
 ## Referencia
 `prototipos/*.dc.html` es la fuente exacta de medidas, textos y comportamiento (HTML; la lógica está en la clase
-`Component`). `capturas/` es cómo se ve. Los datos son de ejemplo. Si prototipo y este texto difieren, manda este texto.
+`Component`). `capturas/` e `ios/` enseñan parte de las pantallas; las demás, con el visor (`AGENTS.md`). Los datos son de ejemplo. Si prototipo y este texto difieren, manda este texto.
 
 ## Reglas comunes
 1. **Negro** `#000`. Tinta `#F5F5F7`, secundario `#98989D`, eventos y superficies `#1C1C1E`. Sin modo claro: la app va siempre en oscuro.
