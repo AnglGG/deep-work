@@ -83,7 +83,13 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("The menu starts, pauses and finishes only what it can, and from the main window (\(idle) \(working) \(apart))", idle == [true, false, false] && !elsewhere && started == 1
         && working == [false, true, true] && resumes && apart == [false, true, false]
         && behind == [false, true, false] && front == [false, true, true])
-    click(finish); host.onStartNext = nil
+    // With the capture in front ⌘. is the capture's: the menu leaves it alone. Back in the window it ends the block.
+    host.keyWindow = { capture }
+    let kept = menu.performKeyEquivalent(with: key(".", window: controller.window)), going = owner.snapshot().active != nil
+    host.keyWindow = { controller.window }
+    try checks.expect("A line of the menu that cannot be used leaves its key to who has the keyboard", !kept && going)
+    try checks.expect("…and takes it when it can", menu.performKeyEquivalent(with: key(".", window: controller.window)) && owner.snapshot().active == nil)
+    host.onStartNext = nil
     try checks.expect("Window delegate closes by hiding after persistence", !controller.windowShouldClose(controller.window) && !controller.window.isVisible)
     try checks.expect("Menu and lifecycle fixtures stay inactive with no visible windows", !NSApp.isActive && NSApp.windows.allSatisfy { !$0.isVisible })
 }

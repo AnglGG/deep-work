@@ -27,7 +27,7 @@ extension ShellHost {
         if ["running", "paused"].contains(reading.snapshot().active?.phase) { perform(.toggle) }
     }
     public func makeMenu() -> NSMenu {
-        let bar = NSMenu()
+        let bar = ShellMenuBar()
         let appItem = NSMenuItem(); bar.addItem(appItem)
         let appMenu = NSMenu(title: "Deep Work"); appItem.submenu = appMenu
         for (title, key, intent) in [("Acerca de Deep Work", "", ShellAction.about),
@@ -80,6 +80,16 @@ extension ShellHost {
             items.forEach(menu.addItem)
         }
         return bar
+    }
+}
+/// AppKit gives a line's key to that line even when it cannot be used, and nobody else hears it: with the capture in front,
+/// «Terminar» would keep the ⌘. that closes it. Here an unusable line leaves its key to the window.
+final class ShellMenuBar: NSMenu {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let held = event.modifierFlags.intersection([.command, .option, .control, .shift]), key = event.charactersIgnoringModifiers?.lowercased()
+        let line = items.compactMap(\.submenu).flatMap(\.items).compactMap { $0 as? ShellMenuItem }.first { $0.keyEquivalent == key && $0.keyEquivalentModifierMask == held }
+        if let line, line.enabledWhen?() == false { return false }
+        return super.performKeyEquivalent(with: event)
     }
 }
 final class ShellMenuItem: NSMenuItem, NSMenuItemValidation {
