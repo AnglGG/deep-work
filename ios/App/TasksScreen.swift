@@ -37,7 +37,8 @@ struct TasksScreen: View {
                         Text(task.title).multilineTextAlignment(.leading)
                     }
                     DueLine(task: task, underToday: underToday)
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 11).contentShape(.rect).padding(.vertical, -11) // A row of one line is touched across its whole height.
             }.buttonStyle(.plain).accessibilityLabel(spoken(task)).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
             if let link = task.link, let name = task.linkName {
                 Link(destination: link) { Image(systemName: "safari").font(.title3) }.buttonStyle(.borderless).foregroundStyle(.secondary)
