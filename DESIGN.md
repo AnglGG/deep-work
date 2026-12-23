@@ -1,7 +1,7 @@
 # Diseño vigente: «Cielo»
 
 Aprobado por Ángel el 21/12/2026. Medidas, textos y comportamiento exactos: `docs/design-research/2026-12-21-cielo/`
-(`PLAN.md` manda sobre `prototipos/`; `capturas/` es cómo se ve). Los editores de bloque y captura salieron de
+(`PLAN.md` manda sobre `prototipos/`; `capturas/` enseña parte de las pantallas). Los editores de bloque y captura salieron de
 `docs/design-research/2026-12-21-editores/`.
 
 **Para qué.** Un segundo cerebro simple: apuntar al momento, ver el día, reajustarlo sin esfuerzo, no olvidar nada y medir lo
@@ -10,7 +10,7 @@ paneles, etiquetas ni IA dentro.
 
 1. **Siempre oscuro.** Fondo `#000`, tinta `#F5F5F7`, secundario `#98989D`, superficies y eventos de otros `#1C1C1E`.
 2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 2 px y título de ese color sobre negro.
-   Pasado sin medir: contorno `#48484C` y «Lo hice». El color no dice tipo, proyecto ni calendario.
+   Pasado sin medir: contorno `#48484C` y «Lo hice», con «Mover a 17:00» al lado: el primer hueco (`DayGaps.later`). El color no dice tipo, proyecto ni calendario.
 3. **Bloque en marcha.** Se llena de arriba abajo hasta ahora, con halo suave y cuenta atrás grande si mide ≥ 96 pt; +15 min,
    Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio.
 4. **Mover o estirar empuja** a los siguientes (`DayPush`). Reuniones y lo trabajado no se mueven; lo que no cabe vuelve a la
@@ -22,7 +22,8 @@ paneles, etiquetas ni IA dentro.
    hojas, alertas, símbolos SF, cristal y flecha del ratón. Propio solo lo que macOS no tiene: la rejilla del día y sus bloques,
    el notch y las filas de tareas. Los botones del notch los dibuja uno solo, `NotchControl`,
    con las formas del sistema: su ventana no toma el teclado y macOS pinta apagados los suyos. Lo que no se ve no se crea: un botón con borde pesa decenas de KB.
-8. **Lista:** atrasadas, hoy, próximas y «Sin fecha»; a igual fecha, por prioridad.
+8. **Lista:** «Atrasado», «Hoy», «Próximos días» y «Sin fecha», cada grupo con su palabra gris si hay más de uno; a igual fecha, por prioridad.
+   Bajo «Hoy» la tarea dice solo la hora. Sin títulos al elegir tarea para un hueco.
 9. **Movimiento** solo con los muelles de `Motion`; «Reducir movimiento» lo quita. Contraste ≥ 4,5:1. Todo con teclado y VoiceOver.
 
 Antes de crear un control, color o animación, usa los de `Shared/Motion` (`SystemControls`, `EditorKit`, `Theme`, `Motion`).

@@ -30,10 +30,15 @@ func dayChecks(_ checks: Checks) throws {
     try checks.check("a pushed block jumps the meeting", hours(move("redes", 17), "gestor") == [18.5, 19])
     try checks.check("never before now", hours(move("gestor", 8), "gestor") == [13, 13.5])
     let late = move("redes", 22)
-    try checks.check("what no longer fits goes back to the list", late?.overflow == ["tfg"] && hours(late, "tfg") == nil)
+    try checks.check("what no longer fits stays at its hour, and it is said", late?.overflow == ["tfg"] && hours(late, "tfg") == [21.25, 22.75] && late?.pushed == [])
     try checks.check("a block that fits nowhere does not move", move("redes", 23.5) == nil)
     try checks.check("fixed and unknown are refused", move("comer", 16) == nil && move("nadie", 16) == nil)
     try checks.check("order given is kept", pushed?.slots.map(\.id) == today.map(\.id))
+    // One that goes on past midnight.
+    let night = today + [slot("noche", 23.5, 25.5)]
+    let far = DayPush.move("redes", to: at(16.75), in: night, now: at(11.7), dayEnd: at(24)), near = DayPush.move("tfg", to: at(22.25), in: night, now: at(11.7), dayEnd: at(24))
+    try checks.check("a block past midnight that nobody touches stays", far?.overflow == [] && hours(far, "noche") == [23.5, 25.5] && far?.pushed == ["gestor"])
+    try checks.check("…and steps aside as the others do", near?.overflow == [] && hours(near, "noche") == [23.75, 25.75] && near?.pushed == ["noche"])
     let longer = DayPush.resize("pagos", to: at(13.5), in: today, now: at(11.7), dayEnd: at(24))
     try checks.check("the running block stretches", hours(longer, "pagos") == [10, 13.5])
     try checks.check("it stops at the next meeting", hours(DayPush.resize("pagos", to: at(16), in: today, now: at(11.7), dayEnd: at(24)), "pagos") == [10, 14])
@@ -41,8 +46,8 @@ func dayChecks(_ checks: Checks) throws {
     try checks.check("never shorter than the minimum", hours(DayPush.resize("redes", to: at(15), in: today, now: at(11.7), dayEnd: at(24)), "redes") == [15.5, 15.75])
     for id in ["redes", "gestor", "tfg"] { for q in stride(from: 11.75, to: 23.5, by: 0.25) {
         guard let r = move(id, q) else { continue }
-        let s = r.slots.sorted { $0.start < $1.start }
-        try checks.check("no overlap moving \(id) to \(q)", zip(s, s.dropFirst()).allSatisfy { $0.end <= $1.start } && r.slots.count + r.overflow.count == today.count)
+        let s = r.slots.filter { !r.overflow.contains($0.id) }.sorted { $0.start < $1.start }
+        try checks.check("no overlap moving \(id) to \(q)", zip(s, s.dropFirst()).allSatisfy { $0.end <= $1.start } && r.slots.count == today.count)
     } }
 
     // Gaps
@@ -51,4 +56,21 @@ func dayChecks(_ checks: Checks) throws {
     try checks.check("one hour at most", DayGaps.place(in: DayGaps.free(in: [], from: at(9), to: at(23)), after: at(9)) == DateInterval(start: at(9), end: at(10)))
     try checks.check("a short gap gives what it has", DayGaps.place(in: gaps, after: at(14.2)) == DateInterval(start: at(15), end: at(15.5)))
     try checks.check("a full day has no place", DayGaps.place(in: [], after: at(9)) == nil)
+
+    // A past block goes to the next free time
+    var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+    let ahead = [slot("daily", 16.25, 16.9, fixed: true), slot("redes", 17.5, 19), slot("cena", 21, 23, fixed: true), slot("clase", 33, 34, fixed: true)]
+    func later(_ a: Double, _ b: Double, now: Double = 16 + 20.0 / 60, _ busy: [DaySlot] = ahead, keeping: Double? = nil) -> Double? {
+        DayGaps.later(slot("x", a, b), now: at(now), keeping: keeping.map(at), utc) { day in busy.filter { $0.start < day.end && $0.end > day.start } }.map { $0.timeIntervalSince(day) / 3600 }
+    }
+    try checks.check("whole, on a quarter, in the first free time from now", later(13, 13.5) == 17 && later(8, 9.25) == 19)
+    try checks.check("free now: the next quarter; free since a quarter: that one", later(8, 9, now: 12.1, []) == 12.25 && later(8, 9, now: 12.25 + 40.0 / 3600, []) == 12.25)
+    try checks.check("up to midnight exactly", later(8, 9, now: 22.5) == 23 && later(8, 9, now: 23.1) == 32)
+    try checks.check("today full: tomorrow from its own hour, after what is there", later(9.5, 12.5) == 34 && later(6, 9, []) == 16.5 && later(6, 9, now: 22, []) == 30)
+    try checks.check("neither day has it: nowhere", later(9.5, 12.5, ahead + [slot("viaje", 34, 47, fixed: true)]) == nil)
+    try checks.check("a block of another day comes to today", later(-14, -13) == 19)
+    try checks.check("before eight, the day has not begun", later(-2, -1, now: 1, []) == 8)
+    try checks.check("the hour offered stays while it holds", later(13, 13.5, keeping: 19) == 19 && later(13, 13.5, keeping: 37) == 37 && later(13, 13.5, keeping: 17.25) == 17)
+    try checks.check("gone by or taken, the next one", later(13, 13.5, now: 17.1, keeping: 17) == 19 && later(13, 13.5, ahead + [slot("nuevo", 17, 17.25)], keeping: 17) == 19)
+    try checks.check("a day not known yet offers nothing", DayGaps.later(slot("x", 8, 9), now: at(12), utc) { _ in nil } == nil)
 }

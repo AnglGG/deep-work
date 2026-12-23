@@ -50,6 +50,8 @@ public struct SyncStep: Sendable {
     public var ended: Bool
     /// When the stretch this starts stopped, also by a pause, if that had already happened when the order arrived.
     public var until: Date?
+    /// Its order brings changes of something else, that refusing this one would take back too. Not with hours it takes away first: refused, those stay.
+    public var others = false
     /// The order it belongs to.
     public var order: String { String(id.prefix { $0 != "/" }) }
 }
@@ -323,7 +325,10 @@ public enum SyncResult: Equatable, Sendable {
         guard !log.inbox.contains(where: { $0.back != nil && $0.header.device == item.header.device && !things.isDisjoint(with: $0.header.touches) }) else { return nil }
         guard let before = log.inbox.last(where: { $0.header.device == item.header.device && $0.header.number < item.header.number && !things.isDisjoint(with: $0.header.touches) }),
               waiting[before.parcel.id] != nil, let was = try? SyncCoding.decode(SyncOrder.self, before.parcel.data), let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { return nil }
-        if case let .deleteTask(id, _, _)? = was.ops.first, case .createTask(id, _, _, _)? = order.ops.first, was.ops.count == 1, order.ops.count == 1 { return was.id }
+        if case let .deleteTask(id, _, _)? = was.ops.first, case .createTask(id, _, _, _)? = order.ops.first, was.ops.count == 1, order.ops.count == 1 {
+            // Begun with nothing of its own on its way, it is taking back the creation of the task: without it there would be none. This one makes it again, after.
+            return before.steps.isEmpty || host.waits(was.id + "/0") ? was.id : nil
+        }
         // The same changes the other way round, in whatever order they are said.
         guard let back = was.undoing(at: order.at), back.count == order.ops.count else { return nil }
         return Set(back) == Set(order.ops) ? was.id : nil
@@ -363,6 +368,12 @@ public enum SyncResult: Equatable, Sendable {
             if case let .createTask(id, _, _, _) = op, id.hasPrefix("t-"), case let block = String(id.dropFirst(2)), host.block(block, near: nil) != nil {
                 inDay = !order.ops.contains { if case .removeBlock(block, _, _, _) = $0 { true } else { false } }
             }
+            // Nor the block, when its task is in the list by now: refused once, turned into it and asked for again. He asked for a block, so it is said.
+            if case let .createBlock(id, title, span, _) = op, case let task = "t-" + id, host.task(task)?.done == false, host.block(id, near: span.start) == nil,
+               !order.ops.contains(where: { if case .deleteTask(task, _, _) = $0 { true } else { false } }) {
+                let result = SyncResult.refused("«\(title)» ya está en la lista")
+                return own.isEmpty ? result : try await takeBack(order, own, result.outcome)
+            }
             // Not left yet, so nothing is seen of it, or it is seen as if it had: taking it back is asked for all the same.
             let waits = order.undoes.map { host.waits(Self.undone($0, order, index)) } ?? false
             switch waits ? .perform : inDay ? .already : check(op, made: made, undoing: order.undoes != nil) {
@@ -384,7 +395,9 @@ public enum SyncResult: Equatable, Sendable {
             if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
                 log.inbox[place].steps.append(index); try save()
             }
-            let result = await host.perform(SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order)))
+            var step = SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order))
+            step.others = order.ops.contains { switch $0 { case .logWork, .unlogWork: false; default: true } } && !order.ops.contains { if case .unlogWork = $0 { true } else { false } }
+            let result = await host.perform(step)
             switch result {
             case .done: own.insert(index)
             // Kept here and on its way: the rest of the order does not wait for it, or half of it would not be written anywhere.

@@ -31,23 +31,21 @@ extension Agenda {
         }
         return apply(plan, day)
     }
-    /// Blocks changed besides `id`; what no longer fits goes back to the list, dated that day.
+    /// Blocks changed besides `id`; what no longer fits stays at its hour.
     private mutating func apply(_ plan: DayArrangement, _ day: Day) -> Int {
         for slot in plan.slots {
             guard let i = index(slot.id), !blocks[i].isEvent, blocks[i].work?.end == nil else { continue }
             if blocks[i].openPause == nil { blocks[i].end = slot.end }
             blocks[i].start = slot.start
         }
-        for id in plan.overflow { sendToList(id, due: day, pushed: true) }
-        return plan.pushed.count + plan.overflow.count
+        return plan.pushed.count
     }
     /// Takes a block out of the day; nothing is lost: its open tasks are in the list, and without any it stays as one.
-    /// `pushed`: another block took its hour, nobody asked for it. A name of its own stays too.
-    public mutating func sendToList(_ id: String, due: Day?, pushed: Bool = false) {
+    public mutating func sendToList(_ id: String, due: Day?) {
         guard let i = index(id), !blocks[i].isEvent else { return }
         note(removed: id)
         let block = blocks.remove(at: i), own = block.tasks.compactMap(task), named = !own.contains { $0.title == block.title }
-        if named, !own.contains(where: { !$0.done }) || pushed && block.title != Self.unnamed && !projects.contains(block.title) {
+        if named, !own.contains(where: { !$0.done }) {
             tasks.insert(TaskEntry(id: "t-" + block.id, title: block.title, project: block.project, due: due), at: 0)
         }
         if let due { date(block.tasks, due) }
@@ -86,7 +84,6 @@ extension Agenda {
     /// The running block asks for this end. A meeting stops it, unless that would leave it with nothing.
     private mutating func stretch(_ id: String, to end: Date, now: Date, _ calendar: Calendar) {
         resize(id, to: end, now: now, calendar)
-        // Its place in the list may have changed: the ones that no longer fit are gone.
         if let i = index(id), blocks[i].end.timeIntervalSince(now) < 300 { blocks[i].end = end }
     }
     public mutating func pause(now: Date, _ calendar: Calendar) {

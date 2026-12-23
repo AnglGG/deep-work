@@ -54,7 +54,7 @@ def affected(paths, modules, project=PROJECT):
         elif path.startswith('native-swift/'): return all_groups(modules)  # A removed module.
         elif path.startswith('native-entry/'): selected.add('app')
         elif path.startswith('scripts/') and not path.startswith('scripts/tests/'): selected.update({'unit', 'app'})
-        elif path.startswith(('scripts/', 'integrations/')): selected.add('unit')
+        elif path.startswith(('scripts/', 'integrations/', 'ios/')): selected.add('unit')
     return [group for group in all_groups(modules) if group in selected]
 
 

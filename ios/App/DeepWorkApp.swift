@@ -5,38 +5,35 @@ import PhoneCore
 struct DeepWorkApp: App {
     @UIApplicationDelegateAdaptor(Delegate.self) private var delegate
     @Environment(\.scenePhase) private var phase
-    @State private var model: DayModel
+    private let opening = Opening.shared
 
     init() {
         #if DEBUG || MEDIR
         Place.applyArguments()
         #endif
-        let model = DayModel(store: Place.store)
-        _model = State(initialValue: model)
-        Delegate.model = model
+        opening.open()
     }
     var body: some Scene {
         WindowGroup {
-            RootView().environment(model).environment(\.locale, Place.calendar.locale!).preferredColorScheme(.dark).tint(.ink)
-                .onOpenURL { if $0.host() == "apuntar" { model.openCapture() } }
-                .onChange(of: phase, initial: true) { if phase == .active { model.wake() } }
+            Group { if let model = opening.model { RootView().environment(model) } else { UnreadView(retry: opening.wake) } }
+                .environment(\.locale, Place.calendar.locale!).preferredColorScheme(.dark).tint(.ink)
+                .onOpenURL { if $0.host() == "apuntar" { opening.model?.openCapture() } }
+                .onChange(of: phase, initial: true) { if phase == .active { opening.wake() } }
         }
     }
 }
 
 final class Delegate: NSObject, UIApplicationDelegate {
-    static var model: DayModel?
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Notices.shared.begin()
-        if Place.cloud != nil {
-            application.registerForRemoteNotifications()
-            Task { await Self.model?.subscribe() }
-        }
+        if Place.cloud != nil { application.registerForRemoteNotifications() }
         return true
     }
+    /// The first unlock since the phone was switched on: a notice of the Mac may have opened the app before it.
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) { if Opening.shared.model == nil { Opening.shared.wake() } }
     /// The Mac published.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
-        guard Connection.isSync(userInfo), let model = Self.model else { return done(.noData) }
+        guard Connection.isSync(userInfo), let model = Opening.shared.model else { return done(.noData) }
         Task { await model.synced(); done(.newData) }
     }
 }

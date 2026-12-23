@@ -45,9 +45,14 @@ final class TaskSourceFake: TaskSource {
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if gone { throw TaskSourceError.network("offline") }; return items[originID] }
     /// No write gets there, not even a create, though it can be read; `gone`: nothing at all, no network.
     var down = false, gone = false
+    /// It takes the next write, and its answer never comes.
+    var losesNext = false
     /// While down, nothing even leaves this Mac.
     var unsent = false
+    /// Seconds each write takes to answer.
+    var delay = 0.0
     func apply(_ write: TaskSourceWrite) async throws -> String? {
+        if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
         if down || gone { throw unsent ? TaskSourceError.unsent("offline") : TaskSourceError.network("offline") }
         writes.append(write)
         if let doubt, case .create = write.change {
@@ -58,6 +63,7 @@ final class TaskSourceFake: TaskSource {
         // Todoist answers a command id it has already seen with what it answered then, and makes nothing.
         if let id = write.originID, offline.contains(id) || rejected.contains(id) {} else if let done = lock.withLock({ answered[write.operationID] }) { return done }
         let id = try make(write)
+        if losesNext { losesNext = false; throw TaskSourceError.network("lost") }
         if let id { lock.withLock { answered[write.operationID] = id } }
         return id
     }
@@ -126,6 +132,9 @@ final class ConfigurationProbe: @unchecked Sendable {
 /// Tokens «Ajustes» saved (the keychain is never touched in tests).
 final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
 
+/// A tenth of what the app waits before trying a write again: the order of things is the same.
+func shortPause(_ seconds: TimeInterval) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 100_000_000)) }
+
 /// Runs the main run loop until `condition` holds (async organizer work resumes on the main queue).
 @MainActor @discardableResult func spin(timeout: TimeInterval = 5, until condition: () -> Bool) -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
@@ -186,7 +195,7 @@ func seedSessions(_ directory: URL, count: Int) throws {
         var services = OrganizerServices(directory: directory, sources: [self.source],
             origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist"), OrganizerOrigin(name: "Notion", off: "sin configurar")],
             refreshInterval: 3600)
-        services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
+        services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist"); services.pause = shortPause
         if let configured {
             let configuration = OrganizerConfigured(sources: services.sources, origins: services.origins!, createIn: services.createIn)
             services.sources = []; services.origins = nil; services.createIn = nil

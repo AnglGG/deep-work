@@ -28,7 +28,8 @@
   ],
   "frameworks": [
     "Foundation",
-    "AppKit"
+    "AppKit",
+    "os"
   ],
   "kind": "composition",
   "tests": {

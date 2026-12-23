@@ -44,6 +44,7 @@ extension CalendarController: CalendarSessionSync {
     struct SentWrite { let key: String, sessionID: String, index: Int?, separate: Bool, asked: CalendarEvent }
     /// Everything before the service effect: target and attempted fingerprint are persisted for crash recovery.
     func prepareLedgerWrite(_ item: inout CalendarLedgerItem) throws -> LedgerWrite {
+        if held(item) { return try prepareApart(&item) }
         var desired = desiredEvent(item)
         let current = try findLedgerEvent(item, desired: desired)
         if let plan = plannedEvent(item) {
@@ -54,11 +55,7 @@ extension CalendarController: CalendarSessionSync {
                 block.title = plan.title
                 block.notes = (plan.notes.isEmpty ? "" : plan.notes + "\n\n") + "Previsto: " + plan.start + " – " + plan.end + "\n" + desired.notes + "\ndeepwork-session:" + item.record.id
                 desired = block }
-            else {
-                item.fields["calendarEvent"] = .object(["separate": .string("true")])
-                item.fields["calendarTarget"] = .string(settings.destination)
-                return try prepareLedgerWrite(&item)
-            }
+            else { return try prepareApart(&item) }
         }
         if let current, sameContent(current, desired) && item.fields["calendarPending"] != .bool(true) { return .skip }
         if let current { try validateLedger(current, item: item, desired: desired) }
@@ -69,6 +66,24 @@ extension CalendarController: CalendarSessionSync {
         let separate = plannedEvent(item) == nil
         if let current, sameContent(current, desired) { return .adopt(current, separate: separate) }
         return .send(desired, replacing: current, separate: separate)
+    }
+    /// As a second stretch of a block: an event of its own.
+    private func prepareApart(_ item: inout CalendarLedgerItem) throws -> LedgerWrite {
+        item.fields["calendarEvent"] = .object(["separate": .string("true")])
+        item.fields["calendarTarget"] = .string(settings.destination)
+        return try prepareLedgerWrite(&item)
+    }
+    /// Another session gave this one's block its hours, or is on its way to: the block is there, at those, and holds one.
+    private func held(_ item: CalendarLedgerItem) -> Bool {
+        guard let plan = plannedEvent(item), item.fields["calendarEvent"]?.object["writtenStart"] == nil, item.fields["calendarAttempt"] == nil else { return false }
+        return (reading.records() + (reading.snapshot().active.map { [$0] } ?? [])).contains { other in
+            other.id != item.record.id && ledgerItems(other).contains { one in
+                // Its attempt counts too: closed before Google answered, only that says so.
+                guard one.fields["calendarEvent"]?.object["writtenStart"] != nil || one.fields["calendarAttempt"] != nil || inFlight.contains(one.key),
+                      let its = plannedEvent(one) else { return false }
+                return its.eventID == plan.eventID && its.calendarID == plan.calendarID
+            }
+        }
     }
     func finishLedgerWrite(_ item: inout CalendarLedgerItem, saved: CalendarEvent, separate: Bool) throws {
         item.fields["calendarEvent"] = reference(saved, separate: separate)

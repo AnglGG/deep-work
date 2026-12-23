@@ -27,6 +27,8 @@ extension PlannerGrid {
 
     func press(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil); moved = false; began = false; pressedID = nil; copying = false
+        if event.clickCount > 1, vacated { gesture = nil; return }
+        vacated = false
         if draft != nil { commitDraft(more: false) }
         window?.makeFirstResponder(self); showsFocus = false
         guard let slot = geometry.time(at: point) else { return }

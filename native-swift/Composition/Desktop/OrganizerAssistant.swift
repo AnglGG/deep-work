@@ -456,7 +456,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         }
 
         // Each day on its own: hours asked for, one push, then the gaps.
-        var ops: [SyncOp] = [], result: [String: [DaySlot]] = [:], names: [String: String] = [:], finals: [Wanted] = [], back: [SyncOp] = [], earliest: Date?
+        var ops: [SyncOp] = [], result: [String: [DaySlot]] = [:], names: [String: String] = [:], finals: [Wanted] = [], earliest: Date?
         for day in days.values { for item in day.items { names[item.id] = item.title.nilIfEmpty ?? "Sin título" } }
         for want in wanted { names[want.id] = want.title }
         for (dayKey, day) in days.sorted(by: { $0.key < $1.key }) {
@@ -492,17 +492,10 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 let free = slots.map { $0.id == anchor.id ? DaySlot(id: $0.id, start: $0.start, end: $0.end) : $0 }
                 guard let arranged = DayPush.resize(anchor.id, to: anchor.end, in: free, now: minute, dayEnd: day.range.end, minimum: 300) else { throw AssistantProblem.changed }
                 slots = arranged.slots
+                // Nothing is taken out of the day for it: only «quitar» does that.
                 for id in arranged.overflow {
                     guard let item = day.item(id), let slot = original.first(where: { $0.id == id }) else { continue }
-                    let list = day.events[id].map(organizer.checklist) ?? []
-                    back.append(.removeBlock(id: id, title: item.title, span: SyncSpan(start: item.start, end: item.end), tasks: blockTasks(list)))
-                    // Its text is never lost: its tasks go to the list for that day, and a block without tasks becomes one.
-                    if list.isEmpty { back.append(.createTask(id: UUID().uuidString, title: item.title, due: SyncDue(day: dayKey))) }
-                    for task in list.compactMap({ tasks.item(id: $0) }) where !task.completed && task.due?.date != dayKey {
-                        if !dues.contains(where: { if case .setDue(task.id, _, _) = $0 { true } else { false } }) { dues.append(.setDue(task: task.id, from: task.due.map(SyncDue.init), to: SyncDue(day: dayKey))) }
-                    }
-                    clashes.append("«\(item.title)» (\(hours(slot))) ya no cabe en el día y vuelve a la lista.")
-                    lines.append(["que": "vuelve_a_la_lista", "bloque": id, "titulo": item.title, "antes": hours(slot)])
+                    clashes.append("«\(item.title)» (\(hours(slot))) no cabe más tarde y se queda a su hora: se pisa con otro.")
                 }
             }
             for place in later where place.day == dayKey {
@@ -547,7 +540,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             lines.append(["que": "quita", "bloque": item.id, "titulo": item.title, "antes": hours(span)])
         }
         // The origins of the tasks first: if one refuses, the calendar has not been touched.
-        ops = dues + ops + back
+        ops = dues + ops
         guard !ops.isEmpty else { throw AssistantProblem("sin_cambios", "Ese plan deja el día como está. No hay nada que aplicar.") }
 
         let id = String(UUID().uuidString.prefix(8)).lowercased()
@@ -713,12 +706,17 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             tasks.moving.contains { $0.writes.contains { $0.taskID == item.id && $0.change == (done ? .complete : .uncomplete) && $0.undo == nil } } || !sync.desk.asking(for: .completeTask(id: item.id, done: done)).isEmpty
         }
         // One that repeats is open again once done, so asked for again (an answer that never came) it would skip a date.
-        let recent = done && request.otra_igual != true ? items.compactMap { item in going(item, true) ? nil : tasks.wentOn(item.id)?.confirmedAt.flatMap { $0 > now.addingTimeInterval(-600) ? (item, $0) : nil } } : []
+        let recent = done && request.otra_igual != true ? items.compactMap { item -> (TaskItem, Date)? in
+            // Since it got there, not since it was asked for; and not one whose date he has put back.
+            guard !going(item, true), let unit = tasks.wentOn(item.id), let write = unit.writes.last(where: { $0.taskID == item.id && $0.change == .complete }), write.sentFrom.map({ $0.due != item.due }) ?? true,
+                  let at = write.appliedAt ?? write.sentAt ?? unit.confirmedAt, at > now.addingTimeInterval(-600) else { return nil }
+            return (item, at)
+        } : []
         let asked = items.filter { going($0, done) }, pending = items.filter { item in !recent.contains { $0.0.id == item.id } && (going(item, !done) || item.completed != done && !going(item, done)) }
         // Nor can it be opened again.
         let gone = done ? [] : items.filter { item in !pending.contains { $0.id == item.id } && sync.stays(item.id) != nil }.map(\.title)
         let same = items.filter { item in !(pending + asked + recent.map(\.0)).contains { $0.id == item.id } }.map(\.title).filter { !gone.contains($0) }
-        let notes = [gone.isEmpty ? nil : "No se ha reabierto: " + Self.noWayBack(gone), recent.isEmpty ? nil : recent.map { "«\($0.0.title)» ya se completó a las \(clock($0.1)) y pasó a su siguiente fecha; no se ha hecho otra vez." }.joined(separator: " ")
+        let notes = [gone.isEmpty ? nil : gone.map { "«\($0)»" }.joined(separator: ", ") + (gone.count == 1 ? " ya está abierta: se repite, y cada vez que se completa pasa" : " ya están abiertas: se repiten, y cada vez que se completan pasan") + " a su siguiente fecha. La anterior no vuelve; si Ángel la quiere, tiene que ponérsela él en su lista.", recent.isEmpty ? nil : recent.map { "«\($0.0.title)» ya se completó a las \(clock($0.1)) y pasó a su siguiente fecha; no se ha hecho otra vez." }.joined(separator: " ")
             + " Si Ángel quiere completar también esa fecha, repite con otra_igual."].compactMap { $0 }.joined(separator: " ")
         func said(_ next: String) -> String { notes.isEmpty ? next : next + " " + notes }
         guard !pending.isEmpty else {
@@ -755,7 +753,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         // One of them may be going back still, though the rest is there.
         let waiting = asking ?? (pending.contains { item in sync.onItsWay(task: item.id) } ? Self.stillGoing : nil)
         return ["tareas": pending.map(\.title), "ya_estaban": some(same), "de_camino": some(asked.map(\.title)), "hecha": done, "cambio": receipt.id, "sigue_pedido": some(still), "no_vuelve": some(gone),
-                "pendiente": waiting, "siguiente": said(waiting != nil ? Self.onItsWay : "Hecho. Para volver atrás, deshacer.")]
+                "pendiente": waiting, "siguiente": said(waiting != nil ? Self.onItsWay : done && left.contains { $0.repeats != nil } ? "Hecho. Una que se repite pasa a su siguiente fecha y no vuelve al deshacer." : "Hecho. Para volver atrás, deshacer.")]
     }
 
     private func work(_ request: AssistantRequest) async throws -> [String: Any?] {

@@ -21,8 +21,8 @@ final class PlannerItemView: NSView {
     var showsGrip: Bool {
         grip && item.editable && item.kind == .block && !(item.finished && !item.active) && bounds.height >= 24
     }
-    /// The drag under way pushes this block out of the day: it goes back to the list when the pointer lets go.
-    var leaving = false { didSet { if leaving != oldValue { refresh() } } }
+    /// The drag under way comes over this block and there is no room for it later: it stays at its hour.
+    var stuck = false { didSet { if stuck != oldValue { refresh() } } }
     /// The drag under way changes this block's hours: a narrow column says them too.
     var changing = false { didSet { if changing != oldValue { needsDisplay = true } } }
     /// The block's controls, each made the first time it shows: a week of blocks would otherwise carry six hidden buttons each.
@@ -36,6 +36,14 @@ final class PlannerItemView: NSView {
     private(set) lazy var didIt: PlannerPill? = item.kind == .block ? add(.didIt, PlannerPill("Lo hice", style: .bare)) { view in
         view.handler = { [weak self] in self.map { $0.readjustable ? $0.onReadjust($0.item.id) : $0.onDidIt($0.item.id) } }
     } : nil
+    /// «Mover a 17:00» beside «Lo hice», where the whole title still fits; its menu and VoiceOver always have it.
+    private(set) lazy var move: PlannerPill? = item.kind == .block ? add(.move, PlannerPill("", style: .bare)) { view in
+        view.handler = { [weak self] in
+            // The second click of a double one: what it would press now may say another hour.
+            if let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount > 1 { return }
+            self?.moveLater()
+        }
+    } : nil
     /// +15 min · Pausar · Terminar on the block in progress, where it has room.
     private(set) lazy var extend: PlannerPill? = item.kind == .block ? add(.extend, PlannerPill("+15 min", style: .quiet)) { view in
         view.handler = { [weak self] in self.map { $0.onExtend($0.item.id) } }
@@ -48,7 +56,7 @@ final class PlannerItemView: NSView {
     private(set) lazy var join: PlannerPill? = item.kind == .session ? nil : add(.join, PlannerPill("Unirse", style: .bright)) { view in
         view.compact = true; view.handler = { [weak self] in if let self, let link = item.joinURL { onJoin(link) } }
     }
-    private enum Control { case play, didIt, extend, pause, end, join }
+    private enum Control { case play, didIt, move, extend, pause, end, join }
     private var made: Set<Control> = []
     private func add<View: NSView>(_ which: Control, _ view: View, _ set: (View) -> Void) -> View { made.insert(which); set(view); view.isHidden = true; addSubview(view); return view }
     /// The control if it is there or has to be: one never shown is not made only to stay hidden.
@@ -65,7 +73,7 @@ final class PlannerItemView: NSView {
     var onStart: (String) -> Void = { _ in }, onFinish: (String) -> Void = { _ in }
     var onResume: (String) -> Void = { _ in }, onExtend: (String) -> Void = { _ in }, onPause: (String) -> Void = { _ in }
     var onDidIt: (String) -> Void = { _ in }, onReadjust: (String) -> Void = { _ in }
-    var onJoin: (String) -> Void = { _ in }
+    var onJoin: (String) -> Void = { _ in }, onMoveLater: (String, Date) -> Void = { _, _ in }
     /// A task's circle on the block: its id and whether it is done now.
     var onPart: (String, Bool) -> Void = { _, _ in }
     /// The primary action (VoiceOver's press, as a click): opens the block's or event's card.
@@ -94,7 +102,9 @@ final class PlannerItemView: NSView {
     /// A finished block whose session can go on: ↻ «Reanudar bloque» on hover, in its menu and its actions.
     var resumable: Bool { finishedBlock && item.resumable }
     /// «Lo hice»: an own block whose hours passed with no session.
-    var canClaim: Bool { look == .unmeasured && item.editable && !item.done }
+    var canClaim: Bool { item.missed(at: now) }
+    /// Where it would go, in words (`whole`: with the hour of tomorrow too).
+    func moveLabel(whole: Bool) -> String? { canClaim ? PlannerText.move(item, now: now, calendar, whole: whole) : nil }
 
     /// A meeting landed on it and it has not begun.
     var clashes: Bool { item.clash && look == .planned && item.editable }
@@ -115,6 +125,7 @@ final class PlannerItemView: NSView {
     func start() { onStart(item.id) }
     func finish() { onFinish(item.id) }
     func resume() { onResume(item.id) }
+    func moveLater() { if let to = item.moveTo { onMoveLater(item.id, to) } }
 
     // MARK: measures
 
@@ -141,7 +152,7 @@ final class PlannerItemView: NSView {
     }
     /// The text at the right of the title: the hours, or the time worked.
     var trailing: String? {
-        if leaving { return "Vuelve a la lista" }
+        if stuck { return "No cabe: se queda" }
         guard !narrow else { return nil }
         switch look {
         case .running: return nil
@@ -162,7 +173,7 @@ final class PlannerItemView: NSView {
     var controlReserve: CGFloat { ownReserve + joinReserve }
     private var joinReserve: CGFloat { shows(.join, \.join).map { $0.fittingWidth + 14 } ?? 0 }
     private var ownReserve: CGFloat {
-        if offersAction, let didIt = shows(.didIt, \.didIt) { return didIt.fittingWidth + 16 }
+        if offersAction, let didIt = shows(.didIt, \.didIt) { return didIt.fittingWidth + 16 + (shows(.move, \.move).map { $0.fittingWidth + 8 } ?? 0) }
         if smallPills { return trailingLeft - (shows(.pause, \.pause)?.frame.minX ?? trailingLeft) + 8 }
         let offers = (startable && item.end > now) || resumable || (finishable && !largePills)
         return offers && item.kind == .block ? PlannerStartButton.hit + 6 : 0
@@ -183,20 +194,26 @@ final class PlannerItemView: NSView {
     /// do not fit; a finished one, ↻ on hover while it can go on.
     func refreshControls() {
         let pills = largePills || smallPills
-        if let play = control(.play, \.play, shown: !(draft != nil || leaving || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || restsVisible)))) {
+        if let play = control(.play, \.play, shown: !(draft != nil || stuck || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || restsVisible)))) {
             play.resting = !hovered; play.mode = finishable ? .finish : finishedBlock ? .resume : .start
             play.setAccessibilityLabel(play.label + " «\(item.title)»")
         }
-        if let didIt = control(.didIt, \.didIt, shown: offersAction && !leaving && visibleWidth >= 260) {
-            didIt.title = readjustable ? "Reajustar" : "Lo hice"; didIt.setAccessibilityLabel(didIt.title + ": «\(item.title)»")
+        if let didIt = control(.didIt, \.didIt, shown: offersAction && !stuck && visibleWidth >= 260) {
+            didIt.low = bounds.height < 28; didIt.title = readjustable ? "Reajustar" : "Lo hice"; didIt.setAccessibilityLabel(didIt.title + ": «\(item.title)»")
         }
-        control(.join, \.join, shown: item.joinURL != nil && draft == nil && !leaving && !narrow)?.setAccessibilityLabel("Unirse a «\(item.title)»")
+        // Measured with only «Lo hice» there: the title never loses a letter to it.
+        _ = control(.move, \.move, shown: false)
+        if let text = moveLabel(whole: false), let whole = moveLabel(whole: true), shows(.didIt, \.didIt) != nil, let move {
+            move.low = bounds.height < 28; move.title = text; move.toolTip = whole == text ? nil : whole; move.setAccessibilityLabel(whole + ": «\(item.title)»")
+            move.isHidden = PlannerText.width(item.title, titleFont) + (statusMark == nil ? 0 : 18) + move.fittingWidth + 8 > titleWidth
+        }
+        control(.join, \.join, shown: item.joinURL != nil && draft == nil && !stuck && !narrow)?.setAccessibilityLabel("Unirse a «\(item.title)»")
         _ = control(.extend, \.extend, shown: largePills); _ = control(.pause, \.pause, shown: pills); _ = control(.end, \.end, shown: pills)
         layoutControls()
     }
     private func layoutControls() {
         func ready<View: NSView>(_ which: Control, _ path: KeyPath<PlannerItemView, View?>) -> View? { made.contains(which) ? self[keyPath: path] : nil }
-        let play = ready(.play, \.play), didIt = ready(.didIt, \.didIt), extend = ready(.extend, \.extend), pause = ready(.pause, \.pause), end = ready(.end, \.end), join = ready(.join, \.join)
+        let play = ready(.play, \.play), didIt = ready(.didIt, \.didIt), move = ready(.move, \.move), extend = ready(.extend, \.extend), pause = ready(.pause, \.pause), end = ready(.end, \.end), join = ready(.join, \.join)
         let before = [countdown, play, pause, end, join].compactMap { $0 as NSView? }.map { ($0, $0.frame) }
         defer { clearLevel(from: before) }
         countdown?.isHidden = look != .running || item.countdown == nil || narrow || draft != nil && !large
@@ -221,10 +238,13 @@ final class PlannerItemView: NSView {
         let right = trailingLeft < visibleWidth - textInset ? trailingLeft - 10 : visibleWidth - max(4, textInset - 6)
         play?.frame = NSRect(x: right - hit, y: middle - hit / 2, width: hit, height: hit)
         play?.discSize = min(PlannerStartButton.disc, max(12, bounds.height - 6))
-        if let didIt { didIt.frame = NSRect(x: trailingLeft - 16 - didIt.fittingWidth, y: middle - 12, width: didIt.fittingWidth, height: 24) }
+        // In half an hour they stay inside the outline.
+        let tall = min(24, bounds.height - 4)
+        if let didIt { didIt.frame = NSRect(x: trailingLeft - 16 - didIt.fittingWidth, y: middle - tall / 2, width: didIt.fittingWidth, height: tall) }
+        if let move, let didIt { move.frame = NSRect(x: didIt.frame.minX - 8 - move.fittingWidth, y: didIt.frame.minY, width: move.fittingWidth, height: tall) }
         if let join {
             // At the left of whatever the title row already holds.
-            let row = [play, didIt, smallPills ? pause : nil].compactMap { $0 as NSView? }.filter { !$0.isHidden }.map(\.frame.minX).min()
+            let row = [play, didIt, move, smallPills ? pause : nil].compactMap { $0 as NSView? }.filter { !$0.isHidden }.map(\.frame.minX).min()
             let edge = row.map { $0 - 8 } ?? (trailingLeft < visibleWidth - textInset ? trailingLeft - 14 : visibleWidth - max(4, textInset - 6))
             let height = min(24, bounds.height - 4)
             join.frame = NSRect(x: edge - join.fittingWidth, y: middle - height / 2, width: join.fittingWidth, height: height)
@@ -256,7 +276,7 @@ final class PlannerItemView: NSView {
 
     func refresh() {
         frame = placement.frame
-        alphaValue = leaving ? 0.4 : item.dimmed ? 0.35 : 1
+        alphaValue = item.dimmed ? 0.35 : 1
         let full = PlannerText.full(item, now: now, calendar: calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: PlannerText.separator)
         toolTip = ([full, item.syncLabel, origin.isEmpty || item.kind == .session ? nil : origin, PlannerText.pauses(item, calendar)]
@@ -292,6 +312,7 @@ final class PlannerItemView: NSView {
         }
         if resumable { list.append(action(PlannerStartButton.resumeLabel) { $0.resume() }) }
         if canClaim { list.append(action("Lo hice") { $0.onDidIt($0.item.id) }) }
+        if let text = moveLabel(whole: true) { list.append(action(text) { $0.moveLater() }) }
         if readjustable { list.append(action("Reajustar") { $0.onReadjust($0.item.id) }) }
         if item.kind == .block, item.editable || item.active {
             for part in item.parts { list.append(action((part.done ? "Desmarcar " : "Completar ") + part.title) { $0.onPart(part.id, part.done) }) }
@@ -317,7 +338,7 @@ final class PlannerItemView: NSView {
     }
     /// The second line: the project (or the tasks it holds, when their rows do not fit).
     var secondLine: String? {
-        guard draft == nil, !leaving else { return nil }
+        guard draft == nil, !stuck else { return nil }
         if narrow { return changing ? PlannerText.range(item, calendar) : nil }
         guard item.kind == .block else { return nil }
         if !item.parts.isEmpty, bandLayout == nil {
@@ -627,7 +648,7 @@ final class PlannerItemView: NSView {
     }
 }
 
-/// The small actions on a block (+15 min · Pausar · Terminar, «Lo hice», «Unirse»): the system's buttons, which never take
+/// The small actions on a block (+15 min · Pausar · Terminar, «Lo hice», «Mover a 17:00», «Unirse»): the system's buttons, which never take
 /// the keyboard from the calendar (its own keys and VoiceOver actions do the same).
 final class PlannerPill: SpokenButton {
     enum Style { case quiet, bright, bare }
@@ -635,6 +656,8 @@ final class PlannerPill: SpokenButton {
     var handler: () -> Void = {}
     /// Beside the title of a lower block.
     var compact = false { didSet { if compact != oldValue { resize() } } }
+    /// In a block of half an hour.
+    var low = false { didSet { if low != oldValue { resize() } } }
     override var title: String { didSet { if title != oldValue { setAccessibilityLabel(title) } } }
     init(_ title: String, style: Style) {
         self.style = style
@@ -646,8 +669,8 @@ final class PlannerPill: SpokenButton {
     }
     required init?(coder: NSCoder) { fatalError() }
     private func resize() {
-        controlSize = compact || style == .bare ? .regular : .large
-        font = .systemFont(ofSize: NSFont.systemFontSize(for: controlSize), weight: .medium)
+        controlSize = low ? .mini : compact || style == .bare ? .regular : .large
+        font = .systemFont(ofSize: low ? 11 : NSFont.systemFontSize(for: controlSize), weight: .medium)
     }
     override var acceptsFirstResponder: Bool { false }
     @objc func invoke() { handler() }

@@ -145,6 +145,28 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         all("Dentista").map(\.priority) == [1] && all("Llamar al seguro").map(\.priority) == [1] && all("Otra").isEmpty && phone.outcome(of: dated.id) == .done && phone.notices.isEmpty)
     try phone.undo(dated.id); wait { await organizer.undoUnits(mac!.1) }; round()
     try check("sync: and undoing takes each away whole", all("Dentista").isEmpty && all("Llamar al seguro").isEmpty && !service.events.contains { $0.title == "Dentista" })
+    // Written down, deleted and brought back before Todoist had it: it is there once.
+    source.down = true
+    let vaiven = SyncOp.createTask(id: "vaiven", title: "Vaivén", due: nil)
+    try phone.perform([vaiven]); round(); round()
+    try phone.perform([.deleteTask(id: "vaiven", title: "Vaivén", due: nil)]); try phone.perform([vaiven]); round(); round()
+    source.down = false; for _ in 0..<2 { wait { await organizer.refresh() }; round() }
+    try check("sync: a task deleted before it left and brought back is not lost (\(all("Vaivén").count), \(phone.pending.count) waiting, \(phone.notices.map(\.reason)))", all("Vaivén").count == 1 && phone.pending.isEmpty && phone.notices.isEmpty)
+    // Brought back when Todoist is there again but nobody has read it yet: once, not also the one that was being taken back.
+    source.down = true
+    let otra = SyncOp.createTask(id: "vaiven2", title: "Ida y vuelta", due: nil)
+    try phone.perform([otra]); round(); round()
+    try phone.perform([.deleteTask(id: "vaiven2", title: "Ida y vuelta", due: nil)]); round()
+    source.down = false; try phone.perform([otra]); round(); for _ in 0..<2 { wait { await organizer.refresh() }; round() }
+    try check("sync: brought back before Todoist is read again, it is there once (\(all("Ida y vuelta").count), \(phone.pending.count) waiting, \(phone.notices.map(\.reason)))", all("Ida y vuelta").count == 1 && phone.pending.isEmpty && phone.notices.isEmpty)
+    // Put off and taken back to the day it had, already past.
+    source.items["tarde"] = TaskItem(origin: .todoist, originID: "tarde", title: "Con retraso", due: TaskDue(date: "2026-01-02"), version: "v1"); wait { await organizer.refresh() }; round()
+    let overdue = fixture.taskID("tarde"), was = SyncDue(day: "2026-01-02")
+    try phone.perform([.setDue(task: overdue, from: was, to: SyncDue(day: day))]); round()
+    let off = source.items["tarde"]?.due?.date
+    try phone.perform([.setDue(task: overdue, from: SyncDue(day: day), to: was)]); round()
+    try check("sync: a task put off goes back to its day, though it is past (\(phone.notices.map(\.reason)))", off == day && source.items["tarde"]?.due?.date == "2026-01-02" && phone.notices.isEmpty)
+    source.items["tarde"] = nil; source.items = source.items.filter { !["Vaivén", "Ida y vuelta"].contains($0.value.title) }; wait { await organizer.refresh() }; round()
     // One that repeats is never read as done: the order knows it did it, and the date moves once.
     source.items["rep"] = TaskItem(origin: .todoist, originID: "rep", title: "Regar", due: TaskDue(date: day), version: "v1"); source.items["rep"]!.repeats = "every day"
     wait { await organizer.refresh() }; round()
@@ -161,6 +183,13 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: and its time of done stays, though it is open on its next date", at != nil && organizer.state.tasksDone[water] == at && organizer.tasks.wentOn(water) != nil)
     stand(at: 9.5); organizer.complete(water); _ = spin { source.items["rep"]?.due?.date != next }
     try check("sync: done again, its time is the new one", organizer.state.tasksDone[water].map { abs($0.timeIntervalSince(hour(9.5))) < 1 } == true); stand(at: 9)
+    // Done once more with no network and taken back before it left: it is open as he wants, and nobody hears that it cannot be, for having been done before.
+    stand(at: 9.6); let stood = source.items["rep"]?.due?.date; wait { await organizer.refresh() }; round(); source.down = true
+    try phone.perform([.completeTask(id: water, done: true)]); round(); round()
+    let onItsWay = organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == water } }
+    try phone.perform([.completeTask(id: water, done: false)]); round(); source.down = false; wait { await organizer.refresh() }; round()
+    try phone.perform([.completeTask(id: water, done: false)]); round()
+    try check("sync: done with no network and taken back, one done before keeps its date and nothing is refused (\(phone.notices.map(\.reason)))", onItsWay && source.items["rep"]?.due?.date == stood && phone.notices.isEmpty && phone.pending.isEmpty); stand(at: 9)
     source.items["rep"] = nil; wait { await organizer.refresh() }; round()
 
     // Blocks.
@@ -289,12 +318,104 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let sola = ledger.filter { $0.objective == "Sola" }.reduce(0.0) { $0 + $1.elapsedMs / 1000 }
     try check("sync: also when it reached the end by itself", again.picture.work?.running != true && abs(sola - 360) <= 6)
     if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    // Hours of one block written down in several goes: the first ones are in the block, the others in events of their own, and none is left at odds with Google.
+    spin(timeout: 5) { organizer.runtime.calendar.syncConflicts.isEmpty && !service.events.isEmpty }
+    let odds = organizer.runtime.calendar.syncConflicts.map { "\($0.sessionID.suffix(12)): \($0.message)" }
+    let marks = service.events.map(\.url).filter { $0.hasPrefix("deepwork://session/") }
+    try check("sync: hours of a block that already has others do not stay in conflict with the calendar, nor are written twice (\(odds))", odds.isEmpty && Set(marks).count == marks.count)
     // Of a start and its end, the end comes hours later.
     stand(at: 24.75); try again.perform([.createBlock(id: "coja", title: "Coja", span: span(24.75, 25.75), tasks: [])]); pass()
     try again.perform([.startWork(block: "coja", at: hour(24.75))])
     stand(at: 28); pass()
     try again.perform([.finishWork(block: "coja", title: "Coja", since: hour(24.75), at: hour(25))]); pass()
     try check("sync: a start whose end comes later is worked only until its end", again.picture.blocks.first { $0.id == "coja" }.map { abs($0.worked - 900) <= 3 && $0.finished } == true)
+    // Of what is taken away nothing is left to settle with Google; other checks above left theirs.
+    func unsettled() -> Set<String> { Set(organizer.runtime.calendar.syncConflicts.map { "\($0.sessionID) \($0.message)" }) }
+    let settledBefore = unsettled()
+    // The start itself came when it had already ended: the session that begins here is of nobody.
+    stand(at: 29); try again.perform([.createBlock(id: "tardia", title: "Tardía", span: span(29, 31), tasks: [])]); pass()
+    try again.perform([.startWork(block: "tardia", at: hour(29))]); stand(at: 29.35); pass()
+    stand(at: 30); try again.perform([.finishWork(block: "tardia", title: "Tardía", since: hour(29), at: hour(29.2))]); pass()
+    let tardy = again.picture.blocks.first { $0.id == "tardia" }
+    try check("sync: also when the start comes after the end (\(tardy?.worked ?? -1) s)", tardy.map { abs($0.worked - 720) <= 3 && $0.finished } == true && organizer.openSession == nil)
+    let length = service.events.first { $0.title == "Tardía" }.flatMap { event in CalendarDates.parse(event.start).flatMap { from in CalendarDates.parse(event.end).map { $0.timeIntervalSince(from) } } } ?? 0
+    try check("sync: and its block in Google is not left at the hour the Mac heard of it (\(Int(length)) s, \(unsettled().subtracting(settledBefore)))", length >= 700 && unsettled().subtracting(settledBefore).isEmpty)
+    // A session past its time that may be what he is doing, and «Lo hice» in another block: it is not touched, and he is told whose the hours are.
+    stand(at: 31); try again.perform([.createBlock(id: "larga", title: "Larga", span: span(31, 31.5), tasks: []), .createBlock(id: "otra", title: "Otra", span: span(32, 33), tasks: []), .createBlock(id: "roza", title: "Roza", span: span(31.25, 31.75), tasks: [])]); pass()
+    try again.perform([.startWork(block: "larga", at: hour(31))]); pass()
+    func hours(_ id: String) -> Int { again.picture.blocks.first { $0.id == id }?.worked ?? -1 }
+    stand(at: 34); let tooSoon = try again.perform([.logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    let whose = again.notices.first?.reason; if let told = again.notices.first { try again.dismiss(told.id) }
+    try again.perform([.unlogWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    let going = organizer.openSession.map { OrganizerPlan.worked($0, start: hour(31), end: hour(34), now: hour(34)).reduce(0) { $0 + $1.duration } } ?? 0
+    try check("sync: «Lo hice» takes nothing from a session going on, nor does its undo (\(Int(going)) s, \(whose ?? "-"))", again.outcome(of: tooSoon.id) != .done && whose == "Esas horas ya están contadas en «Larga»"
+        && organizer.openSession?.phase == "running" && abs(going - 10800) <= 3 && hours("otra") == 0)
+    // From an iPhone not updated yet, with its task done in the same order: the task stays done, and it is said here.
+    let mark = SyncOp.createTask(id: "marcada", title: "Marcada", due: nil); try again.perform([mark]); pass()
+    try again.perform([.completeTask(id: "marcada", done: true), .logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    try check("sync: hours somebody else has do not open the task done with them (\(barNotice(fixture)))", source.items.values.first { $0.title == "Marcada" }?.completed == true && again.notices.isEmpty && hours("otra") == 0
+        && barNotice(fixture) == "Las horas de «Otra» no se han apuntado: ya están contadas en «Larga».")
+    // Of the very block going on, there is nothing to write down nor to refuse.
+    try again.perform([.logWork(block: "larga", title: "Larga", span: span(31, 31.5))]); pass()
+    try check("sync: nor from its own block", organizer.openSession?.phase == "running" && again.notices.isEmpty)
+    // Its end known, those hours are free.
+    try again.perform([.finishWork(block: "larga", title: "Larga", since: hour(31), at: hour(31.5))]); pass()
+    try again.perform([.logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    try check("sync: once that one ends, «Lo hice» has its hours (\(hours("larga")), \(hours("otra")))", abs(hours("larga") - 1800) <= 3 && hours("otra") == 3600 && again.notices.isEmpty)
+    try again.perform([.logWork(block: "roza", title: "Roza", span: span(31.25, 31.75))]); pass()
+    try check("sync: of hours half taken, the free ones, and it is said (\(hours("roza")), \(barNotice(fixture)))", abs(hours("roza") - 900) <= 3 && again.notices.isEmpty && barNotice(fixture).contains("ya está contado en «Larga»"))
+    // One begun on the Mac without a block and ended on the iPhone: its hours are its own, and nothing is said.
+    try fixture.runtime.commands.start(objective: "Suelta"); organizer.sessionChanged(); pass()
+    let loose = again.picture.work?.block ?? "-"; stand(at: 34.5); fixture.app.shell.notify("")
+    try again.perform([.finishWork(block: loose, title: "Suelta", since: hour(34), at: hour(34.5))]); pass()
+    try check("sync: ending a session without a block says nothing of its hours (\(loose.prefix(8)), \(barNotice(fixture)))", loose.hasPrefix("session:") && organizer.openSession == nil && again.notices.isEmpty && !barNotice(fixture).contains("contadas"))
+    // Asked for hours that another one does have: he is told.
+    try again.perform([.createBlock(id: "encima", title: "Encima", span: span(32.25, 32.75), tasks: [])]); pass()
+    try again.perform([.logWork(block: "encima", title: "Encima", span: span(32.25, 32.75))]); pass()
+    try check("sync: hours already counted are not taken in silence", again.notices.first?.reason == "Esas horas ya están contadas en «Otra»")
+    if let told = again.notices.first { try again.dismiss(told.id) }
+    // A pause told after the Mac had heard late of its start: what it counted goes, and the block is still paused.
+    stand(at: 35); try again.perform([.createBlock(id: "pausada", title: "Pausada", span: span(35, 36), tasks: [])]); pass()
+    try again.perform([.startWork(block: "pausada", at: hour(35))]); stand(at: 35.4); pass()
+    stand(at: 35.7); try again.perform([.pauseWork(block: "pausada", title: "Pausada", since: hour(35), at: hour(35.3))]); pass()
+    try check("sync: a late pause leaves the block paused with its minutes (\(hours("pausada")) s, \(organizer.openSession?.phase ?? "-"))", abs(hours("pausada") - 1080) <= 4 && again.picture.work?.block == "pausada" && again.picture.work?.running == false && unsettled().subtracting(settledBefore).isEmpty)
+    if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    // Ended on the iPhone with no network, and gone on with on the Mac: what he did here says that he was still at it.
+    func ended(_ id: String, _ title: String, from: Double, to: Double, _ here: (Double, () throws -> Void), until: Double, end: Bool = true) throws {
+        stand(at: from); try again.perform([.createBlock(id: id, title: title, span: span(from, from + 2), tasks: [])]); pass()
+        try again.perform([.startWork(block: id, at: hour(from))]); pass()
+        try again.perform([end ? .finishWork(block: id, title: title, since: hour(from), at: hour(to)) : .pauseWork(block: id, title: title, since: hour(from), at: hour(to))])
+        stand(at: here.0); try here.1(); stand(at: until); pass(); pass()
+    }
+    func here() -> Int { let at = organizer.now(); return Int(organizer.openSession.map { OrganizerPlan.worked($0, start: at, end: at, now: at).reduce(0) { $0 + $1.duration } } ?? -1) }
+    try ended("ambos", "Ambos", from: 36, to: 36.5, (36.8, { organizer.extendRunningBlock() }), until: 37)
+    try check("sync: ended on the iPhone and gone on with on the Mac, its time is kept and it is seen going on (\(here()) s)", abs(here() - 3600) <= 4 && again.picture.work?.block == "ambos"
+        && again.picture.work?.running == true && again.pending.isEmpty && again.notices.isEmpty)
+    try fixture.runtime.commands.finish()
+    try ended("cierre", "Cierre", from: 39, to: 39.5, (40, { organizer.finishOpen() }), until: 40.1)
+    try check("sync: only closed on the Mac later, it ends when he said on the iPhone, and that is told (\(hours("cierre")) s, \(barNotice(fixture)))", abs(hours("cierre") - 1800) <= 4 && barNotice(fixture).contains("como en el iPhone"))
+    try ended("roce", "Roce", from: 42, to: 42.5, (42.52, { organizer.stillHere() }), until: 43)
+    try check("sync: something done here almost when it ended there changes nothing (\(hours("roce")) s)", abs(hours("roce") - 1800) <= 4 && organizer.openSession == nil)
+    // The usual way: by then he is at another thing on the Mac. The first one ends when he said, and the other goes on.
+    try ended("antes", "Antes", from: 48, to: 48.5, (49, { organizer.finishOpen(); try fixture.runtime.commands.start(objective: "Otra cosa") }), until: 49.2)
+    try check("sync: with another session going on by then, the one ended on the iPhone ends there all the same (\(hours("antes")) s, \(organizer.openSession?.objective ?? "-"))", abs(hours("antes") - 1800) <= 4
+        && organizer.openSession?.objective == "Otra cosa" && organizer.openSession?.phase == "running" && abs(here() - 720) <= 4)
+    try fixture.runtime.commands.finish()
+    // Begun and ended there with this Mac knowing nothing, and begun again here seconds before all of it arrives: the one of here is his.
+    stand(at: 51); try again.perform([.createBlock(id: "luego", title: "Luego", span: span(51, 53), tasks: [])]); pass()
+    try again.perform([.startWork(block: "luego", at: hour(51))]); try again.perform([.finishWork(block: "luego", title: "Luego", since: hour(51), at: hour(51.5))])
+    stand(at: 51.9); organizer.anchor = hour(51); organizer.render()
+    if let block = organizer.knownEvents.first(where: { $0.title == "Luego" }) { organizer.startBlock(block, focus: nil) }
+    let begunHere = organizer.openSession?.phase == "running"; stand(at: 51.9 + 20.0 / 3600); pass(); stand(at: 52.2); pass(); pass()
+    try check("sync: begun again here after ending it there, it goes on, and both hours count (\(here()) s, \(hours("luego")) s)", begunHere && organizer.openSession?.phase == "running" && abs(here() - 1080) <= 4
+        && again.pending.isEmpty && again.notices.isEmpty && abs((again.picture.work?.done ?? 0) - 1800) <= 4)
+    try fixture.runtime.commands.finish()
+    // Only paused here after that: it may be to stop what he had ended there.
+    try ended("parado", "Parado", from: 54, to: 54.5, (55, { try fixture.runtime.commands.pause() }), until: 55.2)
+    try check("sync: only paused here later, it ends when he said on the iPhone (\(hours("parado")) s)", abs(hours("parado") - 1800) <= 4 && organizer.openSession == nil)
+    try ended("dormido", "Dormido", from: 45, to: 45.3, (46, { try fixture.runtime.commands.pause() }), until: 46.2, end: false)
+    try check("sync: paused by the Mac itself, a late pause of the iPhone takes away what was of more (\(hours("dormido")) s)", abs(hours("dormido") - 1080) <= 4 && again.picture.work?.running == false)
+    if organizer.openSession != nil { try fixture.runtime.commands.finish() }
     stand(at: 23.9)
 
     // Deleted on the iPhone and undone there: the whole task again, not only what the iPhone knew of it.
@@ -313,7 +434,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     // Reminders.
     let memos = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     organizer.services.sources.append(memos); organizer.services.destinations.append(DesktopOrganizer.remindersDestination)
-    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar))
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar, sleep: shortPause))
     let birthday = SyncReminder(id: "cumple", title: "Cumpleaños de Marta", due: SyncDue(day: OrganizerFixture.day(hour(9), 3)), yearly: true)
     let kept = try again.perform([.addReminder(birthday)]); pass()
     let shown = again.picture.reminders.contains(birthday), listed = again.picture.tasks.contains { $0.id == "cumple" }, yearly = memos.items.values.first?.repeats
@@ -357,7 +478,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let pages = TaskSourceFake(origin: board, key: "notion/w", items: [TaskItem(origin: board, originID: "n1", title: "Entregar la memoria", labels: ["entrega"], due: soon, version: "v1")])
     source.items["e1"] = TaskItem(origin: .todoist, originID: "e1", title: "Entregar la práctica", labels: ["entrega"], due: soon, version: "v1")
     organizer.services.sources.append(pages)
-    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar))
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar, sleep: shortPause))
     wait { await organizer.refresh() }; pass()
     for (place, key, title) in [(source, "e1", "Entregar la práctica"), (pages, "n1", "Entregar la memoria")] {
         guard let delivery = again.picture.reminders.first(where: { $0.title == title }) else { try check("sync: the iPhone has «\(title)»", false); continue }
@@ -418,7 +539,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let started = Date()
     try again.perform((0..<5).map { .createBlock(id: "junto-\($0)", title: "Junto", span: span(Double($0) * 0.25, Double($0) * 0.25 + 0.25), tasks: []) } + [.changeBlock(id: "lento", from: span(13, 14), to: span(12, 13)), .changeBlock(id: "hecho", from: span(8, 9), to: span(7, 8))]); pass()
     print("sync: seven changes with Google at 0,3 s each", Date().timeIntervalSince(started))
-    try check("sync: a batch waits for Google once, not change by change", Date().timeIntervalSince(started) < 2.5 && google("Junto").count == 5 && again.notices.isEmpty)
+    try check("sync: a batch waits for Google once, not change by change", inTime(Date().timeIntervalSince(started), under: 2.5) && google("Junto").count == 5 && again.notices.isEmpty)
     try again.perform([.changeBlock(id: "lento", from: span(12, 13), to: span(13, 14))]); pass()
     service.writeDelay = 0; service.createsShown = false
 
@@ -434,8 +555,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     wait { await claude.sync() }
     spin(timeout: 5) { wait { await claude.sync() }; return claude.outcome(of: plan.id) != nil }
     let took = Date().timeIntervalSince(asked); print("sync: a batch of Claude answered in s", took)
-    try check("sync: Claude's batch goes in whole, without waiting for the minute", claude.outcome(of: plan.id) == .done && google("Preparar examen").count == 1 && claude.picture.blocks.first { $0.id == "lento" }?.span == span(14, 15) && took < 3)
-    try claude.undo(plan.id); wait { await claude.sync() }; spin(timeout: 5) { wait { await claude.sync() }; return claude.pending.isEmpty }; pass()
+    try check("sync: Claude's batch goes in whole, without waiting for the minute", claude.outcome(of: plan.id) == .done && google("Preparar examen").count == 1 && claude.picture.blocks.first { $0.id == "lento" }?.span == span(14, 15) && inTime(took, under: 3))
+    try claude.undo(plan.id); wait { await claude.sync() }; spin(timeout: 15) { wait { await claude.sync() }; return claude.pending.isEmpty }; pass()
     try check("sync: and one undo takes it all back, also on the phone", google("Preparar examen").isEmpty && claude.notices.isEmpty && !claude.picture.tasks.contains { $0.id == "c1" } && again.picture == claude.picture)
 
     // Cost with a real-sized list.

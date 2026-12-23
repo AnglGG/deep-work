@@ -20,7 +20,7 @@ zsh scripts/turno.sh python3 scripts/bench.py        # memoria, CPU en reposo y 
   No apagues tú el simulador: se queda si otro lo espera. `zsh scripts/turno.sh --resumen [horas]` dice en qué se fue el tiempo.
 - Solo se recompila lo que cambió: tocar el cuerpo de una función recompila ese módulo; tocar lo que otros ven, también a ellos.
   Lo que un checkout compiló, los demás lo copian de `~/Library/Caches/deep-work-swift` (se borra sin miedo; `DEEPWORK_SWIFT_CACHE=off` la apaga).
-- Un límite de milisegundos en una prueba se escribe `inTime(ms, under: 16)`: con `DEEPWORK_TIMES=off` (GitHub, o dos trabajos a la vez) es diez veces mayor.
+- Un límite de milisegundos en una prueba se escribe `inTime(ms, under: 16)`: con `DEEPWORK_TIMES=off` (GitHub, o dos trabajos a la vez) es diez veces mayor. `unit` rechaza los que no lo usan.
 - `swift-desktop` y `swift-calendar-adapter` se reparten por partes entre cuatro procesos. Si falla una, el error dice cuál y cómo repetir solo esa: `CHECKS_ONLY=parte`.
 - Informes, registros y PNG de cada grupo: `build/checks/<grupo>/`. Mira los PNG antes de decir que algo se ve bien.
 - Mientras corriges, usa el grupo del módulo. `--all` una vez, al terminar o antes de integrar o instalar.
@@ -55,7 +55,7 @@ Cada carpeta de `native-swift/` con `module.json` es una biblioteca Swift: ahí 
 | Foco y cierre desde T3, informe semanal | `integrations/t3`; canal en [docs/LOCAL-CONTROL.md](docs/LOCAL-CONTROL.md) |
 
 En `Composition/Desktop`: `OrganizerPlan` (eventos → bloques), `OrganizerBlocks` (crear, mover y editar), `OrganizerDayPlan`
-(soltar tareas), `OrganizerPush` (empujar con un solo «Deshacer», «+15 min», pasarse del final, «Reajustar»),
+(soltar tareas), `OrganizerPush` (empujar con un solo «Deshacer», «+15 min», pasarse del final, «Reajustar», «Mover a 17:00» de un bloque sin hacer),
 `OrganizerPicking` («¿Qué haces a las 13:00?»), `OrganizerMeeting` («Unirse»; qué enlace vale: `CalendarMeeting`), `OrganizerClaim` («Lo hice»: trabajo a mano ligado al bloque),
 `OrganizerFocus` (tiempo por tarea y registro diario), `OrganizerNotch`, `OrganizerProjects`,
 `OrganizerSync` (el único que ejecuta órdenes de fuera),

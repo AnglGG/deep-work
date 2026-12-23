@@ -61,6 +61,33 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("a past block with nothing measured offers «Lo hice»; one still to come and an event do not",claimed==["redes"]
         && grid.itemViews["tfg"]!.didIt!.isHidden && grid.itemViews["futbol"]!.didIt==nil && grid.itemViews["bd"]!.accessibilityCustomActions()?.contains{$0.name=="Lo hice"}==true)
     try snapshot(view,folder.appendingPathComponent("sin-medir.png"))
+    // And another hour, said before the click: beside it only while the whole title fits, always in the menu and for VoiceOver.
+    func offered(_ item:PlannerItem,_ hour:Double)->PlannerItem{var item=item;item.moveTo=at(hour);return item}
+    var long=offered(gestor,20.75);long.title="Llamar al gestor para revisar la declaración trimestral y las facturas pendientes de los dos proyectos"
+    let left=[offered(bd,24+8),daily,pagos(),comer,offered(redes,20.75),long,futbol,tfg]
+    view.update(day(20.7,left))
+    var moved:[(String,Date)]=[];view.onMoveLater={moved.append(($0,$1))}
+    let ask=grid.itemViews["redes"]!,crowded=grid.itemViews["gestor"]!
+    ask.move!.performClick(nil)
+    func says(_ id:String,_ text:String)->Bool{grid.itemViews[id]!.accessibilityCustomActions()?.contains{$0.name==text}==true && grid.contextMenu(for:grid.itemViews[id]!.item).items.contains{$0.title==text}}
+    try checks.check("a past block says the hour it can go to, beside «Lo hice»",ask.move!.title=="Mover a 20:45" && ask.move!.frame.maxX<ask.didIt!.frame.minX && moved.map(\.0)==["redes"] && moved.first?.1==at(20.75)
+        && grid.itemViews["bd"]!.move!.title=="Mover a mañana" && says("bd","Mover a mañana a las 8:00"))
+    try checks.check("a title is never cut for it: the menu and VoiceOver have it",crowded.move?.isHidden != false && !crowded.didIt!.isHidden && says("gestor","Mover a 20:45") && ask.lines[0].text==redes.title
+        && ["redes","gestor"].allSatisfy{let box=grid.itemViews[$0]!;return box.bounds.contains(box.didIt!.frame)} && !says("tfg","Mover a 20:45"))
+    try snapshot(view,folder.appendingPathComponent("mover.png"))
+    // Its block gone, the second click of a double one falls on the hour it left.
+    let hole=NSPoint(x:grid.itemViews["redes"]!.frame.midX,y:grid.itemViews["redes"]!.frame.midY)
+    func press(_ clicks:Int){grid.mouseDown(with:mouse(.leftMouseDown,grid,hole,clicks:clicks));grid.mouseUp(with:mouse(.leftMouseUp,grid,hole,clicks:clicks))}
+    view.update(day(20.7,left.filter{$0.id != "redes"}));press(2)
+    try checks.check("a double click on it drafts nothing where it was",grid.draft==nil)
+    press(1);press(2)
+    try checks.check("and the next double click there does, as always",grid.draft != nil)
+    grid.cancel();view.update(day(20.7,left))
+    let (narrow,narrowWindow)=planner(day(20.7,left),width:420)
+    try checks.check("in a narrow window «Lo hice» stays and moving is in the menu",narrow.grid.itemViews["redes"]!.didIt!.isHidden==false && narrow.grid.itemViews["redes"]!.move!.isHidden)
+    try snapshot(narrow,folder.appendingPathComponent("mover-estrecho.png"));narrowWindow.close()
+    var other=day(20.7,left);other.now=at(20.7,day:1);other.items=[offered(redes,24+20.75)];view.update(other)
+    try checks.check("from another day, it says which day",grid.itemViews["redes"]!.move!.title=="Mover a hoy 20:45")
     var claimedBlock=worked(redes);claimedBlock.manual=true
     view.update(day(20.7,[bd,daily,pagos(),comer,claimedBlock,gestor,futbol,tfg]))
     try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["redes"]!.trailing=="1 h 30 · a mano" && grid.itemViews["redes"]!.flashes==1
@@ -77,7 +104,12 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     for (index,blocks) in plan.enumerated(){for (a,b,title) in blocks{week.items.append(worked(block("\(index)-\(a)",title,"",a,b,day:index)))}}
     let (seven,weekWindow)=planner(week,width:1440,height:730)
     try snapshot(seven,folder.appendingPathComponent("semana.png"))
-    try checks.check("the week's columns share the width with the prototype's margins",seven.grid.geometry.columnX(0)==48 && abs(seven.grid.geometry.right-1392)<0.5 && seven.grid.geometry.gap==12 && seven.grid.hourLabels.isEmpty)
+    try checks.check("the week's columns share the width with the prototype's margins",seven.grid.geometry.columnX(0)==48 && abs(seven.grid.geometry.right-1392)<0.5 && seven.grid.geometry.gap==12)
+    try checks.check("its days say which one is today, also to VoiceOver",(seven.header.accessibilityLabel() ?? "").components(separatedBy:", hoy").count==2)
+    let read=seven.grid.hourLabels
+    try checks.check("the week says its hours, every other one, and a line at each crosses the seven days",
+        read.contains{$0.hour==10} && read.allSatisfy{$0.hour%2==0 && $0.rect.minX>=0 && $0.rect.maxX<seven.grid.geometry.columnX(0)}
+        && seven.grid.weekLines.count==12 && seven.grid.weekLines.allSatisfy{abs($0.maxX-seven.grid.geometry.right)<0.5} && view.grid.weekLines.isEmpty)
     weekWindow.close()
 }
 
@@ -166,7 +198,7 @@ private func pushChecks(_ folder:URL,_ checks:Checks)throws{
     view.update(day(11.7,items));drag("redes",by:0.75,edge:true)
     try checks.check("stretching pushes too",plans.last?.block == .init(id:"redes",start:at(15.5),end:at(17.75)) && plans.last?.pushed==[.init(id:"gestor",start:at(17.75),end:at(18.25))])
     view.update(day(11.7,items));drag("redes",by:6.5,drop:false)
-    try checks.check("what no longer fits is told before letting go",grid.rearrangement?.overflow==["tfg"] && grid.itemViews["tfg"]!.trailing=="Vuelve a la lista")
+    try checks.check("what no longer fits is told before letting go",grid.rearrangement?.overflow==["tfg"] && grid.itemViews["tfg"]!.trailing=="No cabe: se queda")
     grid.cancel()
     view.update(day(20.7,[bd,daily,pagos(),comer,redes,gestor,futbol,tfg]));alone=[];plans=[]
     drag("bd",by:0.5)
@@ -234,6 +266,7 @@ private func lowChecks(_ folder:URL,_ checks:Checks)throws{
     let monday=utc.dateInterval(of:.weekOfYear,for:state.now)!.start;state.now=monday.addingTimeInterval(11.5*3600)
     let (view,window)=planner(state,width:1440)
     try checks.check("week: now's line never runs under its hour",view.grid.nowLine.flatMap{line in view.grid.nowLabel.map{$0.rect.maxX+2<=line.minX}}==true)
+    try checks.check("week: its hour keeps off the window's edge",view.grid.nowLabel.map{$0.rect.minX>=4}==true)
     try snapshot(view,folder.appendingPathComponent("semana-ahora.png"));window.close()
 }
 

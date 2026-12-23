@@ -134,7 +134,7 @@ func googleBlockChecks(_ checks:Checks)throws{
     let dragged=later(block,3600),clock=Date()
     service.saveInBackground(dragged,replacing:block){answer=$0}
     let returned=Date().timeIntervalSince(clock)
-    try checks.check("A block's move returns before Google answers",returned<0.1 && answer==nil)
+    try checks.check("A block's move returns before Google answers",inTime(returned,under:0.1) && answer==nil)
     try checks.check("The moved block reads at its new hours at once",try shown()?.start==dragged.start)
     wait{answer != nil}
     let confirmed=try shown()

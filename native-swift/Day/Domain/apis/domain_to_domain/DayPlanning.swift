@@ -14,7 +14,8 @@ public struct DaySlot: Equatable, Hashable, Codable, Sendable, Identifiable {
 public struct DayArrangement: Equatable, Sendable {
     /// Every slot that stays in the day, in the order given.
     public var slots: [DaySlot]
-    /// Ids that no longer fit before the day's end: they go back to the list.
+    /// Ids that no longer fit before the day's end: they stay at their hour, under what came over them, and it is said. Nobody takes a block out of the
+    /// calendar but Ángel.
     public var overflow: [String]
     /// Ids of other slots whose hour changed.
     public var pushed: [String]
@@ -49,7 +50,8 @@ public enum DayPush {
         for slot in still { result[slot.id] = slot }
         for slot in slots.filter({ result[$0.id] == nil }).sorted(by: { ($0.start, $0.id) < ($1.start, $1.id) }) {
             let place = firstFit(from: slot.start, lasting: slot.duration, avoiding: placed)
-            guard place.addingTimeInterval(slot.duration) <= dayEnd else { overflow.append(slot.id); continue }
+            // Only what has to move may not fit. One that already went on past midnight never fits whole: it steps aside while it begins this day.
+            guard place == slot.start || place.addingTimeInterval(slot.duration) <= dayEnd || slot.end > dayEnd && place < dayEnd else { overflow.append(slot.id); placed.append(slot); result[slot.id] = slot; continue }
             if place != slot.start { pushed.append(slot.id) }
             let new = DaySlot(id: slot.id, start: place, end: place.addingTimeInterval(slot.duration)); placed.append(new); result[slot.id] = new
         }
@@ -75,5 +77,24 @@ public enum DayGaps {
             if gap.end.timeIntervalSince(start) >= minimum { return DateInterval(start: start, end: min(gap.end, start.addingTimeInterval(lasting))) }
         }
         return nil
+    }
+    /// Where a past block nobody did can go, whole and on a quarter of an hour: the first free time of today from now on;
+    /// else, of tomorrow from its own hour. nil: neither has it. `slots` gives what takes time in a day (nil: not known yet).
+    /// `keeping`: the hour already offered, which stays the answer while it still holds.
+    public static func later(_ block: DaySlot, now: Date, keeping: Date? = nil, _ calendar: Calendar, slots: (DateInterval) -> [DaySlot]?) -> Date? {
+        let minute = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.down) * 60), today = calendar.startOfDay(for: now)
+        let hour = calendar.dateComponents([.hour, .minute], from: block.start)
+        guard let open = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: today), let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
+              let end = calendar.date(byAdding: .day, value: 1, to: tomorrow),
+              let same = calendar.date(bySettingHour: hour.hour ?? 0, minute: hour.minute ?? 0, second: 0, of: tomorrow) else { return nil }
+        for (day, from) in [(DateInterval(start: today, end: tomorrow), max(minute, open)), (DateInterval(start: tomorrow, end: end), same)] where from < day.end {
+            guard let busy = slots(day)?.filter({ $0.id != block.id }) else { return nil }
+            let gaps = free(in: busy, from: from, to: day.end, minimum: block.duration)
+            func fits(_ start: Date) -> Bool { gaps.contains { $0.start <= start && start.addingTimeInterval(block.duration) <= $0.end } }
+            if let keeping, day.start <= keeping, keeping < day.end { return fits(keeping) ? keeping : later(block, now: now, calendar, slots: slots) }
+            let quarters = gaps.map { Date(timeIntervalSince1970: ($0.start.timeIntervalSince1970 / 900).rounded(.up) * 900) }
+            if keeping == nil, let first = quarters.first(where: fits) { return first }
+        }
+        return keeping == nil ? nil : later(block, now: now, calendar, slots: slots)
     }
 }

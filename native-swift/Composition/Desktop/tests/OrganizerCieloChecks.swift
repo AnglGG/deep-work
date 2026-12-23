@@ -14,8 +14,10 @@ import TasksDomain
     try pushedDay(root.appendingPathComponent("push"), root, check)
     try leavesTheDay(root.appendingPathComponent("overflow"), check)
     try claimed(root.appendingPathComponent("claim"), check)
+    try movedLater(root.appendingPathComponent("later"), root, check)
     try picked(root.appendingPathComponent("pick"), root, check)
     try runningGrows(root.appendingPathComponent("running"), check)
+    try pastMidnight(root.appendingPathComponent("midnight"), check)
     try guestsStay(root.appendingPathComponent("guests"), check)
     try joined(root.appendingPathComponent("join"), root, check)
 }
@@ -94,19 +96,18 @@ import TasksDomain
 }
 
 @MainActor private func leavesTheDay(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
-    let day = try Day(state, hour: 18), source = day.fixture.source, key = OrganizerFixture.day(day.fixture.today)
+    let day = try Day(state, hour: 18), source = day.fixture.source, service = day.fixture.service, was = source.items["t4"]?.due?.date
     let task = day.fixture.taskID("t4")
     let long = day.add("Memoria", 19, 21.5), late = day.add("Preparar demo", 21.5, 23, task: task)
     day.organizer.render()
     try check("overflow: the block's task waits in it", day.organizer.columnContext(now: day.at(18)).planned.contains(task))
     day.drag(long, by: 2)
-    try check("overflow: the block that no longer fits leaves the calendar, and the notice says where it went",
-        spin { day.notice.contains("«Preparar demo» vuelve a la lista") } && day.hours(long) == [21, 23.5] && day.hours(late) == nil)
-    try check("overflow: its task is back in the list for that day", spin { source.items["t4"]?.due?.date == key } && !day.organizer.columnContext(now: day.at(18)).planned.contains(task))
+    let deleted = service.events.count
+    try check("overflow: the block that no longer fits stays in the calendar at its hour, and the notice says so (\(day.notice))",
+        spin { day.hours(long) == [21, 23.5] && day.notice.contains("«Preparar demo» no cabe y se queda a las 21:30.") } && day.hours(late) == [21.5, 23] && service.events.count == deleted)
+    try check("overflow: with its task still in it, on the day it had", source.items["t4"]?.due?.date == was && day.organizer.columnContext(now: day.at(18)).planned.contains(task))
     try day.shell.undoAction?()
-    try check("overflow: «Deshacer» brings the block, its hours and its task's day back", spin {
-        source.items["t4"]?.due?.date == OrganizerFixture.day(day.fixture.today, 1) && day.hours(long) == [19, 21.5]
-            && day.fixture.service.events.contains { $0.title == "Preparar demo" && OrganizerPlan.taskID(url: $0.url) == task } })
+    try check("overflow: «Deshacer» puts the one that moved back", spin { day.hours(long) == [19, 21.5] } && day.hours(late) == [21.5, 23])
 }
 
 @MainActor private func claimed(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -127,6 +128,142 @@ import TasksDomain
     try day.fixture.finishedSession(from: event, day.at(10), day.at(10.5))
     let over = day.add("Encima", 10, 11.5); day.organizer.render(); day.planner.onDidIt(over)
     try check("claim: never counts twice the time of another session", day.shown(over)?.realMinutes == 60)
+}
+
+/// A block nobody did goes to the free time its button says (`mover-*.png`).
+@MainActor private func movedLater(_ state: URL, _ folder: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 16, 20), service = day.fixture.service, task = day.fixture.taskID("t4")
+    let study = day.add("Repasar Bases de datos", 8, 9.25), thesis = day.add("Memoria del TFG", 9.5, 12.5, task: task), mail = day.add("Correos", 13, 13.5)
+    let lunch = day.add("Comer", 14, 15, foreign: true); day.add("Daily de CutMax", 16.25, 16.9, foreign: true)
+    let next = day.add("Práctica 4 de Redes", 17.5, 19); day.add("Cena", 21, 23, foreign: true)
+    // The fixture's next day changes the clocks: its 10:00 is 35 hours after today's midnight.
+    func on(_ days: Int, _ hour: Double) -> Date { Calendar.current.date(byAdding: .day, value: days, to: day.at(hour))! }
+    func add(_ title: String, days: Int, _ from: Double, _ to: Double, foreign: Bool = false) -> String {
+        let event = day.fixture.event(title, on(days, from), on(days, to), foreign: foreign); service.events.append(event); return event.eventID
+    }
+    _ = add("Clase", days: 1, 9, 10, foreign: true)
+    let old = add("Presentación", days: -1, 10, 11)
+    day.organizer.render()
+    try fixtureShot(day, folder.appendingPathComponent("mover-1-dia.png"))
+    func box(_ id: String) -> PlannerItemView { day.planner.grid.itemViews[id]! }
+    func tap(_ id: String) { box(id).move!.performClick(nil) }
+    try check("later: each says the first free time where it fits whole, or tomorrow", box(mail).move?.title == "Mover a 17:00" && box(study).move?.title == "Mover a 19:00" && day.shown(study)?.moveTo == day.at(19)
+        && box(thesis).move?.title == "Mover a mañana" && box(thesis).move?.toolTip == "Mover a mañana a las 10:00" && box(mail).move?.isHidden == false)
+    try check("later: not on meetings nor on what is still to come, and nothing moves alone", day.shown(lunch)?.moveTo == nil && day.shown(next)?.moveTo == nil && day.hours(mail) == [13, 13.5])
+    service.writeDelay = 0.05
+    tap(mail)
+    try check("later: one click and it is there, pushing nobody", day.shown(mail)?.start == day.at(17) && spin { day.notice == "Movido a hoy a las 17:00." } && day.hours(mail) == [17, 17.5] && day.hours(next) == [17.5, 19])
+    try fixtureShot(day, folder.appendingPathComponent("mover-2-movido.png"))
+    try day.shell.undoAction?()
+    try check("later: one «Deshacer» takes it back, with its button", spin { day.hours(mail) == [13, 13.5] } && box(mail).move?.title == "Mover a 17:00")
+    // Taken between what the button said and the click.
+    spin(timeout: 0.3) { false }
+    let taken = day.add("Reunión nueva", 17, 17.25, foreign: true)
+    tap(mail)
+    try check("later: its hour taken meanwhile, it stays and the button says the new one", day.hours(mail) == [13, 13.5] && day.notice == "Ese hueco ya no está libre. El siguiente: hoy a las 19:00." && box(mail).move?.title == "Mover a 19:00")
+    try fixtureShot(day, folder.appendingPathComponent("mover-3-ocupado.png"))
+    service.events.removeAll { $0.eventID == taken }; day.organizer.render()
+    // Tomorrow, with its task.
+    let source = day.fixture.source, today = OrganizerFixture.day(day.fixture.today), tomorrow = OrganizerFixture.day(day.fixture.today, 1)
+    // An origin that does not answer is tried again at once.
+    day.organizer.tasks.replace(TaskSyncEngine(store: day.organizer.tasks.store, sources: day.organizer.services.sources, now: day.organizer.now, calendar: day.organizer.calendar, sleep: { _ in }))
+    source.items["t4"]?.due = TaskDue(date: today); Task { await day.organizer.refresh() }
+    try check("later: (its task is due today)", spin { day.organizer.tasks.item(id: task)?.due?.date == today })
+    tap(thesis)
+    try check("later: to tomorrow, its task's day with it", spin { day.notice == "Bloque y tarea movidos a mañana a las 10:00." && source.items["t4"]?.due?.date == tomorrow } && service.events.contains { $0.eventID == thesis && CalendarDates.parse($0.start) == on(1, 10) && CalendarDates.parse($0.end) == on(1, 13) } && day.planner.grid.itemViews[thesis] == nil)
+    try fixtureShot(day, folder.appendingPathComponent("mover-4-manana.png"))
+    // The notice says only what has happened: not the task while its origin does not answer, nor one Todoist repeats, which it would refuse.
+    try day.shell.undoAction?(); spin(timeout: 0.3) { false }
+    func unit() -> TaskWriteUnit? { day.organizer.tasks.units.last }
+    var tried = source.writes.count
+    source.offline = ["t4"]; tap(thesis)
+    let said = spin { day.notice == "Movido a mañana a las 10:00." && source.writes.count > tried }; spin(timeout: 0.3) { false }
+    try check("later: with Todoist not answering, the notice names only the block", said && unit()?.status.isPending == true && day.notice == "Movido a mañana a las 10:00." && source.items["t4"]?.due?.date == today)
+    day.shell.undoNotice(); source.offline = []
+    try check("later: taken back before it answered, the task is left on today", spin { unit()?.status == .undone && day.hours(thesis) == [9.5, 12.5] } && source.items["t4"]?.due?.date == today)
+    // Dragged to another day it is the same: the task is named once it is there, over its own notice only, and a refusal says nothing about it.
+    func drag() { day.planner.onChangeBlock(thesis, on(1, 10), on(1, 13)) }
+    source.delay = 0.3; drag()
+    let first = spin { day.notice == "Bloque movido." } && source.items["t4"]?.due?.date == today
+    try check("later: dragged, the notice names the task once its origin has it", first && spin { day.notice == "Bloque y tarea movidos." } && source.items["t4"]?.due?.date == tomorrow)
+    day.shell.undoNotice(); _ = spin { day.hours(thesis) == [9.5, 12.5] && source.items["t4"]?.due?.date == today }
+    for (name, move, notice) in [("dragged", drag, "Bloque movido."), ("moved", { tap(thesis) }, "Movido a mañana a las 10:00.")] as [(String, () -> Void, String)] {
+        spin(timeout: 0.3) { false }; move()
+        let own = spin { day.notice == notice }; day.shell.notify("Otra cosa")
+        try check("later: \(name), a late answer does not cover what was said after", own && spin { source.items["t4"]?.due?.date == tomorrow && unit()?.status == .applied } && !spin(timeout: 0.3) { day.notice != "Otra cosa" })
+        day.shell.undoLast(); _ = spin { day.hours(thesis) == [9.5, 12.5] && source.items["t4"]?.due?.date == today }
+    }
+    source.delay = 0; spin(timeout: 0.3) { false }
+    source.rejected = ["t4"]; tried = source.writes.count
+    let steps = day.shell.undoSteps.count; drag()
+    let refused = spin { day.notice == "Bloque movido." && source.writes.count > tried && unit()?.status.isPending == false }; spin(timeout: 0.2) { false }
+    let quiet = day.notice == "Bloque movido."; day.shell.undoNotice()
+    try check("later: a date its origin refuses is not promised, and «Deshacer» does not say it failed", refused && quiet && spin { day.hours(thesis) == [9.5, 12.5] }
+        && !spin(timeout: 0.4) { day.notice.hasPrefix("No se") } && day.shell.undoSteps.count == steps && source.items["t4"]?.due?.date == today)
+    source.rejected = []
+    source.items["t4"]?.repeats = "every day"; Task { await day.organizer.refresh() }
+    try check("later: (it repeats)", spin { day.organizer.tasks.item(id: task)?.repeats != nil && day.organizer.tasks.item(id: task)?.due?.date == today } && spin { day.hours(thesis) == [9.5, 12.5] })
+    let sent = source.writes.count
+    tap(thesis); spin(timeout: 0.3) { false }
+    try check("later: a task Todoist repeats is neither asked to move nor promised", day.notice == "Movido a mañana a las 10:00." && source.writes.count == sent)
+    day.shell.undoNotice(); _ = spin { day.hours(thesis) == [9.5, 12.5] }; spin(timeout: 0.3) { false }
+    drag(); let alone = spin { day.notice == "Bloque movido." }; spin(timeout: 0.3) { false }
+    try check("later: nor when it is dragged", alone && day.notice == "Bloque movido." && source.writes.count == sent)
+    try day.shell.undoAction?(); source.items["t4"]?.repeats = nil; Task { await day.organizer.refresh() }
+    try check("later: (and no more)", spin { day.organizer.tasks.item(id: task)?.repeats == nil && day.hours(thesis) == [9.5, 12.5] })
+    tap(thesis); spin { source.items["t4"]?.due?.date == tomorrow && day.notice.hasPrefix("Bloque y tarea") }
+    try day.shell.undoAction?()
+    try check("later: «Deshacer» brings both back", spin { day.hours(thesis) == [9.5, 12.5] && source.items["t4"]?.due?.date == today })
+    // A series would ask how much of it moves; time worked stays where it was.
+    let index = service.events.firstIndex { $0.eventID == thesis }!, plain = service.events[index]
+    service.events[index].recurrent = true; service.events[index].seriesID = "serie"; day.organizer.render()
+    try check("later: not on a series", day.shown(thesis)?.missed(at: day.at(16.4)) == true && day.shown(thesis)?.moveTo == nil && box(thesis).move?.isHidden != false)
+    // Guests or a call: Google would write to them. Not a word leaves without Ángel seeing it before.
+    service.events[index] = plain; service.events[index].hasOtherAttendees = true; day.organizer.render()
+    try check("later: not with guests, whose mail Google sends; «Lo hice» stays", day.shown(thesis)?.missed(at: day.at(16.4)) == true && day.shown(thesis)?.moveTo == nil && box(thesis).didIt?.isHidden == false)
+    day.planner.onMoveLater(thesis, on(1, 10))
+    try check("later: nor asked for from an older screen", service.events.first { $0.eventID == thesis }?.start == plain.start && day.notice == "Ahora no se puede mover.")
+    service.events[index] = plain; service.events[index].meetURL = "https://meet.google.com/abc"; day.organizer.render()
+    try check("later: nor with a call", day.shown(thesis)?.moveTo == nil)
+    service.events[index] = plain; day.organizer.render()
+    var still = day.shown(thesis)!; still.guests = true
+    try check("later: alone it is offered again, and never while the day says it stays put, whatever the reason", day.shown(thesis)?.moveTo == on(1, 10) && day.organizer.later(day.shown(thesis)!) == on(1, 10) && day.organizer.later(still) == nil)
+    // All of it done: there is nothing to move. A calendar still on its way: what looks free may not be.
+    source.items["t4"]?.completed = true; Task { await day.organizer.refresh() }
+    try check("later: not with its tasks all done", spin { day.organizer.tasks.item(id: task)?.completed == true } && { day.organizer.render(); return day.shown(thesis)?.moveTo == nil && box(thesis).didIt?.isHidden == false }())
+    source.items["t4"]?.completed = false; Task { await day.organizer.refresh() }
+    try check("later: (reopened)", spin { day.organizer.tasks.item(id: task)?.completed == false })
+    service.loading = true; day.organizer.render()
+    try check("later: not while the calendar loads", day.shown(mail) != nil && day.shown(mail)?.moveTo == nil)
+    service.loading = false; day.organizer.render()
+    try check("later: once it is whole, yes", day.shown(mail)?.moveTo == day.at(17))
+    // A session without a block takes its time too.
+    try day.fixture.runtime.commands.start(objective: "Suelta"); day.organizer.render()
+    let until = day.organizer.openSession.map { day.at(16.0 + 20.0 / 60).addingTimeInterval($0.targetMs / 1000) }!
+    try check("later: after the session under way, also without a block", day.shown(mail)?.moveTo.map { $0 >= until } == true)
+    try day.fixture.runtime.commands.finish()
+    day.organizer.render(); day.planner.onDidIt(study)
+    try check("later: not on worked time", day.shown(study)?.session != nil && day.shown(study)?.moveTo == nil)
+    try day.shell.undoAction?()
+    day.planner.select(.week); try fixtureShot(day, folder.appendingPathComponent("mover-semana.png")); day.planner.select(.day)
+    day.planner.step(-1)
+    try check("later: a past day offers today", box(old).move?.title == "Mover a hoy 19:00")
+    try fixtureShot(day, folder.appendingPathComponent("mover-5-ayer.png"))
+    tap(old)
+    try check("later: and takes it there", spin { day.notice == "Movido a hoy a las 19:00." } && day.hours(old) == [19, 20] && day.planner.grid.itemViews[old] == nil)
+    try day.shell.undoAction?()
+    try check("later: and back", spin { day.hours(old) == [-14, -13] })
+    // Its task was due yesterday at 9: today at 9 is over, and it goes with its block all the same, as any date already past.
+    spin(timeout: 0.3) { false }
+    let past = TaskDue(date: OrganizerFixture.day(day.fixture.today, -1), time: "09:00")
+    service.events[service.events.firstIndex { $0.eventID == old }!].url = OrganizerPlan.blockURL(taskID: task)
+    source.items["t4"]?.due = past; Task { await day.organizer.refresh() }
+    try check("later: (its task was due yesterday at 9)", spin { day.organizer.tasks.item(id: task)?.due == past } && { day.organizer.render(); return box(old).move?.title == "Mover a hoy 19:00" }())
+    let order = day.shell.undoSteps.count, new = TaskDue(date: OrganizerFixture.day(day.fixture.today), time: "09:00")
+    tap(old)
+    try check("later: an hour already past on the new day goes too", spin { day.notice == "Bloque y tarea movidos a hoy a las 19:00." } && source.items["t4"]?.due == new)
+    day.shell.undoNotice()
+    try check("later: and «Deshacer» brings both back without a complaint", spin { day.hours(old) == [-14, -13] && source.items["t4"]?.due == past } && !spin(timeout: 0.4) { day.notice.hasPrefix("No se") } && day.shell.undoSteps.count == order)
 }
 
 /// The whole flow with the pointer and the keyboard, one picture per step (`hueco-*.png`).
@@ -195,6 +332,29 @@ import TasksDomain
     try check("overtime: a block whose hours passed whole stays there, and one it has not reached too", spin { day.hours(after) == [14.5, 15.5] } && day.hours(next) == [13, 14])
     day.setClock(14 + 31 / 60.0); organizer.render()
     try check("overtime: each quarter moves only what it reaches", spin { day.hours(after) == [14.75, 15.75] } && day.hours(next) == [13, 14])
+}
+
+/// Nothing leaves the calendar for going on past midnight, nor by the app itself.
+@MainActor private func pastMidnight(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 20), organizer = day.organizer, service = day.fixture.service
+    let run = day.add("Conectar pagos", 20, 21), next = day.add("Correos", 21, 21.5), late = day.add("Repaso", 21.5, 23.9)
+    let night = day.fixture.event("Guardia", day.at(23.5).addingTimeInterval(86400), day.at(23.5).addingTimeInterval(86400 + 7200)); service.events.append(night)
+    organizer.render(); day.planner.onStart(run)
+    day.setClock(21 + 2 / 60.0); organizer.render()
+    try check("midnight: working past its end moves what has room, takes nothing out and says it (\(day.notice))", spin { day.hours(next) == [21.25, 21.75] && day.notice.contains("«Repaso» no cabe y se queda a las 21:30.") } && !spin(timeout: 0.3) { day.hours(late) != [21.5, 23.9] })
+    // «+15 min» over one with no room: the timer grows, it is said, and it is taken back.
+    let tight = try Day(state.appendingPathComponent("tight"), hour: 20), only = tight.add("Conectar pagos", 20, 21.5), last = tight.add("Repaso", 21.5, 23.9)
+    tight.organizer.render(); tight.planner.onStart(only); tight.planner.onExtend(only)
+    try check("midnight: «+15 min» over a block with no room leaves it there and says it (\(tight.notice))", tight.shown(only)?.countdown == .running(until: tight.at(21.75))
+        && spin { tight.notice.contains("«Repaso» no cabe y se queda a las 21:30.") } && tight.hours(last) == [21.5, 23.9])
+    try tight.shell.undoAction?()
+    try check("midnight: …and «Deshacer» takes the minutes back", spin { tight.shown(only)?.countdown == .running(until: tight.at(21.5)) })
+    // The next day, a block that ends in the one after.
+    let first = day.fixture.event("Primero", day.at(9).addingTimeInterval(86400), day.at(10).addingTimeInterval(86400)); service.events.append(first)
+    let second = day.fixture.event("Segundo", day.at(10).addingTimeInterval(86400), day.at(11).addingTimeInterval(86400)); service.events.append(second)
+    organizer.anchor = day.fixture.today.addingTimeInterval(86400); organizer.render()
+    day.drag(first.eventID, by: 0.5)
+    try check("midnight: moving another block does not take away one that goes on past it", spin { day.hours(second.eventID) == [34.5, 35.5] } && !spin(timeout: 0.3) { day.hours(night.eventID) != [47.5, 49.5] })
 }
 
 /// A task's block somebody is invited to: Google would write to them, so nothing takes it along.
