@@ -31,14 +31,15 @@ extension DesktopOrganizer {
         guard let event = known(plan.block.id) else { render(); return }
         let same = Self.same(event.start, CalendarDates.text(plan.block.start)) && Self.same(event.end, CalendarDates.text(plan.block.end))
         // Once it is his: with the question cancelled nothing has been chosen.
-        let chosen = { [weak self] in _ = self?.sync?.forgetAside([plan.block.id] + plan.pushed.map(\.id)) }
-        guard !same else { chosen(); apply(plan, moving: false, notice: notice, withTask: withTask, also: also); return }
+        let chosen = { [weak self] (alone: Bool) in _ = self?.sync?.forgetAside([plan.block.id] + (alone ? [] : plan.pushed.map(\.id))) }
+        guard !same else { chosen(false); apply(plan, moving: false, notice: notice, withTask: withTask, also: also); return }
         // Before anything is asked: he was at it, though he cancels.
         if runningBlock?.eventID == event.eventID { stillHere() }
         var fields = event; fields.start = CalendarDates.text(plan.block.start); fields.end = CalendarDates.text(plan.block.end)
         // A series asks how much of it moves: only «Solo este» also pushes the day (a series has no «Deshacer»).
         withScope(event, verb: "Mover", to: fields, showing: [plan.block] + plan.pushed, cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in
-            chosen()
+            // More than this day of a series pushes nobody.
+            chosen(scope != .this)
             if scope == .this { self?.apply(plan, moving: true, tells: fields.tellsGuests, notice: notice, withTask: withTask, also: also) }
             else { self?.writeMove(plan.block.id, start: plan.block.start, end: plan.block.end, scope: scope, tells: fields.tellsGuests) }
         }

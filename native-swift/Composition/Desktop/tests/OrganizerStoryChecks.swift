@@ -169,7 +169,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         for n in 0..<5 { todoist.edit("t\(n)") { $0 = TaskItem(origin: .todoist, originID: "t\(n)", title: "Tarea \(n)", due: n % 2 == 0 ? TaskDue(date: RoutineDays.key(day, .current)) : nil, version: "v") } }
         // Decided before each write, off the main thread but one at a time.
         let fates = NSLock(); var luck = Dice(seed &+ 77_777)
-        google.fate = { [unowned self] in fates.withLock { guard rough else { return nil }; if !calm, luck.chance(5) { return (false, 400) }; return luck.chance(18) ? (luck.chance(50), 503) : nil } }
+        google.fate = { [weak self] in fates.withLock { guard let self, rough else { return nil }; if !calm, luck.chance(5) { return (false, 400) }; return luck.chance(18) ? (luck.chance(50), 503) : nil } }
         todoist.fate = { [unowned self] in fates.withLock { guard rough else { return nil }; if away { return (false, .network("sin red")) }; if !calm, luck.chance(5) { return (false, .rejected(status: 403, message: "no")) }; return luck.chance(18) ? (luck.chance(50), .network("sin red")) : nil } }
         todoist.deaf = { [unowned self] in fates.withLock { rough && away && deaf } }
         // The desk of a story that is over may still be publishing.
@@ -311,7 +311,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         rough = false; google.slow = 0.08
         // Its time over, the iPhone closes the block by itself as soon as it is looked at.
         if let going = running, going.from.addingTimeInterval(going.left) <= now { let end = stop(); try ask([.finishWork(block: lastBlock, title: "", since: going.from, at: end)]) }
-        for _ in 0..<5 {
+        for round in 0..<5 {
+            // The last ones find nothing on its way.
+            if round == 3 { google.slow = 0 }
             try run("releer") { [self] in await organizer.refresh() }
             runtime.calendar.syncNow(force: true); spin(timeout: 0.03) { false }
             try run("los dos") { [self] in await phone.sync(); await organizer.sync!.desk.sync(); await phone.sync(); await organizer.sync!.desk.sync() }
@@ -355,8 +357,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let environment = ProcessInfo.processInfo.environment, seeds = environment["SYNC_SEEDS"].flatMap(Int.init) ?? 8, from = environment["SYNC_FROM"].flatMap(Int.init) ?? 0
     for (calm, undoing) in kinds {
         var failures: [String] = [], stats: [String: Int] = [:]
-        // 47 and 440: with the iPhone away, the Mac moved the blocks behind work that had already ended. 1021: «Lo hice», undone, and moved at once. 1058: deleted again while it was coming back.
-        for seed in Array(from..<from + seeds) + (undoing && environment["SYNC_SEEDS"] == nil ? [47, 440, 1021, 1058] : []) { advanced("historia \(seed)")
+        // 47 and 440: with the iPhone away, the Mac moved the blocks behind work that had already ended. 1021: «Lo hice», undone, and moved at once. 1058: deleted again while it was coming back. 1117: made and moved while a reading of before was on its way.
+        for seed in Array(from..<from + seeds) + (environment["SYNC_SEEDS"] != nil ? [] : undoing ? [47, 440, 1021, 1058] : calm ? [1117] : []) { advanced("historia \(seed)")
             do {
                 let story = try MacStory(seed, root, calm: calm, undoing: undoing); defer { story.close() }
                 for _ in 0..<30 { try story.step() }
