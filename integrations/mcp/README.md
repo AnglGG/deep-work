@@ -68,7 +68,8 @@ Fuera de T3, el mismo `command`: `claude mcp add --scope user deep-work -- "RUTA
 | Deep Work está cerrada | «NO está apuntado». El agente lo lleva a Todoist o Notion si puede, y lo dice; Deep Work lo lee al abrirse. Salvo que ya lo hubiera pedido antes: entonces no, porque saldría dos veces |
 | Está abierta y nadie recoge la petición | Se retira, para que no se escriba más tarde, y dice que no se ha cambiado nada |
 | La recoge y no contesta en 60 s | Dice que puede estar hecho y que no lo repita: que mire el día. También pasa si quien no responde es Todoist |
-| Google o Todoist fallan | Guardado en el Mac y «pendiente»; se reintenta solo |
+| Google, Todoist o Notion fallan | Guardado en el Mac y «pendiente»: Deep Work sigue con ello. Si al final lo rechazan, lo dice en la app; lo que Google rechaza después de cerrarla y abrirla, todavía no. Si Notion no contesta a una tarea nueva, a los dos o tres minutos mira si la tiene; no la manda dos veces |
+| La lista no puede guardar la duración o la prioridad | La tarea se queda, con su bloque, y «falta» dice qué no se guardó. Si estaba sin red y se sabe más tarde, no lo dice |
 | El agente lo manda dos veces | En diez minutos, se escribe una y se dice a qué hora ya estaba, también si Deep Work se cerró entre medias. Si se quitó, se vuelve a escribir |
 
 ## Piezas
