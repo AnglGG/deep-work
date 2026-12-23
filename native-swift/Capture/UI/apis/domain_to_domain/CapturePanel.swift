@@ -15,7 +15,7 @@ public final class CapturePanel: NSPanel {
                    styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
         // The system's window with its bar put away: the corners, the rim and the shadow are one shape. A borderless one drew them
         // square behind the glass.
-        titleVisibility = .hidden; titlebarAppearsTransparent = true
+        titleVisibility = .hidden; titlebarAppearsTransparent = true; isMovable = false
         for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(kind)?.isHidden = true }
         isFloatingPanel = true; level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
