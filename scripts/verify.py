@@ -124,7 +124,9 @@ def run_suite(binary, folder, log, processes=1):
         alone = f'\n  Solo {"esa parte" if len(parts) == 1 else "una de ellas"}: CHECKS_ONLY={parts[0]} zsh scripts/verify.sh {folder.name}' if parts else ''
         return RuntimeError((f'[{", ".join(parts)}] ' if parts else '') + why + alone)
     # `scripts/sin_ventanas.m`: the screen is of whoever is using this Mac, and nothing stays waiting.
-    if code == 97: raise wrong(next((line for line in (folder / 'log.txt').read_text(errors='replace').splitlines() if line.startswith('✗ la prueba intentó')), 'intentó abrir algo en la pantalla'))
+    # With CHECKS_KEEP_GOING it only writes it down and goes on: it is a failure all the same.
+    tried = next((line for line in (folder / 'log.txt').read_text(errors='replace').splitlines() if line.startswith('✗ la prueba intentó')), None)
+    if tried or code == 97: raise wrong(tried or 'intentó abrir algo en la pantalla')
     if code == -signal.SIGALRM: raise wrong('pasó un rato sin avanzar ninguna comprobación y se cerró sola')
     count, reported, failed, errors = 0, 0, [], []
     for path in sorted(folder.rglob('native-*.json')):
