@@ -105,7 +105,7 @@ private struct DayCell: View {
                     .frame(width: 36, height: 36).background(on ? (today ? Color.hour(hour) : .white) : .clear, in: .circle)
             }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect).transaction(value: on) { $0.animation = nil } // Fading, the number went through black on black.
         }.buttonStyle(.plain)
-            .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? "Libre" : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")
+            .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? (model.agenda.alone == true ? "" : "Libre") : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")
             .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("dia-\(day)")
     }
 }

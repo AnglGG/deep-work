@@ -122,7 +122,7 @@ struct HoursView: View {
         }.accessibilityHidden(true)
     }
     private func gaps(_ first: Int) -> some View {
-        let all = model.gaps(day)
+        let all = model.agenda.alone == true ? [] : model.gaps(day)
         return ForEach(all, id: \.end) { gap in
             let height = max(10, gap.duration / 3600 * hour - 3)
             let hour_ = hour
