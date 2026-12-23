@@ -3,7 +3,7 @@ import Foundation
 import CalendarDomain
 import RoutinesDomain
 import Sessions
-import SyncDomain
+@testable import SyncDomain
 import TasksDomain
 
 private final class Slate: SyncStore { var data: Data?; func load() throws -> Data? { data }; func save(_ new: Data) throws { data = new } }
@@ -246,6 +246,14 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: «+15 min» twice from the iPhone are thirty of the timer, and it cannot take the event away", left > 0 && organizer.openSession.map { organizer.secondsLeft($0) } == left + 1800
         && again.outcome(of: taken.id)?.reason != nil && google("Con Ana").count == 1 && service.told.isEmpty)
     try again.dismiss(taken.id)
+    // The same order again, after a cut or a retry; and «Seguir» beside a meeting, that asks for less.
+    let repeated = SyncStep(op: .changeBlock(id: held.id, from: held.span, to: span(34, 35.25)), id: "corte/0", ended: false), less = SyncStep(op: .changeBlock(id: held.id, from: held.span, to: span(34, 34.75)), id: "seguir/0", ended: false)
+    var answers: [SyncResult] = []
+    wait { for step in [repeated, repeated, less] { answers.append(await organizer.sync!.perform(step)) } }
+    let once = organizer.openSession.map { organizer.secondsLeft($0) } == left + 2700
+    let written = try SyncCoding.decode(OrganizerSync.Memory.self, Data(contentsOf: fixture.directory.appendingPathComponent("sync/blocks.json"))).grown?["corte/0"] != nil
+    let older = try SyncCoding.decode(OrganizerSync.Memory.self, Data(#"{"names":{},"kept":{}}"#.utf8))
+    try check("sync: an order that comes twice adds its minutes once, also over a restart, and a file from before opens", answers == [.done, .done, .done] && once && written && older.grown == nil)
     organizer.finishOpen(); stand(at: 22.2)
     service.events.removeAll { $0.title == "Con Ana" }; organizer.render(); pass()
 

@@ -35,6 +35,8 @@ extension DesktopOrganizer {
         struct Kept: Codable, Equatable { var event: CalendarEvent, tasks: [BlockTask]?, at: Date }
         var names: [String: Name] = [:]
         var kept: [String: Kept] = [:]
+        /// «+15 min» already in the timer of a block whose hours do not change, by step: the same order comes again after a cut, and nothing else would say so.
+        var grown: [String: Date]?
     }
     static let days = 14
     /// Marks of what a client created, in the event's private url: they find it again if the app died right after.
@@ -424,6 +426,7 @@ extension DesktopOrganizer {
         edit(&memory)
         let old = now.addingTimeInterval(-60 * 86400)
         memory.names = memory.names.filter { $0.value.start > old }; memory.kept = memory.kept.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
+        memory.grown = memory.grown?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         // Lost, the marks in the events still name them.
         try? store.save(SyncCoding.encode(memory))
     }
@@ -470,8 +473,11 @@ extension DesktopOrganizer {
         if event.hasOtherAttendees {
             // Its hours in Google stay, so what comes is how much longer: «+15 min» twice are thirty.
             let more = Int(to.end.timeIntervalSince(from.end) / 60)
-            guard more > 0, to.start == from.start, organizer.runningBlock?.eventID == event.eventID else { return .refused("Tiene invitados: cámbialo en el Mac") }
+            guard to.start == from.start, organizer.runningBlock?.eventID == event.eventID else { return .refused("Tiene invitados: cámbialo en el Mac") }
+            // «Seguir» next to a meeting asks for a shorter end: there is nothing to take from the timer.
+            guard more > 0, memory.grown?[step.id] == nil else { return .done }
             do { try runtime.commands.addTime(minutes: more) } catch { return .refused(Self.words(error)) }
+            remember { $0.grown = ($0.grown ?? [:]).merging([step.id: now]) { $1 } }
             organizer.scheduleEndWarning(); return .done
         }
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
