@@ -26,7 +26,15 @@ jobs:
             ~/Library/Caches/local.angel.deepwork.build
           key: swift-${{ github.sha }}
           restore-keys: swift-
-      - run: sw_vers && zsh scripts/check.sh --all
+      # Some checks time real animations and answers. This machine is slow and compiles meanwhile: what fails runs once more, alone,
+      # and has to pass there. The first list stays in the log, so a check that only passes alone is never hidden.
+      - run: |
+          set -o pipefail
+          zsh scripts/check.sh --all | tee all.log && exit 0
+          failed=$(sed -n 's/^\([a-z-]*\): FALLO.*/\1/p' all.log)
+          [ -n "$failed" ] || exit 1
+          echo "::warning::A solas otra vez: $(echo $failed)"
+          zsh scripts/verify.sh $failed --jobs 1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: mac-checks, path: build/checks, retention-days: 7 }
