@@ -127,6 +127,14 @@ final class SyncTokenGoogleDouble: GoogleTransport {
         }
     }
 
+    func externalDelete(calID: String, title: String) {
+        lock.withLock {
+            guard var entry = rawByCal[calID]?.values.first(where: { $0.json["summary"] as? String == title }) else { return }
+            entry.revision = bumpRev(); entry.deleted = true; entry.json["status"] = "cancelled"
+            rawByCal[calID]![entry.id] = entry
+        }
+    }
+
     func invalidateTokens() {
         lock.withLock {
             for k in syncTokens.keys { syncTokens[k]?.valid = false }
@@ -249,6 +257,17 @@ final class SyncTokenGoogleDouble: GoogleTransport {
             }
 
             if method == "DELETE" {
+                // One day of a series: what is left is its hole, one more record.
+                if rawByCal[calID]?[tail] == nil, let cut = tail.lastIndex(of: "_"), rawByCal[calID]?[String(tail[..<cut])]?.isMaster == true {
+                    let series = String(tail[..<cut]), t = Array(tail[tail.index(after: cut)...]).map(String.init)
+                    guard t.count == 16 else { return reply(400, [:]) }
+                    func part(_ range: Range<Int>) -> String { t[range].joined() }
+                    let start = "\(part(0..<4))-\(part(4..<6))-\(part(6..<8))T\(part(9..<11)):\(part(11..<13)):\(part(13..<15))Z", rev = bumpRev()
+                    rawByCal[calID]![tail] = Entry(id: tail, json: ["id": tail, "etag": "\"v\(rev)\"", "status": "cancelled", "recurringEventId": series, "originalStartTime": ["dateTime": start]],
+                                                   revision: rev, deleted: true, isMaster: false, seriesID: series)
+                    calls.append(LoggedCall(method: method, path: path, query: url.query ?? "", onMain: onMain, status: 204, rxBytes: 0))
+                    return GoogleResponse(status: 204, body: Data())
+                }
                 guard var entry = rawByCal[calID]?[tail], !entry.deleted else { return reply(410, [:]) }
                 if let ifMatch = request.value(forHTTPHeaderField: "If-Match"), let cur = entry.json["etag"] as? String, ifMatch != cur {
                     return reply(412, [:])

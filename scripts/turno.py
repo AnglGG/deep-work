@@ -20,8 +20,8 @@ import threading
 import time
 
 LOG = Path(os.environ.get('TURNO_LOG') or Path.home() / 'Library/Logs/deep-work-turno.jsonl')
-# What a turn is doing: the first of these that any of its processes says.
-KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')), ('simulador', ('xcodebuild', 'simctl')),
+# What a turn is doing: the first of these that any of its processes says. `xcodebuild` alone is not a simulator: `xcrun` calls it to ask for the SDK.
+KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')), ('simulador', ('-scheme ', '-xctestrun ', 'simctl')),
          ('medir', ('/bench', '/sample ', 'xctrace')), ('pruebas', ('/checks/', 'xctest', 'unittest'))]
 
 
@@ -30,7 +30,7 @@ FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
 # so there are never two, whoever starts them.
 LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock')
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
-SIMULATOR = 'iPhone 17e'
+SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
 PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
 ALONE = ('bench.py', 'xctrace')
 # They speak of simulators and of bench.py without starting them.
@@ -90,6 +90,12 @@ def take(path):
     return file
 
 
+def empty(name):
+    file = take(FOLDER / name)
+    if file: file.close()
+    return bool(file)
+
+
 def queue(own=None):
     """What those who wait need, in order. Each keeps its ticket locked while it lives: one that can be locked is nobody's."""
     waiting = []
@@ -116,14 +122,14 @@ def turn(command, since, room=room, every=1.0):
             own = needs(command)  # Each time: its script may change while it waits.
             if own != said_before:
                 ticket.seek(0); ticket.truncate(); ticket.write(json.dumps({'since': since, **own})); ticket.flush(); said_before = own
-            held = grant(own, [each for each in queue(path) if each['since'] < since], room)
+            held = grant(own, [each for each in queue(path) if each['since'] < since], room, every)
             if held and needs(command) == own: return own, held
             for file in held or []: file.close()
             time.sleep(every)
     finally: path.unlink(missing_ok=True); ticket.close()
 
 
-def grant(own, before, room):
+def grant(own, before, room, every=1.0):
     """The locks to go now, or None. The first lane is for whoever came first; the others, for the first of those without a simulator."""
     if not before and (first := take(FOLDER / LANES[0])):
         held = [first]
@@ -132,6 +138,10 @@ def grant(own, before, room):
                 for file in held: file.close()
                 return None
             held.append(more)
+        # Said in the lock itself, for those who look at how many more fit.
+        first.truncate(0); first.write('simulador' if own['phone'] else ''); first.flush()
+        # Two may be there already, let in beside another: it waits here, with its lane taken so that nobody else comes in, until one ends.
+        while own['phone'] and not own['alone'] and not any(empty(name) for name in LANES[1:]): time.sleep(every)
         os.utime(first.fileno())
         return held
     # One that runs alone closes the other lanes only once it is the next: behind others, it would leave them empty all that time.
@@ -144,6 +154,9 @@ def grant(own, before, room):
         elif free or name == LANES[0]: file.close()
         else: free = file
     if not free: return None
+    # Beside a simulator only one. With one its flows took 1.45 times what they take alone and with two 1.94 (23/12/2026, few runs), and it is
+    # who waits longest. None failed for it.
+    if len(running) > 1 and LANES[0] in running and (FOLDER / LANES[0]).read_text(errors='ignore') == 'simulador': free.close(); return None
     entered = max((os.stat(FOLDER / name).st_mtime for name in running), default=0)
     if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
         os.utime(free.fileno())
@@ -152,7 +165,9 @@ def grant(own, before, room):
 
 
 def quiet_phone():
-    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then."""
+    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then. With a folder of its own (the
+    checks) this queue is not the real one: it does not know who is using it."""
+    if FOLDER != Path(tempfile.gettempdir()): return
     try:
         if not any(ticket['phone'] for ticket in queue()) and read('pgrep', '-x', 'launchd_sim'): read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
     except (OSError, subprocess.SubprocessError): pass
@@ -175,13 +190,16 @@ def stop(pids, how):
         except ProcessLookupError: pass
 
 
+def kind(commands):
+    return next((kind for kind, signs in KINDS if any(sign in command for command in commands for sign in signs)), 'otro')
+
+
 def doing(root):
     lines = {}
     for line in subprocess.check_output(['ps', '-axo', 'pid=,command='], text=True, errors='replace').splitlines():
         pid, _, command = line.strip().partition(' ')
         lines[int(pid)] = command + ' '
-    commands = [lines.get(pid, '') for pid in family(root)]
-    return next((kind for kind, signs in KINDS if any(sign in command for command in commands for sign in signs)), 'otro')
+    return kind([lines.get(pid, '') for pid in family(root)])
 
 
 def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
@@ -193,10 +211,10 @@ def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
         except subprocess.TimeoutExpired: pass
         if spent is None: continue
         try:
-            kind = doing(process.pid); spent[kind] += time.monotonic() - begun
+            now = doing(process.pid); spent[now] += time.monotonic() - begun
             # Twice: `xcrun` calls xcodebuild for a moment to ask it where the SDK is.
-            if kind == forbidden == before: why = 'usa el simulador sin decirlo: lánzalo con TURNO_IPHONE=1'; break
-            before = kind
+            if now == forbidden == before: why = 'usa el simulador sin decirlo: lánzalo con TURNO_IPHONE=1'; break
+            before = now
         except (OSError, subprocess.SubprocessError, ValueError): pass  # Only the account is lost.
     else: why = f'más de {seconds / 60:.0f} minutos'
     print(f'turno.sh: {why}; se para y se suelta el turno: {" ".join(command)}', file=sys.stderr, flush=True)

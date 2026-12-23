@@ -15,6 +15,13 @@ func expect(_ name: String, _ value: Bool) throws {
 }
 final class Flipped: NSView { override var isFlipped: Bool { true } }
 func settle(_ seconds: Double = 0.02) { CATransaction.flush(); RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+/// An entrance some ten times slower than the app's, for what is asked while it runs: a busy machine still looks in time, so nothing is
+/// tried again (a second try could hide a fault that comes and goes). How long the real ones take is asked elsewhere.
+let slowly = MotionSpring(response: 2, damping: 1)
+/// (Until its first frame, the layer still shows what it had before.)
+func shown(_ view: NSView, over opacity: Float) { settle(0.01); for _ in 0..<200 where (view.layer?.presentation()?.opacity ?? 0) <= opacity { settle(0.01) } }
+/// Between what was drawn just before and just after: the drawing goes on while it is asked.
+func between(_ value: Double?, _ one: Double, _ other: Double) -> Bool { value.map { $0 >= min(one, other) - 0.01 && $0 <= max(one, other) + 0.01 } == true }
 
 do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -222,7 +229,7 @@ do {
         chained.map { abs($0.caTransform3DValue.m42 - (-80)) < 1 } == true)
     view.layer?.removeAllAnimations(); view.frame = origin
     // A slide over a view still rising in its entrance takes over the drawn rise instead of snapping it away.
-    Motion.reveal(view, blur: 0, rise: 6); settle(0.04)
+    Motion.reveal(view, blur: 0, rise: 6, spring: slowly); shown(view, over: 0.1)
     let rising = view.layer?.presentation()?.transform.m42 ?? 0
     Motion.move(view, from: origin.offsetBy(dx: 0, dy: 20))
     let absorbed = (view.layer?.animation(forKey: Motion.moveKey) as? CAKeyframeAnimation)?.values?.first as? NSValue
@@ -268,7 +275,7 @@ do {
         sameTurnSlide == nil && waitingSlide == nil && view.layer?.animation(forKey: Motion.revealKey) != nil)
     view.layer?.removeAllAnimations(); view.frame = origin
     // Revealing again mid-entrance continues from the drawn opacity instead of restarting from transparent.
-    Motion.reveal(view, rise: 6); settle(0.08)
+    Motion.reveal(view, rise: 6, spring: slowly); shown(view, over: 0.2)
     let shownOpacity = view.layer?.presentation()?.opacity ?? 0
     Motion.reveal(view, rise: 6)
     let handover = (view.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?
@@ -278,7 +285,7 @@ do {
         && ((handover?.fromValue as? NSNumber)?.floatValue).map { abs($0 - shownOpacity) < 0.05 } == true)
     Motion.settle(view); view.layer?.removeAllAnimations()
     // A second entrance for a later row (a quick Finish → Start → Finish) still waits for its row's turn.
-    Motion.reveal(view, rise: 6); settle(0.08)
+    Motion.reveal(view, rise: 6, spring: slowly); shown(view, over: 0.2)
     Motion.reveal(view, delay: 0.2, rise: 6)
     let waiting = view.layer?.animation(forKey: Motion.fadeKey)
     try expect("A second entrance keeps its row's delay, holding what is drawn until then",
@@ -295,7 +302,7 @@ do {
     Motion.settle(view); view.layer?.removeAllAnimations()
     // A view entering to a partial opacity, continued: the continuation glides the rise home, it does not hold it.
     view.alphaValue = 0.5
-    Motion.reveal(view, rise: 6); settle(0.08)
+    Motion.reveal(view, rise: 6, spring: slowly); shown(view, over: 0.2)
     Motion.reveal(view, rise: 6)
     let partial = (view.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?
         .compactMap { $0 as? CABasicAnimation }.first { $0.keyPath == "transform" }
@@ -303,7 +310,7 @@ do {
         (partial?.toValue as? NSValue).map { CATransform3DIsIdentity($0.caTransform3DValue) } == true)
     Motion.settle(view); view.layer?.removeAllAnimations(); view.alphaValue = 1
     // Second and third entrances in the same turn, without delay: the third continues the second, not from transparent.
-    Motion.reveal(view, rise: 6); settle(0.08)
+    Motion.reveal(view, rise: 6, spring: slowly); shown(view, over: 0.2)
     let halfShown = view.layer?.presentation()?.opacity ?? 0
     Motion.reveal(view, rise: 6); Motion.reveal(view, rise: 6)
     let thirdSameTurn = (view.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?
@@ -334,14 +341,9 @@ do {
         sameTurn == 0 && delayed == 0 && view.contentFilters.isEmpty)
     Motion.settle(view); view.alphaValue = 1
     // A blurred fade removed before it finishes still clears its blur when nothing else owns it.
-    // A slow machine may only look when the entrance is over and its blur gone: then it is tried again, never taken for good.
-    var blurredFade = false
-    for _ in 0..<20 where !blurredFade {
-        Motion.settle(view); view.alphaValue = 1
-        Motion.reveal(view, blur: 5, rise: 6); settle()
-        Motion.fade(view, to: 0, duration: 0.4)
-        blurredFade = !view.contentFilters.isEmpty
-    }
+    Motion.reveal(view, blur: 5, rise: 6, spring: slowly); shown(view, over: 0.1)
+    Motion.fade(view, to: 0, duration: 2)
+    let blurredFade = !view.contentFilters.isEmpty
     view.layer?.removeAnimation(forKey: Motion.fadeKey)
     // The system says it stopped when it can: what counts is that the blur goes, not in how many milliseconds.
     for _ in 0..<100 where !view.contentFilters.isEmpty { settle() }
@@ -350,7 +352,7 @@ do {
 
     // A fade to a partial opacity below the drawn one, over a view still rising, glides the offset home rather than
     // holding it and jumping at the end; only a fade to nothing holds it.
-    Motion.reveal(view, blur: 0, rise: 6); settle(0.06)
+    Motion.reveal(view, blur: 0, rise: 6, spring: slowly); shown(view, over: 0.1)
     Motion.fade(view, to: 0.05, duration: 0.2)
     let partialShape = (view.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?
         .compactMap { $0 as? CABasicAnimation }.first { $0.keyPath == "transform" }
@@ -367,15 +369,11 @@ do {
     RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     try expect("Dissolve image removes itself", container.subviews.allSatisfy { $0.identifier?.rawValue != "motion-ghost" })
     // Reversed while its image is still leaving: the control takes over from the image's drawn opacity at once.
-    var leftImage: MotionGhost?, imageState = leftImage.map(Motion.drawnState)
-    // Half gone: a slow machine that looks when it is almost gone looks again.
-    for _ in 0..<20 where !(0.05..<1).contains(imageState?.opacity ?? 0) {
-        Motion.settle(container); leaving.isHidden = false; leaving.layer?.removeAllAnimations()
-        Motion.dissolve([leaving], in: container); leaving.isHidden = true
-        RunLoop.current.run(until: Date().addingTimeInterval(0.03))
-        leftImage = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" } as? MotionGhost
-        imageState = leftImage.map(Motion.drawnState)
-    }
+    leaving.isHidden = false; leaving.layer?.removeAllAnimations()
+    Motion.dissolve([leaving], in: container, duration: 2); leaving.isHidden = true
+    let leftImage = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" } as? MotionGhost
+    for _ in 0..<200 where (leftImage.map(Motion.drawnState)?.opacity ?? 0) > 0.8 { settle(0.01) }
+    let imageState = leftImage.map(Motion.drawnState)
     leaving.isHidden = false
     Motion.reveal(leaving, delay: 0.3, blur: 5, rise: 6)
     let takeoverParts = (leaving.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?.compactMap { $0 as? CABasicAnimation } ?? []
@@ -383,19 +381,15 @@ do {
     let takeoverBlur = (takeoverParts.first { $0.keyPath == "filters.\(Motion.blurFilterName).inputRadius" }?.fromValue as? NSNumber)?.doubleValue
     try expect("A control coming back while its image leaves takes over from the image's drawn opacity, sharp with no live blur (\(imageState.map { "\($0.opacity), \($0.blur)" } ?? "-"))",
         (imageState?.opacity ?? 0) > 0.05 && (imageState?.opacity ?? 1) < 1 && leftImage?.superview == nil
-        && (takeover?.fromValue as? NSNumber)?.floatValue == imageState?.opacity && takeover?.beginTime == 0
+        && abs(((takeover?.fromValue as? NSNumber)?.floatValue ?? 9) - (imageState?.opacity ?? 0)) < 0.02 && takeover?.beginTime == 0
         && takeoverBlur == nil && !leaving.contentFilters.contains { $0.name == Motion.blurFilterName }
         && leaving.layer?.animation(forKey: Motion.revealKey) == nil)
     // An image holding an offset (a control that was still rising when it left) hands that offset over too.
     Motion.settle(leaving); leaving.isHidden = false
-    var heldOffset: CGFloat = 0
-    for _ in 0..<20 where abs(heldOffset) <= 0.1 {
-        Motion.settle(container); leaving.isHidden = false
-        Motion.reveal(leaving, blur: 0, rise: 6); settle(0.03)
-        Motion.dissolve([leaving], in: container); leaving.isHidden = true
-        let risingImage = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" } as? MotionGhost
-        heldOffset = risingImage.map(Motion.drawnState)?.transform.m42 ?? 0
-    }
+    Motion.reveal(leaving, blur: 0, rise: 6, spring: slowly); shown(leaving, over: 0.2)
+    Motion.dissolve([leaving], in: container, duration: 2); leaving.isHidden = true
+    let risingImage = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" } as? MotionGhost
+    let heldOffset = risingImage.map(Motion.drawnState)?.transform.m42 ?? 0
     leaving.isHidden = false
     Motion.reveal(leaving, blur: 0, rise: 6)
     let carried = ((leaving.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?
@@ -416,14 +410,16 @@ do {
         container.subviews.allSatisfy { $0.identifier?.rawValue != "motion-ghost" })
     leaving.layer?.removeAllAnimations()
     // Leaving mid-entrance keeps the drawn blur: the ghost does not snap sharp on its first frame.
-    Motion.reveal(leaving, blur: 5); settle(0.05)
-    let enteringBlur = (leaving.layer?.presentation()?.value(forKeyPath: "filters.\(Motion.blurFilterName).inputRadius") as? NSNumber)?.doubleValue ?? 0
+    func drawnBlur() -> Double { (leaving.layer?.presentation()?.value(forKeyPath: "filters.\(Motion.blurFilterName).inputRadius") as? NSNumber)?.doubleValue ?? 0 }
+    Motion.reveal(leaving, blur: 5, spring: slowly); shown(leaving, over: 0.1)
+    let enteringBlur = drawnBlur()
     Motion.dissolve([leaving], in: container)
+    let blurAfter = drawnBlur()
     let blurredGhost = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" }
     let blurredPart = blurredGhost?.layer?.sublayers?.first { $0.animation(forKey: "motion-dissolve-blur") != nil }
     let ghostBlur = ((blurredPart?.animation(forKey: "motion-dissolve-blur") as? CABasicAnimation)?.fromValue as? NSNumber)?.doubleValue
-    try expect("A control dissolving mid-entrance leaves from its drawn blur",
-        enteringBlur > 0.1 && ghostBlur.map { abs($0 - min(enteringBlur, 5) / 5) < 0.01 } == true)
+    try expect("A control dissolving mid-entrance leaves from its drawn blur (\(enteringBlur) … \(blurAfter), image \((ghostBlur ?? -1) * 5))",
+        enteringBlur > 0.1 && between(ghostBlur, enteringBlur / 5, blurAfter / 5))
     // The leaving image is static: its blur is precomputed, so no live Core Image filter runs on any ghost.
     try expect("A dissolve runs no Core Image filter: it cross-fades a sharp and a precomputed soft image",
         blurredGhost?.contentFilters.isEmpty == true && blurredGhost?.layerUsesCoreImageFilters == false
@@ -457,14 +453,15 @@ do {
     let nested = NSTextField(labelWithString: "Pausar"); nested.frame = NSRect(x: 10, y: 50, width: 120, height: 20)
     body.addSubview(nested)
     let above = NSView(frame: NSRect(x: 0, y: 0, width: 80, height: 80)); container.addSubview(above); settle()
-    Motion.reveal(nested, rise: 6); settle(0.03)
+    Motion.reveal(nested, rise: 6, spring: slowly); shown(nested, over: 0.2)
     let nestedRise = nested.layer?.presentation()?.transform.m42 ?? 0
-    Motion.dissolve([nested], in: container)
+    Motion.dissolve([nested], in: container, duration: 2)
+    let riseAfter = nested.layer?.presentation()?.transform.m42 ?? 0
     let nestedGhost = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" }
     // The offset is expressed in the container: same direction on screen whatever each view's flippedness.
-    let expectedRise = container.convert(NSPoint(x: 0, y: nestedRise), from: body).y - container.convert(NSPoint.zero, from: body).y
+    func inContainer(_ rise: CGFloat) -> CGFloat { container.convert(NSPoint(x: 0, y: rise), from: body).y - container.convert(NSPoint.zero, from: body).y }
     try expect("A nested control dissolving mid-entrance leaves from its drawn offset (rise \(nestedRise), ghost \(nestedGhost?.layer?.transform.m42 ?? -99), ghost exists \(nestedGhost != nil))",
-        abs(nestedRise) > 0.5 && nestedGhost.map { abs(($0.layer?.transform.m42 ?? 0) - expectedRise) < 0.01 } == true)
+        abs(nestedRise) > 0.5 && between((nestedGhost?.layer?.transform.m42).map { Double($0) }, inContainer(nestedRise), inContainer(riseAfter)))
     let order = container.subviews
     try expect("A nested control's leaving image stacks just above its body, under the body's later siblings",
         nestedGhost.flatMap { ghost in order.firstIndex { $0 === ghost } } == order.firstIndex { $0 === body }.map { $0 + 1 }
@@ -476,7 +473,7 @@ do {
         .compactMap { $0 as? CABasicAnimation }.first { $0.keyPath == "transform" }?.fromValue as? NSValue)?.caTransform3DValue.m42
     let nestedExpected = body.convert(NSPoint(x: 0, y: nestedHeld), from: container).y - body.convert(NSPoint.zero, from: container).y
     try expect("A nested control coming back while its image leaves takes over the image's offset in its own body (\(nestedHeld) → \(nestedCarried ?? -99))",
-        abs(nestedHeld) > 0.5 && nestedCarried.map { abs($0 - nestedExpected) < 0.01 && abs($0 - nestedRise) < 0.01 } == true)
+        abs(nestedHeld) > 0.5 && nestedCarried.map { abs($0 - nestedExpected) < 0.01 } == true && between(nestedCarried.map { Double($0) }, nestedRise, riseAfter))
     Motion.settle(container); body.removeFromSuperview(); above.removeFromSuperview()
     var stopped = 0, frames = 0
     let clock = MotionClock()
