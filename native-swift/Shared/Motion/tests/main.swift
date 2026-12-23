@@ -638,7 +638,7 @@ do {
         let tab = frameMs(blurredControls: 0, wholeTab: true)
         try? JSONSerialization.data(withJSONObject: ["gpu": device.name, "noBlurMedianMs": plain, "fifteenBlurredControlsMedianMs": controls,
             "wholeTabBlurMedianMs": tab], options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("blur-gpu.json"))
-        try expect("The busiest choreography blur renders within a 60 Hz frame on the GPU", controls < 16.7 && tab < 16.7)
+        try expect("The busiest choreography blur renders within a 60 Hz frame on the GPU", inTime(controls, under: 16.7) && inTime(tab, under: 16.7))
     }
 
     // Control feedback: every clickable control answers hover and press the same way.
