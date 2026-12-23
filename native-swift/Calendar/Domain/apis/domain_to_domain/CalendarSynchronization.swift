@@ -74,7 +74,7 @@ extension CalendarController: CalendarSessionSync {
         return try prepareLedgerWrite(&item)
     }
     /// Another session gave this one's block its hours, or is on its way to: the block is there, at those, and holds one.
-    private func held(_ item: CalendarLedgerItem) -> Bool {
+    func held(_ item: CalendarLedgerItem) -> Bool {
         guard let plan = plannedEvent(item), item.fields["calendarEvent"]?.object["writtenStart"] == nil, item.fields["calendarAttempt"] == nil else { return false }
         return (reading.records() + (reading.snapshot().active.map { [$0] } ?? [])).contains { other in
             other.id != item.record.id && ledgerItems(other).contains { one in
