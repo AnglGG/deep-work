@@ -1,17 +1,15 @@
 import XCTest
 
-/// «Apuntar» opens whole, at once, and pulling it down never loses what is written.
+/// Pulling «Apuntar» down never loses what is written. That it opens whole and at once is for its film (`ios/peliculas.sh`).
 final class CaptureTests: XCTestCase {
     private let app = XCUIApplication(), patience: TimeInterval = 20
 
-    func testItOpensWholeAndAsksBeforeLosingWords() {
+    func testPulledDownItAsksBeforeLosingWords() {
         continueAfterFailure = false
         app.launchArguments = ["-datos", "ejemplo", "-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.launch()
         let field = app.descendants(matching: .any)["campo"].firstMatch, open = app.tabBars.buttons["Apuntar"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: patience)); open.tap()
         XCTAssertTrue(field.waitForExistence(timeout: patience)); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience))
-        // As high as the keyboard ever takes it: half open it began at the middle of the screen.
-        XCTAssertLessThan(field.frame.minY, app.frame.height * 0.35)
         field.typeText("Idea a medias")
         func pull() { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))) }
         pull(); let discard = app.buttons["Descartar"].firstMatch
