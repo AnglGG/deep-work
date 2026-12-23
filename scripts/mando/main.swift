@@ -42,6 +42,7 @@ import TasksDomain
         Hand.shared = self
         window.setContentSize(NSSize(width: 1440, height: 900))
         object_setClass(window, KeyWindow.self)
+        window.autorecalculatesKeyViewLoop = true
         fixture.organizer.presentCapture = { [weak self] _ in self?.capture = true; self?.panel.content.focusField() }
         panel.content.onDismiss = { [weak self] in self?.capture = false; self?.panel.content.reset() }
         NSApp.mainMenu = fixture.app.shell.makeMenu()
@@ -50,7 +51,9 @@ import TasksDomain
         try sample.work(fixture)
         fixture.organizer.screen.drawsWindowButtons = true
         fixture.organizer.screen.planner.scrollToOpening()
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [fixture] _ in MainActor.assumeIsolated { fixture.clock.now += 1000; fixture.app.refresh() } }
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [fixture] _ in MainActor.assumeIsolated { fixture.clock.now += 1000; fixture.app.shell.pulse() } }
+        // AppKit links the views for ⇥ when a window first comes on screen; this one never does.
+        window.recalculateKeyViewLoop()
     }
 
     // MARK: Where things are
