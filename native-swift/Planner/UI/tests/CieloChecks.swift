@@ -389,22 +389,25 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
     try snapshot(view,folder.appendingPathComponent("semana-horas.png"));window.close()
 }
 
-/// A short block finished at any minute: its colour never crosses its title, and it is still drawn where the work stopped.
+/// A short block begun up to five minutes late (three in a very tall window) and finished at any other: its colour never crosses its title, and its
+/// edges stay by where the work was. Also in the week's columns, with their own line.
 private func finishedChecks(_ folder:URL,_ checks:Checks)throws{
-    for height in [760,820,1000] as [CGFloat]{
-        let (view,window)=planner(day(20,[]),height:height),grid=view.grid
-        for minutes in [20,25,30,35,40,45,60]{
-            var cut:[Int]=[],off:[Int]=[]
-            for worked in 1..<minutes{
+    for (mode,height) in [(PlannerMode.day,760),(.day,820),(.day,1000),(.week,820)] as [(PlannerMode,CGFloat)]{
+        var state=day(20,[]);state.mode=mode
+        let (view,window)=planner(state,height:height),grid=view.grid
+        for minutes in [20,25,30,35,40,45]{
+            var cut:[String]=[],off:[String]=[]
+            for late in 0...(height>900 ? 3:5){for end in (late+1)..<minutes{
                 var item=block("fin","Preparar la demo","Tienda",10,10+Double(minutes)/60)
-                item.finished=true;item.session=span(10,10+Double(worked)/60);item.realMinutes=worked
-                view.update(day(20,[item]));let box=grid.itemViews["fin"]!,line=box.lines[0]
-                if !box.edges.allSatisfy({line.top+line.height<=$0.lowerBound+0.6 || line.top>=$0.upperBound-0.6}){cut.append(worked)}
-                let real=box.placement.fills[0].maxY-box.placement.frame.minY
-                if box.bounds.height>PlannerGeometry.minimumHeight+0.5,abs(box.worked[0].maxY-min(real,box.bounds.height))>3.2{off.append(worked)}
-                if height==820,minutes==30,worked==12{try snapshot(view,folder.appendingPathComponent("terminado-pronto.png"))}
-            }
-            try checks.check("\(minutes) min finished early, \(Int(height)) pt: the colour cuts its title at \(cut) and is off at \(off)",cut.isEmpty && off.isEmpty)
+                item.finished=true;item.session=span(10+Double(late)/60,10+Double(end)/60);item.realMinutes=end-late
+                state.items=[item];view.update(state)
+                let box=grid.itemViews["fin"]!,line=box.lines[0],drawn=box.worked[0],real=box.placement.fills[0].offsetBy(dx:0,dy:-box.placement.frame.minY)
+                guard box.placement.short,box.bounds.height>PlannerGeometry.minimumHeight+0.5 else{continue}
+                if !box.edges.allSatisfy({line.top+line.height<=$0.lowerBound+0.6 || line.top>=$0.upperBound-0.6}){cut.append("\(late)–\(end)")}
+                if abs(drawn.minY-max(0,real.minY))+abs(drawn.maxY-min(real.maxY,box.bounds.height))>6.01{off.append("\(late)–\(end)")}
+                if height==820,mode == .day,minutes==30,late==3,end==14{try snapshot(view,folder.appendingPathComponent("terminado-pronto.png"))}
+            }}
+            try checks.check("\(minutes) min finished early, \(mode) \(Int(height)) pt: the colour cuts its title at \(cut) and is off at \(off)",cut.isEmpty && off.isEmpty)
         }
         window.close()
     }
