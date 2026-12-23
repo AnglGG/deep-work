@@ -126,6 +126,9 @@ public final class TaskColumnView: NSView {
     /// The tasks in the order shown (other lists of tasks, like a block's picker, follow it).
     public var orderedIDs: [String] { listing.sections.flatMap(\.items).map(\.id) }
 
+    /// The last task that had the keyboard.
+    private var lastFocus: String?
+
     // MARK: Rendering
 
     /// The task put forward for the gap, and why.
@@ -137,7 +140,8 @@ public final class TaskColumnView: NSView {
     }
 
     func render() {
-        let suggestion = suggestion, projects = projects
+        let suggestion = suggestion, projects = projects, before = orderedIDs
+        let focused = (window?.firstResponder as? NSView).flatMap { view in rows.first { view.isDescendant(of: $0.value) }?.key }
         listing = TaskListing(items: items.filter { projects.shows($0.id) }, today: today, calendar: calendar, context: context, parkedOpen: parkedOpen,
                               filling: filling != nil, suggestion: suggestion?.id, first: { projects.isFirst($0.id) })
         if let resultID, !listing.sections.contains(where: { $0.items.contains { $0.id == resultID } }), let match = items.first(where: { $0.id == resultID }) {
@@ -172,6 +176,11 @@ public final class TaskColumnView: NSView {
         if let id = detailID { rows[id] == nil ? closeDetail() : showDetail(id) }
         needsDisplay = true
         layoutFrames()
+        // Its task done or deleted, the keyboard goes on with the next one (or the one before, at the end).
+        if let focused, rows[focused] == nil, let at = before.firstIndex(of: focused) {
+            let next = (before[at...] + before[..<at].reversed()).first { rows[$0] != nil }
+            if next.map(focusRow) != true { window?.makeFirstResponder(newTask) }
+        }
     }
 
     private func renderMemos() {
@@ -200,7 +209,7 @@ public final class TaskColumnView: NSView {
             guard let self else { return }
             if filling != nil { onPick(id) } else if detailID == id { closeDetail() } else if !closedByThisClick(id) { showDetail(id) }
         }
-        row.onFocus = { [weak self] in self?.onFocusTask(id) }
+        row.onFocus = { [weak self] in self?.lastFocus = id; self?.onFocusTask(id) }
         if onPlan != nil { row.onPlan = { [weak self] in self?.onPlan?(id) } }
         row.blockOptions = { [weak self] in self?.context.blocks ?? [] }
         row.onAddToBlock = { [weak self] block in self?.onAddToBlock?(id, block) }
@@ -342,10 +351,10 @@ public final class TaskColumnView: NSView {
     /// The row under the pointer, as the pointer shows it (offscreen renders).
     public func showHover(_ id: String?) { for (key, row) in rows { row.hovered = key == id } }
     var orderedRows: [TaskRowView] { orderedIDs.compactMap { rows[$0] } }
-    /// Where ⇥ stops in the column, from top to bottom: the list once (the first task in sight; ↑ ↓ go through the rest) and what follows it.
+    /// Where ⇥ stops in the column, from top to bottom: the list once (the last task that had the keyboard, or
+    /// the first; ↑ ↓ go through the rest) and what follows it.
     public var keyStops: [NSView] {
-        let rows = orderedRows
-        return [rows.first { $0.frame.maxY > position } ?? rows.first].compactMap { $0 } + memoRows + [newTask, filterButton].filter { !$0.isHidden }
+        [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows + [newTask, filterButton].filter { !$0.isHidden }
     }
     /// The stop `view` belongs to: any task stands for the list.
     public func keyStop(of view: NSView) -> NSView? { view is TaskRowView && view.isDescendant(of: document) ? keyStops.first { $0 is TaskRowView } : keyStops.first { $0 === view } }
