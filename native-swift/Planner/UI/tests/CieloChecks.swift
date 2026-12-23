@@ -61,6 +61,33 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("a past block with nothing measured offers «Lo hice»; one still to come and an event do not",claimed==["redes"]
         && grid.itemViews["tfg"]!.didIt!.isHidden && grid.itemViews["futbol"]!.didIt==nil && grid.itemViews["bd"]!.accessibilityCustomActions()?.contains{$0.name=="Lo hice"}==true)
     try snapshot(view,folder.appendingPathComponent("sin-medir.png"))
+    // And another hour, said before the click: beside it only while the whole title fits, always in the menu and for VoiceOver.
+    func offered(_ item:PlannerItem,_ hour:Double)->PlannerItem{var item=item;item.moveTo=at(hour);return item}
+    var long=offered(gestor,20.75);long.title="Llamar al gestor para revisar la declaración trimestral y las facturas pendientes de los dos proyectos"
+    let left=[offered(bd,24+8),daily,pagos(),comer,offered(redes,20.75),long,futbol,tfg]
+    view.update(day(20.7,left))
+    var moved:[(String,Date)]=[];view.onMoveLater={moved.append(($0,$1))}
+    let ask=grid.itemViews["redes"]!,crowded=grid.itemViews["gestor"]!
+    ask.move!.performClick(nil)
+    func says(_ id:String,_ text:String)->Bool{grid.itemViews[id]!.accessibilityCustomActions()?.contains{$0.name==text}==true && grid.contextMenu(for:grid.itemViews[id]!.item).items.contains{$0.title==text}}
+    try checks.check("a past block says the hour it can go to, beside «Lo hice»",ask.move!.title=="Mover a 20:45" && ask.move!.frame.maxX<ask.didIt!.frame.minX && moved.map(\.0)==["redes"] && moved.first?.1==at(20.75)
+        && grid.itemViews["bd"]!.move!.title=="Mover a mañana" && says("bd","Mover a mañana a las 8:00"))
+    try checks.check("a title is never cut for it: the menu and VoiceOver have it",crowded.move?.isHidden != false && !crowded.didIt!.isHidden && says("gestor","Mover a 20:45") && ask.lines[0].text==redes.title
+        && ["redes","gestor"].allSatisfy{let box=grid.itemViews[$0]!;return box.bounds.contains(box.didIt!.frame)} && !says("tfg","Mover a 20:45"))
+    try snapshot(view,folder.appendingPathComponent("mover.png"))
+    // Its block gone, the second click of a double one falls on the hour it left.
+    let hole=NSPoint(x:grid.itemViews["redes"]!.frame.midX,y:grid.itemViews["redes"]!.frame.midY)
+    func press(_ clicks:Int){grid.mouseDown(with:mouse(.leftMouseDown,grid,hole,clicks:clicks));grid.mouseUp(with:mouse(.leftMouseUp,grid,hole,clicks:clicks))}
+    view.update(day(20.7,left.filter{$0.id != "redes"}));press(2)
+    try checks.check("a double click on it drafts nothing where it was",grid.draft==nil)
+    press(1);press(2)
+    try checks.check("and the next double click there does, as always",grid.draft != nil)
+    grid.cancel();view.update(day(20.7,left))
+    let (narrow,narrowWindow)=planner(day(20.7,left),width:420)
+    try checks.check("in a narrow window «Lo hice» stays and moving is in the menu",narrow.grid.itemViews["redes"]!.didIt!.isHidden==false && narrow.grid.itemViews["redes"]!.move!.isHidden)
+    try snapshot(narrow,folder.appendingPathComponent("mover-estrecho.png"));narrowWindow.close()
+    var other=day(20.7,left);other.now=at(20.7,day:1);other.items=[offered(redes,24+20.75)];view.update(other)
+    try checks.check("from another day, it says which day",grid.itemViews["redes"]!.move!.title=="Mover a hoy 20:45")
     var claimedBlock=worked(redes);claimedBlock.manual=true
     view.update(day(20.7,[bd,daily,pagos(),comer,claimedBlock,gestor,futbol,tfg]))
     try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["redes"]!.trailing=="1 h 30 · a mano" && grid.itemViews["redes"]!.flashes==1

@@ -31,6 +31,13 @@ enum PlannerText {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         return "\(parts.hour ?? 0):" + String(format: "%02d", parts.minute ?? 0)
     }
+    /// «Mover a 17:00», «Mover a hoy 17:00» from another day, «Mover a mañana» (`whole`: «a mañana a las 10:00»).
+    static func move(_ item: PlannerItem, now: Date, _ calendar: Calendar, whole: Bool = false) -> String? {
+        guard let to = item.moveTo else { return nil }
+        let today = calendar.isDate(to, inSameDayAs: now)
+        if today, calendar.isDate(item.start, inSameDayAs: now) { return "Mover a " + clock(to, calendar) }
+        return "Mover a " + (today ? "hoy" : "mañana") + (whole ? " a las " + clock(to, calendar) : today ? " " + clock(to, calendar) : "")
+    }
     static func range(_ item: PlannerItem, _ calendar: Calendar) -> String { clock(item.start, calendar) + " – " + clock(item.end, calendar) }
 
     /// Plan against real of a block that has happened: «40 de 30 min», «10 de 60 min», «1 h 40 de 2 h».
