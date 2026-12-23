@@ -35,6 +35,8 @@ struct AssistantProblem: Error, Equatable {
 /// What a request carries besides its operation (every field optional: the handler says what is missing).
 struct AssistantRequest: Decodable {
     var dia: String?, revision: String?, plan: String?, cambios: [Change]?
+    /// The days of `assistant_time`, both of them in.
+    var desde: String?, hasta: String?
     var texto: String?, titulo: String?, fecha: String?, hora: String?, duracion_min: Int?, proyecto: String?, prioridad: Int?
     var tareas: [String]?, hecha: Bool?, accion: String?, bloque: String?, tarea: String?
     /// The same thing noted twice on purpose.
@@ -147,6 +149,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         switch operation {
         case "assistant_day": return json(try await day(request))
         case "assistant_search": return json(try search(request))
+        case "assistant_time": return json(try await time(request))
         case "assistant_plan": return json(try await preview(request))
         default: break
         }
@@ -180,19 +183,23 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     /// Reads a day once the calendar has it (a day never seen may take a moment to arrive).
     private func load(_ key: String, writing: Bool = false) async throws -> (AssistantDay, String) {
         let start = calendar.startOfDay(for: RoutineDays.date(key, calendar)!)
-        let range = DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!)
-        var status = ""
-        for _ in 0..<80 {
-            status = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status
-            guard status == "loading" else { break }
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
+        let range = DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!), status = await arrived(range)
         if writing, status != "ready" {
             throw status == "signin" ? AssistantProblem("google_sin_sesion", "Google pide volver a entrar. Dile a Ángel que pulse «Reconectar Google» en Deep Work; hasta entonces no se puede cambiar el día.")
                 : status == "loading" ? AssistantProblem("calendario_cargando", "El calendario de ese día aún se está cargando. Vuelve a intentarlo en unos segundos.")
                 : AssistantProblem("calendario_no_disponible", "Deep Work no puede escribir en el calendario ahora. Dile a Ángel que mire la conexión en Ajustes.")
         }
         return (try AssistantDay(organizer, key, range), status)
+    }
+    /// How the calendar has those days, once it has answered.
+    private func arrived(_ range: DateInterval) async -> String {
+        var status = ""
+        for _ in 0..<80 {
+            status = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status
+            guard status == "loading" else { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return status
     }
 
     private func clock(_ date: Date, in range: DateInterval? = nil) -> String {
@@ -309,6 +316,71 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         for origin in organizer.services.origins ?? [] where origin.locked { problems.append("\(origin.name): \(origin.off ?? "no se pudo leer"). Sus tareas pueden faltar o estar atrasadas.") }
         if tasks.missing == nil { problems.append("Deep Work aún no ha leído las tareas: pueden faltar.") }
         return problems
+    }
+
+    /// What was worked in some days, by what it was, and always beside it what went by without measuring: the total alone would be false.
+    private func time(_ request: AssistantRequest) async throws -> [String: Any?] {
+        let today = RoutineDays.key(now, calendar), last = min(try dayKey(request.hasta), today)
+        func start(_ key: String) -> Date { calendar.startOfDay(for: RoutineDays.date(key, calendar)!) }
+        let first = try request.desde.map { try dayKey($0) } ?? RoutineDays.key(calendar.date(byAdding: .day, value: -6, to: start(last))!, calendar)
+        guard first <= last else { throw AssistantProblem("rango_no_valido", first > today ? "Ese día aún no ha llegado: no hay tiempo que contar." : "«desde» va después de «hasta».") }
+        let range = DateInterval(start: start(first), end: calendar.date(byAdding: .day, value: 1, to: start(last))!)
+        guard calendar.dateComponents([.day], from: range.start, to: range.end).day! <= 31 else { throw AssistantProblem("rango_largo", "Pide como mucho 31 días de una vez.") }
+        let status = await arrived(range), reading = organizer.read(range), items = OrganizerPlan.items(reading, now: now)
+        let events = Dictionary(reading.events.map { ($0.eventID, $0) }, uniquingKeysWith: { a, _ in a })
+        // What he marked as his own is not work, measured or not.
+        func personal(_ block: String?) -> Bool { block.flatMap { reading.kinds[$0] }.map { ["personal", "hidden"].contains($0) } ?? false }
+        let sessions = OrganizerPlan.sessions(reading, now: now, blockIDs: Dictionary(reading.events.map { ($0.planKey, $0.eventID) }, uniquingKeysWith: { a, _ in a }))
+            .filter { !personal($0.blockID) }.map { ($0, OrganizerPlan.clip($0.worked, range)) }.filter { !$0.1.isEmpty }
+        func minutes(_ parts: [DateInterval]) -> Int { Int((parts.reduce(0) { $0 + $1.duration } / 60).rounded()) }
+        /// Only what its tasks say, and all of them the same: never taken from a title.
+        func project(_ session: OrganizerPlan.Session?, _ block: String?) -> String? {
+            let list = [session?.taskID].compactMap { $0 } + (session.flatMap { organizer.state.focusSwitches[$0.id] } ?? []).compactMap(\.taskID) + (block.flatMap { events[$0] }.map(organizer.checklist) ?? [])
+            let names = Set(list.compactMap { tasks.item(id: $0) }.map { organizer.catalog.project($0) ?? $0.project })
+            return names.count == 1 ? names.first?.nilIfEmpty : nil
+        }
+        struct Kind: Hashable { var title: String, project: String? }
+        var worked: [Kind: [DateInterval]] = [:]
+        for (session, parts) in sessions { worked[Kind(title: session.title.nilIfEmpty ?? "Sin título", project: project(session, session.blockID)), default: []] += parts }
+        func days(_ parts: [DateInterval]) -> [String] {
+            // A stretch over midnight is of both days.
+            Set(parts.flatMap { [RoutineDays.key($0.start, calendar), RoutineDays.key($0.end.addingTimeInterval(-1), calendar)] }).sorted()
+        }
+        let measured = sessions.flatMap(\.1), taken = measured.sorted { $0.start < $1.start }, byHand = minutes(sessions.filter(\.0.manual).flatMap(\.1))
+        // Its hours without what another session has of them: those are counted already.
+        func free(_ item: PlannerItem) -> [DateInterval] {
+            var parts: [DateInterval] = [], cursor = max(item.start, range.start)
+            for span in taken where span.end > cursor && span.start < item.end {
+                if span.start > cursor { parts.append(DateInterval(start: cursor, end: span.start)) }
+                cursor = max(cursor, span.end)
+            }
+            if cursor < min(item.end, range.end) { parts.append(DateInterval(start: cursor, end: min(item.end, range.end))) }
+            return parts.filter { $0.duration >= 60 }
+        }
+        let missed = items.filter { $0.kind == .block && !personal($0.id) && !$0.active && !$0.finished && $0.session == nil && $0.end <= now && $0.end > range.start && $0.start < range.end }
+            .map { ($0, free($0)) }.filter { !$0.1.isEmpty }
+        let total = minutes(measured), lost = missed.count, waste = minutes(missed.flatMap(\.1)), trouble = trouble(status)
+        func said(_ minutes: Int) -> String { minutes == 0 ? "nada" : OrganizerText.duration(minutes) }
+        // With days that could not be read, none is not «ninguno».
+        let gone = lost == 0 ? trouble.isEmpty ? "Ningún bloque pasado sin medir." : "No se sabe cuántos bloques pasaron sin medir: el calendario no se ha podido leer bien."
+            : (trouble.isEmpty ? "" : "Al menos ") + (lost == 1 ? "1 bloque pasado sin medir" : "\(lost) bloques pasados sin medir") + " (\(said(waste)))."
+        return ["desde": first, "hasta": last, "resumen": "Medido: \(said(total)). " + gone,
+                "medido_min": total, "de_eso_apuntado_a_mano_min": byHand > 0 ? byHand : nil,
+                "medido": worked.sorted { (-minutes($0.value), $0.key.title) < (-minutes($1.value), $1.key.title) }.map { kind, parts -> [String: Any?] in
+                    ["titulo": kind.title, "proyecto": kind.project, "minutos": minutes(parts), "dias": days(parts)] },
+                "sin_medir_bloques": trouble.isEmpty ? lost : nil, "sin_medir_min": trouble.isEmpty ? waste : nil,
+                "sin_medir": missed.prefix(60).map { item, parts -> [String: Any?] in
+                    ["bloque": item.id, "titulo": item.title.nilIfEmpty ?? "Sin título", "proyecto": project(nil, item.id), "dia": RoutineDays.key(item.start, calendar),
+                     "inicio": clock(item.start), "fin": clock(item.end), "minutos": minutes(parts)] },
+                "en_marcha": organizer.openSession != nil && last == today ? "Lo medido incluye lo que lleva el bloque de ahora." : nil,
+                "como_contarlo": "Di siempre lo medido y, al lado, cuántos bloques pasaron sin medir. No los sumes ni los des por hechos: pueden ser trabajo sin medir u otra cosa. "
+                    + "Las reuniones y lo que se repite no salen, así que lo que falte no es tiempo libre. «proyecto» solo sale cuando lo dicen sus tareas; si agrupas por el título, di que es una suposición tuya.",
+                "problemas": some(trouble + unread())]
+    }
+    /// What the calendar may lack, in words.
+    private func trouble(_ status: String) -> [String] {
+        if status == "signin" { return ["Google pide volver a entrar: los bloques son los últimos leídos y puede faltar alguno."] }
+        return status == "ready" ? [] : ["El calendario no está disponible (\(status)): pueden faltar bloques sin medir."]
     }
 
     private func search(_ request: AssistantRequest) throws -> [String: Any?] {
