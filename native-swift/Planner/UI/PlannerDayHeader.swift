@@ -4,7 +4,7 @@ import DayDomain
 /// The days over 3 días and Semana: «lun 14», together. A click opens that day; Día has none
 /// (its date is the window's title).
 final class PlannerDayHeader: NSView {
-    static let height: CGFloat = 26, disc: CGFloat = 26
+    static let height: CGFloat = 32, disc: CGFloat = 26
     static let font = NSFont.systemFont(ofSize: 15, weight: .semibold), numberFont = NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
     var state: PlannerState? { didSet { needsDisplay = true } }
     var columns: PlannerGeometry? { didSet { needsDisplay = true; window?.invalidateCursorRects(for: self); name() } }
