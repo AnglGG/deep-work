@@ -381,6 +381,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     func there(_ id: String) -> Date? { (story.google.events[id]?["start"] as? [String: Any]).flatMap { $0["dateTime"] as? String }.flatMap(CalendarDates.parse) }
     func shown(_ id: String) -> Date? { story.organizer.event(id).flatMap { CalendarDates.parse($0.start) } }
     func round() throws { for _ in 0..<2 { try story.run("los dos") { await story.phone.sync(); await story.organizer.sync!.desk.sync(); await story.phone.sync() } } }
+    /// The Mac takes the order back by itself, and a pass asked for meanwhile joins the one under way without waiting for its photo: the iPhone looks
+    /// again until it hears, and once more, for it is said once.
+    func hear() throws { for _ in 0..<40 where story.phone.notices.isEmpty { try round(); spin(timeout: 0.05) { false } }; try round() }
     let moved = "Google no movió «Bloque 1» (hoy a las 16:00): Google rechazó el cambio (400)."
 
     try begin("mac"); defer { story.line.cut(); story.close() }
@@ -409,7 +412,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let lot = try story.ask([.changeBlock(id: "block1", from: span(13), to: span(17)), .changeBlock(id: "block2", from: span(16), to: span(20))]); try round()
     let believed = story.phone.outcome(of: lot.id) == .done
     story.google.edit("block1") { $0["summary"] = "Otro nombre" }
-    try reopen({ nil }); spin(timeout: 3) { there("block2") == hour(20) && shown("block1") == hour(13) }; spin(timeout: 0.5) { false }; try round(); spin(timeout: 3) { there("block2") == hour(16) }; try round()
+    try reopen({ nil }); spin(timeout: 3) { there("block2") == hour(20) && shown("block1") == hour(13) }; spin(timeout: 0.5) { false }; try round(); spin(timeout: 3) { there("block2") == hour(16) }; try hear()
     try check("an order of the iPhone refused after reopening goes back whole, and the iPhone says so once; the Mac does not repeat it",
               believed && story.phone.notices.map(\.id) == [lot.id] && there("block1") == hour(13) && there("block2") == hour(16) && notice().isEmpty)
     try story.phone.dismiss(lot.id); try reopen({ nil }); try round()
@@ -436,7 +439,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
             waits = there("block2") == hour(20) && called("Bloque 1") == ["block1"] && story.phone.notices.isEmpty
             story.google.blind = false; try reopen({ nil }, looking: false)
         }
-        spin(timeout: 5) { there("block2") == hour(16) }; try round(); spin(timeout: 0.3) { false }
+        spin(timeout: 5) { there("block2") == hour(16) }; try hear(); spin(timeout: 0.3) { false }
         try check("Google keeps a block that was to go\(closed ? ", and says so after reopening" : ""): it is one, the same, with its list, and the rest of the order goes back once that is known",
                   waits && called("Bloque 1") == ["block1"] && there("block2") == hour(16) && list("block1") == before && story.phone.notices.map(\.id) == [swap.id])
     }
