@@ -286,7 +286,22 @@ private func joinChecks(_ folder:URL,_ checks:Checks)throws{
     own=running(at:11.7);own.joinURL=link;view.update(day(11.7,[own,comer]))
     let live=grid.itemViews["pagos"]!
     try checks.check("join: on the running block it covers neither its time nor its pills",[live.countdown,live.extend,live.pause,live.end].allSatisfy{$0!.isHidden==false && !$0!.frame.intersects(live.join!.frame)})
-    try snapshot(view,folder.appendingPathComponent("unirse-en-marcha.png"));window.close()
+    try snapshot(view,folder.appendingPathComponent("unirse-en-marcha.png"))
+    // In a short meeting it is drawn inside too, and it is itself again in a long one.
+    for minutes in [15,30,45,15]{
+        var short=event("corta","Reunión con el equipo",12,12+Double(minutes)/60);short.joinURL=link;view.update(day(11.9,[short]))
+        let box=grid.itemViews["corta"]!,join=box.join!
+        try checks.check("join: \(minutes) min, drawn inside \(join.frame) of \(box.bounds), \(join.intrinsicContentSize.height) tall",!join.isHidden && box.bounds.contains(join.frame) && join.intrinsicContentSize.height<=join.frame.height
+            && (join.intrinsicContentSize.height==24)==(minutes==45) && box.lines.allSatisfy{$0.x+PlannerText.width($0.text,$0.font)<=join.frame.minX})
+        try snapshot(view,folder.appendingPathComponent("unirse-\(minutes).png"))
+    }
+    // Nor out of an own quarter of an hour, wherever the level is.
+    for minute in 1...14{
+        let to=12+Double(minute)/60;var item=block("propia","Reunión con el equipo","Tienda",12,12.25);item.active=true;item.session=span(12,to);item.countdown = .running(until:at(12.25));item.joinURL=link
+        view.update(day(to,[item]));let box=grid.itemViews["propia"]!,join=box.join!
+        try checks.check("join: an own quarter at minute \(minute), inside \(join.frame) of \(box.bounds)",!join.isHidden && box.bounds.contains(join.frame) && join.intrinsicContentSize.height<=join.frame.height)
+    }
+    window.close()
 }
 
 /// A running block of one row, wherever its work began or its level is: time, title and pills stand whole on one ground.
