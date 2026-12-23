@@ -324,6 +324,7 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     var first = days[1], later = days[2]; first.title = "Desde mañana"; later.title = "Desde pasado"
     _ = try pair.backend.saveSeriesInBackground(first, occurrence: days[1], scope: .following) { _ in }
     try pair.rest()
+    let kept = (pair.backend.held(days[2], to: later), pair.backend.held(days[2], to: nil))
     var said: [String] = []
     do { _ = try pair.backend.saveSeriesInBackground(later, occurrence: days[2], scope: .following) { _ in } } catch { said.append(error.localizedDescription) }
     do { _ = try pair.backend.deleteSeriesInBackground(days[2], scope: .all) { _ in } } catch { said.append(error.localizedDescription) }
@@ -334,7 +335,7 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     try pair.settle()
     let names = google.rawByCal["cal"]!.values.filter { !$0.deleted && $0.isMaster }.compactMap { $0.json["summary"] as? String }.sorted()
     try checks.check("One change of a series at a time: the next one waits for Ángel, and no day is twice (\(said.first ?? "-"), \(names))",
-        said.count == 2 && said.allSatisfy { $0.contains("aún no ha llegado a Google") } && names == ["Desde mañana", "Desde pasado", "Serie"])
+        kept == ([.following, .all], [.following, .all]) && said.count == 2 && said.allSatisfy { $0.contains("aún no ha llegado a Google") } && names == ["Desde mañana", "Desde pasado", "Serie"])
     // Two «Todos» in a row with no network: both, in order, though they were said from different days.
     let both = try OutboxStory(0, root.appendingPathComponent("series-both"), calm: true)
     both.google.globalRev += 1

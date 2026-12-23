@@ -9,12 +9,13 @@ final class PlannerScopeDialog {
     private let scopes: [PlannerScope]
     /// The answers that send an email to somebody: never ↵, nor the click that was already on its way.
     private(set) var writing: [NSButton] = []
-    init(verb: String, title: String, repeats: Bool = true, note: String? = nil, button: String = "", writes: Set<PlannerScope> = []) {
+    init(verb: String, title: String, repeats: Bool = true, note: String? = nil, button: String = "", writes: Set<PlannerScope> = [], held: Set<PlannerScope> = []) {
         heading = "\(verb) «\(title)»"; scopes = repeats ? PlannerScope.allCases : [.this]
         alert.messageText = heading; alert.informativeText = [repeats ? "Es un bloque que se repite." : nil, note].compactMap { $0 }.joined(separator: " ")
         for scope in scopes {
             let answer = alert.addButton(withTitle: repeats ? scope.title : button)
-            if writes.contains(scope) { answer.keyEquivalent = ""; writing.append(answer) }
+            // Refused for now: seen, and not to be chosen.
+            if held.contains(scope) { answer.isEnabled = false } else if writes.contains(scope) { answer.keyEquivalent = ""; writing.append(answer) }
         }
         alert.addButton(withTitle: "Cancelar").keyEquivalent = "\u{1b}"
     }

@@ -159,6 +159,7 @@ final class CombinedCalendarBackend: CalendarBackend {
                                   completion: @escaping (Error?) -> Void) throws -> Bool {
         try google.deleteSeriesInBackground(try remote(occurrence), scope: scope, completion: completion)
     }
+    func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { google.held(occurrence, to: fields) }
     func syncNow(force: Bool) { google.syncNow(force: force); local?.syncNow(force: force) }
     func setForeground(_ foreground: Bool) { google.setForeground(foreground); local?.setForeground(foreground) }
 }

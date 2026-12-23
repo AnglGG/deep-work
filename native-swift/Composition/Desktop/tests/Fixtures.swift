@@ -38,6 +38,9 @@ final class CalendarServiceFake: CalendarService {
     }
     /// Google's shown create: the event is answered at once and the write confirmed later on the main queue. Off by default.
     var createsShown = false
+    /// A series with a change still on its way: what it refuses.
+    var holding: Set<CalendarScope> = []
+    func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { holding }
     func createInBackground(_ fields: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent? {
         guard createsShown else { return nil }
         let saved = try save(fields, replacing: nil)

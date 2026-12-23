@@ -383,12 +383,15 @@ extension DesktopOrganizer {
         func told(_ scope: CalendarScope) -> Int { fields?.guestsTold(over: event, scope: scope) ?? 0 }
         let asks = event.shared || fields?.shared == true, all = asks ? told(.this) : 0, split = asks && event.recurrent ? told(.following) : 0
         let listed = event.guestsListed || fields?.guestsListed == true
-        let note = fields == nil ? asks ? Self.untold(event.guestsTold(over: nil), listed) : nil : all > 0 ? Self.told(all, listed)
-            : split > 0 ? "«Este y los siguientes» cambia el enlace de la reunión: se avisará a \(Self.guests(split, listed))." : nil
+        let held = event.recurrent ? runtime.calendar.held(event, to: fields) : []
+        let warning = fields == nil ? asks ? Self.untold(event.guestsTold(over: nil), listed) : nil : all > 0 ? Self.told(all, listed)
+            : split > 0 && !held.contains(.following) ? "«Este y los siguientes» cambia el enlace de la reunión: se avisará a \(Self.guests(split, listed))." : nil
+        // Before asking anything of its guests: what cannot be done yet is not offered.
+        let note = held.isEmpty ? warning : [warning, "Su cambio anterior aún no ha llegado a Google: lo que sale apagado se podrá elegir cuando llegue."].compactMap { $0 }.joined(separator: " ")
         func go(_ scope: CalendarScope) { var agreed = fields ?? event; agreed.tellsGuests = told(scope) > 0; run(scope, agreed) }
         guard event.recurrent || note != nil else { go(.this); return }
         screen.planner.askScope(verb: verb, title: event.title, repeats: event.recurrent, note: note, button: fields == nil ? verb : verb + " y avisar",
-                                writes: all > 0 ? Set(PlannerScope.allCases) : split > 0 ? [.following] : []) { [weak self] scope in
+                                writes: all > 0 ? Set(PlannerScope.allCases) : split > 0 ? [.following] : [], held: Set(held.compactMap { PlannerScope(rawValue: $0.rawValue) })) { [weak self] scope in
             guard let scope else { cancelled(); return }
             // New hours go over the event as it is then: somebody who came with the question on screen is asked about too.
             if let self, let fields, let now = known(event.eventID), now.newcomers(since: event) {

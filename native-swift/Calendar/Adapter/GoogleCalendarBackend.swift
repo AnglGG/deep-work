@@ -1000,6 +1000,11 @@ final class GoogleCalendarBackend: CalendarBackend {
         throw CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
     }
 
+    func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> {
+        Set([CalendarScope.following, .all].filter { scope in
+            (try? seriesFree(occurrence.seriesID, whole: fields != nil && scope == .all, moves: fields.map { Self.moves(occurrence, to: $0) } ?? false)) == nil
+        })
+    }
     private static func moves(_ event: CalendarEvent, to fields: CalendarEvent) -> Bool {
         event.allDay != fields.allDay || CalendarDates.parse(event.start) != CalendarDates.parse(fields.start) || CalendarDates.parse(event.end) != CalendarDates.parse(fields.end)
     }

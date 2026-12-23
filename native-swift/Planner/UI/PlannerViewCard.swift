@@ -193,9 +193,10 @@ extension PlannerView {
 
     /// BloqueGestos 6: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.
     /// One that does not repeat has a single yes, `button`; `note` says what it does to its guests, and `writes` which answers do.
-    public func askScope(verb: String, title: String, repeats: Bool = true, note: String? = nil, button: String = "", writes: Set<PlannerScope> = [], _ answer: @escaping (PlannerScope?) -> Void) {
+    /// `held`: answers that cannot be given yet; `note` says why.
+    public func askScope(verb: String, title: String, repeats: Bool = true, note: String? = nil, button: String = "", writes: Set<PlannerScope> = [], held: Set<PlannerScope> = [], _ answer: @escaping (PlannerScope?) -> Void) {
         closeScope()
-        let dialog = PlannerScopeDialog(verb: verb, title: title, repeats: repeats, note: note, button: button, writes: writes)
+        let dialog = PlannerScopeDialog(verb: verb, title: title, repeats: repeats, note: note, button: button, writes: writes, held: held)
         dialog.onChoose = { [weak self] scope in self?.scopeDialog = nil; answer(scope) }
         dialog.onCancel = { [weak self] in self?.scopeDialog = nil; answer(nil) }
         scopeDialog = dialog
