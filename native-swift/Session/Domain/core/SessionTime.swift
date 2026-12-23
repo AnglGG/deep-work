@@ -1,16 +1,20 @@
 import Foundation
 
 enum SessionTime {
-    static func stamp(_ milliseconds: Double) -> String {
+    // Making a formatter costs far more than using it, and a start alone writes five stamps. Never changed once made.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static let precise: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000))
+        return formatter
+    }()
+    nonisolated(unsafe) private static let whole = ISO8601DateFormatter()
+    static func stamp(_ milliseconds: Double) -> String {
+        lock.withLock { precise.string(from: Date(timeIntervalSince1970: milliseconds / 1000)) }
     }
     static func milliseconds(_ stamp: String?) -> Double? {
         guard let stamp else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return (formatter.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)).map { $0.timeIntervalSince1970 * 1000 }
+        return lock.withLock { precise.date(from: stamp) ?? whole.date(from: stamp) }.map { $0.timeIntervalSince1970 * 1000 }
     }
     static func elapsed(_ record: SessionRecord, at now: Double) -> Double {
         let delta = record.phase == "running" ? max(0, min(now, record.deadline ?? now) - (record.since ?? now)) : 0
