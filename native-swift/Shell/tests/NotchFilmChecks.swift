@@ -122,7 +122,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
     if view.state.notchWidth > 0 {
         try film("abrir-en-reposo", watched: true) { view.mouseEntered(with: event(.mouseEntered)) }
         try film("cerrar-en-reposo", watched: true) { view.mouseExited(with: event(.mouseExited)) }
-        for turn in [17, 20] { try film("vuelta-\(turn)-en-reposo", watched: true, back: turn) { view.mouseEntered(with: event(.mouseEntered)) } }
+        for turn in [5, 17, 20] { try film("vuelta-\(turn)-en-reposo", watched: true, back: turn) { view.mouseEntered(with: event(.mouseEntered)) } }
     }
     try film("empezar") { surface.update(session("running")) }
 }
