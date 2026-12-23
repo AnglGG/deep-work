@@ -1256,7 +1256,7 @@ struct OrganizerState: Codable, Equatable {
                 blockWrites[id] = (token, .pending)
                 // ⌘Z undoes it from now on, without waiting for Google (there may be no network).
                 if let ticket, ticket.isUseful {
-                    fillUndo(place, "Bloque movido.", telling: telling(ticket)) { [weak self] in try self?.undoCalendar(ticket); undone = true; self?.tasks.forget(follow: follow?.id); replanned?(); self?.render() }
+                    fillUndo(place, "Bloque movido.", telling: telling(ticket)) { [weak self] in try self?.undoCalendar(ticket); undone = true; self?.tasks.forget(follow: follow?.id, trip: true); replanned?(); self?.render() }
                 } else { blockSeries(place) }
                 replanned = replanSessions(from: event, to: fields)
                 render(); return

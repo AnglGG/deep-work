@@ -60,7 +60,7 @@ extension DesktopOrganizer {
             // A block that is no longer where it was left stays there, and it is said; if none is, nothing is touched.
             let gone = kept.filter { self.reading.worked[$0.event.eventID] == nil && self.untouched($0) == nil }
             guard gone.count < kept.count || kept.isEmpty else { throw CalendarFailure.conflict("El bloque ha cambiado después.") }
-            undone = true; tasks.forget(follow: follow?.id)
+            undone = true; tasks.forget(follow: follow?.id, trip: true)
             for step in kept { putBack(step); replans[step.event.eventID]?() }
             followed?(); also?(); render()
             if let first = gone.first { shell?.notify(gone.count == 1 ? "«\(first.event.title)» se queda donde está: ha cambiado después." : "\(gone.count) bloques se quedan donde están: han cambiado después.") }
