@@ -68,6 +68,9 @@ private enum Outage: String, CaseIterable { case gone = "sin red", unheard = "si
         case .create: organizer.createFromColumn(title: "Nueva", due: TaskDue(date: today))
         case .delete: organizer.screen.column.onEdit(id, [.delete])
         }
+        // It is offered once the change is kept, a moment later on a busy Mac; pressed before, the app says that it is still being kept.
+        spin(timeout: 10) { fixture.app.shell.undoAction != nil }
+        guard fixture.app.shell.undoAction != nil else { return "no ofrece deshacer" }
         undo = { try? fixture.app.shell.undoAction?() }
     case .phone:
         let order = try phone.perform([op]); round(); round()
