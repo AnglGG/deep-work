@@ -6,7 +6,7 @@ struct TasksScreen: View {
     @Environment(DayModel.self) private var model
 
     var body: some View {
-        let tasks = model.pending, dated = tasks.filter { $0.due != nil }, rest = tasks.filter { $0.due == nil }
+        let tasks = model.listed, dated = tasks.filter { $0.due != nil }, rest = tasks.filter { $0.due == nil }
         // As on the Mac: what is late, today's and what comes, named only when there is more than one.
         let groups = [("Atrasado", dated.filter { $0.due! < model.today }), ("Hoy", dated.filter { $0.due! == model.today }), ("Próximos días", dated.filter { $0.due! > model.today })].filter { !$0.1.isEmpty }
         let soon = model.agenda.upcoming(from: model.today, model.calendar)
@@ -52,11 +52,11 @@ struct TaskRow: View {
     var task: TaskEntry
     /// Listed under «Hoy», which already says it.
     var underToday = false
-    @State private var gone = false
+    private var gone: Bool { model.leaving.contains(task.id) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button { finish() } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
+            Button { model.finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
                 .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
             Button { model.openTask(task.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -88,11 +88,6 @@ struct TaskRow: View {
     }
     private var spoken: String {
         [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
-    }
-    private func finish() {
-        guard !gone else { return }
-        gone = true; Haptic.complete()
-        Task { try? await Task.sleep(for: .seconds(0.6)); model.done(task); gone = false }
     }
 }
 
