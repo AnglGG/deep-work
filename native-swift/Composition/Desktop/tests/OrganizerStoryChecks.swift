@@ -248,6 +248,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         clock.now += Double(dice.chance(5) ? 3600 * (1 + dice.roll(8)) : 30 + dice.roll(900)) * 1000
         switch dice.roll(12) {
         case 0...4:
+            // Its time over, the iPhone closes the block by itself as soon as it is looked at, before he can ask for anything else.
+            if let going = running, going.from.addingTimeInterval(going.left) <= now { let end = stop(); try phone.perform([.finishWork(block: lastBlock, title: "", since: going.from, at: end)]); undoable = nil; note("el iPhone cierra \(lastBlock)") }
             let ops = gesture(); guard !ops.isEmpty else { return }
             let before = wished, order = try ask(ops); order.ops.forEach { wished.apply($0, at: now) }
             // The newest only: under it, the others would no longer be as they left them.
@@ -255,7 +257,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
             note("\(ops)".replacingOccurrences(of: "SyncDomain.", with: "")); stats["órdenes", default: 0] += 1
             if dice.chance(60) { try run("el iPhone") { [self] in await phone.sync() } }
         case 5, 6: try run("el iPhone") { [self] in await phone.sync() }
-        case 7, 8, 9: try desk(); note("el Mac")
+        case 7, 8, 9: try desk(); note("el Mac; Google \(google.live.compactMap { $0["summary"] as? String }.sorted()); avisos \(phone.notices.map(\.reason)); órdenes \(phone.pending.count)")
         // A session open when the app closes is paused until Ángel looks at it: its hours are then of another story.
         case 10: guard dice.chance(35), running == nil, organizer.openSession == nil else { return }; close(); spin(timeout: 0.02) { false }; try open(); note("el Mac se reinicia"); stats["reinicios", default: 0] += 1
         default:
@@ -295,7 +297,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         let sessions = google.live.filter { ($0["summary"] as? String)?.hasPrefix("Deep work") != true }
         let titles = todoist.items.values.map(\.title), blocks = sessions.compactMap { $0["summary"] as? String }
         let told = notices.flatMap { $0.order?.ops.map { "\($0)" } ?? [$0.title] }.joined(separator: " ")
-        for text in written where !binned.contains(text) { try need(titles.contains(text) || blocks.contains(text) || told.contains("\"\(text)\""), fail("«\(text)» no está en ningún sitio")) }
+        for text in written where !binned.contains(text) { try need(titles.contains(text) || blocks.contains(text) || told.contains("\"\(text)\""), fail("«\(text)» no está en ningún sitio; Google \(google.events.map { "\($0.key) \($0.value["status"] ?? "-") \($0.value["summary"] ?? "-")" }.sorted()); órdenes \(organizer.sync!.desk.inboxCount); el iPhone lo ve \(phone.picture.blocks.contains { $0.title == text })")) }
         try need(Set(titles).count == titles.count, fail("dos veces en Todoist: \(titles.sorted())"))
         // One session, one stretch of time: no two overlap.
         let records = runtime.sessions.records(), parts = records.flatMap { record -> [(DateInterval, String)] in
@@ -306,7 +308,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         guard calm else { return }
         if undoing {
             let end = wished.tasks.map { "\($0.title) \($0.done) \($0.priority) \($0.due?.day ?? "-")" }.sorted()
-            try need(there == end, fail("Todoist no acaba como se pidió: sobra \(Set(there).subtracting(end).sorted()), falta \(Set(end).subtracting(there).sorted())"))
+            try need(there == end, fail("Todoist no acaba como se pidió: sobra \(Set(there).subtracting(end).sorted()), falta \(Set(end).subtracting(there).sorted()); avisos \(notices.map { "\($0.title): \($0.reason)" }); escrituras \(organizer.tasks.units.suffix(6).map { "\($0.id.suffix(4)) \($0.status) \($0.writes.map { "\($0.change) \($0.state) \(String(describing: $0.undo))" })" })"))
         }
         try need(notices.isEmpty, fail("solo, nada se rechaza: \(notices.map { "\($0.title): \($0.reason) \($0.order!.ops)" }) \(organizer.tasks.units.filter { unit in notices.contains { unit.id.hasPrefix($0.id) } }.map { "\($0.id.suffix(3)) \($0.status) \($0.writes.map { "\($0.change) \($0.state) \(String(describing: $0.undo)) \($0.lastError ?? "")" })" })"))
         var sum = 0.0, until = Date.distantPast

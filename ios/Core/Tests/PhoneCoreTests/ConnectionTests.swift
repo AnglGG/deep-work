@@ -207,6 +207,12 @@ import XCTest
         XCTAssertTrue(ops.contains(.setDue(task: "luz", from: SyncDue(day: "2026-12-18", time: "10:00"), to: SyncDue(day: "2026-12-21"))), "\(ops)")
         XCTAssertTrue(ops.contains(.changeBlock(id: "danza", from: SyncSpan(start: at(15.5), end: at(17)), to: SyncSpan(start: at(18), end: at(19.5)))), "\(ops)")
     }
+    /// The Mac may say that another session has those hours: what was done with them is not taken back for it.
+    func testLoHiceGoesByItself() {
+        let old = Agenda(tasks: [TaskEntry(id: "t", title: "T")], blocks: [Block(id: "x", title: "X", start: at(8), end: at(9), tasks: ["t"])]); var new = old; new.didIt("x")
+        let orders = Connection.orders(Connection.ops(from: old, to: new, seen: SyncPicture(days: SyncSpan(start: at(0), end: at(24))), now: at(11)), from: old, to: new)
+        XCTAssertEqual(orders.map(\.ops), [[.completeTask(id: "t", done: true)], [.logWork(block: "x", title: "X", span: SyncSpan(start: at(8), end: at(9)))]])
+    }
     /// Undone and measured for real before anything left: what counts is what was measured.
     func testWorkingAfterUndoingLoHice() {
         let old = Agenda(blocks: [Block(id: "x", title: "X", start: at(8), end: at(9), work: Work(start: at(8), end: at(9)))])

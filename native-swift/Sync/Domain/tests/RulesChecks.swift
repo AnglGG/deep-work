@@ -170,6 +170,11 @@ import Foundation
     let turned = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil)], id: "turned"), swapped = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil), .removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "swapped")
     try checks.check("the task a block turns into is not made beside it", turned.outcome == .done && swapped.outcome == .done && p.world.created["t-y"] == 1 && p.world.blocks["y"] == nil && p.world.performed["turned/0"] == nil)
 
+    let insisted = try await p.desk.submit([.createBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "insisted")
+    try checks.check("nor is the block made beside the task it turned into, when it is asked for again", insisted.outcome == .refused("«TFG» ya está en la lista") && p.world.blocks["y"] == nil && p.world.tasks["t-y"] != nil)
+    let returned = try await p.desk.submit([.createBlock(id: "y", title: "TFG", span: span(12, 13), tasks: []), .deleteTask(id: "t-y", title: "TFG", due: nil)], id: "returned")
+    try checks.check("and undoing the change brings the block back and takes the task away", returned.outcome == .done && p.world.blocks["y"] != nil && p.world.tasks["t-y"] == nil)
+
     // Two ways in.
     p = try Pair(); let local = MemorySyncTransport(), claude = try SyncClient(transport: local, queue: Disk(), photo: Disk(), now: { at(9) })
     let both = try SyncDesk(transports: ["icloud": p.shelf, "local": local], store: Disk(), host: p.world, now: { at(9) })

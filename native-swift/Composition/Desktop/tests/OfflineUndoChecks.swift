@@ -68,6 +68,9 @@ private enum Outage: String, CaseIterable { case gone = "sin red", unheard = "si
         case .create: organizer.createFromColumn(title: "Nueva", due: TaskDue(date: today))
         case .delete: organizer.screen.column.onEdit(id, [.delete])
         }
+        // It is offered once the change is kept, a moment later on a busy Mac; pressed before, the app says that it is still being kept.
+        spin(timeout: 10) { fixture.app.shell.undoAction != nil }
+        guard fixture.app.shell.undoAction != nil else { return "no ofrece deshacer" }
         undo = { try? fixture.app.shell.undoAction?() }
     case .phone:
         let order = try phone.perform([op]); round(); round()
@@ -92,6 +95,8 @@ private enum Outage: String, CaseIterable { case gone = "sin red", unheard = "si
     // ⌘Z is forgotten on closing: there, it closes after it.
     if reopened, door != .mac { try reopen() }
     undo(); spin(timeout: 0.15) { false }
+    // Taken back, nothing is on its way; closed in the middle of it, it would not be the app's to answer for.
+    if door == .mac { spin(timeout: 3) { !organizer.tasks.units.contains(where: \.status.isPending) } }
     if reopened, door == .mac { try reopen() }
     away(false)
     for _ in 0..<3 { wait { await organizer.refresh() }; round() }
@@ -107,3 +112,6 @@ private enum Outage: String, CaseIterable { case gone = "sin red", unheard = "si
     if door != .batch, change != .reopen, organizer.state.tasksDone[id] != nil || organizer.state.blockTasks.values.contains(where: { $0.contains { $0.outcome != nil } }) { return "sigue apuntada como hecha" }
     return nil
 }
+
+/// What the bar is saying.
+@MainActor func barNotice(_ fixture: OrganizerFixture) -> String { fixture.app.shell.view.notice.stringValue }
