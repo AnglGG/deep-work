@@ -79,7 +79,11 @@ struct BlockSheet: View {
                     Section("Añadir") {
                         Label { TextField("Tarea nueva", text: $fresh, axis: .vertical).focused($writing).submitLabel(.done).accessibilityIdentifier("plan-nueva")
                             // Return as a line, like the title's: a one-line field lets the keyboard go, and the sheet fell to the middle and came back.
-                            .onChange(of: fresh) { if fresh.contains("\n") { let ended = fresh.hasSuffix("\n"); fresh = fresh.replacingOccurrences(of: "\n", with: " "); if ended { add() } } } } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(.secondary) }
+                            .onChange(of: fresh) { old, new in
+                                let (ended, rest) = ReturnKey.read(old, new)
+                                if let ended { fresh = ended; add() }
+                                if fresh != rest { fresh = rest }
+                            } } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(.secondary) }
                         ForEach(choices.filter { !plan.tasks.contains($0.id) && !$0.task.done }) { row($0, on: false, live: live) }
                     }
                     if let block, !live { Section { Button("Quitar del día", role: .destructive) { model.remove(block) }.tint(.red).accessibilityIdentifier("ficha-Quitar") } }

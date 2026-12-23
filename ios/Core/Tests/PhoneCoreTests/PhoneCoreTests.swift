@@ -23,6 +23,18 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(edge(500, [(7.5, 9)], most: 40), 500, "Placing a block, hardly any room to move")
     }
 
+    func testReturnEndsATaskWhereverTheCursorIs() {
+        func read(_ old: String, _ new: String) -> [String?] { let r = ReturnKey.read(old, new); return [r.ended, r.rest] }
+        XCTAssertEqual(read("Llamar", "Llamar\n"), ["Llamar", ""])
+        XCTAssertEqual(read("Llamar", "Ll\namar"), ["Llamar", ""], "The cursor in the middle")
+        XCTAssertEqual(read("", "\n"), ["", ""], "Nothing written: nothing to add")
+        XCTAssertEqual(read("Llamar", "Llamar\nC"), ["Llamar", "C"], "The next one already begun")
+        XCTAssertEqual(read("Llamar al bamco", "Llamar al banco\n"), ["Llamar al banco", ""], "Corrected with it")
+        XCTAssertEqual(read("", "Pan\nLeche\n"), [nil, "Pan Leche"], "Pasted")
+        XCTAssertEqual(read("", "Comprar pan\n"), [nil, "Comprar pan"], "Pasted with its line's end: it waits")
+        XCTAssertEqual(read("Lla", "Llam"), [nil, "Llam"])
+    }
+
     // MARK: Order
 
     /// The order and the rule are `TasksDomain`'s, with their own checks: here, that the phone feeds them well.

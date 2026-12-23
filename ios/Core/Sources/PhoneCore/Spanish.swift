@@ -47,3 +47,21 @@ public enum Spanish {
         text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
+/// Return in a field of several lines arrives as one more character, among what is written, pasted or corrected.
+public enum ReturnKey {
+    /// `ended`: what return closes, whole wherever the cursor was. `rest`: what stays in the field.
+    public static func read(_ old: String, _ new: String) -> (ended: String?, rest: String) {
+        let bare = new.replacingOccurrences(of: "\n", with: "")
+        guard new.contains("\n") else { return (nil, new) }
+        if new.filter({ $0 == "\n" }).count == 1 {
+            if bare == old { return (old, "") }
+            // Typing fast, the first letters of the next one may come with it.
+            if new.hasPrefix(old + "\n"), new.count - old.count <= 4 { return (old, String(new.dropFirst(old.count + 1))) }
+            // The last word was corrected at the same time.
+            if new.hasSuffix("\n"), !old.isEmpty, abs(bare.count - old.count) <= 4 { return (bare, "") }
+        }
+        // Pasted: one task, that waits for return.
+        return (nil, new.split(separator: "\n").joined(separator: " "))
+    }
+}
