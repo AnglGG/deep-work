@@ -175,6 +175,11 @@ class TestLanes(unittest.TestCase):
         with mock.patch.object(Path, 'rename', renamed): self.held.append(turno.turn(['true'], 1, room=lambda lane: True)[1])
         self.assertEqual(seen, [[], None])
 
+    def test_asking_where_the_sdk_is_is_no_simulator(self):
+        for said, kind in (('xcodebuild -sdk macosx -find swiftc', 'otro'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador')):
+            process = subprocess.Popen(['/bin/bash', '-c', f'exec -a "{said}" sleep 5']); self.addCleanup(process.wait); self.addCleanup(process.kill)
+            time.sleep(0.2); self.assertEqual(turno.doing(process.pid), kind)
+
     def test_one_that_starts_a_simulator_in_the_second_lane_is_stopped(self):
         with contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(run(['sh', '-c', 'exec -a simctl sleep 20'], 30, grace=0.2, spent=collections.Counter(), every=0.1, forbidden='simulador'), 124)
