@@ -92,7 +92,11 @@ extension ShellHost {
     }
     /// ⌘Z: the last thing done that has not been taken back; again, the one before.
     public func undoLast() {
-        guard let step = undoSteps.last else { notify("No hay nada que deshacer.", expiresAfter: 4); return }
+        guard let step = undoSteps.last else {
+            // Another button on screen («Marcar hecha») is not lost for it.
+            if undoAction == nil || noticeUndoes { notify("No hay nada que deshacer.", expiresAfter: 4) }
+            return
+        }
         guard let action = step.action else { notify("Aún se está guardando. Prueba en un momento.", expiresAfter: 4); return }
         if step.id == noticeStep { undoNotice(); return }
         undoSteps.removeLast(); notify("Deshecho: " + step.message, expiresAfter: 4)

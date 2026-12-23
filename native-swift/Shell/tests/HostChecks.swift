@@ -39,6 +39,7 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     host.handleKey(key("z", window: window.window))
     try checks.expect("⌘Z still takes back the last change once its notice is gone", !undone && host.view.notice.stringValue == "Deshecho: Caduca")
     host.handleKey(key("z", window: window.window))
+    host.forgetUndo()
     var order: [String] = []
     for name in ["A", "B", "C"] { host.offerUndo(name) { order.append(name) } }
     host.handleKey(key("z", window: window.window, flags: [.command, .shift]))

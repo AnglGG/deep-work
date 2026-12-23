@@ -51,6 +51,7 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("…nor with the capture open and nothing written", takenBack == 0)
     host.typingWindow = { nil }; click(undoItem)
     try checks.expect("…and back in the window it undoes the block", takenBack == 1)
+    controller.window.makeFirstResponder(editor)
     host.shortcutsProtected = { true }
     _ = host.view.performKeyEquivalent(with: nativeReturn)
     try checks.expect("A protected editor keeps the session shortcuts", owner.snapshot().active == nil)
