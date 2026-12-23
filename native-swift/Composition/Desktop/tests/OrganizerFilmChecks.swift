@@ -1,12 +1,13 @@
 import AppKit
+@testable import AppShell
 @testable import DesktopComposition
 @testable import PlannerUI
 @testable import TasksUI
 import TasksDomain
 import CalendarDomain
 
-/// What changes at once must be right at once: after each step of a day, the first frame is already the last one. Nothing
-/// arrives a moment later, moves by itself or blinks.
+/// What changes at once must be right at once: after each step of a day, the first frame is already the last one, and nothing
+/// arrives a moment later. It sees what the views draw, not Core Animation's layers over them: a block's flash, a fade.
 @MainActor func organizerFilmChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let key = OrganizerFixture.day(Date(timeIntervalSince1970: Clock().now / 1000))
@@ -23,16 +24,19 @@ import CalendarDomain
     organizer.render(); _ = spin(timeout: 1) { !organizer.refreshing }; _ = spin(timeout: 0.3) { false }
 
     /// Until the app has nothing left to do: that is when the system paints, and not before.
-    func painted() {
+    func painted(_ name: String) throws {
         var idle = false
         let watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max) { _, _ in idle = true }
         CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes); defer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes) }
         let limit = Date().addingTimeInterval(2); while !idle, Date() < limit { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+        // By then all has settled and any frame would do.
+        try check("\(name): the app rests within two seconds", idle)
     }
     func film(_ name: String, _ act: () -> Void) throws {
-        act()
-        painted()
+        let before = srgbPixels(view)
+        act(); try painted(name)
         var frames = [srgbPixels(view)], times: [Int] = []
+        try check("\(name): something changes", !before.isEmpty && !frames[0].isEmpty && frames[0] != before)
         let start = ProcessInfo.processInfo.systemUptime
         while ProcessInfo.processInfo.systemUptime - start < 0.7 {
             _ = spin(timeout: 0.016) { false }
@@ -64,14 +68,18 @@ import CalendarDomain
     let id = fixture.taskID("d"), rows = organizer.screen.column.rows
     guard let row = rows[id] else { return try check("The task to complete is listed", false) }
     func ticked() -> Bool { if case .checkbox(done: true, small: false) = row.checkbox.kind { return true }; return false }
-    row.checkbox.performClick(nil); painted()
+    row.checkbox.performClick(nil); try painted("completar")
     try snapshot(view, root.appendingPathComponent("completar-clic.png"))
-    try check("completar: ticked in the first frame, with its notice", ticked() && organizer.screen.column.rows[id] === row)
+    try check("completar: ticked in the first frame, with its notice", ticked() && organizer.screen.column.rows[id] === row && view.notice.stringValue.hasPrefix("Hecha"))
     var empty = 0; let limit = Date().addingTimeInterval(3)
     while organizer.screen.column.rows[id] === row, Date() < limit { if !ticked() { empty += 1 }; RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.005)) }
     try check("completar: and it stays ticked until its row goes (\(empty) looks without)", empty == 0 && organizer.screen.column.rows[id] == nil)
-    try film("empezar") { planner.onStart(planner.grid.placements.first { $0.item.title == "Conectar pagos" }!.item.id) }
+    func active() -> String? { planner.grid.placements.first { $0.item.active }?.item.title }
+    guard let block = planner.grid.placements.first(where: { $0.item.title == "Conectar pagos" })?.item.id else { return try check("The block to start is listed", false) }
+    try film("empezar") { planner.onStart(block) }
+    try check("empezar: its block is the one running", active() == "Conectar pagos")
     fixture.clock.now = fixture.at(11, 40).timeIntervalSince1970 * 1000; organizer.render(); _ = spin(timeout: 0.3) { false }
-    try film("terminar") { if let live = planner.grid.placements.first(where: { $0.item.active }) { planner.onFinish(live.item.id) } }
+    try film("terminar") { planner.onFinish(block) }
+    try check("terminar: none is", active() == nil)
     try check("Film fixture stays hidden", !fixture.window.window.isVisible && !NSApp.isActive)
 }
