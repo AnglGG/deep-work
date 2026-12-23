@@ -53,6 +53,11 @@ extension CalendarController {
         let calendars = Array(Set([after, before].compactMap { $0?.calendarID }))
         let events: [CalendarEvent]
         do { events = try service.read(start: CalendarDates.range(first).start, end: CalendarDates.range(last).end, calendarIDs: calendars) }
+        catch CalendarFailure.permission where service.signsIn {
+            // Signed out nothing newer can be known: over the copy this change left, waiting with it for the next sign-in, when
+            // Google still checks its version.
+            var copy = schedule.events.first { $0.eventID == id } ?? after; copy.eventID = id; return copy
+        }
         catch CalendarFailure.loading { throw CalendarFailure.unavailable("El calendario aún se está leyendo.") }
         guard let now = events.first(where: { $0.eventID == id }) else { throw CalendarFailure.conflict("El bloque ha cambiado de sitio o ya no está.") }
         return now

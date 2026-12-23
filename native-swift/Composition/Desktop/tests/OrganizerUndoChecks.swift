@@ -185,13 +185,13 @@ import TasksDomain
     more.organizer.startBlock(running.eventID); more.complete(more.budget, "t2")
     func end() -> Date? { more.fixture.service.events.first { $0.eventID == running.eventID }.flatMap { CalendarDates.parse($0.end) } }
     more.organizer.extendRunningBlock(); more.wait()
-    try check("The block under way is a quarter longer", end() == more.fixture.at(15, 15))
+    try check("The block under way is a quarter longer (\(end().map { "\($0)" } ?? "-"), running \(more.organizer.runningBlock?.end ?? "-"), worked \(more.organizer.reading.worked[running.eventID] != nil), notice \(more.shell.notchNotice?.text ?? "-"))", end() == more.fixture.at(15, 15))
     more.undo(); spin(timeout: 0.3) { !more.done("t2") }
     try check("⌘Z takes the quarter back and leaves the task done (\(more.notice))", end() == more.fixture.at(15) && more.done("t2"))
 
-    // A list that keeps the length it was given: the task made goes all the same.
+    // A list with no room for the length it was given (Reminders): the task made goes all the same.
     let made = try UndoDay(root.appendingPathComponent("made"))
-    made.fixture.source.keepsLength = true
+    made.fixture.source.ignoresLength = true
     let organizer = made.organizer
     Task { let (_, steps, _) = await organizer.createTask(title: "Comprar pan", due: nil, origin: .todoist, minutes: 30)
         organizer.offerUndo("Creada en Todoist.") { Task { await organizer.undoUnits(steps) } } }

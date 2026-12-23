@@ -20,8 +20,8 @@ final class TaskSourceFake: TaskSource {
     var rejected: Set<String> = []
     var offline: Set<String> = []
     private var created = 0
-    /// A list that takes a length once and never lets it go, as Reminders.
-    var keepsLength = false
+    /// A list with no room for a length, as Reminders: it takes the write and keeps nothing.
+    var ignoresLength = false
     var idempotentCreates: Bool { true }
     init(origin: TaskOrigin = .todoist, key: String = "todoist", items: [TaskItem]) {
         self.origin = origin; cursorKey = key
@@ -69,7 +69,7 @@ final class TaskSourceFake: TaskSource {
         case let .setDue(due): item.due = due
         case let .setTitle(title): item.title = title
         case let .setEstimate(minutes):
-            if keepsLength, item.estimateMinutes != nil { throw TaskSourceError.rejected(status: 400, message: "length") }
+            if ignoresLength { return nil }
             item.estimateMinutes = minutes
         case let .setPriority(value): item.priority = value
         case let .setLabel(label, add): item.labels = add ? item.labels + [label] : item.labels.filter { $0 != label }
