@@ -47,7 +47,7 @@ class TestTurn(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / 'registro/turno.jsonl'
             result = subprocess.run([sys.executable, str(PROJECT / 'scripts/turno.py'), '5', 'sh', '-c', 'exit 7'], cwd=folder,
-                                    env={**os.environ, 'TURNO_LOG': str(log), 'TURNO_DESDE': str(time.time() - 60)})
+                                    env={**os.environ, 'TURNO_LOG': str(log), 'TURNO_CARPETA': folder, 'TURNO_DESDE': str(time.time() - 60)})
             line = json.loads(log.read_text())
             self.assertEqual((result.returncode, line['codigo'], line['orden'], line['carpeta']), (7, 7, 'sh -c exit 7', Path(folder).name))
             self.assertTrue(60 <= line['espera'] < 70 and line['trabajo'] < 5)
