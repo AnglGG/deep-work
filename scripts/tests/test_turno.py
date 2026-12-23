@@ -182,6 +182,18 @@ class TestLanes(unittest.TestCase):
         outer.write_text(f'python3 {PROJECT}/scripts/verify.py unit'); self.assertEqual(turno.needs(['zsh', str(outer)]), self.MAC)
         with mock.patch.dict(os.environ, {'TURNO_IPHONE': '1'}): self.assertEqual(turno.needs(['true']), self.PHONE)
 
+    def test_only_a_destination_that_is_a_simulator_waits_for_it(self):
+        script = turno.FOLDER / 'script.sh'
+        for order, needs in ((f'zsh {PROJECT}/ios/device.sh install', self.MAC), (f'zsh {PROJECT}/ios/build.sh', self.MAC), (f'zsh {PROJECT}/ios/build.sh build-for-testing', self.MAC),
+                             ("xcodebuild -scheme DeepWork \\\n  -destination 'generic/platform=iOS' build", self.MAC), ("xcodebuild -scheme X -destination 'platform=macOS' test", self.MAC),
+                             (f"DESTINO='platform=iOS Simulator,id=A' zsh {PROJECT}/ios/build.sh", self.PHONE), (f'DESTINO="id=$D" zsh {PROJECT}/ios/build.sh', self.PHONE),
+                             (f'zsh {PROJECT}/ios/build.sh test-without-building', self.PHONE), ('xcodebuild -scheme DeepWork test', self.PHONE),
+                             (f'zsh {PROJECT}/ios/device.sh\nzsh {PROJECT}/ios/recorridos.sh', self.PHONE)):
+            script.write_text(order)
+            with self.subTest(order): self.assertEqual(turno.needs(['zsh', str(script)]), needs)
+        script.write_text(f'zsh {PROJECT}/ios/build.sh')
+        with mock.patch.dict(os.environ, {'DESTINO': 'id=A'}): self.assertEqual(turno.needs(['zsh', str(script)]), self.PHONE)
+
     def test_a_ticket_left_behind_holds_nobody_even_if_its_number_is_someone_else_now(self):
         folder = turno.FOLDER / 'deep-work-cola'; folder.mkdir()
         (folder / f'{os.getpid()}-1.json').write_text(json.dumps({'since': 0, **self.MAC}))
@@ -203,7 +215,11 @@ class TestLanes(unittest.TestCase):
 
     def test_asking_where_the_sdk_is_is_no_simulator(self):
         for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador'),
-                           ('xcodebuild test-without-building -xctestrun x.xctestrun', 'simulador')):
+                           ('xcodebuild test-without-building -xctestrun x.xctestrun', 'simulador'),
+                           # The one for the phone, and the one that only compiles for the simulator: whoever watches the other lanes lets them be.
+                           ('xcodebuild -scheme DeepWork -destination generic/platform=iOS build', 'compilar'),
+                           ('xcodebuild -scheme DeepWork -destination generic/platform=iOS Simulator build', 'compilar'),
+                           ('xcodebuild -scheme DeepWork -destination platform=iOS Simulator,id=A build', 'simulador')):
             self.assertEqual(turno.kind([said + ' ']), kind)
 
     def test_one_that_starts_a_simulator_in_the_second_lane_is_stopped(self):
