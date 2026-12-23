@@ -8,7 +8,7 @@ extension Result {
     var failure: Failure? { if case .failure(let error) = self { error } else { nil } }
 }
 struct CalendarUndo {
-    let before: CalendarEvent?, after: CalendarEvent?
+    var before: CalendarEvent?, after: CalendarEvent?
     /// A deleted event to create again (a deleted occurrence comes back as a single event).
     var restore: CalendarEvent? = nil
 }
