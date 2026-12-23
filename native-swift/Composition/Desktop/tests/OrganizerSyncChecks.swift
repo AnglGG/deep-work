@@ -286,15 +286,16 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try begunOnBoth()
 
     // Ended on the iPhone with no network at 14:30: the Mac goes on, and by 15:36 has made the two blocks behind leave it room. Nobody has moved them.
-    func pushedAlone(_ name: String, _ asked: (_ finish: SyncOp) -> [[SyncOp]], here: (_ behind: CalendarEvent, _ last: CalendarEvent) throws -> Void = { _, _ in }, _ ends: (_ behind: [Double], _ last: [Double]) -> Bool) throws {
+    func pushedAlone(_ name: String, paused: Bool = false, _ asked: (_ finish: SyncOp) -> [[SyncOp]], here: (_ behind: CalendarEvent, _ last: CalendarEvent) throws -> Void = { _, _ in }, _ ends: (_ behind: [Double], _ last: [Double]) -> Bool) throws {
         func hours(_ title: String) -> [Double] { google(title).compactMap { CalendarDates.parse($0.start) }.map { (($0.timeIntervalSince(hour(0)) / 3600) * 100).rounded() / 100 } }
         let known = Set(fixture.runtime.sessions.records().map(\.id)); stand(at: 13.9)
         for (id, title, at) in [("largo", "Largo", 14.0), ("detras", "Detrás", 15), ("ultimo", "Último", 16)] { try again.perform([.createBlock(id: id + name, title: title, span: span(at, at + 1), tasks: [])]) }
         pass(); stand(at: 14); organizer.render(); organizer.startBlock(google("Largo")[0].eventID)
+        if paused { stand(at: 14.1); try fixture.runtime.commands.pause(); stand(at: 14.2); try fixture.runtime.commands.resume(); spin(timeout: 0.1) { false } }
         for time in [15.1, 15.4, 15.6] { stand(at: time); organizer.render(); organizer.followOvertime(); spin(timeout: 0.1) { false } }
         let moved = hours("Detrás") == [15.75] && hours("Último") == [16.75]
         try here(google("Detrás")[0], google("Último")[0]); organizer.render()
-        let orders = try asked(.finishWork(block: "largo" + name, title: "Largo", since: hour(14), at: hour(14.5))).map { try again.perform($0) }; pass(); spin(timeout: 0.1) { false }
+        let orders = try asked(.finishWork(block: "largo" + name, title: "Largo", since: hour(paused ? 14.2 : 14), at: hour(14.5))).map { try again.perform($0) }; pass(); spin(timeout: 0.1) { false }
         let behind = hours("Detrás"), last = hours("Último")
         try check("sync: left room by itself · \(name) (\(moved) \(behind) \(last) \(again.notices.map(\.reason)))", moved && orders.allSatisfy { again.outcome(of: $0.id) == .done } && again.notices.isEmpty && ends(behind, last))
         if organizer.openSession != nil { try fixture.runtime.commands.finish() }
@@ -303,6 +304,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     }
     let old = { (id: String) in SyncOp.removeBlock(id: id, title: "", span: span(15, 16), tasks: []) }
     try pushedAlone("vuelven a su hora", { [[$0]] }) { $0 == [15] && $1 == [16] }
+    // A stretch after a pause is an event of its own, and it reached over the next one until this was known.
+    try pushedAlone("con una pausa", paused: true, { [[$0]] }) { $0 == [15] && $1 == [16] }
     try pushedAlone("se quita antes de saberse", { [[old("detrasse quita antes de saberse")], [$0]] }) { $0.isEmpty && $1 == [16] }
     try pushedAlone("se mueve antes de saberse", { [[.changeBlock(id: "detrasse mueve antes de saberse", from: span(15, 16), to: span(18, 19))], [$0]] }) { $0 == [18] && $1 == [16] }
     // The hour he asks for is the one the Mac had given it: that one is his. The other cannot come back on top of it.

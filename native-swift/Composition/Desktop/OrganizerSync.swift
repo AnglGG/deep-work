@@ -658,11 +658,13 @@ extension DesktopOrganizer {
                   Self.stands(aside, there), place != there, !event.staysPut, idle(event) else { return nil }
             return (event, there, place)
         }.sorted { $0.to.start < $1.to.start }
-        guard let first = back.first else { return false }
+        guard !back.isEmpty else { return false }
         let ids = Set(back.map(\.event.eventID) + [own].compactMap { $0 }), days = Set(back.map { calendar.startOfDay(for: $0.to.start) })
-        let others = days.flatMap { organizer.read(organizer.visibleRange(mode: .day, anchor: $0)).events }.filter { !$0.allDay && !ids.contains($0.eventID) }.compactMap(Self.span)
+        // A session's own stretches take no room: they are what was worked, not what was planned.
+        let others = days.flatMap { organizer.read(organizer.visibleRange(mode: .day, anchor: $0)).events }.filter { !$0.allDay && !$0.isSegment && !$0.cancelled && !$0.declined && !ids.contains($0.eventID) }.compactMap(Self.span)
         guard !back.contains(where: { move in others.contains { $0.start < move.to.end && $0.end > move.to.start } }) else { return false }
         let runtime = organizer.runtime, clock = DateFormatter(); clock.calendar = calendar; clock.timeZone = calendar.timeZone; clock.dateFormat = "H:mm"
+        var done: [(title: String, at: Date)] = []
         for (event, there, place) in back {
             let id = event.eventID
             var fields = event; fields.start = CalendarDates.text(place.start); fields.end = CalendarDates.text(place.end)
@@ -670,19 +672,19 @@ extension DesktopOrganizer {
                 if error != nil {
                     // It stays where Google has it, and what is asked over the hours it had is still taken.
                     self?.remember { $0.aside?[id]?.now = there }
-                    organizer.shell?.notify("«\(event.title)» no ha vuelto a las \(clock.string(from: place.start)): Google no lo ha cambiado.")
+                    organizer.shell?.notify("«\(event.title)» no ha vuelto a las \(clock.string(from: place.start)): Google no lo ha cambiado."); organizer.render()
                 }
-                organizer.render()
             }
-            do { if try !runtime.calendar.updateInBackground(event, to: fields, done: answered) { try runtime.calendar.update(event, to: fields, scope: .this) } } catch { answered(error); continue }
+            do { if try !runtime.calendar.updateInBackground(event, to: fields, done: answered) { try runtime.calendar.update(event, to: fields, scope: .this) } } catch { continue }
+            done.append((event.title, place.start))
             remember {
                 $0.aside?[id]?.places.append(.init(span: there, until: now)); $0.aside?[id]?.now = place
                 $0.names[id]?.start = place.start
             }
         }
-        let name = session.objective.isEmpty ? "Deep work" : session.objective, what = back.count == 1 ? "«\(first.event.title)» vuelve a las \(clock.string(from: first.to.start))" : "\(back.count) bloques vuelven a su hora"
+        guard let first = done.first else { return false }
+        let name = session.objective.isEmpty ? "Deep work" : session.objective, what = done.count == 1 ? "«\(first.title)» vuelve a las \(clock.string(from: first.at))" : "\(done.count) bloques vuelven a su hora"
         organizer.shell?.notify("«\(name)» \(ended ? "terminó" : "se paró") a las \(clock.string(from: until)) en el iPhone: \(what).", expiresAfter: 8)
-        organizer.render()
         return true
     }
     private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
