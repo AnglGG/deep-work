@@ -216,6 +216,7 @@ final class PlannerItemView: NSView {
     private func layoutControls() {
         func ready<View: NSView>(_ which: Control, _ path: KeyPath<PlannerItemView, View?>) -> View? { made.contains(which) ? self[keyPath: path] : nil }
         let play = ready(.play, \.play), didIt = ready(.didIt, \.didIt), move = ready(.move, \.move), extend = ready(.extend, \.extend), pause = ready(.pause, \.pause), end = ready(.end, \.end), join = ready(.join, \.join)
+        join?.small = false
         let before = [countdown, play, pause, end, join].compactMap { $0 as NSView? }.map { ($0, $0.frame) }
         defer { clearLevel(from: before); for pill in [pause, end, extend, join, didIt].compactMap({ $0 }) { pill.ground(ink(under: pill.frame)) } }
         countdown?.isHidden = look != .running || item.countdown == nil || narrow || draft != nil && !large

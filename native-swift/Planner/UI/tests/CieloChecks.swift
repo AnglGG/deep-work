@@ -341,5 +341,14 @@ private func shortChecks(_ folder:URL,_ checks:Checks)throws{
             if step==7||step==8||step==13{try snapshot(view,folder.appendingPathComponent("corto-\(Int(start))-\(step).png"))}
         }
     }
+    // «Unirse» steps aside too, and is itself again once the level is past.
+    var heights:[CGFloat]=[]
+    for to in [14.55,14.9,15.2]{
+        var item=block("meet","Repasar","Tienda",14.5,15.25);item.active=true;item.session=span(14.5,to);item.countdown = .running(until:at(15.25));item.joinURL="https://meet.example.com/a"
+        view.update(day(to,[item]));let box=grid.itemViews["meet"]!
+        heights.append(box.join!.intrinsicContentSize.height)
+        try checks.check("«Unirse» inside at \(to): \(box.join!.frame)",box.join!.isHidden==false && box.bounds.contains(box.join!.frame) && box.join!.frame.maxX<=box.pause!.frame.minX)
+    }
+    try checks.check("«Unirse» goes back to its size: \(heights)",heights[1]<heights[0] && heights[2]==heights[0])
     window.close()
 }
