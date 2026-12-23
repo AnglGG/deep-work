@@ -58,7 +58,8 @@ final class OutboxStory {
     /// Said to have failed, and touched in Google itself.
     var refused: [String: String] = [:], elsewhere = Set<String>()
     init(_ seed: Int, _ root: URL, calm: Bool) throws {
-        dice = OutboxDice(seed); self.calm = calm; self.root = root.appendingPathComponent("life"); try? FileManager.default.removeItem(at: self.root)
+        dice = OutboxDice(seed); self.calm = calm; self.root = root.appendingPathComponent("life-" + UUID().uuidString)
+        // A folder of its own: a dead app of the story before still finishes its last request, and it would empty this one's queue.
         // An ordinary day, and the nights Spain changes the clock.
         day = CalendarDates.parse(["2026-12-21T00:00:00+01:00", "2027-03-28T00:00:00+01:00", "2027-10-31T00:00:00+02:00"][seed % 3])!
         for n in 0..<3 { google.rawByCal["cal"]!["ev\(n)"] = .init(id: "ev\(n)", json: ["id": "ev\(n)", "etag": "\"v\(n)\"", "status": "confirmed", "summary": "Bloque \(n)", "organizer": ["self": true], "start": ["dateTime": CalendarDates.text(day.addingTimeInterval(Double(9 + n) * 3600))], "end": ["dateTime": CalendarDates.text(day.addingTimeInterval(Double(10 + n) * 3600))]], revision: n, deleted: false, isMaster: false, seriesID: nil) }
@@ -178,4 +179,48 @@ func roomCacheChecks(_ root: URL, _ checks: Checks) throws {
     try Data(old.utf8).write(to: cache.file)
     let read = GoogleCalendarCache(directory: folder).load(account: "yo")
     try checks.check("One from before is kept and read whole", old != text && read?.syncTokens == [:] && read?.etags == ["a": "1"])
+}
+
+/// «Este y los siguientes» is three writes (the new series, the end of the old one, its room). Whatever happens at each, and also with the
+/// app closed there, one new series is left and the old one ends.
+func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
+    enum Trouble { case dies(arrived: Bool), network(OutboxGate.End) }
+    let end = ["RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261221T225959Z"]
+    func cut(_ rule: String, allDay: Bool = false) -> Bool { GoogleCalendarBackend.ends(["EXDATE:20261214", rule], as: end, allDay: allDay) }
+    try checks.check("A series is cut when it ends there, in whatever order Google writes it",
+        cut("RRULE:FREQ=WEEKLY;UNTIL=20261221T225959Z;BYDAY=MO") && cut("RRULE:FREQ=WEEKLY;UNTIL=20261221;BYDAY=MO", allDay: true) && !cut("RRULE:FREQ=WEEKLY;UNTIL=20261221T235959Z;BYDAY=MO") && !cut("RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4"))
+    var wrong: [String] = [], told = 0
+    for rule in ["RRULE:FREQ=DAILY;COUNT=10", "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE"] { for step in 0..<3 {
+        for (name, trouble) in [("se cierra, sin llegar", Trouble.dies(arrived: false)), ("se cierra, llegada", .dies(arrived: true)), ("sin red", .network(.lost)), ("respuesta perdida", .network(.answerLost)), ("ocupado", .network(.busy))] {
+            let story = try OutboxStory(0, root.appendingPathComponent("series-once"), calm: true), google = story.google
+            google.ordersRules = true
+            let start = story.day.addingTimeInterval(20 * 3600), room: [String: Any] = ["email": "sala@resource.calendar.google.com", "resource": true]
+            google.globalRev += 1
+            google.rawByCal["cal"]!["ser"] = .init(id: "ser", json: ["id": "ser", "etag": "\"v\(google.globalRev)\"", "status": "confirmed", "summary": "Serie", "organizer": ["self": true],
+                "start": ["dateTime": CalendarDates.text(start), "timeZone": "Europe/Madrid"], "end": ["dateTime": CalendarDates.text(start.addingTimeInterval(3600)), "timeZone": "Europe/Madrid"],
+                "recurrence": [rule], "attendees": [room]], revision: google.globalRev, deleted: false, isMaster: true, seriesID: nil)
+            story.backend.syncNow(force: true)
+            try story.spin("la serie") { story.shown().filter { $0.title == "Serie" }.count > 1 }
+            let second = story.shown().filter { $0.title == "Serie" }.sorted { $0.start < $1.start }[1]
+            var fields = second; fields.title = "Desde mañana"
+            _ = try story.backend.saveSeriesInBackground(fields, occurrence: second, scope: .following) { _ in told += 1 }
+            func pass(_ end: OutboxGate.End) throws { try story.rest(); let before = story.gate.passed; story.gate.open(end); try story.spin("la respuesta") { story.gate.passed > before } }
+            for _ in 0..<step { try pass(.fine) }
+            switch trouble {
+            case let .dies(arrived): try story.rest(); try story.die(arrived: arrived)
+            case let .network(end): try pass(end)
+            }
+            // Cut already, and touched there since (a guest answers): asked to cut it again, Google would say no.
+            if let there = google.rawByCal["cal"]!["ser"]?.json["recurrence"] as? [String], there[0].contains("UNTIL=") { google.force412EventID = "ser" }
+            try story.settle()
+            let live = google.rawByCal["cal"]!.values.filter { !$0.deleted }, new = live.filter { $0.json["summary"] as? String == "Desde mañana" }
+            let old = (google.rawByCal["cal"]!["ser"]?.json["recurrence"] as? [String])?.first ?? ""
+            func rooms(_ entry: SyncTokenGoogleDouble.Entry?) -> Int { (entry?.json["attendees"] as? [[String: Any]])?.filter { $0["resource"] as? Bool == true }.count ?? 0 }
+            if new.count != 1 || !old.contains("UNTIL=") || rooms(new.first) != 1 || rooms(google.rawByCal["cal"]!["ser"]) != 1 || live.count != 5 {
+                wrong.append("\(rule), paso \(step), \(name): \(new.count) series nuevas, vieja \(old), salas \(rooms(new.first)), \(live.count) eventos")
+            }
+        }
+    } }
+    if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
+    try checks.check("«Este y los siguientes» leaves one new series with its room, whatever fails or closes on the way (\(wrong.first ?? "30"))", wrong.isEmpty)
 }

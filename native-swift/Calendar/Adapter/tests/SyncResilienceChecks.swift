@@ -25,6 +25,8 @@ final class SyncTokenGoogleDouble: GoogleTransport {
     var retryAfterSeconds: TimeInterval = 0.05
     var dropNextInsertAfterApplying = false
     var force412EventID: String?
+    /// As Google: the end of a rule goes before its days.
+    var ordersRules = false
     var calls: [LoggedCall] = []
 
     var calendars: [[String: Any]] = [
@@ -234,6 +236,12 @@ final class SyncTokenGoogleDouble: GoogleTransport {
                 }
                 let rev = bumpRev()
                 for (k, v) in body { entry.json[k] = v }
+                if ordersRules, let rules = body["recurrence"] as? [String] {
+                    entry.json["recurrence"] = rules.map { line in
+                        let parts = line.split(separator: ";").map(String.init)
+                        return (parts.filter { !$0.hasPrefix("BYDAY=") } + parts.filter { $0.hasPrefix("BYDAY=") }).joined(separator: ";")
+                    }
+                }
                 entry.json["etag"] = "\"v\(rev)\""; entry.revision = rev
                 entry.isMaster = (entry.json["recurrence"] as? [String])?.isEmpty == false
                 rawByCal[calID]![tail] = entry
