@@ -53,7 +53,7 @@ do {
             on("mailbox-operation", test_shouldRejectUnknownOperation_whenMailboxRequestIsAuthenticated),
             on("mailbox-response-failure", test_shouldPreserveCommittedEdit_whenMailboxResponseIsLost),
             on("focus-control", focusControlChecks), on("history-mailbox", historyMailboxChecks), on("notch-feed") { try notchFeedChecks($1) },
-            on("organizer/switching", organizerSwitchingChecks), on("old-data", oldDataChecks), on("calendar-settings", calendarSettingsChecks), on("notices", organizerNoticeChecks)]
+            on("organizer/switching", organizerSwitchingChecks), on("organizer/film", organizerFilmChecks), on("old-data", oldDataChecks), on("calendar-settings", calendarSettingsChecks), on("notices", organizerNoticeChecks)]
         try inTurns(long + organizer + others) { checks.count }
     }
 } catch { errorText += (errorText.isEmpty ? "" : "\n") + String(describing: error) }
