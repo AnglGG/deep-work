@@ -6,8 +6,8 @@ import RoutinesDomain
 import PlannerUI
 
 /// Moving or stretching a block pushes the ones after it (`DayPush`, seen live on the planner): every own block that
-/// changed is written to Google by the usual path, the ones out of the day go back to the list, and one «Deshacer» takes
-/// all of it back. A block Google refuses stays where Google has it, marked, and the notice says so.
+/// changed is written to Google by the usual path, one that no longer fits stays at its hour and it is said, and one «Deshacer» takes
+/// all of it back. Nothing here deletes a block. A block Google refuses stays where Google has it, marked, and the notice says so.
 extension DesktopOrganizer {
     /// One block of the change as it was and as it was asked for.
     private struct Step { let event: CalendarEvent, start: Date, end: Date }
@@ -37,15 +37,11 @@ extension DesktopOrganizer {
     }
 
     private func apply(_ plan: PlannerRearrangement, moving: Bool, notice: String, also: (() -> Void)?) {
-        let leaving = plan.overflow.compactMap(known)
-        // Nothing leaves the day for a list that cannot take it.
-        guard leaving.allSatisfy({ !tasksOf($0).isEmpty }) || services.createIn != nil else {
-            render(); also?(); shell?.notify("No cabe en el día. Conecta una lista para poder sacar bloques de él."); return
-        }
+        let staying = plan.overflow.compactMap(known)
         let steps = ((moving ? [plan.block] : []) + plan.pushed).compactMap { move in known(move.id).map { Step(event: $0, start: move.start, end: move.end) } }
         let place = shell?.holdUndo()
         var replans: [String: () -> Void] = [:], refused: [String: String] = [:], waiting = steps.count, done = false, undone = false
-        var returned: (() -> Void)?, followed: (() -> Void)?
+        var followed: (() -> Void)?
         let token = UUID()
         // From the moment it is written, also before Google answers (there may be no network).
         let back: () throws -> Void = { [weak self] in
@@ -56,25 +52,22 @@ extension DesktopOrganizer {
             guard gone.count < kept.count || kept.isEmpty else { throw CalendarFailure.conflict("El bloque ha cambiado después.") }
             undone = true
             for step in kept { putBack(step); replans[step.event.eventID]?() }
-            returned?(); followed?(); also?(); render()
+            followed?(); also?(); render()
             if let first = gone.first { shell?.notify(gone.count == 1 ? "«\(first.event.title)» se queda donde está: ha cambiado después." : "\(gone.count) bloques se quedan donde están: han cambiado después.") }
         }
         // Runs once every block has its answer: from here on what is on screen is what Google has.
         let settled = { [weak self] in
             guard let self, waiting == 0, !done else { return }
             done = true
-            // Taken back while Google answered: nobody leaves the day.
+            // Taken back while Google answered: there is nothing left to say.
             if undone { render(); return }
             let kept = steps.filter { refused[$0.event.eventID] == nil }
-            // With nothing moved there is no reason to take anything out of the day.
-            let left = refused.count < steps.count || steps.isEmpty ? leaving : []
-            returned = leaveDay(left)
             followed = kept.first { $0.event.eventID == plan.block.id }.flatMap { self.followDay($0.event, start: $0.start) }
             if !refused.isEmpty, kept.isEmpty { also?() }
             render()
             let aside = kept.filter { $0.event.eventID != plan.block.id }
-            let said = [refused.isEmpty ? notice : Self.refusal(steps.map(\.event), refused), refused.isEmpty ? stepped(aside) : nil, Self.returned(left)].compactMap { $0 }.joined(separator: " ")
-            guard !kept.isEmpty || !left.isEmpty else { shell?.dropUndo(place); shell?.notify(said); return }
+            let said = [refused.isEmpty ? notice : Self.refusal(steps.map(\.event), refused), refused.isEmpty ? stepped(aside) : nil, refused.count < steps.count || steps.isEmpty ? stuck(staying) : nil].compactMap { $0 }.joined(separator: " ")
+            guard !kept.isEmpty else { shell?.dropUndo(place); shell?.notify(said); return }
             offerUndo(said, place: place, action: back)
         }
         coalescingRenders {
@@ -129,48 +122,6 @@ extension DesktopOrganizer {
         } catch { failed() }
     }
 
-    // MARK: what no longer fits
-
-    private func tasksOf(_ event: CalendarEvent) -> [TaskItem] { checklist(event).compactMap { tasks.item(id: $0) }.filter { !$0.completed } }
-
-    /// Blocks pushed out of the day: gone from the calendar, their tasks back in the list for that day (a block without
-    /// one becomes a task). Returns the way back.
-    private func leaveDay(_ events: [CalendarEvent]) -> (() -> Void)? {
-        guard !events.isEmpty else { return nil }
-        var undos: [() -> Void] = []
-        for event in events {
-            let id = event.eventID, day = CalendarDates.parse(event.start).map { RoutineDays.key($0, calendar) } ?? RoutineDays.key(now(), calendar)
-            let kind = runtime.calendar.workKind(event), open = tasksOf(event)
-            let released = (tasks: state.blockTasks[id], day: state.blockDays[id])
-            let answered: (Error?) -> Void = { [weak self] error in
-                guard let self, let error else { return }
-                state.blockTasks[id] = released.tasks; state.blockDays[id] = released.day; saveState(); render()
-                shell?.notify("«\(event.title)» sigue en el calendario: \(error.localizedDescription)")
-            }
-            do { if try !runtime.calendar.removeInBackground(event, done: answered) { try runtime.calendar.remove(event) } }
-            catch { answered(error); continue }
-            state.blockTasks[id] = nil; state.blockDays[id] = nil
-            for task in open where task.due?.date != day { undos.append(due(task, TaskDue(date: day))) }
-            if open.isEmpty, let origin = services.createIn?.origin {
-                let made = Task { let (_, steps, _) = await createTask(title: event.title, due: TaskDue(date: day), origin: origin, minutes: nil); render(); return steps }
-                undos.append { [weak self] in Task { await self?.undoUnits(await made.value); self?.render() } }
-            }
-            undos.append { [weak self] in
-                guard let self else { return }
-                // A deleted event comes back as a new one: its tasks follow its new id.
-                var fields = event; fields.eventID = ""; fields.externalID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false; fields.recurrence = []
-                do {
-                    let refused: (Error?) -> Void = { [weak self] error in if let error { self?.undoRefused(error.localizedDescription) } else { self?.render() } }
-                    let back = try runtime.calendar.createInBackground(fields, kind: ["deep", "shallow"].contains(kind) ? kind : "deep", done: refused) ?? runtime.calendar.create(fields, kind: kind)
-                    runtime.calendar.broughtBack(id, as: back.eventID)
-                    state.blockTasks[back.eventID] = released.tasks; state.blockDays[back.eventID] = released.day; saveState()
-                } catch { shell?.notify(error.localizedDescription) }
-            }
-        }
-        saveState()
-        return { undos.forEach { $0() } }
-    }
-
     /// What made room for it, which nobody had touched: «“Llamar al gestor” pasa a las 18:00».
     private func stepped(_ aside: [Step]) -> String? {
         guard let first = aside.min(by: { $0.start < $1.start }) else { return nil }
@@ -178,8 +129,12 @@ extension DesktopOrganizer {
         return "«\(first.event.title)» pasa a la" + (parts.hour == 1 ? "" : "s") + String(format: " %d:%02d", parts.hour!, parts.minute!)
             + (others == 0 ? "." : others == 1 ? " y se mueve otro más." : " y se mueven otros \(others).")
     }
-    private static func returned(_ events: [CalendarEvent]) -> String? {
-        events.isEmpty ? nil : events.count == 1 ? "«\(events[0].title)» vuelve a la lista." : "\(events.count) bloques vuelven a la lista."
+    /// What has no room later in the day: «“Repaso” no cabe y se queda a las 21:30».
+    private func stuck(_ events: [CalendarEvent]) -> String? {
+        guard let first = events.first, let start = CalendarDates.parse(first.start) else { return nil }
+        let parts = calendar.dateComponents([.hour, .minute], from: start)
+        return events.count > 1 ? "\(events.count) bloques no caben y se quedan a su hora."
+            : "«\(first.title)» no cabe y se queda a la" + (parts.hour == 1 ? "" : "s") + String(format: " %d:%02d.", parts.hour!, parts.minute!)
     }
     /// «Google no movió «Llamar al gestor»: …», or how many when there are several.
     private static func refusal(_ events: [CalendarEvent], _ refused: [String: String]) -> String {
@@ -214,9 +169,10 @@ extension DesktopOrganizer {
         guard overtimePushed[open.id].map({ $0 < quarter }) ?? true else { return }
         overtimePushed = [open.id: quarter]
         if let wall = shared(from: quarter.addingTimeInterval(-900), to: quarter) { shell?.notify("Sigues con «\(block.title)» y pisa «\(wall.title)»: \(staying(wall)) y no se mueve.") }
-        // By itself it only moves: a block with no room left stays where it is, and leaves the calendar only when Ángel moves something.
-        guard var plan = pushAfterRunning(from: end, until: quarter), !plan.pushed.isEmpty else { return }
-        plan.overflow = []
+        guard var plan = pushAfterRunning(from: end, until: quarter) else { return }
+        // Said once, not every quarter of an hour.
+        plan.overflow.removeAll(where: overtimeStuck.contains); overtimeStuck.formUnion(plan.overflow)
+        guard !plan.pushed.isEmpty || !plan.overflow.isEmpty else { return }
         rearrange(plan, notice: "Sigues con «\(block.title)».")
     }
 }

@@ -73,11 +73,11 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(a.blocks, before.blocks)
         XCTAssertEqual(a.tasks.map(\.id), ["siri"] + before.tasks.map(\.id), "undo keeps what was written meanwhile")
     }
-    /// Found by the stories: the app closed when a block started late pushed an earlier one of the file out of the day.
+    /// Found by the stories: the app closed when a block started late came over an earlier one of the file with no room after it.
     func testStartingLateWithTheDayFullDoesNotCrash() {
         var a = Agenda(blocks: [Block(id: "b", title: "B", start: at(23), end: at(23.75)), Block(id: "a", title: "A", start: at(20), end: at(21.5))])
-        a.start("a", now: at(22.25), calendar)
-        XCTAssertEqual(a.running(at: at(22.25))?.id, "a"); XCTAssertEqual(a.pending(at: at(22.25)).map(\.title), ["B"])
+        let before = a; a.start("a", now: at(22.25), calendar)
+        XCTAssertEqual(a.running(at: at(22.25))?.id, "a"); XCTAssertEqual(hours(a, "b"), [23, 23.75]); XCTAssertEqual(a.pushed(since: before, by: "a", calendar), "B no cabe y se queda a las 23:00")
         XCTAssertEqual(hours(a, "a"), [22.25, 23.75])
     }
     /// Found by the stories: «+15 min» during a meeting the block went over ended it where the meeting began.
@@ -86,19 +86,10 @@ final class PhoneCoreTests: XCTestCase {
         a.resize("x", to: at(10.75), now: at(10.25), calendar)
         XCTAssertEqual(hours(a, "x"), [9, 10.75]); XCTAssertEqual(a.running(at: at(10.25))?.id, "x"); XCTAssertEqual(a.block("x")!.workedTime(at: at(10.25)), 4500)
     }
-    /// A name given to a block is not lost because another one pushed it out, nor when all its tasks were already done.
-    func testABlockPushedOutKeepsItsName() {
-        func push(_ title: String, _ tasks: [TaskEntry]) -> [String] {
-            var a = Agenda(tasks: tasks, blocks: [Block(id: "x", title: "X", start: at(20), end: at(22)), Block(id: "y", title: title, start: at(22), end: at(23.5), tasks: tasks.map(\.id))])
-            a.move("x", to: at(21.5), now: now, calendar); XCTAssertNil(a.block("y")); return a.pending(at: now).map(\.title).sorted()
-        }
-        let open = TaskEntry(id: "o", title: "Página", project: "CutMax"), done = TaskEntry(id: "d", title: "Webhook", project: "CutMax", done: true)
-        XCTAssertEqual(push("Conectar pagos", [open]), ["Conectar pagos", "Página"])
-        XCTAssertEqual(push("Conectar pagos", [done]), ["Conectar pagos"])
-        XCTAssertEqual(push("Página", [open]), ["Página"], "named after its task, it is the task")
-        XCTAssertEqual(push("CutMax", [open, done]), ["Página"]); XCTAssertEqual(push("Bloque de trabajo", [open]), ["Página"])
+    func testSentToTheListItsTasksGo() {
+        let open = TaskEntry(id: "o", title: "Página", project: "CutMax")
         var a = Agenda(tasks: [open], blocks: [Block(id: "y", title: "Conectar pagos", start: at(22), end: at(23), tasks: ["o"])])
-        a.sendToList("y", due: nil); XCTAssertEqual(a.tasks.map(\.title), ["Página"], "sent by hand, its tasks are what goes to the list")
+        a.sendToList("y", due: nil); XCTAssertEqual(a.tasks.map(\.title), ["Página"]); XCTAssertNil(a.block("y"))
     }
     /// The notice of an old change stays on screen while other things are touched.
     func testUndoingAnEndDoesNotLeaveTwoRunning() {
@@ -114,11 +105,12 @@ final class PhoneCoreTests: XCTestCase {
         a.setPriority("t-redes", 1); undo.apply(to: &a)
         XCTAssertEqual(a.task("t-redes")?.priority, 1); XCTAssertNil(a.block("redes"), "it is not in the day and in the list at once")
     }
-    func testOverflowGoesToTheListForToday() {
+    /// Only he takes a block out of the calendar.
+    func testWhatNoLongerFitsStaysAndIsSaid() {
         let before = sample; var a = before
-        XCTAssertNotNil(a.move("redes", to: at(22), now: now, calendar))
-        XCTAssertNil(a.block("tfg"))
-        XCTAssertEqual(a.pending(at: now).first { $0.title == "Memoria del TFG" }?.due, today)
+        XCTAssertEqual(a.move("redes", to: at(22), now: now, calendar), 0)
+        XCTAssertEqual(hours(a, "tfg"), hours(before, "tfg")); XCTAssertEqual(a.tasks, before.tasks)
+        XCTAssertEqual(a.pushed(since: before, by: "redes", calendar)?.contains("no cabe y se queda a las"), true)
         AgendaUndo(before: before, after: a).apply(to: &a)
         XCTAssertEqual(a, before)
     }

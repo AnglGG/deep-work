@@ -456,7 +456,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         }
 
         // Each day on its own: hours asked for, one push, then the gaps.
-        var ops: [SyncOp] = [], result: [String: [DaySlot]] = [:], names: [String: String] = [:], finals: [Wanted] = [], back: [SyncOp] = [], earliest: Date?
+        var ops: [SyncOp] = [], result: [String: [DaySlot]] = [:], names: [String: String] = [:], finals: [Wanted] = [], earliest: Date?
         for day in days.values { for item in day.items { names[item.id] = item.title.nilIfEmpty ?? "Sin título" } }
         for want in wanted { names[want.id] = want.title }
         for (dayKey, day) in days.sorted(by: { $0.key < $1.key }) {
@@ -492,17 +492,10 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 let free = slots.map { $0.id == anchor.id ? DaySlot(id: $0.id, start: $0.start, end: $0.end) : $0 }
                 guard let arranged = DayPush.resize(anchor.id, to: anchor.end, in: free, now: minute, dayEnd: day.range.end, minimum: 300) else { throw AssistantProblem.changed }
                 slots = arranged.slots
+                // Nothing is taken out of the day for it: only «quitar» does that.
                 for id in arranged.overflow {
                     guard let item = day.item(id), let slot = original.first(where: { $0.id == id }) else { continue }
-                    let list = day.events[id].map(organizer.checklist) ?? []
-                    back.append(.removeBlock(id: id, title: item.title, span: SyncSpan(start: item.start, end: item.end), tasks: blockTasks(list)))
-                    // Its text is never lost: its tasks go to the list for that day, and a block without tasks becomes one.
-                    if list.isEmpty { back.append(.createTask(id: UUID().uuidString, title: item.title, due: SyncDue(day: dayKey))) }
-                    for task in list.compactMap({ tasks.item(id: $0) }) where !task.completed && task.due?.date != dayKey {
-                        if !dues.contains(where: { if case .setDue(task.id, _, _) = $0 { true } else { false } }) { dues.append(.setDue(task: task.id, from: task.due.map(SyncDue.init), to: SyncDue(day: dayKey))) }
-                    }
-                    clashes.append("«\(item.title)» (\(hours(slot))) ya no cabe en el día y vuelve a la lista.")
-                    lines.append(["que": "vuelve_a_la_lista", "bloque": id, "titulo": item.title, "antes": hours(slot)])
+                    clashes.append("«\(item.title)» (\(hours(slot))) no cabe más tarde y se queda a su hora: se pisa con otro.")
                 }
             }
             for place in later where place.day == dayKey {
@@ -547,7 +540,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             lines.append(["que": "quita", "bloque": item.id, "titulo": item.title, "antes": hours(span)])
         }
         // The origins of the tasks first: if one refuses, the calendar has not been touched.
-        ops = dues + ops + back
+        ops = dues + ops
         guard !ops.isEmpty else { throw AssistantProblem("sin_cambios", "Ese plan deja el día como está. No hay nada que aplicar.") }
 
         let id = String(UUID().uuidString.prefix(8)).lowercased()

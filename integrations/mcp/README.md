@@ -26,7 +26,7 @@ No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apunt
 
 - Lo pedido con hora se coloca primero; si choca con una reunión, un evento o lo que está en marcha, va detrás y se dice en `choques`.
 - El resto del día se empuja una vez (`DayPush`); las tareas de `colocar` van a los huecos que quedan (`DayGaps`), de 8:00 a 22:00 si no se dice otra cosa.
-- Lo que no cabe antes de medianoche vuelve a la lista de ese día.
+- Lo que no cabe antes de medianoche se queda a su hora, y `choques` lo dice. Solo `quitar` borra un bloque.
 - Solo se mueven los bloques propios, sin invitados, que no se repiten y sin tiempo medido. El que está en marcha solo se estira.
 - `revision` cambia con cualquier cambio del día (también al pasar la medianoche), no con el reloj. Si no coincide al preparar o al aplicar, se rechaza.
 - Si algo falla a mitad, se devuelve lo ya escrito. Si Google tarda más de 10 s, se dice que está pendiente; si lo rechaza después, vuelve todo atrás y la app avisa.

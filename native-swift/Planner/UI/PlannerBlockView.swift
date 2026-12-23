@@ -22,7 +22,7 @@ final class PlannerItemView: NSView {
         grip && item.editable && item.kind == .block && !(item.finished && !item.active) && bounds.height >= 24
     }
     /// The drag under way pushes this block out of the day: it goes back to the list when the pointer lets go.
-    var leaving = false { didSet { if leaving != oldValue { refresh() } } }
+    var stuck = false { didSet { if stuck != oldValue { refresh() } } }
     /// The drag under way changes this block's hours: a narrow column says them too.
     var changing = false { didSet { if changing != oldValue { needsDisplay = true } } }
     /// The block's controls, each made the first time it shows: a week of blocks would otherwise carry six hidden buttons each.
@@ -141,7 +141,7 @@ final class PlannerItemView: NSView {
     }
     /// The text at the right of the title: the hours, or the time worked.
     var trailing: String? {
-        if leaving { return "Vuelve a la lista" }
+        if stuck { return "No cabe: se queda" }
         guard !narrow else { return nil }
         switch look {
         case .running: return nil
@@ -183,14 +183,14 @@ final class PlannerItemView: NSView {
     /// do not fit; a finished one, ↻ on hover while it can go on.
     func refreshControls() {
         let pills = largePills || smallPills
-        if let play = control(.play, \.play, shown: !(draft != nil || leaving || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || restsVisible)))) {
+        if let play = control(.play, \.play, shown: !(draft != nil || stuck || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || restsVisible)))) {
             play.resting = !hovered; play.mode = finishable ? .finish : finishedBlock ? .resume : .start
             play.setAccessibilityLabel(play.label + " «\(item.title)»")
         }
-        if let didIt = control(.didIt, \.didIt, shown: offersAction && !leaving && visibleWidth >= 260) {
+        if let didIt = control(.didIt, \.didIt, shown: offersAction && !stuck && visibleWidth >= 260) {
             didIt.title = readjustable ? "Reajustar" : "Lo hice"; didIt.setAccessibilityLabel(didIt.title + ": «\(item.title)»")
         }
-        control(.join, \.join, shown: item.joinURL != nil && draft == nil && !leaving && !narrow)?.setAccessibilityLabel("Unirse a «\(item.title)»")
+        control(.join, \.join, shown: item.joinURL != nil && draft == nil && !stuck && !narrow)?.setAccessibilityLabel("Unirse a «\(item.title)»")
         _ = control(.extend, \.extend, shown: largePills); _ = control(.pause, \.pause, shown: pills); _ = control(.end, \.end, shown: pills)
         layoutControls()
     }
@@ -256,7 +256,7 @@ final class PlannerItemView: NSView {
 
     func refresh() {
         frame = placement.frame
-        alphaValue = leaving ? 0.4 : item.dimmed ? 0.35 : 1
+        alphaValue = item.dimmed ? 0.35 : 1
         let full = PlannerText.full(item, now: now, calendar: calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: PlannerText.separator)
         toolTip = ([full, item.syncLabel, origin.isEmpty || item.kind == .session ? nil : origin, PlannerText.pauses(item, calendar)]
@@ -317,7 +317,7 @@ final class PlannerItemView: NSView {
     }
     /// The second line: the project (or the tasks it holds, when their rows do not fit).
     var secondLine: String? {
-        guard draft == nil, !leaving else { return nil }
+        guard draft == nil, !stuck else { return nil }
         if narrow { return changing ? PlannerText.range(item, calendar) : nil }
         guard item.kind == .block else { return nil }
         if !item.parts.isEmpty, bandLayout == nil {

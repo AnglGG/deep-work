@@ -116,6 +116,8 @@ struct OrganizerState: Codable, Equatable {
     var endNoticeHide: DispatchWorkItem?
     /// The quarter of an hour the running session last pushed the day to (`followOvertime`), by session id.
     var overtimePushed: [String: Date] = [:]
+    /// The blocks already said to have no room while a session goes past its end.
+    var overtimeStuck = Set<String>()
     /// «¿Qué haces a las 13:00?»: the free slot waiting for a task (`OrganizerPicking`).
     var picking: DateInterval? { didSet { if picking != oldValue { screen.planner.picking = picking; screen.column.filling = picking?.start; screen.needsLayout = true } } }
     var endNoticeShown: String?

@@ -38,7 +38,6 @@ extension PlannerGrid {
             guard let index = state.items.firstIndex(where: { $0.id == move.id }) else { continue }
             state.items[index].start = move.start; state.items[index].end = move.end; state.items[index].clash = false
         }
-        state.items.removeAll { change.overflow.contains($0.id) }
         relayout(); window?.displayIfNeeded(); CATransaction.flush()
         if change.pushed.isEmpty, change.overflow.isEmpty { onChangeBlock(change.block.id, change.block.start, change.block.end) }
         else { onRearrange(change) }
