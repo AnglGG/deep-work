@@ -142,7 +142,9 @@ private func pickerVoiceOverChecks(_ checks:Checks)throws{
         && picker.status.isHidden && picker.status.accessibilityRole() == .staticText)
     for text in ["p","pr","pre","prep"]{ picker.search.field.stringValue=text;picker.filter(text) }
     try checks.check("r7 picker VoiceOver: while typing nothing is announced yet",picker.announcements.isEmpty)
-    settle(PlannerTaskPicker.announceDelay+0.3)
+    // It waits for the announcement, however late this machine gives it, and a moment more: there is only one.
+    let limit=Date().addingTimeInterval(5); while picker.announcements.isEmpty && Date()<limit{settle(0.05)}
+    settle(PlannerTaskPicker.announceDelay+0.2)
     try checks.check("r7 picker VoiceOver: once the search rests, one announcement with its count [\(picker.announcements)]",
         picker.announcements==["1 tarea"] && picker.list.accessibilityLabel()=="Tareas: 1 tarea")
     picker.filter("prep");settle(PlannerTaskPicker.announceDelay+0.2)

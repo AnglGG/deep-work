@@ -107,7 +107,7 @@ func seedSessions(_ directory: URL, count: Int) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let formatter = ISO8601DateFormatter()
     let records: [[String: Any]] = (0..<count).map { index in
-        let end = Date(timeIntervalSince1970: 1792843200 - Double(index * 21600))
+        let end = Clock.start.addingTimeInterval(-Double(index * 21600))
         return ["id": "seed-\(index)", "kind": "deep", "mode": "timer", "phase": "finished",
          "objective": "Proyecto \(index % 20)", "elapsedMs": 1500000, "targetMs": 1500000,
          "startedAt": formatter.string(from: end.addingTimeInterval(-1500)), "endedAt": formatter.string(from: end)]

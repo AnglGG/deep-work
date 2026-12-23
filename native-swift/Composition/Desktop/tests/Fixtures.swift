@@ -3,7 +3,11 @@ import Sessions
 import CalendarDomain
 import AppShell
 
-final class Clock: SessionClock { var now = 1792843200000.0 }
+/// Saturday 24 October 2026, 14:00 wherever the Mac is: every check speaks of hours of the day, as a person would.
+final class Clock: SessionClock {
+    static let start = Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 24, hour: 14))!
+    var now = Clock.start.timeIntervalSince1970 * 1000
+}
 final class CalendarServiceFake: CalendarService {
     var permission = CalendarPermission.fullAccess
     var onChange: (CalendarChange) -> Void = { _ in }
