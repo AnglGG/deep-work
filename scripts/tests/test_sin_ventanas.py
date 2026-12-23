@@ -47,8 +47,8 @@ class SinVentanas(unittest.TestCase):
         cls.binary = source.with_suffix('')
         subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-fmodules', str(source), str(GUARD), '-o', str(cls.binary)], check=True)
 
-    def run_probe(self, what, limit='10'):
-        return subprocess.run([str(self.binary), what], env={**{k: v for k, v in os.environ.items() if k != 'CHECKS_KEEP_GOING'}, 'CHECKS_LIMIT': limit}, capture_output=True, text=True, timeout=15)
+    def run_probe(self, what, limit='10', **more):
+        return subprocess.run([str(self.binary), what], env={**{k: v for k, v in os.environ.items() if k != 'CHECKS_KEEP_GOING'}, 'CHECKS_LIMIT': limit, **more}, capture_output=True, text=True, timeout=15)
 
     def test_nothing_reaches_the_screen(self):
         for what in ['menú', 'seguimiento', 'ventana', 'hoja', 'aviso', 'globo', 'archivos', 'delante', 'otra app']:
@@ -63,6 +63,10 @@ class SinVentanas(unittest.TestCase):
                 result = self.run_probe(what)
                 self.assertEqual(result.returncode, 97, result.stderr)
                 self.assertTrue(result.stderr.startswith('✗ la prueba intentó poner a NSView una ' + said), result.stderr)
+
+    def test_going_on_it_is_written_down(self):
+        result = self.run_probe('nula', CHECKS_KEEP_GOING='1')
+        self.assertEqual(result.returncode, 0, result.stderr); self.assertIn('✗ la prueba intentó poner a NSView', result.stderr)
 
     def test_the_rest_goes_on(self):
         for what in ['nada', 'quitar', 'grande']: self.assertEqual(self.run_probe(what).returncode, 0, what)
