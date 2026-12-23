@@ -26,7 +26,7 @@ jobs:
       - id: f
         run: |
           base=${{ github.event.before }}
-          files=$(git diff --name-only "$base"...HEAD 2>/dev/null) || files=$(git ls-files)
+          [ -n "$base" ] && files=$(git diff --name-only "$base"...HEAD 2>/dev/null) || files=$(git ls-files)  # By hand there is no base: everything.
           echo "$files"
           has() { echo "$files" | grep -qE "$1" && echo true || echo false; }
           echo "mac=$(has '^(native-swift|native-entry|scripts|integrations)/|^\.github/workflows/check')" >> "$GITHUB_OUTPUT"
