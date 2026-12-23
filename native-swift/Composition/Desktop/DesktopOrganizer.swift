@@ -1199,7 +1199,6 @@ struct OrganizerState: Codable, Equatable {
     /// Moving a task's block to another day also moves the task's day in its origin.
     func changeBlock(_ id: String, start: Date, end: Date) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
-        sync?.forgetAside([id])
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         if runningBlock?.eventID == id { stillHere() }
         // Google holds what was worked: moving it changes the plan its session keeps, never the worked hours.
@@ -1209,7 +1208,7 @@ struct OrganizerState: Codable, Equatable {
             if let replanned { offerUndo("Bloque movido.", telling: { CalendarTelling(events: [id]) }) { [weak self] in replanned(); self?.render() } }
             return
         }
-        withScope(event, verb: "Mover", to: fields, showing: [.init(id: id, start: start, end: end)], cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
+        withScope(event, verb: "Mover", to: fields, showing: [.init(id: id, start: start, end: end)], cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in self?.sync?.forgetAside([id]); self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
     }
     /// Writes one block's new hours: in the background with Google, or at once with a store that only writes synchronously.
     func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope, tells: Bool = false) {

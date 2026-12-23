@@ -144,7 +144,9 @@ public enum SyncResult: Equatable, Sendable {
     private var published: (picture: SyncPicture, waiting: [String: String])?
     /// Transports whose photo is not the last one.
     private var behind: Set<String>
-    private var syncing = false, again = false, applying = false
+    /// A pass is under way: whoever asks for one now joins it and does not wait for it.
+    private(set) var syncing = false
+    private var again = false, applying = false
     /// Orders of the Mac whose answer has not been given yet: it says by itself that they were refused.
     private var answering: Set<String> = []
     /// How long an answered order is remembered once its record is gone, and how long a photo keeps answering a lost phone.
