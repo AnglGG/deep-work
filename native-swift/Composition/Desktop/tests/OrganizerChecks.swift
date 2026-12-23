@@ -7,6 +7,7 @@ import Foundation
     try organizerFirstFocusChecks(root.appendingPathComponent("first-focus"), check)
     try organizerDiscardChecks(root.appendingPathComponent("discard"), check)
     try organizerRowStartChecks(root.appendingPathComponent("row-start"), check)
+    try organizerMenuKeyChecks(root.appendingPathComponent("menu-keys"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
     try organizerBlockChecks(root.appendingPathComponent("blocks"), check)
     try organizerDragChecks(root.appendingPathComponent("drag"), check)
