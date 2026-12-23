@@ -78,7 +78,7 @@ struct BlockSheet: View {
                                 let first = min(model.today, Day(block.start, model.calendar)), last = max(model.lastDay, day)
                                 line {
                                     if let next = model.saved.tomorrow(block, now: model.now, model.calendar) {
-                                        Button(Spanish.tomorrow(next, model.calendar)) { model.close(); model.move(block.id, start: next.same) }.buttonStyle(.borderless).lineLimit(type.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
+                                        Button(Spanish.tomorrow(next, model.calendar)) { model.close(); model.move(block.id, start: next.same) }.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).lineLimit(type.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
                                             .disabled(model.planTouched).accessibilityIdentifier("ficha-Mañana")
                                     } else { Text("Día") }
                                     if !type.isAccessibilitySize { Spacer(minLength: 8) }
