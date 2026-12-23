@@ -14,6 +14,7 @@ import XCTest
     }
     private static func record(_ n: PlannedNotice) -> NoticeRecord { NoticeRecord(id: n.id, title: n.title, body: n.body, buttons: n.buttons, block: n.block, things: n.things.map(\.id), next: n.at) }
     func correct(_ n: PlannedNotice) async { withdraw([n.id]); list.append(Self.record(n)); corrected.append(n.title) }
+    func lift(_ id: String) async { if let n = list.first(where: { $0.id == id }) { withdraw([id]); list.append(n) } }
     func cancel(_ ids: [String]) { pending.removeAll { ids.contains($0.id) } }
     func withdraw(_ ids: [String]) { list.removeAll { ids.contains($0.id) } }
     func pass(_ now: Date) { for n in pending where n.next! <= now { cancel([n.id]); list.append(n); sounded.append(n.title) } }
@@ -65,6 +66,13 @@ import XCTest
         a.tasks.append(TaskEntry(id: "Pan", title: "Pan", due: today)); await place(a, 10.2); XCTAssertEqual(centre.list.map(\.title), ["Agua"], "what he writes later is not news")
         a.removeTask("Agua"); await place(a, 10.3); XCTAssertEqual(centre.list, []); XCTAssertEqual(centre.sounded, ["Hoy: 3 cosas"], "once")
     }
+    /// iOS puts on top what comes last, and what is put right. The block's is the one he can press.
+    func testTheListNeverHidesTheBlock() async {
+        var a = Agenda(tasks: ["Luz", "Gas"].map { TaskEntry(id: $0, title: $0, due: today) }, blocks: [block("a", 9, 10), block("b", 9.25, 10)]); await place(a, 8)
+        XCTAssertEqual(centre.pending.sorted { $0.next! < $1.next! }.map(\.title), ["Hoy: 2 cosas", "a", "b"]); await place(a, 9.3)
+        a.complete("Luz", true); await place(a, 9.4); XCTAssertEqual(centre.list.map(\.title), ["Gas", "a", "b"]); XCTAssertEqual(centre.sounded.count, 3, "and nothing sounds again")
+        a.start("a", now: at(9.5), calendar); a.complete("Gas", true); await place(a, 9.5); XCTAssertFalse(centre.list.contains { ["Gas", "a"].contains($0.title) }, "one that is no longer so is not lifted")
+    }
     /// Done or put off on the Mac: the photo no longer brings it for today, and what was given goes.
     func testWhatIsSettledOnTheMacGoes() async {
         func photo(_ tasks: [SyncTask]) -> Agenda { Connection.agenda(SyncPicture(days: SyncSpan(start: at(0), end: at(24)), tasks: tasks), over: Agenda(), now: at(8), calendar) }
@@ -98,7 +106,7 @@ import XCTest
         var a = Agenda(tasks: [TaskEntry(id: "luz", title: "Pagar la luz", due: today.adding(1, calendar))], blocks: [block("a", 10, 12)]); await place(a, 8); XCTAssertEqual(centre.pending.count, 2)
         centre.refuses = { _ in true }; a.setDue("luz", today.adding(4, calendar)); await place(a, 8.1); XCTAssertEqual(centre.pending.map(\.title), ["a"])
         a.macWorksUntil = at(11); await place(a, 8.2); XCTAssertEqual(centre.pending, [], "at ten he will be working")
-        centre.refuses = { _ in false }; await place(a, 8.3); XCTAssertEqual(centre.pending.map(\.next), [at(11), today.adding(4, calendar).at(minutes: 540, calendar)])
+        centre.refuses = { _ in false }; await place(a, 8.3); XCTAssertEqual(centre.pending.map(\.next), [at(11), NoticePlan.nine(today.adding(4, calendar), calendar)])
     }
     /// Block «a», from ten to twelve: what stays, what goes on being asked for (the hour of its block) and whether it counts as a failure. `old`: the one iOS already had.
     private func row(_ what: String, old: Double? = nil, owed: Bool = false, now: Double, refuses: Bool = false, stays: Date?, owes: Double? = nil, fails: Bool = false, line: UInt = #line, _ change: (inout Agenda) -> Void = { _ in }) async {
@@ -163,7 +171,7 @@ import XCTest
     func testThoseOfTheOlderVersionGiveWay() async {
         let a = Agenda(tasks: [TaskEntry(id: "luz", title: "Luz", due: today), TaskEntry(id: "gas", title: "Gas", due: today)], reminders: [Reminder(id: "m", title: "Cumpleaños de Marta", day: Day(year: 1990, month: 12, day: 21), yearly: true)])
         centre.pending = [("vence-luz", "Luz"), ("vence-gas", "Gas"), ("m-2026-12-21", "Hoy cumple Marta")].map { NoticeRecord(id: $0.0, title: $0.1, body: "Es para hoy", buttons: "", next: at(9)) }
-        await desk.place(a, now: at(8), calendar, counts: true); XCTAssertEqual(centre.pending.filter { $0.next == at(9) }.map(\.id), ["hoy-2026-12-21"]); await place(a, 9.1); XCTAssertEqual(centre.sounded, ["Hoy: 3 cosas"])
+        await desk.place(a, now: at(8), calendar, counts: true); XCTAssertEqual(centre.pending.filter { $0.next == NoticePlan.nine(today, calendar) }.map(\.id), ["hoy-2026-12-21"]); await place(a, 9.1); XCTAssertEqual(centre.sounded, ["Hoy: 3 cosas"])
     }
     /// The new one is there before the old one goes, without ever asking for more than iOS keeps.
     func testNeverMoreThanIOSKeeps() async {

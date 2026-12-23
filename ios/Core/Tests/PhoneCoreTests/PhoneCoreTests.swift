@@ -314,7 +314,7 @@ final class PhoneCoreTests: XCTestCase {
 
     func testNoticePlan() {
         let plan = NoticePlan.make(sample, now: at(8), calendar).filter { $0.block == nil }
-        XCTAssertEqual(plan.first?.id, "hoy-2026-12-21"); XCTAssertEqual(plan.first?.at, at(9))
+        XCTAssertEqual(plan.first?.id, "hoy-2026-12-21"); XCTAssertEqual(plan.first?.at, NoticePlan.nine(today, calendar))
         let gift = plan.first { $0.offer != nil }
         XCTAssertEqual(gift?.title, "Marta cumple el jueves"); XCTAssertEqual(gift?.offer?.title, "Comprar el regalo de Marta")
         var a = sample; a.tasks.append(gift!.offer!)

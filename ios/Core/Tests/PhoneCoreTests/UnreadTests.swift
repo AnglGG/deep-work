@@ -31,6 +31,7 @@ import XCTest
             func given() async -> [NoticeRecord] { [] }
             func add(_ n: PlannedNotice, now: Date) async throws { touched += 1; pending.append(NoticeRecord(id: n.id, title: n.title, body: n.body, buttons: n.buttons, block: n.block, things: n.things.map(\.id), next: n.at)) }
             func correct(_ n: PlannedNotice) async { touched += 1 }
+            func lift(_ id: String) async { touched += 1 }
             func cancel(_ ids: [String]) { touched += ids.count; pending.removeAll { ids.contains($0.id) } }
             func withdraw(_ ids: [String]) { touched += ids.count }
         }

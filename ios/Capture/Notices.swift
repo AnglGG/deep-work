@@ -85,6 +85,11 @@ import UserNotifications
         let content = Self.content(notice); content.sound = nil; content.interruptionLevel = .passive
         try? await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
     }
+    func lift(_ id: String) async {
+        guard let given = await center.deliveredNotifications().first(where: { $0.request.identifier == id }), let content = given.request.content.mutableCopy() as? UNMutableNotificationContent else { return }
+        content.sound = nil; content.interruptionLevel = .passive
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
     private static func content(_ notice: PlannedNotice) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = notice.title; content.body = notice.body; content.sound = .default; content.categoryIdentifier = notice.buttons; content.threadIdentifier = notice.pile
@@ -107,7 +112,7 @@ import UserNotifications
     private static func record(_ request: UNNotificationRequest) -> NoticeRecord {
         let content = request.content, block = block(content)
         return NoticeRecord(id: request.identifier, title: content.title, body: content.body, buttons: content.categoryIdentifier, block: block, things: content.userInfo["cosas"] as? [String] ?? [],
-                            next: (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map { Place.now($0) }, old: block != nil && (content.interruptionLevel != level || content.threadIdentifier.isEmpty))
+                            next: (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map { Place.now($0) }, old: block != nil && request.trigger != nil && (content.interruptionLevel != level || content.threadIdentifier.isEmpty))
     }
     private static func block(_ content: UNNotificationContent) -> BlockNotice? { (content.userInfo["bloque"] as? Data).flatMap { try? JSONDecoder().decode(BlockNotice.self, from: $0) } }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { notification.request.content.interruptionLevel == .passive ? [.list] : [.banner, .list] }
