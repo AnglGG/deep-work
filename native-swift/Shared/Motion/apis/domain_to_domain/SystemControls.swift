@@ -5,6 +5,8 @@ import AppKit
 open class SpokenButton: NSButton {
     open override func isAccessibilityElement() -> Bool { true }
     open override func accessibilityChildren() -> [Any]? { nil }
+    /// A button unless it was told to be something else: the view alone answers «unknown».
+    open override func accessibilityRole() -> NSAccessibility.Role? { super.accessibilityRole().flatMap { $0 == .unknown ? nil : $0 } ?? .button }
     open override func accessibilityLabel() -> String? { super.accessibilityLabel() ?? (title.isEmpty ? toolTip : title) }
     open override func accessibilityPerformPress() -> Bool { guard isEnabled else { return false }; performClick(nil); return true }
 }
