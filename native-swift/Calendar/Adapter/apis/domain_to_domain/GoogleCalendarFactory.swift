@@ -9,13 +9,12 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
                                       pollInterval: TimeInterval? = 30, background: Bool = false,
                                       cacheDirectory: URL? = nil,
                                       adaptive: Bool = false,
-                                      coalesceDelay: TimeInterval = 0) -> EventKitCalendarService {
-    let session = GoogleSession(store: store, transport: transport ?? URLSessionGoogleTransport())
+                                      coalesceDelay: TimeInterval = 0, clock: @escaping () -> Date = Date.init) -> EventKitCalendarService {
+    let session = GoogleSession(store: store, transport: transport ?? URLSessionGoogleTransport(), clock: clock)
     let service = EventKitCalendarService(
-        authorization: { store.load() != nil ? .fullAccess : .unknown },
-        request: { completion in
-            if store.load() == nil, let signIn { signIn(completion) } else { completion(store.load() != nil ? .fullAccess : .unknown) }
-        },
+        authorization: { session.permission },
+        // Asked for only when there is no access, or the keychain has been silent for too long.
+        request: { completion in if let signIn { signIn(completion) } else { completion(session.permission) } },
         makeBackend: {
             let google = GoogleCalendarBackend(session: session, outboxDirectory: cacheDirectory)
             google.loadsInBackground = background
@@ -26,6 +25,7 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
             return CombinedCalendarBackend(google: google, local: other)
         })
     service.signsIn = true
+    session.onSilence = { [weak service] in DispatchQueue.main.asyncAfter(deadline: .now() + GoogleSession.patience + 1) { service?.changed() } }
     return service
 }
 
@@ -36,11 +36,11 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
 public func makeGoogleCalendarService(clientFile: URL, cacheDirectory: URL? = nil, open: @escaping (URL) -> Void) -> EventKitCalendarService? {
     let store = KeychainGoogleCredentialStore()
     let client = GoogleClient.load(from: clientFile)
-    if store.load() == nil, let cacheDirectory, GoogleCalendarOutbox(directory: cacheDirectory).isEmpty {
+    if store.read() == .absent, let cacheDirectory, GoogleCalendarOutbox(directory: cacheDirectory).isEmpty {
         GoogleCalendarCache(directory: cacheDirectory).clear()
         GoogleCalendarOutbox(directory: cacheDirectory).clear()
     }
-    guard client != nil || store.load() != nil else { return nil }
+    guard client != nil || store.read() != .absent else { return nil }
     var active: GoogleSignIn?
     return makeGoogleCalendarService(store: store, signIn: { completion in
         guard let client else { completion(.unknown); return }
@@ -48,6 +48,8 @@ public func makeGoogleCalendarService(clientFile: URL, cacheDirectory: URL? = ni
         let flow = GoogleSignIn(client: client, store: store); active = flow
         flow.start(open: open) { result in
             active = nil
+            // The copy of another account goes at once, not with the next save: closed before it, it would be shown as this one's.
+            if case .success = result, let cacheDirectory { _ = GoogleCalendarCache(directory: cacheDirectory).load(account: store.load()?.account ?? "") }
             if case .failure = result { completion(.unknown) } else { completion(.fullAccess) }
         }
     }, pollInterval: 30, background: true, cacheDirectory: cacheDirectory, adaptive: true, coalesceDelay: 0.08)

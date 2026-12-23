@@ -47,13 +47,13 @@ final class GoogleCalendarCache {
 
     init(directory: URL) { file = directory.appendingPathComponent("google-calendar-cache.json") }
 
-    /// The saved snapshot of `account`; anything else (another account, an older format, a damaged file) is deleted.
-    func load(account: String) -> Snapshot? {
+    /// The saved snapshot of `account` (nil: whose it is cannot be known now, so the one there is); anything else (another account, an older format, a damaged file) is deleted.
+    func load(account: String?) -> Snapshot? {
         autoreleasepool {
             // Mapped: the records are read from the file itself. A save puts a new file in its place and this one stays whole
             // until nobody reads it.
             guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { return nil }
-            guard !account.isEmpty, let parts = JSONParts.members(data), let head = Self.head(data, parts), head.version == 2, head.account == account else { clear(); return nil }
+            guard account?.isEmpty != true, let parts = JSONParts.members(data), let head = Self.head(data, parts), head.version == 2, account == nil || head.account == account else { clear(); return nil }
             var raw: [String: GoogleRawMap] = [:]
             if let place = parts.first(where: { $0.name == Self.raw })?.value {
                 guard let calendars = JSONParts.members(data, at: place.lowerBound) else { clear(); return nil }

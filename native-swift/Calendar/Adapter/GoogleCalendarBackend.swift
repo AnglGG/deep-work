@@ -134,8 +134,9 @@ final class GoogleCalendarBackend: CalendarBackend {
         let dir = cache.file.deletingLastPathComponent()
         outbox = GoogleCalendarOutbox(directory: dir)
         durableOutbox = true
-        if let snapshot = cache.load(account: session.account) {
+        if let snapshot = cache.load(account: session.store.read() == .unreadable ? nil : session.account) {
             restoring = true
+            session.savedAccount = snapshot.account
             calendarList = snapshot.calendars?.map { (option: $0.option, role: $0.role) }
             syncTokens = snapshot.syncTokens
             listSyncToken = snapshot.listSyncToken
@@ -157,7 +158,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     func persist() {
         cache?.save { [weak self] in
-            guard let self else { return nil }
+            guard let self, !session.account.isEmpty else { return nil }
             return GoogleCalendarCache.Snapshot(
                 account: session.account,
                 calendars: calendarList?.map { .init(option: $0.option, role: $0.role) },
