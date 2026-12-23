@@ -16,6 +16,7 @@ import TasksDomain
     try claimed(root.appendingPathComponent("claim"), check)
     try picked(root.appendingPathComponent("pick"), root, check)
     try runningGrows(root.appendingPathComponent("running"), check)
+    try guestsStay(root.appendingPathComponent("guests"), check)
     try joined(root.appendingPathComponent("join"), root, check)
 }
 
@@ -194,6 +195,43 @@ import TasksDomain
     try check("overtime: a block whose hours passed whole stays there, and one it has not reached too", spin { day.hours(after) == [14.5, 15.5] } && day.hours(next) == [13, 14])
     day.setClock(14 + 31 / 60.0); organizer.render()
     try check("overtime: each quarter moves only what it reaches", spin { day.hours(after) == [14.75, 15.75] } && day.hours(next) == [13, 14])
+}
+
+/// A task's block somebody is invited to: Google would write to them, so nothing takes it along.
+@MainActor private func guestsStay(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 10), organizer = day.organizer, service = day.fixture.service
+    let run = day.add("Conectar pagos", 10, 13), after = day.add("Correos", 15, 16), late = day.add("Repaso", 20, 21, task: day.fixture.taskID("t1"))
+    func invite(_ title: String, _ from: Double, _ to: Double, _ task: String) -> String {
+        let id = day.add(title, from, to, task: day.fixture.taskID(task)), index = service.events.firstIndex { $0.eventID == id }!
+        service.events[index].hasOtherAttendees = true; service.events[index].attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]
+        return id
+    }
+    let shared = invite("Preparar demo", 13, 14, "t4")
+    organizer.render(); day.planner.onStart(run)
+    day.setClock(12.5); organizer.render(); day.planner.onExtend(run)
+    let grown = day.shown(run)?.countdown == .running(until: day.at(13.25))
+    day.setClock(13 + 20 / 60.0); organizer.render(); spin(timeout: 0.3) { false }
+    try check("guests: neither «+15 min» nor working past the end moves it, and it is said", grown && day.hours(shared) == [13, 14] && service.told.isEmpty && day.notice.contains("«Preparar demo»: tiene invitados y no se mueve"))
+    day.drag(after, by: -1.5); spin(timeout: 0.3) { false }
+    try check("guests: a block dropped on it goes after it", day.hours(shared) == [13, 14] && day.hours(after)?.first == 14 && service.told.isEmpty)
+    // A meeting lands on it: there is no «Reajustar» to press.
+    let evening = service.events.firstIndex { $0.eventID == late }!
+    service.events[evening].hasOtherAttendees = true; service.events[evening].attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]
+    let meeting = day.add("Reunión", 20.5, 21, foreign: true); organizer.render()
+    let view = day.planner.grid.itemViews[late]
+    try check("guests: a clash is still marked, and «Reajustar» is not offered", view?.clashes == true && view?.readjustable == false && view?.offersAction == false)
+    // Its own session: the timer grows, its hours in Google do not.
+    organizer.finishOpen(); day.setClock(20); service.events.removeAll { $0.eventID == meeting }
+    organizer.render(); day.planner.onStart(late); day.planner.onExtend(late); spin(timeout: 0.3) { false }
+    try check("guests: «+15 min» in its own block grows only the timer", organizer.openSession.map { organizer.secondsLeft($0) } == 75 * 60 && day.hours(late) == [20, 21] && service.told.isEmpty)
+    let near = day.add("Correos dos", 21.25, 22); organizer.render(); day.planner.onExtend(late)
+    let pushed = spin { day.hours(near)?.first == 21.5 }
+    try day.shell.undoAction?()
+    try check("guests: neither does taking it back", pushed && spin { day.hours(near)?.first == 21.25 } && day.hours(late) == [20, 21] && service.told.isEmpty)
+    // Invited a moment ago, before Google has answered.
+    var draft = organizer.draft(service.events.first { $0.eventID == near }!)!
+    draft.guests = [.init(email: "ana@example.com", name: "Ana")]
+    try check("guests: somebody just invited counts at once", organizer.fields(draft, over: service.events.first { $0.eventID == near }).hasOtherAttendees)
 }
 
 /// «Unirse»: in the day and in the notch from five minutes before; only a click opens it.

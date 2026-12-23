@@ -129,6 +129,10 @@ private func pushChecks(_ folder:URL,_ checks:Checks)throws{
     view.update(day(20.7,[bd,daily,pagos(),comer,redes,gestor,futbol,tfg]));alone=[];plans=[]
     drag("bd",by:0.5)
     try checks.check("correcting a past block pushes nothing",alone==["bd"] && plans.isEmpty)
+    var shared=gestor;shared.guests=true
+    view.update(day(11.7,[redes,shared,futbol,tfg]));alone=[];plans=[]
+    drag("redes",by:1.25)
+    try checks.check("a block with guests is not pushed: the moved one goes to the next place it fits, after the match",hours("gestor")==[17.5,18] && hours("redes").first==20.5 && !plans.contains{$0.pushed.contains{$0.id=="gestor"}})
     // A meeting that arrives over a block marks it and moves nothing; «Reajustar» is the caller's, with the same rule.
     var hit=redes;hit.clash=true
     let state=day(11.7,[hit,event("nueva","Reunión",16,17),gestor,futbol,tfg])

@@ -123,6 +123,7 @@ enum OrganizerPlan {
                     depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable && !reading.stale, taskID: taskID,
                     source: task.map(OrganizerText.source), project: task.flatMap { $0.project.isEmpty ? nil : $0.project },
                     account: event.meetURL.isEmpty ? nil : "Meet", color: Theme.googleColor(event.colorID)))
+                items[items.count - 1].guests = event.hasOtherAttendees
                 planKeys[event.planKey] = event.eventID
             } else {
                 items.append(PlannerItem(id: event.eventID, kind: .event, title: event.title, start: start, end: end,

@@ -104,7 +104,7 @@ extension PlannerGrid {
             else if item.finished { add(PlannerStartButton.resumeLabel, enabled: item.resumable) { [weak self] in self?.onResume(id) } }
             else if item.end > state.now || item.session != nil { add("Empezar ahora", enabled: !item.done) { [weak self] in self?.onStart(id) } }
             if itemViews[id]?.canClaim == true { add("Lo hice") { [weak self] in self?.onDidIt(id) } }
-            if item.clash { add("Reajustar") { [weak self] in self?.onReadjust(id) } }
+            if item.clash, !item.guests { add("Reajustar") { [weak self] in self?.onReadjust(id) } }
         }
         guard editable else {
             if menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.numberOfItems - 1) }

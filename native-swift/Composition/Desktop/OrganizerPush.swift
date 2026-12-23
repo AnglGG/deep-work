@@ -201,12 +201,17 @@ extension DesktopOrganizer {
         plan.block = .init(id: block.eventID, start: CalendarDates.parse(block.start) ?? plan.block.start, end: CalendarDates.parse(block.end) ?? plan.block.end)
         return plan
     }
+    /// The next block with guests that work until `end` runs into, not reached before `start`: it stays, and that is said.
+    func shared(from start: Date, to end: Date) -> PlannerItem? {
+        todayItems(now()).first { $0.guests && $0.id != runningBlock?.eventID && $0.start >= start && $0.start < end }
+    }
     /// Work past the block's end: at most once per quarter of an hour, the next blocks leave it that quarter.
     func followOvertime() {
         guard let open = openSession, open.phase == "running", let block = runningBlock, let end = CalendarDates.parse(block.end), now() >= end, !reading.stale else { return }
         let quarter = Date(timeIntervalSince1970: (floor(now().timeIntervalSince1970 / 900) + 1) * 900)
         guard overtimePushed[open.id].map({ $0 < quarter }) ?? true else { return }
         overtimePushed = [open.id: quarter]
+        if let wall = shared(from: quarter.addingTimeInterval(-900), to: quarter) { shell?.notify("Sigues con «\(block.title)» y pisa «\(wall.title)»: tiene invitados y no se mueve.") }
         guard let plan = pushAfterRunning(from: end, until: quarter) else { return }
         rearrange(plan, notice: "Sigues con «\(block.title)».")
     }
