@@ -312,6 +312,11 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let going = organizer.openSession.map { OrganizerPlan.worked($0, start: hour(31), end: hour(34), now: hour(34)).reduce(0) { $0 + $1.duration } } ?? 0
     try check("sync: «Lo hice» takes nothing from a session going on, nor does its undo (\(Int(going)) s, \(whose ?? "-"))", again.outcome(of: early.id) != .done && whose == "Esas horas ya están contadas en «Larga»"
         && organizer.openSession?.phase == "running" && abs(going - 10800) <= 3 && hours("otra") == 0)
+    // From an iPhone not updated yet, with its task done in the same order: the task stays done, and it is said here.
+    let mark = SyncOp.createTask(id: "marcada", title: "Marcada", due: nil); try again.perform([mark]); pass()
+    try again.perform([.completeTask(id: "marcada", done: true), .logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    try check("sync: hours somebody else has do not open the task done with them (\(barNotice(fixture)))", source.items.values.first { $0.title == "Marcada" }?.completed == true && again.notices.isEmpty && hours("otra") == 0
+        && barNotice(fixture) == "Las horas de «Otra» no se han apuntado: ya están contadas en «Larga».")
     // Of the very block going on, there is nothing to write down nor to refuse.
     try again.perform([.logWork(block: "larga", title: "Larga", span: span(31, 31.5))]); pass()
     try check("sync: nor from its own block", organizer.openSession?.phase == "running" && again.notices.isEmpty)

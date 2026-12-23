@@ -50,6 +50,8 @@ public struct SyncStep: Sendable {
     public var ended: Bool
     /// When the stretch this starts stopped, also by a pause, if that had already happened when the order arrived.
     public var until: Date?
+    /// Its order brings changes of something else, that refusing this one would take back too. Not with hours it takes away first: refused, those stay.
+    public var others = false
     /// The order it belongs to.
     public var order: String { String(id.prefix { $0 != "/" }) }
 }
@@ -390,7 +392,9 @@ public enum SyncResult: Equatable, Sendable {
             if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
                 log.inbox[place].steps.append(index); try save()
             }
-            let result = await host.perform(SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order)))
+            var step = SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order))
+            step.others = order.ops.contains { switch $0 { case .logWork, .unlogWork: false; default: true } } && !order.ops.contains { if case .unlogWork = $0 { true } else { false } }
+            let result = await host.perform(step)
             switch result {
             case .done: own.insert(index)
             // Kept here and on its way: the rest of the order does not wait for it, or half of it would not be written anywhere.

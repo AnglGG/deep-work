@@ -397,7 +397,7 @@ extension DesktopOrganizer {
         case let .startWork(id, at): result = startWork(id, at, step)
         case let .pauseWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: false)
         case let .finishWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: true)
-        case let .logWork(id, title, span): result = logWork(title, span, event(id, near: span.start), step.id)
+        case let .logWork(id, title, span): result = logWork(title, span, event(id, near: span.start), step)
         case .unlogWork:
             for record in organizer.runtime.sessions.records() where step.undoes.map({ record.id.hasPrefix($0 + "@") }) ?? logged(record, step.op) { _ = try? organizer.runtime.history.delete(id: record.id) }
             result = .done
@@ -769,7 +769,10 @@ extension DesktopOrganizer {
         if late, let event { for past in runtime.sessions.records() where counted(past, past: until) && ordered(past, of: event) && CalendarDates.parse(past.startedAt).map({ $0 >= from.addingTimeInterval(-1) }) == true {
             if CalendarDates.parse(past.startedAt).map({ until.timeIntervalSince($0) < 60 }) == true { _ = try? runtime.history.delete(id: past.id) } else { trim(past.id, until) }
         } }
-        return record(title, from, until, event, step.id)
+        let result = record(title, from, until, event, step.id)
+        // What he worked is always taken; if another session has those hours, it is said.
+        if result == .done, let (made, holder) = short(SyncSpan(start: from, end: until), event, step.id), holder != nil { tell(title, made, holder) }
+        return result
     }
     /// Its last stretch was already going on then: what follows is of more.
     private func counted(_ record: SessionRecord, past until: Date) -> Bool {
@@ -784,34 +787,47 @@ extension DesktopOrganizer {
     }
 
     /// «Lo hice»: the minutes nobody else has, and he is told of those another one does. Never at the cost of a session: it may be what he is doing now.
-    private func logWork(_ title: String, _ span: SyncSpan, _ event: CalendarEvent?, _ id: String) -> SyncResult {
-        let result = record(title, span.start, span.end, event, id)
-        guard result == .done else { return result }
-        var made = 0.0, held = 0.0, holder: String?
-        for record in organizer.runtime.sessions.records() + (organizer.openSession.map { [$0] } ?? []) {
-            guard let start = CalendarDates.parse(record.startedAt) else { continue }
-            let there = OrganizerPlan.worked(record, start: start, end: max(start, record.endedAt.flatMap(CalendarDates.parse) ?? now), now: now)
-                .reduce(0) { $0 + max(0, min($1.end, span.end).timeIntervalSince(max($1.start, span.start))) }
-            if record.id.hasPrefix(id + "@") { made += there; continue }
-            // Its own hours, measured or written down before: they are in their block.
-            if let event, let plan = PlannedEvents.event(record), plan.planKey == event.planKey || plan.eventID == event.eventID { made += there; continue }
-            held += there; if there > 0, holder == nil { holder = record.objective }
-        }
-        guard let holder, held > Self.slack || made < 60 else { return .done }
-        if made < 60 { return .refused("Esas horas ya están contadas en «\(holder)»") }
-        organizer.shell?.notify("De «\(title)» se han apuntado \(Int((made / 60).rounded())) min: lo demás ya está contado en «\(holder)».")
+    private func logWork(_ title: String, _ span: SyncSpan, _ event: CalendarEvent?, _ step: SyncStep) -> SyncResult {
+        // By this Mac's clock those hours are still going on.
+        guard span.end <= now.addingTimeInterval(Self.slack) else { return .later("Esas horas aún no han pasado en el Mac") }
+        let result = record(title, span.start, span.end, event, step.id)
+        guard result == .done, let (made, holder) = short(span, event, step.id) else { return result }
+        // Refused, what came with it in the same order would go back too: an iPhone not updated yet sends its task's «hecha» there.
+        if made < 60, !step.others { return .refused(holder.map { "Esas horas ya están contadas en \($0)" } ?? "No se han podido apuntar esas horas") }
+        tell(title, made, holder)
         return .done
     }
+    /// Of the hours an order gives a block, the seconds that are in it and who has the rest; nil: it has them.
+    private func short(_ span: SyncSpan, _ event: CalendarEvent?, _ step: String) -> (made: Double, holder: String?)? {
+        var made = 0.0, held: [String: Double] = [:]
+        for (record, stretches) in ledger() {
+            let there = stretches.reduce(0) { $0 + max(0, min($1.end, span.end).timeIntervalSince(max($1.start, span.start))) }
+            // Its own hours, measured or written down before, are in their block.
+            let own = event.flatMap { event in PlannedEvents.event(record).map { $0.planKey == event.planKey || $0.eventID == event.eventID } } ?? false
+            if own || record.id.hasPrefix(step + "@") { made += there } else if there > 0 { held[record.objective, default: 0] += there }
+        }
+        guard made < 60 && span.end.timeIntervalSince(span.start) >= 60 || held.values.reduce(0, +) > Self.slack else { return nil }
+        return (made, held.max { $0.value < $1.value }.map { $0.key.isEmpty ? "otra sesión" : "«\($0.key)»" })
+    }
+    private func tell(_ title: String, _ made: Double, _ holder: String?) {
+        let name = title.isEmpty ? "Deep work" : title
+        organizer.shell?.notify(made < 60 ? "Las horas de «\(name)» no se han apuntado" + (holder.map { ": ya están contadas en \($0)." } ?? ".")
+            : "De «\(name)» se han apuntado \(Int((made / 60).rounded())) min" + (holder.map { ": lo demás ya está contado en \($0)." } ?? "."))
+    }
 
+    /// Every session with its stretches; the open one, until now.
+    private func ledger() -> [(SessionRecord, [DateInterval])] {
+        let runtime = organizer.runtime
+        return (runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])).map { record in
+            guard let begun = CalendarDates.parse(record.startedAt) else { return (record, []) }
+            let stop = record.phase == "running" ? now : record.endedAt.flatMap(CalendarDates.parse) ?? begun
+            return (record, OrganizerPlan.worked(record, start: begun, end: max(begun, stop), now: now))
+        }
+    }
     /// Records the minutes of `start…end` that no session has, linked to their block. Asked again, there is nothing left to record.
     private func record(_ title: String, _ start: Date, _ end: Date, _ event: CalendarEvent?, _ id: String) -> SyncResult {
         let runtime = organizer.runtime, end = min(end, now)
-        let all = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
-        let taken = all.flatMap { record -> [DateInterval] in
-            guard let begun = CalendarDates.parse(record.startedAt) else { return [] }
-            let stop = record.phase == "running" ? now : record.endedAt.flatMap(CalendarDates.parse) ?? begun
-            return OrganizerPlan.worked(record, start: begun, end: max(begun, stop), now: now)
-        }.sorted { $0.start < $1.start }
+        let taken = ledger().flatMap(\.1).sorted { $0.start < $1.start }
         var parts: [DateInterval] = [], cursor = Date(timeIntervalSince1970: start.timeIntervalSince1970.rounded(.up))
         func add(_ until: Date) {
             let until = Date(timeIntervalSince1970: until.timeIntervalSince1970.rounded(.down))
