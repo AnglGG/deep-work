@@ -505,23 +505,28 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     func now(_ key: String) -> Date? { ((google.events[id]?[key] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse) }
     func title() -> String { google.events[id]?["summary"] as? String ?? "" }
     func kept() -> Bool { NSDictionary(dictionary: google.events[id]!.filter { unread[$0.key] != nil }).isEqual(to: unread) }
-    func answered(_ what: String, _ done: @escaping () -> Bool) throws { try story.wait(what) { done() && !organizer.blockWrites.values.contains { $0.status == .pending } } }
+    // Ana is told of the hour and the name: he is asked first (`asked`), and says yes. Of the rest, nothing is asked.
+    func yes(_ what: String, _ asked: Bool = true) throws {
+        let question = organizer.screen.planner.scopeDialog
+        try need((question != nil) == asked, "\(what): \(question.map { "pregunta «\($0.heading)»" } ?? "no pregunta")"); question?.answer(.alertFirstButtonReturn)
+    }
+    func answered(_ what: String, asked: Bool = false, _ done: @escaping () -> Bool) throws { try yes(what, asked); try story.wait(what) { done() && !organizer.blockWrites.values.contains { $0.status == .pending } } }
     let start = now("start")!, end = now("end")!, hour = 3600.0
 
     organizer.changeBlock(id, start: start + hour, end: end + hour)
-    try answered("mover") { now("start") == start + hour }
+    try answered("mover", asked: true) { now("start") == start + hour }
     try check("Moving an event keeps its room and all that the app does not read", kept())
     organizer.changeBlock(id, start: start + hour, end: end + 1.5 * hour)
-    try answered("estirar") { now("end") == end + 1.5 * hour }
+    try answered("estirar", asked: true) { now("end") == end + 1.5 * hour }
     try check("…so does stretching it", kept())
     var draft = organizer.draft(organizer.event(id)!)!; draft.title = "Otro nombre"; organizer.saveDraft(draft)
-    try answered("renombrar") { title() == "Otro nombre" }
+    try answered("renombrar", asked: true) { title() == "Otro nombre" }
     try check("…and renaming it", kept())
     organizer.recolorBlock(id, "9")
     try answered("color") { google.events[id]?["colorId"] as? String == "9" }
     try check("…and its colour", kept())
-    for (what, done) in [("deshacer color", { google.events[id]?["colorId"] == nil }), ("deshacer nombre", { title() == "Bloque 1" }), ("deshacer estirar", { now("end") == end + hour }), ("deshacer mover", { now("start") == start && now("end") == end })] as [(String, () -> Bool)] {
-        shell.undoLast(); try answered(what, done)
+    for (what, asked, done) in [("deshacer color", false, { google.events[id]?["colorId"] == nil }), ("deshacer nombre", true, { title() == "Bloque 1" }), ("deshacer estirar", true, { now("end") == end + hour }), ("deshacer mover", true, { now("start") == start && now("end") == end })] as [(String, Bool, () -> Bool)] {
+        shell.undoLast(); try answered(what, asked: asked, done)
         try check("Undoing keeps them too: \(what)", kept())
     }
     // The reminder the app shows changes; the email one, that it does not, stays.
@@ -548,9 +553,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let left = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0); var refused = false
     google.fate = { guard !refused else { return nil }; refused = true; left.signal(); gate.wait(); return (false, 400) }
     let from = now("start")!, to = now("end")!
-    var renamed = organizer.draft(organizer.event(id)!)!; renamed.title = "Rechazado"; organizer.saveDraft(renamed)
+    var renamed = organizer.draft(organizer.event(id)!)!; renamed.title = "Rechazado"; organizer.saveDraft(renamed); try yes("rechazado")
     let sent = left.wait(timeout: .now() + 5) == .success
-    organizer.changeBlock(id, start: from + hour / 2, end: to + hour / 2); gate.signal()
+    organizer.changeBlock(id, start: from + hour / 2, end: to + hour / 2); try yes("la hora tras un rechazo"); gate.signal()
     try answered("la hora tras un rechazo") { now("start") == from + hour / 2 }
     try check("A refused name does not go with the next change", sent && title() == "Bloque 1" && kept())
     // Worked on, a block with a room keeps its hours: the time goes apart.
@@ -561,8 +566,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try answered("anotar lo trabajado") { google.live.contains { ($0["summary"] as? String)?.hasPrefix("Deep work") == true && ($0["description"] as? String)?.contains("Minutos efectivos") == true } }
     try check("A session in a block with a room leaves its hours and its room", working && hours("block2") == booked && (google.events["block2"]?["attendees"] as? [Any])?.count == 1)
     // Deleted and brought back it is another event: the room is gone and it is said.
-    organizer.deleteBlock(id); try answered("borrar") { google.events[id]?["status"] as? String == "cancelled" }
+    organizer.deleteBlock(id); try answered("borrar", asked: true) { google.events[id]?["status"] as? String == "cancelled" }
     shell.undoLast()
-    try answered("volver") { google.live.contains { $0["summary"] as? String == "Bloque 1" } }
+    try answered("volver", asked: true) { google.live.contains { $0["summary"] as? String == "Bloque 1" } }
     try check("A deleted event that comes back says its room did not (\(shell.view.notice.stringValue))", shell.view.notice.stringValue == "«Bloque 1» ha vuelto sin su sala: resérvala otra vez en Google Calendar.")
 }

@@ -63,11 +63,11 @@ import PowerAdapter
             origins.append(OrganizerOrigin(name: "Todoist", cursorKey: "todoist"))
             createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
         case .success: origins.append(OrganizerOrigin(name: "Todoist", off: "sin token (pégalo en Ajustes)"))
-        case .failure: origins.append(OrganizerOrigin(name: "Todoist", off: "no se pudo leer el llavero"))
+        case .failure: origins.append(OrganizerOrigin(name: "Todoist", locked: "no se pudo leer el llavero"))
         }
         switch configuration {
         case .missing: origins.append(OrganizerOrigin(name: "Notion", off: "sin configurar"))
-        case let .invalid(reason): origins.append(OrganizerOrigin(name: "Notion", off: "organizer.json no válido (\(reason))"))
+        case let .invalid(reason): origins.append(OrganizerOrigin(name: "Notion", locked: "organizer.json no válido (\(reason))"))
         case .loaded:
             if settings.notion.isEmpty { origins.append(OrganizerOrigin(name: "Notion", off: "sin configurar")) }
             for workspace in settings.notion {
@@ -81,7 +81,7 @@ import PowerAdapter
                         createIn = OrganizerDestination(origin: .notion(workspace: workspace.workspace, database: first.databaseID), label: name)
                     }
                 case .success: origins.append(OrganizerOrigin(name: name, off: "sin token (pégalo en Ajustes)"))
-                case .failure: origins.append(OrganizerOrigin(name: name, off: "no se pudo leer el llavero"))
+                case .failure: origins.append(OrganizerOrigin(name: name, locked: "no se pudo leer el llavero"))
                 }
             }
             // Only a file that was read says which workspaces left; a missing or invalid one keeps the cache.
@@ -124,7 +124,7 @@ import PowerAdapter
         // SleepDisabled left at 1 by a crash or a reboot with the lid lock held returns to 0 when nobody holds it.
         // A clean start only reads the flag: no connection, no process.
         DispatchQueue.global(qos: .utility).async { KeepAwakeController.recoverAtLaunch() }
-        organizer.showWindow = showWindow
+        organizer.showWindow = showWindow; organizer.screen.planner.onUnseen = showWindow
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in
             // The web, and Reminders' own links («Abrir en Recordatorios»).

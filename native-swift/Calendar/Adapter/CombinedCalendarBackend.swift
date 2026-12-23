@@ -161,6 +161,7 @@ final class CombinedCalendarBackend: CalendarBackend {
     }
     var refusals: [CalendarRefusal] { google.refusals }
     func keepRefusal(_ id: String, for steps: [String]) { google.keepRefusal(id, for: steps) }
+    func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { google.held(occurrence, to: fields) }
     func syncNow(force: Bool) { google.syncNow(force: force); local?.syncNow(force: force) }
     func setForeground(_ foreground: Bool) { google.setForeground(foreground); local?.setForeground(foreground) }
 }

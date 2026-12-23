@@ -277,6 +277,10 @@ public final class PlannerView: NSView {
     /// The system's popover the card or the picker is in, on screen (`SystemPopover`).
     var popover: SystemPopover?, closedBy: (id: String, click: Int)?
     var scopeDialog: PlannerScopeDialog?
+    /// The window of the last question: just answered, it may still be on its way out.
+    weak var lastQuestion: NSWindow?
+    /// A question with the window closed: shows it. nil in the checks, whose windows are never on screen.
+    public var onUnseen: (() -> Void)?
     var taskPicker: PlannerTaskPicker?
     var taskPickerBlock: String?
     /// A row to focus once a new state brings it into the open card (an add written after the picker closed).

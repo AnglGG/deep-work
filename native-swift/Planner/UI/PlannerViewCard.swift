@@ -192,18 +192,34 @@ extension PlannerView {
     public var detailShown: Bool { card != nil }
 
     /// BloqueGestos 6: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.
-    public func askScope(verb: String, title: String, _ answer: @escaping (PlannerScope?) -> Void) {
+    /// One that does not repeat has a single yes, `button`; `note` says what it does to its guests, and `writes` which answers do.
+    /// `held`: answers that cannot be given yet; `note` says why.
+    public func askScope(verb: String, title: String, repeats: Bool = true, note: String? = nil, button: String = "", writes: Set<PlannerScope> = [], held: Set<PlannerScope> = [], _ answer: @escaping (PlannerScope?) -> Void) {
         closeScope()
-        let dialog = PlannerScopeDialog(verb: verb, title: title)
+        let dialog = PlannerScopeDialog(verb: verb, title: title, repeats: repeats, note: note, button: button, writes: writes, held: held)
         dialog.onChoose = { [weak self] scope in self?.scopeDialog = nil; answer(scope) }
         dialog.onCancel = { [weak self] in self?.scopeDialog = nil; answer(nil) }
         scopeDialog = dialog
-        if let window, window.isVisible { dialog.alert.beginSheetModal(for: window) { dialog.answer($0) } }
+        // With the window closed nobody would see it: it opens, and if it cannot, nothing is done.
+        if window?.isVisible != true, let onUnseen { onUnseen(); if window?.isVisible != true { closeScope(); return } }
+        let last = lastQuestion; lastQuestion = dialog.alert.window
+        if window?.isVisible == true { show(dialog, after: last) }
     }
-    func closeScope() {
+    /// Over the editor, when it is what asks: the window shows one sheet at a time. Never over the question just answered, which takes itself away.
+    private func show(_ dialog: PlannerScopeDialog, after last: NSWindow?) {
+        guard scopeDialog === dialog else { return }
+        guard let window, window.isVisible else { closeScope(); return }
+        if let last, last.sheetParent != nil || window.attachedSheet === last {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.show(dialog, after: last) }
+        } else { dialog.show(over: window.attachedSheet ?? window) }
+    }
+    /// The question goes, answered «Cancelar».
+    public func closeScope() {
         guard let dialog = scopeDialog else { return }
-        scopeDialog = nil; dialog.onChoose = { _ in }; dialog.onCancel = {}
-        if let window, dialog.alert.window.sheetParent === window { window.endSheet(dialog.alert.window) }
+        let cancel = dialog.onCancel
+        dialog.onChoose = { _ in }; dialog.onCancel = {}
+        if let parent = dialog.alert.window.sheetParent { parent.endSheet(dialog.alert.window) }
+        cancel()
     }
     /// Keys before the window's own shortcuts: the card first (esc), then the grid's (⌫ ⌘E ⌘D ⌘C ⌘V ⌥↑↓).
     public func handleKey(_ event: NSEvent) -> Bool {
