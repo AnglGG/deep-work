@@ -45,14 +45,6 @@ enum NotchAnnouncer {
     }
 }
 
-/// The open notch's tab (Bloque, Tareas): an icon button that joins the keyboard loop like the notch's other controls.
-final class NotchTabButton: NSButton {
-    override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
-    override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
-    override var needsPanelToBecomeKey: Bool { false }
-    override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
-}
-
 /// A text the notch draws by hand, exposed to VoiceOver over the rect it is drawn in (view coordinates). A `press` makes it
 /// a button (the collapsed session: it opens the notch).
 final class NotchAccessibleText: NSAccessibilityElement {
@@ -219,7 +211,7 @@ extension NotchTasksView {
     var keyViews: [NSView] {
         func controls(_ views: [NSView]) -> [NSView] {
             views.filter { !$0.isHidden && ($0 is NotchCheck || $0 is NSTextField || $0 === undoButton
-                || ($0 is NSButton && !($0 is NotchTrash))) }
+                || ($0 is NSButton && !($0 is NotchIconButton))) }
                 .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
         }
         return controls(scroll.rows.subviews) + controls(subviews)
