@@ -196,7 +196,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     }
 
     /// Reads a day once the calendar has it (a day never seen may take a moment to arrive).
-    private func load(_ key: String, writing: Bool = false) async throws -> (AssistantDay, String) {
+    private func load(_ key: String, writing: Bool = false) async throws -> (AssistantDay, String, lacks: String?) {
         let start = calendar.startOfDay(for: RoutineDays.date(key, calendar)!)
         let range = DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!), (status, lacks) = await arrived(range)
         if writing, status != "ready" {
@@ -206,7 +206,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 : status == "loading" ? AssistantProblem("calendario_cargando", "El calendario de ese día aún se está cargando. Vuelve a intentarlo en unos segundos.")
                 : AssistantProblem("calendario_no_disponible", "Deep Work no puede escribir en el calendario ahora. Dile a Ángel que mire la conexión en Ajustes.")
         }
-        return (try AssistantDay(organizer, key, range), status)
+        return (try AssistantDay(organizer, key, range), status, lacks)
     }
     /// How the calendar has those days, once it has answered, and what this Mac's calendars do not let it see.
     private func arrived(_ range: DateInterval) async -> (status: String, lacks: String?) {
@@ -266,7 +266,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     }
 
     private func day(_ request: AssistantRequest) async throws -> [String: Any?] {
-        let (day, status) = try await load(try dayKey(request.dia))
+        let (day, status, lacks) = try await load(try dayKey(request.dia))
         let today = RoutineDays.key(now, calendar), items = day.items
         let sessions = OrganizerPlan.sessions(day.reading, now: now, blockIDs: [:])
         func minutes(_ session: OrganizerPlan.Session) -> Int { Int(OrganizerPlan.clip(session.worked, day.range).reduce(0) { $0 + $1.duration } / 60) }
@@ -315,7 +315,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let worked = sessions.filter { minutes($0) > 0 }.sorted { $0.start < $1.start }
         var problems = unread()
         if status == "signin" { problems.append("Google pide volver a entrar: los eventos son los últimos leídos y el día no se puede cambiar. Ángel tiene que pulsar «Reconectar Google» en Deep Work.") }
-        else if status != "ready" { problems.append("El calendario no está disponible (\(status)): puede faltar algo en el día.") }
+        else if status != "ready" { problems.append(lacks.map(Self.missing) ?? "El calendario no está disponible (\(status)): puede faltar algo en el día.") }
         if organizer.runtime.calendar.unsent { problems.append("Hay cambios del calendario que Google aún no tiene. Deep Work sigue con ellos.") }
         return ["ahora": RoutineDays.key(now, calendar) + " " + clock(now), "dia": day.key, "es_hoy": day.key == today, "revision": day.revision,
                 "en_marcha": running, "bloques": blocks, "eventos": events,
@@ -344,7 +344,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         guard first <= last else { throw AssistantProblem("rango_no_valido", first > today ? "Ese día aún no ha llegado: no hay tiempo que contar." : "«desde» va después de «hasta».") }
         let range = DateInterval(start: start(first), end: calendar.date(byAdding: .day, value: 1, to: start(last))!)
         guard calendar.dateComponents([.day], from: range.start, to: range.end).day! <= 31 else { throw AssistantProblem("rango_largo", "Pide como mucho 31 días de una vez.") }
-        let status = await arrived(range).status, reading = organizer.read(range)
+        let (status, lacks) = await arrived(range), reading = organizer.read(range)
         let events = Dictionary(reading.events.map { ($0.eventID, $0) }, uniquingKeysWith: { a, _ in a })
         // What he marked as his own is not work, measured or not.
         func personal(_ block: String?) -> Bool { block.flatMap { reading.kinds[$0] }.map { ["personal", "hidden"].contains($0) } ?? false }
@@ -366,7 +366,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         }
         let measured = sessions.flatMap(\.1), byHand = minutes(sessions.filter(\.0.manual).flatMap(\.1))
         let missed = unmeasured(range, reading)
-        let total = minutes(measured), lost = missed.count, waste = minutes(missed.flatMap(\.1)), trouble = trouble(status)
+        let total = minutes(measured), lost = missed.count, waste = minutes(missed.flatMap(\.1)), trouble = trouble(status, lacks)
         func said(_ minutes: Int) -> String { minutes == 0 ? "nada" : OrganizerText.duration(minutes) }
         // With days that could not be read, none is not «ninguno».
         let gone = lost == 0 ? trouble.isEmpty ? "Ningún bloque pasado sin medir." : "No se sabe cuántos bloques pasaron sin medir: el calendario no se ha podido leer bien."
@@ -401,10 +401,12 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         }
     }
     /// What the calendar may lack, in words.
-    private func trouble(_ status: String) -> [String] {
+    private func trouble(_ status: String, _ lacks: String?) -> [String] {
         if status == "signin" { return ["Google pide volver a entrar: los bloques son los últimos leídos y puede faltar alguno."] }
-        return status == "ready" ? [] : ["El calendario no está disponible (\(status)): pueden faltar bloques sin medir."]
+        return status == "ready" ? [] : [lacks.map(Self.missing) ?? "El calendario no está disponible (\(status)): pueden faltar bloques sin medir."]
     }
+    /// One of Google's may be missing too: chosen by the id this Mac gave it, it is not known by another.
+    private static func missing(_ lacks: String) -> String { "Calendarios del Mac: \(lacks). Aquí sale lo que se ha podido leer; puede faltar algo, también de Google." }
 
     private func search(_ request: AssistantRequest) throws -> [String: Any?] {
         let words = OrganizerDeadlines.folded(request.texto ?? "").split(whereSeparator: \.isWhitespace).map(String.init)
