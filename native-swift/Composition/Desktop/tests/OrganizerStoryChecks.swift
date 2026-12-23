@@ -274,7 +274,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let environment = ProcessInfo.processInfo.environment, seeds = environment["SYNC_SEEDS"].flatMap(Int.init) ?? 8, from = environment["SYNC_FROM"].flatMap(Int.init) ?? 0
     for calm in [true, false] {
         var failures: [String] = [], stats: [String: Int] = [:]
-        for seed in from..<from + seeds {
+        for seed in from..<from + seeds { advanced()
             do {
                 let story = try MacStory(seed, root, calm: calm); defer { story.close() }
                 for _ in 0..<30 { try story.step() }

@@ -151,7 +151,7 @@ func outboxStoryChecks(_ root: URL, _ checks: Checks) throws {
     let environment = ProcessInfo.processInfo.environment, seeds = environment["SYNC_SEEDS"].flatMap(Int.init) ?? 40, from = environment["SYNC_FROM"].flatMap(Int.init) ?? 0
     for calm in [true, false] {
         var failures: [String] = [], stats: [String: Int] = [:]
-        for seed in from..<from + seeds {
+        for seed in from..<from + seeds { advanced()
             do {
                 let story = try OutboxStory(seed, root.appendingPathComponent("outbox-stories"), calm: calm)
                 defer { story.gate.close(arrived: false) }

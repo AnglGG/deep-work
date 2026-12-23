@@ -29,7 +29,7 @@ final class Surface: ShellStatusSurface {
 final class Checks {
     var values: [[String: Any]] = []
     func expect(_ name: String, _ value: @autoclosure () throws -> Bool) throws {
-        let passed = try value(); values.append(["name": name, "passed": passed])
+        advanced(); let passed = try value(); values.append(["name": name, "passed": passed])
         // CHECKS_KEEP_GOING lists every failure of a run instead of stopping at the first one.
         if !passed { if ProcessInfo.processInfo.environment["CHECKS_KEEP_GOING"] == nil { throw NSError(domain: name, code: 1) }; fputs("✗ " + name + "\n", stderr) }
     }

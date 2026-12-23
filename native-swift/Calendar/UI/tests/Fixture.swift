@@ -48,7 +48,7 @@ final class Service:CalendarService {
 final class Checks {
     var values:[[String:Any]]=[]
     func check(_ name:String,_ result:@autoclosure()throws->Bool)throws{
-        fputs(name+"\n",stderr);let value=try result();values.append(["name":name,"passed":value]);if !value{throw NSError(domain:name,code:1)}
+        advanced(); fputs(name+"\n",stderr);let value=try result();values.append(["name":name,"passed":value]);if !value{throw NSError(domain:name,code:1)}
     }
     func rejects(_ name:String,_ work:()throws->Void)throws{
         var rejected=false;do{try work()}catch{rejected=true};try check(name,rejected)

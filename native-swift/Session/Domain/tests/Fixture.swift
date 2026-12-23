@@ -19,7 +19,7 @@ final class FailingStorage: SessionStorage {
 final class Checks {
     var checks: [[String: Any]] = []
     func expect(_ name: String, _ value: @autoclosure () throws -> Bool) throws {
-        let passed = try value()
+        advanced(); let passed = try value()
         checks.append(["name": name, "passed": passed])
         if !passed { throw NSError(domain: name, code: 1) }
     }

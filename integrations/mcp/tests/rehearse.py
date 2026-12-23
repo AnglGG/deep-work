@@ -45,7 +45,7 @@ def main():
     with tempfile.TemporaryDirectory() as root:
         folder = Path(root) / "work"
         folder.mkdir()
-        app = subprocess.Popen([binary, str(Path(root) / "app"), "--assistant-serve"])
+        app = subprocess.Popen([binary, str(Path(root) / "app"), "--assistant-serve"], env={**os.environ, "CHECKS_LIMIT": "1800"})
         try:
             channel = Path(root) / "app/control"
             while not (channel / "endpoint.json").exists():

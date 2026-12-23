@@ -10,7 +10,7 @@ let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 var results: [[String: Any]] = []
 var failure: String?
 func expect(_ name: String, _ value: Bool) throws {
-    results.append(["name": name, "passed": value])
+    advanced(); results.append(["name": name, "passed": value])
     if !value { throw NSError(domain: name, code: 1) }
 }
 final class Flipped: NSView { override var isFlipped: Bool { true } }

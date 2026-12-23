@@ -11,7 +11,7 @@ let observer = NotificationCenter.default.addObserver(forName: NSApplication.did
 do {
     try MainActor.assumeIsolated {
         let check: (String, Bool) throws -> Void = { name, passed in
-        checks.append(["name": name, "passed": passed])
+        advanced(); checks.append(["name": name, "passed": passed])
         // CHECKS_KEEP_GOING lists every failure of a run instead of stopping at the first one.
         if !passed, ProcessInfo.processInfo.environment["CHECKS_KEEP_GOING"] == nil { throw NSError(domain: name, code: 1) }
         if !passed { errorText += (errorText.isEmpty ? "" : "\n") + "✗ " + name }
@@ -26,7 +26,7 @@ do {
             // Every failure of the group in one pass, not only the first.
             var failed: [String] = []
             let note: (String, Bool) throws -> Void = { name, passed in
-                checks.append(["name": name, "passed": passed]); if !passed { failed.append(name) }
+                advanced(); checks.append(["name": name, "passed": passed]); if !passed { failed.append(name) }
             }
             // The iPhone and Claude share the executor: both or none.
             do { try organizerSyncChecks(root.appendingPathComponent("sync"), note) } catch { failed.append(String(describing: error)) }
