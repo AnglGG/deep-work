@@ -63,7 +63,7 @@ class TestTurn(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             env = {**os.environ, 'TURNO_LOG': folder + '/x', 'TURNO_CARPETA': folder}
             def run_nice(): return subprocess.run([sys.executable, '-c', f"""import sys; sys.path.insert(0, {str(PROJECT / 'scripts')!r}); import turno
-turno.room = lambda running=1: True
+turno.turn.__defaults__ = (lambda running=1: True, 0.05)  # Whatever this Mac has left now.
 sys.exit(turno.main(['9', 'sh', '-c', 'exit $(ps -o nice= -p $$)']))"""], env=env).returncode
             usual = os.nice(0); self.assertEqual(run_nice(), min(19, usual + 10))  # 19 is the last: inside a turn it is already near.
             with open(Path(folder) / turno.LANES[0], 'a') as first:
@@ -75,6 +75,10 @@ sys.exit(turno.main(['9', 'sh', '-c', 'exit $(ps -o nice= -p $$)']))"""], env=en
             script = [sys.executable, str(PROJECT / 'scripts/turno.py'), '5', 'sh', '-c', 'exit ${TURNO_SOLO:-0}${TURNO_IPHONE:-}']
             env = {**os.environ, 'TURNO_LOG': folder + '/x', 'TURNO_CARPETA': folder, 'TURNO_SOLO': '1', 'TURNO_IPHONE': '1'}
             self.assertEqual(subprocess.run(script, env=env).returncode, 0)
+
+    def test_these_checks_look_like_no_simulator_from_outside(self):
+        text = Path(__file__).read_text()
+        self.assertEqual([line for line in text.splitlines() if 'exec -a ' in line and 'de-mentira' not in line and 'line for line' not in line], [])
 
     def test_a_register_that_cannot_be_written_does_not_stop_the_turn(self):
         note({'fin': 1}, Path('/dev/null/registro'))
@@ -123,12 +127,13 @@ class TestLanes(unittest.TestCase):
 
     def test_a_simulator_waits_with_its_lane_until_only_one_is_beside(self):
         first, second, third = (self.go(self.MAC) for _ in range(3)); self.leave(first); got = []
-        phone = threading.Thread(target=lambda: got.append(turno.grant(self.PHONE, [], lambda running: True, every=0.02))); phone.start()
-        for _ in range(100):
-            if not turno.empty(turno.LANES[0]): break
+        phone = threading.Thread(target=lambda: got.append(turno.grant(self.PHONE, [], lambda running: True, every=0.02)), daemon=True); phone.start()
+        # Seen in what it writes: trying the lock could take it from the phone at that very moment.
+        for _ in range(500):
+            if (turno.FOLDER / turno.LANES[0]).read_text() == 'simulador': break
             time.sleep(0.01)
         time.sleep(0.1); self.assertEqual(got, []); self.assertIsNone(self.go(self.MAC))
-        self.leave(second); phone.join(5); self.assertTrue(got and got[0]); self.held.append(got[0])
+        self.leave(second); phone.join(20); self.assertTrue(got and got[0]); self.held.append(got[0])
         self.assertIsNone(self.go(self.MAC)); self.leave(third); self.assertTrue(self.go(self.MAC))
 
     def test_the_third_waits_until_the_last_one_has_taken_its_memory(self):
@@ -199,12 +204,12 @@ class TestLanes(unittest.TestCase):
     def test_asking_where_the_sdk_is_is_no_simulator(self):
         for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador'),
                            ('xcodebuild test-without-building -xctestrun x.xctestrun', 'simulador')):
-            process = subprocess.Popen(['/bin/bash', '-c', f'exec -a "{said}" sleep 5']); self.addCleanup(process.wait); self.addCleanup(process.kill)
-            time.sleep(0.2); self.assertEqual(turno.doing(process.pid), kind)
+            self.assertEqual(turno.kind([said + ' ']), kind)
 
     def test_one_that_starts_a_simulator_in_the_second_lane_is_stopped(self):
-        with contextlib.redirect_stderr(io.StringIO()) as said:
-            self.assertEqual(run(['sh', '-c', 'exec -a simctl sleep 20'], 30, grace=0.2, spent=collections.Counter(), every=0.1, forbidden='simulador'), 124)
+        # Not called `simctl`: whoever watches the turn these checks run in would take it for a real one and stop them all.
+        with mock.patch.object(turno, 'KINDS', [('simulador', ('de-mentira',))]), contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(run(['sh', '-c', 'exec -a de-mentira sleep 20'], 30, grace=0.2, spent=collections.Counter(), every=0.1, forbidden='simulador'), 124)
         self.assertIn('TURNO_IPHONE=1', said.getvalue())
 
 
