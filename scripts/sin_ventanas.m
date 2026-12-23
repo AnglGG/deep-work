@@ -7,7 +7,7 @@
 #import <execinfo.h>
 
 static void refuse(NSString *what) {
-    fprintf(stderr, "✗ la prueba intentó abrir %s en la pantalla\n", what.UTF8String);
+    fprintf(stderr, "✗ la prueba intentó %s\n", what.UTF8String);
     void *stack[40];
     backtrace_symbols_fd(stack, backtrace(stack, 40), STDERR_FILENO);
     _exit(97);
@@ -16,7 +16,7 @@ static void refuse(NSString *what) {
 static void forbid(Class owner, SEL selector, NSString *what) {
     Method method = class_getInstanceMethod(owner, selector);
     // Añadido a la propia clase: si lo hereda, la de arriba se queda como estaba.
-    if (method) class_replaceMethod(owner, selector, imp_implementationWithBlock(^(id self) { refuse(what); }), method_getTypeEncoding(method));
+    if (method) class_replaceMethod(owner, selector, imp_implementationWithBlock(^(id self) { refuse([NSString stringWithFormat:@"abrir %@ en la pantalla", what]); }), method_getTypeEncoding(method));
 }
 
 // Poner una ventana delante o detrás la enseña; quitarla (`orderOut`) pasa por el mismo sitio y sí se puede.
@@ -25,12 +25,61 @@ static void forbidShowing(void) {
     void (*move)(id, SEL, NSWindowOrderingMode, NSInteger) = (void *)class_getMethodImplementation(NSWindow.class, order);
     void (*show)(id, SEL, BOOL) = (void *)class_getMethodImplementation(NSWindow.class, visible);
     method_setImplementation(class_getInstanceMethod(NSWindow.class, order), imp_implementationWithBlock(^(id self, NSWindowOrderingMode place, NSInteger other) {
-        if (place != NSWindowOut) refuse(@"una ventana");
+        if (place != NSWindowOut) refuse(@"abrir una ventana en la pantalla");
         move(self, order, place, other);
     }));
     method_setImplementation(class_getInstanceMethod(NSWindow.class, visible), imp_implementationWithBlock(^(id self, BOOL on) {
-        if (on) refuse(@"una ventana");
+        if (on) refuse(@"abrir una ventana en la pantalla");
         show(self, visible, on);
+    }));
+}
+
+// Una medida infinita o que no es un número (una división entre cero, un `CGRect.null`) no se ve: AppKit solo la anota en el registro y
+// la vista queda fuera de sitio. Aquí termina la prueba, y la pila dice qué vista es. Con CHECKS_KEEP_GOING las dice todas y sigue.
+static void demandFinite(NSView *view, const char *what, const CGFloat *values, int count) {
+    for (int i = 0; i < count; i++) if (!isfinite(values[i])) {
+        NSString *said = [NSString stringWithFormat:@"poner a %@ una medida que no es finita (%s %d: %f)", view.class, what, i, values[i]];
+        if (!getenv("CHECKS_KEEP_GOING")) refuse(said);
+        fprintf(stderr, "✗ la prueba intentó %s\n", said.UTF8String);
+        void *stack[24];
+        backtrace_symbols_fd(stack, backtrace(stack, 24), STDERR_FILENO);
+        return;
+    }
+}
+static void watchGeometry(void) {
+    for (NSString *name in @[@"setFrame:", @"setBounds:"]) {
+        SEL selector = NSSelectorFromString(name);
+        void (*set)(id, SEL, NSRect) = (void *)class_getMethodImplementation(NSView.class, selector);
+        method_setImplementation(class_getInstanceMethod(NSView.class, selector), imp_implementationWithBlock(^(NSView *self, NSRect rect) {
+            demandFinite(self, sel_getName(selector), (CGFloat[]){rect.origin.x, rect.origin.y, rect.size.width, rect.size.height}, 4);
+            set(self, selector, rect);
+        }));
+    }
+    for (NSString *name in @[@"setFrameOrigin:", @"setBoundsOrigin:"]) {
+        SEL selector = NSSelectorFromString(name);
+        void (*set)(id, SEL, NSPoint) = (void *)class_getMethodImplementation(NSView.class, selector);
+        method_setImplementation(class_getInstanceMethod(NSView.class, selector), imp_implementationWithBlock(^(NSView *self, NSPoint point) {
+            demandFinite(self, sel_getName(selector), (CGFloat[]){point.x, point.y}, 2);
+            set(self, selector, point);
+        }));
+    }
+    for (NSString *name in @[@"setFrameSize:", @"setBoundsSize:"]) {
+        SEL selector = NSSelectorFromString(name);
+        void (*set)(id, SEL, NSSize) = (void *)class_getMethodImplementation(NSView.class, selector);
+        method_setImplementation(class_getInstanceMethod(NSView.class, selector), imp_implementationWithBlock(^(NSView *self, NSSize size) {
+            demandFinite(self, sel_getName(selector), (CGFloat[]){size.width, size.height}, 2);
+            set(self, selector, size);
+        }));
+    }
+    // Lo mismo por el otro camino, el de las reglas de colocación: por encima de un millón de puntos AppKit la cambia por otra.
+    SEL constant = @selector(setConstant:);
+    void (*set)(id, SEL, CGFloat) = (void *)class_getMethodImplementation(NSLayoutConstraint.class, constant);
+    method_setImplementation(class_getInstanceMethod(NSLayoutConstraint.class, constant), imp_implementationWithBlock(^(NSLayoutConstraint *self, CGFloat value) {
+        if (!isfinite(value) || fabs(value) > 1e6) {
+            NSView *view = [self.firstItem isKindOfClass:NSView.class] ? self.firstItem : nil;
+            CGFloat bad = INFINITY; demandFinite(view, "setConstant", &bad, 1);
+        }
+        set(self, constant, value);
     }));
 }
 
@@ -41,7 +90,7 @@ __attribute__((constructor)) static void install(void) {
     @autoreleasepool {
         // Cualquier menú, lo abra quien lo abra (`popUp`, un botón, un desplegable).
         [NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidBeginTrackingNotification object:nil queue:nil
-            usingBlock:^(NSNotification *note) { refuse(@"un menú"); }];
+            usingBlock:^(NSNotification *note) { refuse(@"abrir un menú en la pantalla"); }];
         forbid(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:), @"un menú");
         forbid(object_getClass(NSMenu.class), @selector(popUpContextMenu:withEvent:forView:), @"un menú");
         forbid(NSPopover.class, @selector(showRelativeToRect:ofView:preferredEdge:), @"un globo");
@@ -63,5 +112,6 @@ __attribute__((constructor)) static void install(void) {
                                  @"openApplicationAtURL:configuration:completionHandler:", @"selectFile:inFileViewerRootedAtPath:", @"activateFileViewerSelectingURLs:"])
             forbid(NSWorkspace.class, NSSelectorFromString(name), @"otra app");
         forbidShowing();
+        watchGeometry();
     }
 }

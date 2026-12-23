@@ -28,6 +28,12 @@ int main(int count, char **words) { @autoreleasepool {
     if ([what isEqual:@"otra app"]) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"deep-work-que-no-existe:"]];
     if ([what isEqual:@"quitar"]) [window orderOut:nil];
     if ([what isEqual:@"espera"]) sleep(20);
+    NSView *view = [NSView new];
+    if ([what isEqual:@"nula"]) view.frame = CGRectNull;
+    if ([what isEqual:@"cero entre cero"]) [view setFrameSize:NSMakeSize(0.0 / view.bounds.size.width, 10)];
+    if ([what isEqual:@"origen"]) [view setFrameOrigin:NSMakePoint(10, INFINITY)];
+    if ([what isEqual:@"regla"]) [view.widthAnchor constraintEqualToConstant:10].constant = CGFLOAT_MAX;
+    if ([what isEqual:@"grande"]) { view.frame = NSMakeRect(-4000, 0, 20000, 1e5); [view.widthAnchor constraintEqualToConstant:10].constant = 20000; }
     return 0;
 } }
 '''
@@ -42,7 +48,7 @@ class SinVentanas(unittest.TestCase):
         subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-fmodules', str(source), str(GUARD), '-o', str(cls.binary)], check=True)
 
     def run_probe(self, what, limit='10'):
-        return subprocess.run([str(self.binary), what], env={**os.environ, 'CHECKS_LIMIT': limit}, capture_output=True, text=True, timeout=15)
+        return subprocess.run([str(self.binary), what], env={**{k: v for k, v in os.environ.items() if k != 'CHECKS_KEEP_GOING'}, 'CHECKS_LIMIT': limit}, capture_output=True, text=True, timeout=15)
 
     def test_nothing_reaches_the_screen(self):
         for what in ['menú', 'seguimiento', 'ventana', 'hoja', 'aviso', 'globo', 'archivos', 'delante', 'otra app']:
@@ -51,8 +57,15 @@ class SinVentanas(unittest.TestCase):
                 self.assertEqual(result.returncode, 97, result.stderr)
                 self.assertTrue(result.stderr.startswith('✗ la prueba intentó abrir'), result.stderr)
 
+    def test_no_view_takes_a_measure_that_is_not_finite(self):
+        for what in ['nula', 'cero entre cero', 'origen', 'regla']:
+            with self.subTest(what):
+                result = self.run_probe(what)
+                self.assertEqual(result.returncode, 97, result.stderr)
+                self.assertTrue(result.stderr.startswith('✗ la prueba intentó poner a NSView una medida que no es finita'), result.stderr)
+
     def test_the_rest_goes_on(self):
-        for what in ['nada', 'quitar']: self.assertEqual(self.run_probe(what).returncode, 0, what)
+        for what in ['nada', 'quitar', 'grande']: self.assertEqual(self.run_probe(what).returncode, 0, what)
 
     def test_none_stays_waiting(self): self.assertEqual(self.run_probe('espera', limit='1').returncode, -signal.SIGALRM)
 
