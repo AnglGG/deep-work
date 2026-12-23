@@ -11,12 +11,13 @@ final class NotchFade {
     private(set) var elapsed = 0.0
     /// How much shows of what comes; the rest is of what leaves.
     private(set) var coming = 0.0
-    private let opening: Bool, size: NSSize
+    private let opening: Bool, size: NSSize, shrinks: Bool
     private var fitsAt: Double?
     static let length = 0.14
     /// `picture`: what is on the screen now, light on nothing.
-    init(_ picture: CGImage?, size: NSSize, scale: CGFloat, opening: Bool) {
-        self.opening = opening; self.size = size
+    /// `shrinks`: with the panel, as what was open. Turned back half way it does not: its folded row is where the new one comes.
+    init(_ picture: CGImage?, size: NSSize, scale: CGFloat, opening: Bool, shrinks: Bool) {
+        self.opening = opening; self.size = size; self.shrinks = shrinks
         for layer in [cover, veil, ghost] {
             layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "opacity": NSNull(), "transform": NSNull()]; layer.anchorPoint = CGPoint(x: 0.5, y: 0)
         }
@@ -34,7 +35,7 @@ final class NotchFade {
         for layer in [cover, veil] { layer.bounds = CGRect(origin: .zero, size: bounds.size) }
         cover.position = CGPoint(x: bounds.midX, y: 0)
         for layer in [veil, ghost] { layer.position = CGPoint(x: bounds.width / 2, y: 0) }
-        let shrink = min(1, bounds.width / max(1, size.width)); ghost.transform = CATransform3DMakeScale(shrink, shrink, 1)
+        let shrink = shrinks ? min(1, bounds.width / max(1, size.width)) : 1; ghost.transform = CATransform3DMakeScale(shrink, shrink, 1)
         veil.opacity = Float(1 - coming); ghost.opacity = Float(1 - coming)
         CATransaction.commit()
         return coming < 1
@@ -64,9 +65,9 @@ extension ShellNotchView {
     }
     /// Just before it opens or folds. Turned back half way, it goes on from what was seen.
     func beginFade(opening: Bool) {
-        let rep = seen(); endFade()
+        let rep = seen(), turned = fade != nil; endFade()
         guard let host = layer, let rep else { return }
-        let fade = NotchFade(NotchFade.light(rep), size: bounds.size, scale: window?.backingScaleFactor ?? 2, opening: opening)
+        let fade = NotchFade(NotchFade.light(rep), size: bounds.size, scale: window?.backingScaleFactor ?? 2, opening: opening, shrinks: !opening && !turned)
         self.fade = fade; host.addSublayer(fade.cover); host.mask = fade.shape
         // Whatever happens to the spring, the notch is never left under the veil.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak fade] in if let self, let fade, self.fade === fade { endFade() } }

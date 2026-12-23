@@ -201,19 +201,20 @@ public final class ShellNotchView: NSView {
             drawText(state.notice ?? "", rect: noticeTextRect, size: 12)
         } else if !state.isOpen && p.phase != "finished" && p.phase != "ready" {
             // Left wing: the task. Right wing: the clock and its ring.
-            // Always in the strip beside the camera, also while the panel is still folding.
+            // Always in its place beside the camera, also while the panel is still folding: neither with its height nor with its sides.
             let wing = ShellNotchState.sessionWing, strip = CGFloat(state.notchHeight), y = (strip - 16) / 2
+            let left = max(0, (bounds.width - state.collapsedWidth) / 2), right = bounds.width - left
             if flashing {
-                let check = NSRect(x: 14, y: (strip - 14) / 2, width: 14, height: 14)
+                let check = NSRect(x: left + 14, y: (strip - 14) / 2, width: 14, height: 14)
                 NSColor(srgbRed: 0.31, green: 0.82, blue: 0.55, alpha: 1).setFill(); NSBezierPath(ovalIn: check).fill()
-                drawText("Hecha", rect: NSRect(x: 34, y: y, width: wing - 40, height: 18), size: 12, secondary: true)
+                drawText("Hecha", rect: NSRect(x: left + 34, y: y, width: wing - 40, height: 18), size: 12, secondary: true)
             } else {
                 // The task being worked on when there is one (the same title as Bloque's).
-                NotchText.draw(blockTitleText, in: NSRect(x: 14, y: y, width: wing - 22, height: 18), size: 12, weight: .semibold,
+                NotchText.draw(blockTitleText, in: NSRect(x: left + 14, y: y, width: wing - 22, height: 18), size: 12, weight: .semibold,
                                alpha: p.phase == "paused" ? 0.75 : 1, color: Theme.white)
             }
             // The clock left over and, in the same 12 pt box, the ring of time worked (a pause mark when paused).
-            let mark = NSRect(x: bounds.width - 14 - 12, y: (strip - 12) / 2, width: 12, height: 12)
+            let mark = NSRect(x: right - 14 - 12, y: (strip - 12) / 2, width: 12, height: 12)
             if p.phase == "paused" {
                 Theme.warnText.setFill()
                 NSBezierPath(roundedRect: NSRect(x: mark.minX + 2, y: mark.minY + 1, width: 2.8, height: 10), xRadius: 0.8, yRadius: 0.8).fill()
@@ -221,7 +222,7 @@ public final class ShellNotchView: NSView {
             } else {
                 Self.drawRing(in: mark, fraction: CGFloat(p.fraction ?? 0), color: feed.sky.last ?? Theme.white)
             }
-            NotchText.draw(p.clock, in: NSRect(x: bounds.width - wing + 6, y: (strip - 17) / 2, width: mark.minX - 8 - (bounds.width - wing + 6), height: 17),
+            NotchText.draw(p.clock, in: NSRect(x: right - wing + 6, y: (strip - 17) / 2, width: mark.minX - 8 - (right - wing + 6), height: 17),
                            size: 13, weight: .semibold, alpha: p.phase == "paused" ? 0.8 : 1, alignment: .right, monospaced: true, color: Theme.white)
         } else if !state.isOpen {
             guard p.phase == "finished" else { return }

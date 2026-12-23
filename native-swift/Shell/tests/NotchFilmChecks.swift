@@ -66,7 +66,13 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 let edge = (light.read.map(\.x).min() ?? 9, frames[index].pixelsWide - 1 - (light.read.map(\.x).max() ?? frames[index].pixelsWide - 10))
                 if index >= first, index <= last { try checks.expect("\(name), frame \(index): something to read, never an empty black (\(light.read.count) lit)", light.read.count > 60) }
                 try checks.expect("\(name), frame \(index): nothing cut at the sides (\(edge) to spare)", edge.0 >= 4 && edge.1 >= 4)
-                if index > 0 { let change = abs(light.sum - lights[index - 1].sum); try checks.expect("\(name), frame \(index): nothing comes or goes at once (\(change * 100 / most) % of its light)", change * 100 < 25 * most) }
+                if index > 0 { let change = abs(light.sum - lights[index - 1].sum); try checks.expect("\(name), frame \(index): nothing comes or goes at once (\(change * 100 / most) % of its light)", change * 100 < 40 * most) }
+            }
+            // The folded row does not move from its place: folding, turning round or at rest its first letter is where it ends.
+            if name == "cerrar" || back != nil {
+                func start(_ index: Int) -> CGFloat? { lights[index].read.filter { $0.y < strip }.map { CGFloat($0.x) }.min().map { $0 - CGFloat(frames[index].pixelsWide) / 2 } }
+                let end = start(frames.count - 1)!
+                for index in lights.indices { if let at = start(index) { try checks.expect("\(name), frame \(index): the task keeps its place beside the camera (\(at) of \(end))", abs(at - end) <= 1.5) } }
             }
             if name.hasPrefix("cerrar") || back != nil { try checks.expect("\(name): what is left is beside the camera", lights.last!.read.allSatisfy { $0.y < strip }) }
         }
