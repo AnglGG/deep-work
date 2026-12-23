@@ -202,6 +202,18 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     view.update(withAllDay)
     view.layoutSubtreeIfNeeded()
     try checks.check("All-day strip displays all-day blocks above the grid",view.allDayStrip.frame.height>0 && view.allDayStrip.pills.count==1)
+    withAllDay.allDay.append(PlannerItem(id:"allday2",kind:.event,title:"Feria",start:at(0),end:at(24)))
+    view.update(withAllDay);view.layoutSubtreeIfNeeded()
+    let strip=view.allDayStrip,opensDetail=strip.onOpen;var opened:[String]=[];strip.onOpen={opened.append($0)}
+    try checks.check("⇥ stops at the strip before the hours",view.keyStops.first===strip && window.makeFirstResponder(strip))
+    strip.keyDown(with:key(36,window:window));strip.keyDown(with:key(124,window:window));strip.keyDown(with:key(124,window:window));strip.keyDown(with:key(36,window:window))
+    try checks.check("arrows go from one all-day event to the next and ⏎ opens it",opened==["allday1","allday2"])
+    let spoken=(strip.accessibilityChildren() ?? []).compactMap{$0 as? NSAccessibilityElement}
+    try checks.check("VoiceOver has each one as a button that opens it",spoken.map{$0.accessibilityLabel()}==["Viaje Avalon, todo el día","Feria, todo el día"]
+        && spoken.allSatisfy{$0.accessibilityRole() == .button && !$0.accessibilityFrame().isEmpty} && spoken[1].accessibilityPerformPress() && opened.last=="allday2")
+    strip.onOpen=opensDetail
+    withAllDay.allDay=[];view.update(withAllDay);view.layoutSubtreeIfNeeded()
+    try checks.check("with none, ⇥ goes straight to the hours",view.keyStops.first===view.grid)
 
     try checks.check("blocks views hidden",!window.isVisible && !editorWindow.isVisible && !NSApp.isActive)
 

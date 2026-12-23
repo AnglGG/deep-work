@@ -79,4 +79,25 @@ private func undoTicketChecks(_ checks:Checks)throws{
     try calendar.remove(now(there));try calendar.undo();let back=calendar.restoredEventID!
     try calendar.undo(before)
     try checks.check("A block deleted and brought back still goes back a step",back != there && CalendarDates.parse(now(back).start)==CalendarDates.parse(far.start) && calendar.currentID(there)==back)
+    // A video call Google has said nothing of: whoever takes it back asks for none, and another change leaves it alone.
+    let quick=try calendar.create(event("Llamada")).eventID
+    outside(quick){$0.attendees=[CalendarAttendee(email:"ana@example.com")];$0.hasOtherAttendees=true}
+    var video=now(quick);video.addMeet=true;video.tellsGuests=true;_=try calendar.update(now(quick),to:video);let called=calendar.undoTicket
+    outside(quick){$0.addMeet=false}
+    try checks.check("A video call asked for and not seen yet is still somebody's news to take back",calendar.telling(called).guests==1)
+    var named=now(quick);named.title="Llamada con Ana";_=try calendar.update(now(quick),to:named);let naming=calendar.undoTicket
+    outside(quick){$0.meetURL="https://meet.google.com/abc-defg-hij"}
+    try calendar.undo(naming,tellingGuests:true)
+    try checks.check("Taking back a name leaves the video call that came meanwhile",now(quick).title=="Llamada" && now(quick).meetURL.hasSuffix("abc-defg-hij"))
+    try calendar.undo(called,tellingGuests:true)
+    try checks.check("Taken back with its link, it goes",now(quick).meetURL.isEmpty && !now(quick).addMeet)
+    video=now(quick);video.addMeet=true;_=try calendar.update(now(quick),to:video);let again=calendar.undoTicket
+    outside(quick){$0.addMeet=false};try calendar.undo(again,tellingGuests:true)
+    try checks.check("…and without it too: it says that there was one asked for",service.replaced?.addMeet==true && !now(quick).addMeet)
+    // Taken away and wanted back: another one, and it is known that its link is not the same.
+    outside(quick){$0.meetURL="https://meet.google.com/abc-defg-hij"}
+    var bare=now(quick);bare.meetURL="";_=try calendar.update(now(quick),to:bare);let gone=calendar.undoTicket
+    try checks.check("A video call taken away comes back as another",calendar.telling(gone).newMeet && calendar.telling(gone).guests==1)
+    try calendar.undo(gone,tellingGuests:true)
+    try checks.check("…asked for again",now(quick).addMeet && now(quick).meetURL.isEmpty)
 }

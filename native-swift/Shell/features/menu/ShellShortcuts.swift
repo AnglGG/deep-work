@@ -77,6 +77,8 @@ extension ShellHost {
             ("Pegar", "paste:", "v"), ("Seleccionar todo", "selectAll:", "a")] {
             edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key)
         }
+        edit.addItem(.separator())
+        edit.addItem(ShellMenuItem("Buscar…", key: "f") { [weak self] in self?.onSearch() })
         liveMenus = choiceMenus.map { ShellLiveMenu(items: $0.items) }
         for (choice, live) in zip(choiceMenus, liveMenus) {
             let item = NSMenuItem(); bar.addItem(item)

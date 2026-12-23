@@ -21,6 +21,8 @@ import Foundation
     /// before writing it down) and must then leave a single result: creations use the id given, work is recorded by its hours.
     /// It need not wait for Google: `finish` does, once for the whole order.
     func perform(_ step: SyncStep) async -> SyncResult
+    /// The Mac took the block out of `span` by itself, because the work before it went on: nobody chose where it is now.
+    func aside(_ id: String, from span: SyncSpan) -> Bool
     /// Of one day, by the Mac's calendar.
     func sameDay(_ one: Date, _ other: Date) -> Bool
     /// The timer alone was made longer, so the block already reads as this asks: the minutes are still to be taken back.
@@ -41,6 +43,7 @@ extension SyncHost {
     public func stays(_ task: String) -> String? { nil }
     public func sameDay(_ one: Date, _ other: Date) -> Bool { Calendar.current.isDate(one, inSameDayAs: other) }
     public func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool { false }
+    public func aside(_ id: String, from span: SyncSpan) -> Bool { false }
     public func waits(_ step: String) -> Bool { false }
     public func withdraw(_ step: String) async -> SyncResult? { nil }
     public func finish(_ order: String) async -> SyncResult { .done }
@@ -62,6 +65,8 @@ public struct SyncStep: Sendable {
     public var ours = false
     /// The same order goes on with the session of this block.
     public var resumes = false
+    /// The same order pauses the session of this block, and none goes on with it.
+    public var pauses = false
     /// The order it belongs to.
     public var order: String { String(id.prefix { $0 != "/" }) }
 }
@@ -371,6 +376,12 @@ public enum SyncResult: Equatable, Sendable {
             // Begun with nothing of its own on its way, it is taking back the creation of the task: without it there would be none. This one makes it again, after.
             return before.steps.isEmpty || host.waits(was.id + "/0") ? was.id : nil
         }
+        // Begun, with nothing of its own on its way and the task not there yet, it is bringing back one that was deleted: this one would find nothing to take
+        // back, and the task would come afterwards. It waits its turn and deletes it.
+        guard !was.ops.indices.contains(where: { index in
+            guard case let .createTask(id, _, _, _) = was.ops[index] else { return false }
+            return before.steps.contains(index) && !host.waits(was.id + "/\(index)") && host.task(id) == nil
+        }) else { return nil }
         // The same changes the other way round, in whatever order they are said.
         guard let back = was.undoing(at: order.at), back.count == order.ops.count else { return nil }
         return Set(back) == Set(order.ops) ? was.id : nil
@@ -441,7 +452,7 @@ public enum SyncResult: Equatable, Sendable {
             if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
                 log.inbox[place].steps.append(index); try save()
             }
-            var step = SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order), ours: Self.ours(order), resumes: resumes(op, order))
+            var step = SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order), ours: Self.ours(order), resumes: working(op, order).on, pauses: working(op, order).off)
             step.others = order.ops.contains { switch $0 { case .logWork, .unlogWork: false; default: true } } && !order.ops.contains { if case .unlogWork = $0 { true } else { false } }
             let result = await host.perform(step)
             switch result {
@@ -521,9 +532,11 @@ public enum SyncResult: Equatable, Sendable {
         default: nil
         }
     }
-    private func resumes(_ op: SyncOp, _ order: SyncOrder) -> Bool {
-        guard case let .changeBlock(id, _, _) = op else { return false }
-        return order.ops.contains { if case .startWork(id, _) = $0 { true } else { false } }
+    /// What the order does with the session of the block whose hours it changes.
+    private func working(_ op: SyncOp, _ order: SyncOrder) -> (on: Bool, off: Bool) {
+        guard case let .changeBlock(id, _, _) = op else { return (false, false) }
+        let on = order.ops.contains { if case .startWork(id, _) = $0 { true } else { false } }
+        return (on, !on && order.ops.contains { if case .pauseWork(id, _, _, _) = $0 { true } else { false } })
     }
     /// The end of the same block waiting behind a start.
     private func ended(_ op: SyncOp, _ order: SyncOrder) -> Bool {
@@ -593,18 +606,19 @@ public enum SyncResult: Equatable, Sendable {
         case let .createBlock(id, _, span, _): return host.block(id, near: span.start) == nil ? .perform : .already
         case let .changeBlock(id, from, to):
             guard let block = host.block(id, near: from.start) else { return made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe")) }
-            if block.span == to { return host.lent(id, from: from, to: to) ? .perform : .already }
+            // There by itself is not there because he asked: said, it is his and nothing takes it back.
+            if block.span == to { return host.lent(id, from: from, to: to) || host.aside(id, from: from) ? .perform : .already }
             if stays(id) { return .already }
             // Begun here before the phone knew: its hours are the ones of what is being done, and moving them would move the timer and push what comes
             // after. A later end is fine («+15 min»).
             if to.start != from.start, host.work()?.block == id, !ended.contains(id) { return .stop(.refused("Ya está empezado, así que sigue a su hora")) }
             guard block.movable else { return .stop(.refused("Este bloque ya no se mueve desde aquí: cámbialo en el Mac")) }
-            return block.span == from ? .perform : .stop(.conflict("En el Mac está a otra hora"))
+            return block.span == from || host.aside(id, from: from) ? .perform : .stop(.conflict("En el Mac está a otra hora"))
         case let .removeBlock(id, _, span, _):
             guard let block = host.block(id, near: span.start) else { return .already }
             if undoing, host.work()?.block == id { return .stop(.conflict("«\(block.title)» está en marcha")) }
             guard block.movable else { return .stop(.refused("Este bloque ya no se quita desde aquí: bórralo en el Mac")) }
-            return block.span == span ? .perform : .stop(.conflict("En el Mac está a otra hora"))
+            return block.span == span || host.aside(id, from: span) ? .perform : .stop(.conflict("En el Mac está a otra hora"))
         case let .startWork(id, _):
             if let work = host.work(), !made.contains("work") {
                 if work.block == id { return work.running ? .already : .perform }

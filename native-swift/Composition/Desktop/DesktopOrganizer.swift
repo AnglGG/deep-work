@@ -74,6 +74,8 @@ struct OrganizerState: Codable, Equatable {
     private(set) var undoTells = false
     /// The «Deshacer» whose question is on screen.
     private var asked: UndoQuestion?
+    /// The hours a question on screen is about.
+    var proposed: [PlannerRearrangement.Move] = []
     /// Days Google has answered for since launch: a block of one of them that is not among its events was deleted
     /// (elsewhere too), so its tasks are back in the bandeja.
     private(set) var readDays: Set<String> = []
@@ -463,6 +465,7 @@ struct OrganizerState: Codable, Equatable {
             }
         }
         offerLater(&planner.items, planned: planned)
+        for move in proposed { if let index = planner.items.firstIndex(where: { $0.id == move.id }) { planner.items[index].start = move.start; planner.items[index].end = move.end } }
         screen.planner.offersGaps = canPlan
         if let open = openSession, let index = planner.items.firstIndex(where: \.active) {
             planner.items[index].paused = open.phase == "paused"; planner.items[index].countdown = countdown(open)
@@ -765,7 +768,9 @@ struct OrganizerState: Codable, Equatable {
 
     /// Takes back one change of the calendar; refused later by Google, it is said and ⌘Z does not go on to an older one.
     func undoCalendar(_ ticket: CalendarUndoTicket) throws {
+        let renewed = runtime.calendar.telling(ticket).newMeet
         try runtime.calendar.undo(ticket, tellingGuests: undoTells) { [weak self] error in self?.undoRefused(error.localizedDescription) }
+        if renewed { shell?.notify("Deshecho. Comprueba el enlace del Meet: puede ser nuevo.", expiresAfter: 8) }
     }
     func undoRefused(_ reason: String) { shell?.forgetUndo(); shell?.notify("No se ha podido deshacer. " + reason); render() }
 
@@ -1194,6 +1199,7 @@ struct OrganizerState: Codable, Equatable {
     /// Moving a task's block to another day also moves the task's day in its origin.
     func changeBlock(_ id: String, start: Date, end: Date) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
+        sync?.forgetAside([id])
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         if runningBlock?.eventID == id { stillHere() }
         // Google holds what was worked: moving it changes the plan its session keeps, never the worked hours.
@@ -1203,7 +1209,7 @@ struct OrganizerState: Codable, Equatable {
             if let replanned { offerUndo("Bloque movido.", telling: { CalendarTelling(events: [id]) }) { [weak self] in replanned(); self?.render() } }
             return
         }
-        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
+        withScope(event, verb: "Mover", to: fields, showing: [.init(id: id, start: start, end: end)], cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
     }
     /// Writes one block's new hours: in the background with Google, or at once with a store that only writes synchronously.
     func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope, tells: Bool = false) {

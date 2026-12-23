@@ -29,6 +29,8 @@ final class Service:CalendarService {
     /// Series writes as «.scope:title»; `occurrences` says the store edits one occurrence alone (Google).
     var series:[String]=[],occurrences=false
     var editsOccurrences:Bool{occurrences}
+    /// What the last write was made over.
+    var replaced:CalendarEvent?
     /// `signsIn`: a Google-like sign-in; `signedOut` makes reads fail as a revoked token does.
     var signsIn=false,signedOut=false
     func saveSeries(_ fields:CalendarEvent,occurrence:CalendarEvent,scope:CalendarScope)throws->CalendarEvent{
@@ -47,6 +49,7 @@ final class Service:CalendarService {
     func save(_ fields:CalendarEvent,replacing expected:CalendarEvent?)throws->CalendarEvent{
         if fail{throw CocoaError(.fileWriteUnknown)}
         guard options.contains(where:{$0.id==fields.calendarID}) else{throw CalendarFailure.unavailable("no está ese calendario")}
+        replaced=expected
         var value=fields
         if let expected {
             guard let index=events.firstIndex(where:{$0.occurrenceKey==expected.occurrenceKey}),events[index].fingerprint==expected.fingerprint else{throw CalendarFailure.conflict("conflicto")}

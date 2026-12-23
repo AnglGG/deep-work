@@ -2,7 +2,8 @@ import AppKit
 
 /// Compact clickable strip for all-day Google Calendar events/blocks above the hour grid.
 /// Stays hidden (`height = 0`) when there are no all-day items in the visible days, preserving the exact layout
-/// of days without all-day events. Clicking an item opens its `PlannerBlockCard`.
+/// of days without all-day events. Clicking an item opens its `PlannerBlockCard`; with the keyboard, ⇥ reaches the strip, the
+/// arrows go from one to another and ↵ opens it.
 final class PlannerAllDayStrip: NSView {
     static let top: CGFloat = 5, rowHeight: CGFloat = 22, rowGap: CGFloat = 3, inset: CGFloat = 0
     static let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
@@ -15,6 +16,15 @@ final class PlannerAllDayStrip: NSView {
     struct Pill: Equatable { var rect: NSRect; var item: PlannerItem }
     private(set) var pills: [Pill] = []
     private(set) var preferredHeight: CGFloat = 0
+    /// The one the keyboard is on, while the strip has it.
+    private(set) var focused = 0 { didSet { if focused != oldValue { noteFocusRingMaskChanged() } } }
+    /// Each one is a button for VoiceOver.
+    final class Element: NSAccessibilityElement {
+        var open: () -> Void = {}, place: () -> NSRect = { .zero }
+        override func accessibilityFrame() -> NSRect { place() }
+        override func accessibilityPerformPress() -> Bool { open(); return true }
+    }
+    private var elements: [Element] = []
 
     func height(for geometry: PlannerGeometry) -> CGFloat {
         guard !items.isEmpty else { return 0 }
@@ -32,7 +42,7 @@ final class PlannerAllDayStrip: NSView {
         pills = []
         guard let columns, !items.isEmpty else {
             preferredHeight = 0
-            setAccessibilityElement(false)
+            elements = []; setAccessibilityElement(false)
             needsDisplay = true
             return
         }
@@ -51,13 +61,38 @@ final class PlannerAllDayStrip: NSView {
         preferredHeight = maxRows == 0 ? 0 : Self.top * 2 + CGFloat(maxRows) * Self.rowHeight + CGFloat(max(0, maxRows - 1)) * Self.rowGap
         removeAllToolTips()
         for pill in pills { addToolTip(pill.rect, owner: ("Todo el día · " + pill.item.title) as NSString, userData: nil) }
-        setAccessibilityElement(!pills.isEmpty); setAccessibilityRole(.group)
-        setAccessibilityLabel(pills.isEmpty ? nil : "Todo el día: " + pills.map(\.item.title).joined(separator: ", "))
+        focused = min(focused, max(0, pills.count - 1))
+        elements = pills.map { pill in
+            let element = Element(), id = pill.item.id
+            element.setAccessibilityRole(.button); element.setAccessibilityLabel(pill.item.title + ", todo el día"); element.setAccessibilityParent(self)
+            element.place = { [weak self] in self.flatMap { view in view.window?.convertToScreen(view.convert(pill.rect, to: nil)) } ?? .zero }
+            element.open = { [weak self] in self?.onOpen(id) }
+            return element
+        }
+        setAccessibilityElement(!pills.isEmpty); setAccessibilityRole(.group); setAccessibilityLabel(pills.isEmpty ? nil : "Todo el día")
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }
 
     func rect(for id: String) -> NSRect? { pills.first { $0.item.id == id }?.rect }
+
+    override func accessibilityChildren() -> [Any]? { elements }
+    // A click opens the card, which takes the keyboard by itself.
+    override var acceptsFirstResponder: Bool { !pills.isEmpty && NSApp.currentEvent?.type != .leftMouseDown }
+    override func becomeFirstResponder() -> Bool { announceFocus(); return true }
+    override var focusRingMaskBounds: NSRect { pills.indices.contains(focused) ? pills[focused].rect : .zero }
+    override func drawFocusRingMask() { NSBezierPath(continuousRect: focusRingMaskBounds, radius: 6).fill() }
+    override var accessibilityFocusedUIElement: Any? { elements.indices.contains(focused) ? elements[focused] : self }
+    private func announceFocus() { if elements.indices.contains(focused) { NSAccessibility.post(element: elements[focused], notification: .focusedUIElementChanged) } }
+    override func keyDown(with event: NSEvent) {
+        guard pills.indices.contains(focused), event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { super.keyDown(with: event); return }
+        switch event.keyCode {
+        case 36, 76, 49: if !event.isARepeat { onOpen(pills[focused].item.id) }
+        case 124, 125: focused = min(pills.count - 1, focused + 1); announceFocus()
+        case 123, 126: focused = max(0, focused - 1); announceFocus()
+        default: super.keyDown(with: event)
+        }
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
@@ -69,7 +104,7 @@ final class PlannerAllDayStrip: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard !pills.isEmpty else { return }
-                for pill in pills {
+        for pill in pills {
             let path = NSBezierPath(continuousRect: pill.rect.insetBy(dx: 0.5, dy: 0.5), radius: 6)
             palette.soft.setFill(); path.fill()
             let title = PlannerText.compactTitle(pill.item.title, width: max(1, pill.rect.width - 14), font: Self.font)

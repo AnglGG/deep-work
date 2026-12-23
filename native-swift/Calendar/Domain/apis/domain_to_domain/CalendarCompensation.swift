@@ -7,6 +7,16 @@ extension CalendarController {
         guard !queue.contains(where: { $0.object["id"]?.string == record.id }) else { return }
         queue.append(try deletionValue(record)); try deletions.saveDeletions(queue)
     }
+    /// The hours of a session taken away are still in that event: it is on its way to be as it was. Not once it waits for Ángel.
+    public func releasing(_ eventID: String) -> Bool {
+        func about(_ entry: [String: StoredValue]) -> Bool {
+            entry["calendarConflict"] == nil && [entry["plannedEvent"], entry["calendarEvent"]].contains { $0?.object["eventID"]?.string == eventID }
+        }
+        return ((try? deletions.loadDeletions()) ?? []).contains { entry in
+            if case .array(let segments)? = entry.object["segments"], segments.contains(where: { $0.object["calendarConflict"] != nil }) { return false }
+            return about(entry.object)
+        }
+    }
     func deletionValue(_ record: SessionRecord) throws -> StoredValue {
         var raw = try stored(record).object
         if let sync = raw.removeValue(forKey: "calendarSync") { raw.merge(sync.object["values"]?.object ?? [:]) { _, new in new } }

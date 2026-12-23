@@ -31,6 +31,7 @@ import AppShell
         }
         shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
         shell.onStartNext = { [weak organizer] in organizer?.startNext() }
+        shell.onSearch = { [weak organizer] in organizer?.openCapture(searching: true) }
         shell.viewMenuItems = { [weak organizer] in organizer?.viewMenuItems() ?? [] }
         shell.choiceMenus = [("Tarea", { [weak organizer] in organizer?.screen.column.taskMenu() ?? NSMenu() }),
                              ("Bloque", { [weak organizer] in organizer?.screen.planner.blockMenu() ?? NSMenu() })]
