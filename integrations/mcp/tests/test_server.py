@@ -182,6 +182,16 @@ class ServerTest(unittest.TestCase):
         reads = {e["definition"]["name"] for e in TOOLS if e["definition"]["annotations"]["readOnlyHint"]}
         self.assertEqual(reads, {"ver_dia", "organizar", "buscar"})
 
+    def test_it_runs_from_the_app_and_writes_nothing_there(self):
+        sys.path.insert(0, str(HERE.parents[1] / "scripts"))
+        from native_app_build import ai_door
+        resources = Path(self.folder.name) / "Deep Work.app/Contents/Resources"
+        ai_door(HERE.parents[1], resources)
+        before = sorted(p for p in resources.rglob("*"))
+        done = subprocess.run([str(resources / "mcp/deep-work-mcp")], input='{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n', text=True, capture_output=True, timeout=30)
+        self.assertEqual((json.loads(done.stdout)["result"], done.stderr), ({}, ""))
+        self.assertEqual(sorted(p for p in resources.rglob("*")), before)
+
     def test_starts_fast(self):
         times = []
         for _ in range(5):

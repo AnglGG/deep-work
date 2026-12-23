@@ -42,28 +42,34 @@ No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apunt
 - El canal protege de otras cuentas del Mac, no de otros procesos de la misma cuenta.
 - Lo que devuelve una herramienta va al proveedor de la IA que la llamó.
 
-## Registrarlo (pendiente de que Ángel lo pida)
+## Encenderla (pendiente del sí de Ángel)
 
-Hace falta la app instalada con esta versión. Con el repo en `~/Developer/deep-work` y esto en `main`:
+Viaja dentro de la app, así que hace falta instalar antes una versión que la lleve. Compruébalo sin cambiar nada (con Deep Work abierta tiene que salir el día):
 
 ```sh
-# Claude Code, en todos los proyectos
-claude mcp add --scope user deep-work -- "$HOME/Developer/deep-work/integrations/mcp/deep-work-mcp"
-# Codex
-codex mcp add deep-work -- "$HOME/Developer/deep-work/integrations/mcp/deep-work-mcp"
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ver_dia","arguments":{}}}' | "$HOME/Applications/Deep Work.app/Contents/Resources/mcp/deep-work-mcp"
 ```
 
-T3 Code (todos sus agentes): pedirle a un agente que llame a `t3_mcp_server_update` con
-`{"name": "deep-work", "server": {"command": "/Users/angelgallegogueto/Developer/deep-work/integrations/mcp/deep-work-mcp"}}`. Con esto no hace falta registrarlo aparte en Claude y
-Codex para los hilos de T3.
-
-App de Claude del Mac, en `~/Library/Application Support/Claude/claude_desktop_config.json`:
+**En T3 Code, para todos sus agentes** (basta con esto; no hace falta tocar Claude ni Codex). Un agente llama a `t3_mcp_server_update` con esto (`USUARIO`, el del Mac):
 
 ```json
-{ "mcpServers": { "deep-work": { "command": "/Users/angelgallegogueto/Developer/deep-work/integrations/mcp/deep-work-mcp" } } }
+{ "name": "deep-work", "server": { "command": "/Users/USUARIO/Applications/Deep Work.app/Contents/Resources/mcp/deep-work-mcp" } }
 ```
 
-Quitarlo: `claude mcp remove --scope user deep-work`, `codex mcp remove deep-work`, `t3_mcp_server_update` con `"server": null`, o borrar esa clave.
+Los hilos abiertos antes pueden no verla hasta empezar otro. **Quitarla:** la misma llamada con `"server": null`. No toca ni un dato: lo apuntado se queda donde está.
+
+Fuera de T3, el mismo `command`: `claude mcp add --scope user deep-work -- RUTA` y `claude mcp remove --scope user deep-work`; `codex mcp add deep-work -- RUTA` y
+`codex mcp remove deep-work`; en la app de Claude, `mcpServers` de `~/Library/Application Support/Claude/claude_desktop_config.json`.
+
+**Qué permite a los agentes:** ver el día y las tareas, apuntar, mover y quitar sus propios bloques, completar y llevar el temporizador. No puede borrar tareas ni tocar reuniones.
+
+| Si… | Pasa esto |
+| --- | --- |
+| Deep Work está cerrada | «NO está apuntado». El agente lo lleva a Todoist o Notion si puede, y lo dice; Deep Work lo lee al abrirse |
+| Está abierta y nadie recoge la petición | Se retira, para que no se escriba más tarde, y dice que no se ha cambiado nada |
+| La recoge y no contesta en 60 s | Dice que puede estar hecho y que no lo repita: que mire el día |
+| Google o Todoist fallan | Guardado en el Mac y «pendiente»; se reintenta solo |
+| El agente lo manda dos veces | En diez minutos, se escribe una. Cerrar la app borra esa memoria |
 
 ## Piezas
 
