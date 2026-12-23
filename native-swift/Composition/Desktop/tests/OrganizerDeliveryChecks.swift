@@ -28,6 +28,16 @@ import TasksDomain
         try check("Refused\(time): open, with its reason, and it can be asked once more", marked && !ticked("c") && row("c")?.toolTip?.contains("\n") == true && source.items["c"]?.completed == false)
     }
     source.rejected = []; source.offline = ["c"]
-    press("c"); spin(timeout: 10) { organizer.memoCompleting.isEmpty }
-    try check("Without Todoist it stays marked and says it is pending", ticked("c") && row("c")?.toolTip?.contains("Pendiente") == true && !deleted())
+    press("c"); spin(timeout: 10) { organizer.completing.isEmpty }
+    try check("Without Todoist it stays marked and says it is pending, not the old refusal", ticked("c") && row("c")?.toolTip?.contains("Pendiente") == true && !deleted())
+    source.offline = []; source.rejected = ["c"]
+    var over = false; Task { await organizer.refresh(); over = true }; spin(timeout: 20) { over && !ticked("c") }
+    try check("Refused when the connection came back: open, and it says why", !ticked("c") && row("c")?.toolTip?.contains("\n") == true && row("c")?.toolTip?.contains("Pendiente") == false && source.items["c"]?.completed == false)
+
+    // The same task done from the list or the notch: one write, and its circle here shows it too.
+    source.rejected = []
+    let before = source.writes.count
+    organizer.completeOnce(fixture.taskID("c")); let shown = ticked("c"); press("c")
+    spin(timeout: 10) { row("c") == nil }
+    try check("Asked for from another place: marked here too, and sent once", shown && source.items["c"]?.completed == true && source.writes.dropFirst(before).filter { $0.change == .complete }.count == 1)
 }

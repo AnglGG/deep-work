@@ -73,8 +73,8 @@ struct OrganizerState: Codable, Equatable {
     var todayEvents: [CalendarEvent] { todayReading.events }
     /// The Google pill of the bar («Reconectar Google», «Abriendo Google…»), when Google needs Ángel.
     var googleNotice: OrganizerNotice?
-    /// Deliveries being marked done from «Que no se te olvide», and those their origin refused.
-    var memoCompleting: [String: TaskMemoState] = [:]
+    /// Tasks whose «done» has been sent and has no answer yet.
+    var completing: Set<String> = []
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
@@ -635,8 +635,8 @@ struct OrganizerState: Codable, Equatable {
         column.onReturnFromResult = { [weak self] in self?.returnFromSearch() ?? false }
         column.onPlan = { [weak self] task in self?.coalescingRenders { self?.planTask(task) } }
         column.onAddToBlock = { [weak self] task, block in self?.coalescingRenders { self?.addToBlock(task, block) } }
-        column.onComplete = { [weak self] id in self?.coalescingRenders { self?.complete(id) } }
-        column.onCompleteMemo = { [weak self] id in self?.completeMemo(id) }
+        column.onComplete = { [weak self] id in self?.completeOnce(id) }
+        column.onCompleteMemo = { [weak self] id in self?.completeOnce(id) }
         column.onEdit = { [weak self] id, changes in self?.coalescingRenders { self?.edit(id, changes) } }
         column.onKeepMine = { [weak self] id in self?.keepMine(id) }
         column.onStart = { [weak self] id in self?.coalescingRenders { self?.startTask(id, minutes: nil) } }
@@ -831,13 +831,14 @@ struct OrganizerState: Codable, Equatable {
         if change == .complete, let block, var list = state.blockTasks[block], let index = list.firstIndex(where: { $0.taskID == id }) {
             list[index].outcome = PlannerBlockTask.Outcome.complete.rawValue; state.blockTasks[block] = list
         }
-        if change == .complete { stopFocus(id) } else {
+        if change == .complete { completing.insert(id); stopFocus(id) } else {
             if state.tasksDone.removeValue(forKey: id) != nil { saveState(); scheduleLog() }
             clearOutcome(id)
         }
         write(TaskWriteUnit(title: item.title, writes: [TaskWrite(change, taskID: id)]),
             notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).",
-            after: { stored in
+            after: { [weak self] stored in
+                if self?.completing.remove(id) != nil { self?.render() }
                 if stored.map(Self.reached) != true { restore() }
                 let queued = stored.map { unit in unit.writes.contains { $0.state == .pending } && !unit.writes.contains { $0.state == .applied } } ?? false
                 settled?(Self.refusal(stored, source: OrganizerText.source(item)), queued)

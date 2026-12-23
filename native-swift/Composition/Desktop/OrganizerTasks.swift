@@ -200,21 +200,20 @@ extension DesktopOrganizer {
     func columnMemos(_ now: Date) -> [TaskMemo] {
         tasks.memos(now, calendar)
     }
-    /// What its circle says is where the write is, never a mark of its own: on its way, waiting for the origin to answer, or refused.
+    /// What its circle says is where the last «done» of that task is, asked for from anywhere: on its way, waiting for its origin, or
+    /// refused today, now or when the connection came back.
     func memoStates(_ memos: [TaskMemo]) -> [String: TaskMemoState] {
-        let waiting = Set(tasks.units.lazy.filter(\.status.isPending).flatMap(\.writes).filter { $0.change == .complete && $0.undo == nil }.map(\.taskID))
-        return Dictionary(memos.compactMap { memo in (memoCompleting[memo.id] ?? (waiting.contains(memo.id) ? .waiting : nil)).map { (memo.id, $0) } }, uniquingKeysWith: { a, _ in a })
+        guard !memos.isEmpty else { return [:] }
+        let since = calendar.startOfDay(for: now())
+        return Dictionary(memos.compactMap { memo -> (String, TaskMemoState)? in
+            if completing.contains(memo.id) { return (memo.id, .saving) }
+            guard let unit = tasks.units.last(where: { $0.writes.contains { $0.taskID == memo.id && ($0.change == .complete || $0.change == .uncomplete) } }),
+                  unit.writes.contains(where: { $0.taskID == memo.id && $0.change == .complete && $0.undo == nil }) else { return nil }
+            if unit.status.isPending { return (memo.id, .waiting) }
+            guard (unit.confirmedAt ?? .distantPast) >= since, let item = tasks.item(id: memo.id) else { return nil }
+            return Self.refusal(unit, source: OrganizerText.source(item)).map { (memo.id, .refused($0)) }
+        }, uniquingKeysWith: { a, _ in a })
     }
-    func completeMemo(_ id: String) {
-        guard let memo = columnMemos(now()).first(where: { $0.id == id }), memoStates([memo])[id].map({ if case .refused = $0 { true } else { false } }) ?? true else { return }
-        memoCompleting[id] = .saving
-        coalescingRenders {
-            complete(id, settled: { [weak self] refusal, _ in
-                guard let self else { return }
-                // Queued: from here on its unit says it.
-                memoCompleting[id] = refusal.map(TaskMemoState.refused); render()
-            })
-            render()
-        }
-    }
+    /// One «done» at a time for each task, wherever it is pressed.
+    func completeOnce(_ id: String) { if !completing.contains(id) { coalescingRenders { complete(id); render() } } }
 }
