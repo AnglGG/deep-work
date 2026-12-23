@@ -11,7 +11,9 @@ struct CaptureView: View {
     let cancel: () -> Void, save: (String) -> Void
     /// Where what is half written waits, in case the app is closed meanwhile.
     var draft: UserDefaults?
-    private static let key = "borrador"
+    /// The page or the words another app shared, as they came: what was written about them waits apart, and only comes back with them.
+    var about: String?
+    private static let key = "borrador", shared = "borrador-compartido"
     @ScaledMetric(relativeTo: .title2) private var size: CGFloat = 22
 
     var body: some View {
@@ -43,11 +45,20 @@ struct CaptureView: View {
         .dismissalConfirmationDialog("¿Descartar lo escrito?", shouldPresent: !text.isEmpty) { discard }
         // Whole from the start: half open, the keyboard pushed it up a moment later and what is in it was cut on the way.
         .presentationDetents([.large])
-        .onAppear { if text.isEmpty, let waiting = draft?.string(forKey: Self.key) { text = waiting } }
-        .onChange(of: text) { draft?.set(text.isEmpty ? nil : text, forKey: Self.key) }
+        .onAppear { if let waiting { text = waiting } }
+        .onChange(of: text) { wait(text) }
     }
-    private var discard: some View { Button("Descartar", role: .destructive) { draft?.removeObject(forKey: Self.key); cancel() } }
-    private func keep() { draft?.removeObject(forKey: Self.key); save(text) }
+    private var discard: some View { Button("Descartar", role: .destructive) { Self.forget(draft, about); cancel() } }
+    /// What is shared is forgotten once it is saved: if it cannot be, it still waits.
+    private func keep() { if about == nil { Self.forget(draft, nil) }; save(text) }
+    private var waiting: String? {
+        guard let about else { return draft?.string(forKey: Self.key) }
+        let kept = draft?.stringArray(forKey: Self.shared); return kept?.first == about ? kept?.last : nil
+    }
+    private func wait(_ text: String) {
+        if let about { draft?.set([about, text], forKey: Self.shared) } else { draft?.set(text.isEmpty ? nil : text, forKey: Self.key) }
+    }
+    static func forget(_ draft: UserDefaults?, _ about: String?) { draft?.removeObject(forKey: about == nil ? key : shared) }
     private func chip(_ page: SharedLink) -> some View {
         HStack {
             Label(page.title, systemImage: "link").font(.subheadline).lineLimit(1)

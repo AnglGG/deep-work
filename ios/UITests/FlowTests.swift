@@ -279,15 +279,27 @@ final class FlowTests: XCTestCase {
         if !share.appears(within: patience) { press(menu) }
         press(share); press(safari.cells["Deep Work"].firstMatch)
         // XCUITest can look inside an extension but not touch it: the touch goes by its place.
-        let save = XCUIApplication(bundleIdentifier: "local.angel.deepwork.ios.share").buttons["guardar"].firstMatch
-        XCTAssertTrue(save.appears(within: 10))
-        // The sheet is still coming up: its place counts once it stops.
-        var place = CGRect.zero
-        while place != save.frame { place = save.frame; Thread.sleep(forTimeInterval: 0.5) }
-        safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.midX, dy: place.midY)).tap()
+        let sheet = XCUIApplication(bundleIdentifier: "local.angel.deepwork.ios.share"), save = sheet.buttons["guardar"].firstMatch, field = sheet.descendants(matching: .any)["campo"].firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+        // Whatever is still coming up or going down: its place counts once it stops.
+        func still(_ e: XCUIElement) -> CGRect {
+            XCTAssertTrue(e.appears(within: 10), e.description); var place = CGRect.zero
+            while place != e.frame { place = e.frame; Thread.sleep(forTimeInterval: 0.5) }
+            return place
+        }
+        // Pulled down with something written, it is there when the same page is shared again.
+        _ = still(save)
+        for letter in ["l", "e", "e", "r"] { let key = still(sheet.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch); at(key.midX, key.midY).tap() }
+        let written = field.value as? String ?? ""; XCTAssertEqual(written.lowercased(), "leer")
+        let top = still(save); at(safari.frame.midX, top.midY).press(forDuration: 0.05, thenDragTo: at(safari.frame.midX, safari.frame.maxY - 20))
+        XCTAssertTrue(save.leaves(within: patience), "no se ha bajado")
+        if !share.appears(within: 3) { press(menu) }
+        press(share); press(safari.cells["Deep Work"].firstMatch)
+        let place = still(save); XCTAssertEqual(field.value as? String, written)
+        at(place.midX, place.midY).tap()
         XCTAssertTrue(save.leaves(within: patience))
         app.activate(); bar("Tareas")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Abrir el enlace de Example Domain'")).firstMatch.appears(within: patience))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Abrir el enlace de leer'")).firstMatch.appears(within: patience))
     }
     /// The app open at midnight: today is the new day.
     func testMidnight() {
