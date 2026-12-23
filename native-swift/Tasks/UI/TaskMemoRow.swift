@@ -58,7 +58,7 @@ final class TaskMemoRow: NSView, PointerCursor {
 
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(continuousRect: bounds, radius: TaskRowView.radius)
-        feedback.fill(shape)
+        style.hover.withAlphaComponent(feedback.amount).setFill(); shape.fill()
         let near = memo.daysLeft <= 3, font = style.font(13, near ? .semibold : .regular), words = trouble ?? when, width = style.width(words, font)
         let color = state == .waiting ? style.muted : trouble != nil || memo.daysLeft < 0 ? style.overdue : near ? style.dueToday : style.muted
         style.line(words, x: bounds.width - TaskRowView.trailing - width, top: 0, width: width, height: bounds.height, font: font, color: color)

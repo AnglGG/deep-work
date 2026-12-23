@@ -82,6 +82,12 @@ func columnChecks(_ checks: Checks) throws {
     try checks.check("Hover shows ▶, «⋯» and where to put a date, side by side inside the row", !gift.playButton.isHidden && !gift.moreButton.isHidden && !gift.dateButton.isHidden
         && gift.moreButton.frame.maxX <= gift.playButton.frame.minX && !gift.dateButton.frame.intersects(gift.playButton.frame)
         && [gift.playButton, gift.moreButton, gift.dateButton].allSatisfy { gift.bounds.contains($0.frame) })
+    if let dated = column.orderedRows.first(where: { !$0.item.completed && $0.dateWidth > 0 && $0.titleLines.count == 1 && !$0.look.placeholder }) {
+        hover(dated, true); column.layoutSubtreeIfNeeded()
+        let edge = NSPoint(x: dated.dateButton.frame.maxX - 8, y: dated.dateButton.frame.maxY - 1)
+        try checks.check("The whole date answers for the date, down to its edge over ▶", dated.hitTest(dated.convert(edge, to: dated.superview)) === dated.dateButton && dated.dateButton.frame.height >= 24)
+        hover(dated, false)
+    }
     gift.playButton.performClick(nil)
     try checks.check("▶ starts the task", recorder.starts == ["gift"])
     TaskRowView.pointer = { _ in NSPoint(x: -500, y: -500) }
