@@ -30,7 +30,8 @@ final class NotchFade {
     init(_ picture: CGImage?, size: NSSize, scale: CGFloat, opening: Bool, shrinks: Bool, start: Double, width: CGFloat) {
         self.opening = opening; self.size = size; self.shrinks = shrinks; self.start = start; coming = start; self.width = max(1, width)
         for layer in [cover, veil, ghost] {
-            layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "opacity": NSNull(), "transform": NSNull()]; layer.anchorPoint = CGPoint(x: 0.5, y: 0)
+            layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "opacity": NSNull(), "transform": NSNull(),
+                             "hidden": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]; layer.anchorPoint = CGPoint(x: 0.5, y: 0)
         }
         cover.zPosition = 1000; cover.masksToBounds = true; shape.actions = ["path": NSNull(), "position": NSNull(), "bounds": NSNull()]
         veil.backgroundColor = Theme.black.cgColor; ghost.contents = picture; ghost.contentsScale = scale; ghost.bounds.size = size
@@ -76,14 +77,15 @@ extension ShellNotchView {
     /// AppKit draws a view's plain layers under its subviews, wherever they are on the screen: the fade is left out, and laid over all after.
     func cacheDisplay(in rect: NSRect, to rep: NSBitmapImageRep, cover: Bool) {
         guard let fade else { return cacheDisplay(in: rect, to: rep) }
-        func hide(_ hidden: Bool) { CATransaction.begin(); CATransaction.setDisableActions(true); fade.cover.isHidden = hidden; CATransaction.commit() }
-        hide(true); cacheDisplay(in: rect, to: rep); hide(false)
+        fade.cover.isHidden = true; cacheDisplay(in: rect, to: rep); fade.cover.isHidden = false
         guard cover, let context = NSGraphicsContext(bitmapImageRep: rep) else { return }
         context.cgContext.translateBy(x: 0, y: bounds.height); context.cgContext.scaleBy(x: 1, y: -1); fade.cover.render(in: context.cgContext)
         context.flushGraphics()
     }
     /// Just before it opens or folds. Turned back half way, it goes on from what was seen: an opening from folded runs backwards
     /// (what was coming leaves, shrinking, over the folded row in its place); anything else, from a picture of both.
+    /// No transaction of its own, here nor in `endFade`: it reaches the screen with what the notch draws next. Alone, a frame could show it bare
+    /// between one fade and the next.
     func beginFade(to next: ShellNotchState) {
         let under = fade, back = !next.isOpen && fromFolded && under?.opening == true
         let rep = seen(clean: back)
@@ -107,8 +109,7 @@ extension ShellNotchView {
     }
     func endFade() {
         guard let fade else { return }
-        CATransaction.begin(); CATransaction.setDisableActions(true)
         fade.cover.removeFromSuperlayer(); stage.layer?.sublayerTransform = CATransform3DIdentity; if layer?.mask === fade.shape { layer?.mask = nil }
-        CATransaction.commit(); self.fade = nil; needsDisplay = true
+        self.fade = nil; needsDisplay = true
     }
 }

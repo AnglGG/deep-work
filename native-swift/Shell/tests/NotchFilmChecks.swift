@@ -88,7 +88,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 if index > 0, !rest { let change = abs(light.top - lights[index - 1].top); try checks.expect("\(name), frame \(index): the row beside the camera comes and goes little by little (\(change * 100 / row) %)", change * 100 < 40 * row) }
             }
             // Turning round goes on from what was seen: nothing dims nor lights up. The picture has twice the points of this film, and thin letters
-            // lose up to 7 % of their light coming down to it; the fade laid twice took half of it.
+            // change up to 7 % of their light between one and the other; the fade laid twice took half of it.
             if back != nil {
                 let before = lights[turn - 1].sum, after = lights[turn].sum
                 try checks.expect("\(name): turning round keeps the light (\(before) and then \(after))", abs(after - before) * 100 <= 10 * max(before, after))
