@@ -15,7 +15,8 @@ final class OrganizerStatusDetail: NSView {
     var margin: CGFloat { floats ? 24 : 0 }
     var lines: [OrganizerStatusLine] = [] { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
-    var box: NSRect { bounds.insetBy(dx: margin, dy: margin) }
+    /// Before it has a size the margins do not fit, and an inset that does not fit is `CGRect.null`: at infinity, and the button with it.
+    var box: NSRect { let inner = bounds.insetBy(dx: margin, dy: margin); return inner.isNull ? bounds : inner }
     func height(width: CGFloat) -> CGFloat { 6 + CGFloat(lines.count) * 36 + 48 + 2 * margin }
     let retry = OrganizerButton("Reintentar", kind: .plain)
     override init(frame: NSRect) {
