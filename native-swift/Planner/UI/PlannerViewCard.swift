@@ -90,6 +90,11 @@ extension PlannerView {
         window.makeFirstResponder(grid)
         if let id = grid.selectedID, let view = grid.itemViews[id] { NSAccessibility.post(element: view, notification: .focusedUIElementChanged) }
     }
+    /// A block looked for from outside: chosen, and the keyboard is in the calendar with it. An all-day one, which is a chip over
+    /// the hours, opens its card.
+    public func reveal(_ id: String) {
+        if grid.itemViews[id] == nil { showDetail(id) } else { grid.select(id); returnFocusToGrid() }
+    }
     /// The open card and picker follow each new state (the caller sends one on every render): a card whose block is gone
     /// from the visible items closes, and one whose detail (`detail(id)`) changed updates in place — same view, controls,
     /// focus and scroll offset — and moves with its block. The picker closes with its block.

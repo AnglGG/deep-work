@@ -137,6 +137,18 @@ func keyboardChecks(_ checks: Checks) throws {
     events = []; type("/contrato", into: view)
     try checks.check("rows press like a click (VoiceOver)", view.rowViews[0].accessibilityPerformPress() && events == ["open:3", "dismiss"])
 
+    // ⌘F searches what is written, and the calendar is asked once per opening, only then.
+    var asked = 0
+    view.onBlocks = { asked += 1; return [CaptureRow(id: "b", title: "Contrato con Ana", hours: DateInterval(start: fixtureContext.now, duration: 3600))] }
+    type("contrato", into: view)
+    try checks.check("writing a task asks nothing of the calendar", asked == 0)
+    try checks.check("⌘F searches it, with the cursor at the end", press("f") && view.text == "/contrato" && view.lines.map(\.title) == ["Revisar contrato", "Contrato con Ana"]
+        && (view.field.currentEditor() as! NSTextView).selectedRange() == NSRange(location: 9, length: 0))
+    type("/cont", into: view); type("/", into: view)
+    try checks.check("typing on asks nothing again; «/» alone says what is searched", asked == 1 && view.lines.isEmpty && view.footer.text.hasPrefix("Busca en tus tareas, bloques y citas"))
+    events = []; type("/con ana", into: view); command(#selector(NSResponder.insertNewline(_:)), view)
+    try checks.check("⏎ on a block opens it", events == ["open:b", "dismiss"])
+
     // The panel's own dismissal wiring: a fresh panel keeps it.
     let (realPanel, realView) = makePanel(); var hidden = 0; realPanel.onHide = { hidden += 1 }
     type("x", into: realView); command(#selector(NSResponder.cancelOperation(_:)), realView)

@@ -19,9 +19,20 @@ func presentationChecks(_ checks: Checks) throws {
     try checks.check("The line says where it goes before saving (\(wrong))", wrong.isEmpty)
 
     let index = CaptureIndex(fixtureRows)
-    func lines(_ text: String) -> [CaptureLine] {
-        CapturePresentation.lines(text: text, parse: CaptureParser.parse(text, context: fixtureContext), index: index, projects: fixtureContext.projects)
+    let today = fixtureContext.calendar.startOfDay(for: fixtureContext.now)
+    func block(_ title: String, _ hour: Double, _ length: Double = 1) -> CaptureRow {
+        CaptureRow(id: title + "\(hour)", title: title, hours: DateInterval(start: today.addingTimeInterval(hour * 3600), duration: length * 3600))
     }
-    try checks.check("Only searching and «#» show rows", lines("/contrato").map(\.title) == ["Revisar contrato"] && lines("/zzz").map(\.title) == ["Sin resultados"]
+    let blocks = CaptureIndex([block("Firma del contrato", 33.5), block("Llamar a Ana", 18), block("Llamada de Ana", -5), block("Llamar otra vez", 24 * 46, 24), block("Llamar al taller", -24 * 13 + 9)]
+        + (2..<20).map { block("Contrato \($0)", Double($0) * 24) })
+    func lines(_ text: String) -> [CaptureLine] {
+        CapturePresentation.lines(text: text, parse: CaptureParser.parse(text, context: fixtureContext), index: index, blocks: { blocks }, context: fixtureContext)
+    }
+    try checks.check("The tasks first, as before; then the blocks with their day and hour (\(lines("/llama").map { $0.title + " | " + $0.detail }))",
+        lines("/llama").map { $0.title + " | " + $0.detail } == ["Llamar al banco | Notion · Personal", "Llamar a Ana por el presupuesto | Todoist · Tienda",
+            "Preparar llamada con inversores | Notion Bazar · Bazar", "Llamar a Ana | hoy · 18:00", "Llamar otra vez | jue 24 dic · todo el día",
+            "Llamada de Ana | ayer · 19:00", "Llamar al taller | lun 26 oct · 9:00"])
+    try checks.check("Never more than ten rows", lines("/contrato").count == 10 && lines("/contrato")[0].title == "Revisar contrato")
+    try checks.check("Only searching and «#» show rows", lines("/revisar").map(\.title) == ["Revisar contrato"] && lines("/zzz").map(\.title) == ["Sin resultados"]
         && !lines("/zzz")[0].selectable && lines("algo #").map(\.title) == ["Bazar", "Tienda"] && lines("llamar a Ana").isEmpty)
 }
