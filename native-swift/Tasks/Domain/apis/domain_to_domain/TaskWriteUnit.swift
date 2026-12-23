@@ -7,7 +7,7 @@ public enum TaskWriteState: Codable, Hashable {
     /// The field changed in the origin since confirmation (or an edit interleaved with the write);
     /// carries the value seen in the origin so the previous value stays visible. Never overwritten.
     case conflict(TaskFieldValue?)
-    /// The target due moment already passed when it was about to be sent.
+    /// Of earlier versions: the target due moment had already passed when it was about to be sent.
     case expired
     /// Per-item error: deleted, forbidden, missing property, revoked token. Not retried.
     case failed(String)
