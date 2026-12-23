@@ -63,7 +63,7 @@ import PowerAdapter
             origins.append(OrganizerOrigin(name: "Todoist", cursorKey: "todoist"))
             createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
         case .success: origins.append(OrganizerOrigin(name: "Todoist", off: "sin token (pégalo en Ajustes)"))
-        case .failure: origins.append(OrganizerOrigin(name: "Todoist", off: "no se pudo leer el llavero"))
+        case .failure: origins.append(OrganizerOrigin(name: "Todoist", locked: "no se pudo leer el llavero"))
         }
         switch configuration {
         case .missing: origins.append(OrganizerOrigin(name: "Notion", off: "sin configurar"))
@@ -81,7 +81,7 @@ import PowerAdapter
                         createIn = OrganizerDestination(origin: .notion(workspace: workspace.workspace, database: first.databaseID), label: name)
                     }
                 case .success: origins.append(OrganizerOrigin(name: name, off: "sin token (pégalo en Ajustes)"))
-                case .failure: origins.append(OrganizerOrigin(name: name, off: "no se pudo leer el llavero"))
+                case .failure: origins.append(OrganizerOrigin(name: name, locked: "no se pudo leer el llavero"))
                 }
             }
             // Only a file that was read says which workspaces left; a missing or invalid one keeps the cache.

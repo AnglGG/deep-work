@@ -461,7 +461,7 @@ struct OrganizerState: Codable, Equatable {
         screen.planner.emptyAction = started ? nil : canPlan ? Self.firstAction("ready") : Self.firstAction(calendarQuery.status)
         screen.planner.update(planner)
         screen.syncBar(); screen.keepsColumn = resultReturn != nil
-        screen.column.emptyHint = services.origins?.contains { $0.off == nil } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
+        screen.column.emptyHint = services.origins?.contains { $0.off == nil || $0.locked } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
         screen.column.projects = columnProjects()
         screen.column.update(items: taskList, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             context: columnContext(now: now))
@@ -471,11 +471,12 @@ struct OrganizerState: Codable, Equatable {
         followMeetings()
         sync?.changed()
     }
-    /// The column's list, with the names of the origins that could not be read (none: not one of them could).
+    /// The column's list, with the names of the origins that could not be read.
     private var taskList: TaskList {
-        guard case let .failed(keys) = tasks.list else { return tasks.list }
-        let on = (services.origins ?? []).filter { $0.off == nil }, names = on.filter { $0.cursorKey.map(keys.contains) ?? false }.map(\.name)
-        return .failed(names.count == on.count ? [] : names)
+        guard let keys = tasks.missing, let origins = services.origins else { return TaskList(tasks.work, missing: .unknown) }
+        let on = origins.filter { $0.off == nil || $0.locked }
+        let names = on.filter { $0.locked || $0.cursorKey.map(keys.contains) ?? false }.map(\.name)
+        return TaskList(tasks.work, missing: names.isEmpty ? .nothing : names.count == on.count ? .all : .some(names))
     }
     /// What the running block's big figure counts towards: the end of its timer (past it, the overtime).
     private func countdown(_ record: SessionRecord) -> PlannerCountdown? {

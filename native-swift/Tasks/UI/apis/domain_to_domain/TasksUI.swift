@@ -23,22 +23,29 @@ public struct TaskProject: Equatable {
     public init(name: String, logo: NSImage? = nil) { self.name = name; self.logo = logo }
 }
 
-/// What is known of the tasks. Only a list that was read can say «Nada pendiente».
-public enum TaskList: Equatable {
-    /// Nothing has been read yet, neither from this Mac nor from an origin.
-    case unread
-    /// Nothing to show, and these origins were never read (empty: none was).
-    case failed([String])
-    case read([TaskItem])
-    /// What an empty list can say.
-    public var nothing: String? {
-        switch self {
-        case .unread: nil
-        case let .failed(names): names.isEmpty ? "No se han podido leer tus tareas" : "No se ha podido leer " + names.joined(separator: " ni ")
-        case .read: "Nada pendiente"
+/// The tasks, and what is missing of them: a few tasks of one origin say nothing of another that was never read.
+public struct TaskList: Equatable {
+    public enum Missing: Equatable {
+        /// Which origins there are, or what they have, is not known yet.
+        case unknown
+        /// These could not be read, now or ever.
+        case some([String])
+        /// None could.
+        case all
+        case nothing
+    }
+    public var items: [TaskItem], missing: Missing
+    public init(_ items: [TaskItem] = [], missing: Missing) { self.items = items; self.missing = missing }
+    public static func read(_ items: [TaskItem]) -> TaskList { TaskList(items, missing: .nothing) }
+    /// What a place with none of them to show can say. Only with every origin read is there really nothing.
+    public func nothing(_ empty: String = "Nada pendiente") -> String? {
+        switch missing {
+        case .unknown: nil
+        case let .some(names): "No se ha podido leer " + names.joined(separator: " ni ")
+        case .all: "No se han podido leer tus tareas"
+        case .nothing: empty
         }
     }
-    public var items: [TaskItem] { if case let .read(items) = self { items } else { [] } }
 }
 
 /// Projects of the column: the ordered list, each task's project and the filter (empty: every project).

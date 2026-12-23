@@ -146,7 +146,8 @@ import DayDomain
         feed.tasks = listed.tasks.filter { !deleting.contains($0.id) }.map { task in
             var task = task; if completing.contains(task.id) { task.done = true }; task.error = refusals[task.id]; return task
         }
-        if case .read = column.list { feed.nothing = ShellNotchFeed.nothingToday } else { feed.nothing = column.list.nothing }
+        // Gestor's tasks for today that are not loaded are left out here: there is something, only not shown.
+        feed.nothing = column.context.today?.missing.isEmpty == false ? nil : column.list.nothing(ShellNotchFeed.nothingToday)
         refusals = refusals.filter { id, _ in listed.tasks.contains { $0.id == id } }
         let focus = organizer.activeTask.flatMap { organizer.tasks.item(id: $0)?.title }
         feed.blockTask = focus == organizer.runtime.sessions.snapshot().active?.objective ? nil : focus

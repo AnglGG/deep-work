@@ -59,10 +59,10 @@ import TasksUI
     private var loaded = false
     /// The sources never read (their `cursorKey`); nil: which there are is not known yet and nothing was ever read.
     private var unread: [String]?
-    /// What the column shows: «Nada pendiente» needs a list that was read.
-    var list: TaskList {
-        if !items.isEmpty || unread == [] || (refreshedAt != nil && sourceErrors.isEmpty) { return .read(work) }
-        return refreshedAt == nil ? .unread : .failed(unread ?? [])
+    /// The sources that could not be read, now or ever; nil while they still may answer.
+    var missing: [String]? {
+        if unread == [] || (refreshedAt != nil && sourceErrors.isEmpty) { return [] }
+        return refreshedAt == nil ? nil : unread
     }
     var onChange: () -> Void = {}
 

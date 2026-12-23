@@ -9,7 +9,7 @@ import AppKit
 /// task clicked (or ↵). After placing it, set the next gap's hour, or nil to end; `onCancelFilling` is Esc.
 public final class TaskColumnView: NSView {
     // MARK: Inputs
-    public private(set) var list = TaskList.unread
+    public private(set) var list = TaskList(missing: .unknown)
     public var items: [TaskItem] { list.items }
     public private(set) var today: Date
     public private(set) var states: [String: TaskRowState] = [:]
@@ -294,8 +294,8 @@ public final class TaskColumnView: NSView {
             }
         }
         // An empty list says what to do next.
-        document.empty = listing.sections.isEmpty ? emptyHint ?? list.nothing : nil
-        document.emptyDetail = emptyHint == nil && list == .read(list.items) ? captureHint : nil
+        document.empty = listing.sections.isEmpty ? emptyHint ?? list.nothing() : nil
+        document.emptyDetail = emptyHint == nil && list.missing == .nothing ? captureHint : nil
         emptyAction.isHidden = emptyHint == nil || onConnect == nil
         if document.empty != nil {
             y = 24 + 18 + 22
