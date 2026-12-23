@@ -58,12 +58,13 @@ import Foundation
     let bytes = try await shelf.photo()!.count
     func ms(_ work: () async throws -> Void) async rethrows -> Double { let start = DispatchTime.now().uptimeNanoseconds; try await work(); return Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6 }
     // A month of use already in the log.
-    for n in 0..<1500 { if n % 100 == 0 { await phone.sync(); await desk.sync(); await phone.sync() }; try phone.perform([.createTask(id: "m\(n)", title: "x", due: nil)]) }
-    await phone.sync(); await desk.sync(); await phone.sync(); await desk.sync()
+    for n in 0..<1500 { if n % 100 == 0 { advanced("un mes de uso, \(n)"); await phone.sync(); await desk.sync(); await phone.sync() }; try phone.perform([.createTask(id: "m\(n)", title: "x", due: nil)]) }
+    advanced("el mes, a su sitio"); await phone.sync(); await desk.sync(); await phone.sync(); await desk.sync()
+    advanced("el mes, fuera")
     for n in 0..<1500 { world.tasks["m\(n)"] = nil }
     await desk.sync(); await phone.sync()
     var tap: [Double] = [], apply: [Double] = []
-    for n in 0..<40 {
+    for n in 0..<40 { advanced("gesto \(n)")
         tap.append(try await ms { try phone.perform([.createTask(id: "z\(n)", title: "Una más", due: nil)]) })
         await phone.sync(); apply.append(await ms { await desk.sync() }); await phone.sync()
     }
