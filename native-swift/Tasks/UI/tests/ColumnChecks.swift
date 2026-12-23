@@ -50,7 +50,7 @@ func columnChecks(_ checks: Checks) throws {
     recorder.attach(column)
     var context = TaskColumnContext(activeID: "meeting")
     context.blocks = [TaskBlockOption(id: "b1", label: "Hoy 16:00 · Estudiar")]
-    context.memos = [TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3)]
+    context.memos = [TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true)]
     column.projects = TaskProjects(list: projectList, of: projectOf)
     column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let window = host(column), essay = column.rows["essay"]!, gift = column.rows["gift"]!
@@ -115,6 +115,24 @@ func columnChecks(_ checks: Checks) throws {
     _ = memo.accessibilityPerformPress(); key(memo, 51, "\u{7f}")
     try checks.check("Memos close the list: they open in their origin and can be deleted", memo.when == "en 3 días" && opened == ["cumple"] && recorder.edits.map(\.1) == [[.delete]]
         && column.rows.values.allSatisfy { $0.frame.maxY < memo.frame.minY })
+
+    try checks.check("A birthday comes back every year: it has no circle", memo.checkbox == nil && memo.menu(for: NSApp.currentEvent ?? NSEvent())?.items.map(\.title) == ["Abrir", "Eliminar"])
+    context.memos = [TaskMemo(id: "gym", title: "Entregar la memoria", day: "2026-11-10", daysLeft: 1), TaskMemo(id: "seguro", title: "Renovar el seguro", day: "2026-11-11", daysLeft: 2), context.memos[0]]
+    func show(_ states: [String: TaskMemoState]) { context.memoStates = states; column.update(items: dayItems(), today: today, states: dayStates, context: context) }
+    var asked: [String] = []; column.onCompleteMemo = { asked.append($0) }; recorder.edits = []; opened = []
+    show([:])
+    let delivery = column.memoRows[0], other = column.memoRows[1]
+    func ticked(_ row: TaskMemoRow) -> Bool { row.checkbox?.accessibilityValue() as? Int == 1 }
+    delivery.checkbox?.performClick(nil); let alone = ticked(delivery)
+    show(["gym": .saving]); delivery.checkbox?.performClick(nil); key(delivery, 49, " ")
+    try checks.check("A delivery's circle asks once and shows only what became of it; it never deletes nor opens", !alone && ticked(delivery) && asked == ["gym"] && recorder.edits.isEmpty && opened.isEmpty)
+    show(["gym": .refused("Todoist no lo admite")]); let refused = !ticked(delivery) && delivery.toolTip == "Entregar la memoria\nTodoist no lo admite"
+    key(delivery, 49, " ")
+    try checks.check("Refused, it is open, says why and can be asked again, with Space too", refused && asked == ["gym", "gym"])
+    show(["gym": .waiting, "seguro": .saving]); window.makeFirstResponder(other)
+    let waiting = ticked(delivery) && delivery.toolTip?.contains("Pendiente") == true
+    context.memos.removeFirst(); show(["seguro": .saving])
+    try checks.check("One leaving takes neither the circle nor the keyboard from the next", waiting && column.memoRows.first === other && ticked(other) && window.firstResponder === other && delivery.superview == nil)
 
     // The project filter, at the foot.
     var filters: [Set<String>] = [], adding = false; column.onFilterProjects = { filters.append($0) }
@@ -254,7 +272,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         column.surface = Theme.canvas; column.heading = "Lunes 9"; column.subheading = "noviembre"
         column.projects = TaskProjects(list: projectList, of: projectOf)
         var context = TaskColumnContext()
-        context.memos = [TaskMemo(id: "c", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3), TaskMemo(id: "s", title: "Renovar el seguro del coche", day: "2026-12-04", daysLeft: 25)]
+        context.memos = [TaskMemo(id: "c", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true), TaskMemo(id: "s", title: "Renovar el seguro del coche", day: "2026-12-04", daysLeft: 25)]
         column.update(items: dayItems(), today: today, context: context)
         let window = host(column); window.appearance = NSAppearance(named: .darkAqua)
         prepare(column)

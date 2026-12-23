@@ -19,6 +19,7 @@ import Foundation
     try organizerWorkedChecks(root.appendingPathComponent("worked"), check)
     try organizerLogChecks(root.appendingPathComponent("log"), check)
     try organizerDoneTaskChecks(root.appendingPathComponent("done-tasks"), check)
+    try organizerDeliveryChecks(root.appendingPathComponent("deliveries"), check)
     try organizerTaskEditorChecks(root.appendingPathComponent("task-editor"), check)
     try organizerDeadlineFlagChecks(root.appendingPathComponent("deadline-flags"), check)
     try organizerProjectChecks(root.appendingPathComponent("projects"), check)

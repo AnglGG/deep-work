@@ -32,6 +32,8 @@ public final class TaskColumnView: NSView {
 
     // MARK: Actions
     public var onComplete: (String) -> Void = { _ in }
+    /// The circle of a delivery in «Que no se te olvide»; what it shows afterwards is `TaskColumnContext.memoStates`.
+    public var onCompleteMemo: (String) -> Void = { _ in }
     public var onEdit: (String, [TaskChange]) -> Void = { _, _ in }
     public var onStart: (String) -> Void = { _ in }
     public var onKeepMine: (String) -> Void = { _ in }
@@ -175,12 +177,16 @@ public final class TaskColumnView: NSView {
 
     private func renderMemos() {
         let memos = emptyHint == nil && filling == nil ? context.memos : [], words = memos.map { TaskText.memo($0, today: today, calendar: calendar) }
-        guard memoRows.map(\.memo) != memos || memoRows.map(\.when) != words else { return }
-        memoRows.forEach { $0.removeFromSuperview() }
+        // The same row while its reminder is there: another one leaving takes neither its circle nor the keyboard from it.
+        var kept = Dictionary(memoRows.map { ($0.memo.id, $0) }, uniquingKeysWith: { a, _ in a })
+        defer { kept.values.forEach { $0.removeFromSuperview() } }
         memoRows = zip(memos, words).map { memo, when in
+            if let row = kept[memo.id], row.memo.yearly == memo.yearly { kept[memo.id] = nil; row.show(memo, when: when, context.memoStates[memo.id]); return row }
             let row = TaskMemoRow(memo, when: when, style: style)
+            row.show(memo, when: when, context.memoStates[memo.id])
             row.onOpen = { [weak self] in self?.onOpen(memo.id) }
             row.onDelete = { [weak self] in self?.onEdit(memo.id, [.delete]) }
+            row.onComplete = { [weak self] in self?.onCompleteMemo(memo.id) }
             document.addSubview(row)
             return row
         }

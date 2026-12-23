@@ -42,13 +42,12 @@ public final class RemindersSource: TaskSource {
     /// A birthday nobody ticked keeps its past date, and EventKit would not warn again next year: it moves to its next
     /// one. Only birthdays: any other yearly reminder («Renovar el seguro») stays overdue until it is done.
     func rolledForward(_ reminder: Reminder) -> Reminder {
-        guard reminder.repeats == TaskRepeat.yearly, !reminder.completed, let due = reminder.due, Self.isBirthday(reminder.title),
+        guard reminder.repeats == TaskRepeat.yearly, !reminder.completed, let due = reminder.due, TaskRepeat.isBirthday(reminder.title),
               let next = TaskRepeat.next(due.date, from: now(), calendar: calendar), next != due.date else { return reminder }
         var moved = reminder
         moved.due = TaskDue(date: next, time: due.time)
         return (try? store.save(moved, in: listName)) != nil ? moved : reminder
     }
-    static func isBirthday(_ title: String) -> Bool { title.range(of: "\\bcumple", options: [.regularExpression, .caseInsensitive]) != nil }
 
     public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { try store.reminder(originID).map(Self.item) }
 

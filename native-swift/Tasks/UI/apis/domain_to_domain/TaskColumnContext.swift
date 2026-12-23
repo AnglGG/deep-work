@@ -14,6 +14,8 @@ public struct TaskColumnContext: Equatable {
     public var blocks: [TaskBlockOption] = []
     /// «Que no se te olvide», at the end of the list (`TaskMemo.upcoming`).
     public var memos: [TaskMemo] = []
+    /// Where the «done» of each of them is, asked for and not answered yet or refused; none: it is open.
+    public var memoStates: [String: TaskMemoState] = [:]
     /// The day's list from outside (Gestor): its parked tasks join the list and those not loaded show dimmed.
     public var today: TaskToday?
     /// A block's session is open: a row's ▶ makes that task the block's active one («Cambiar a esta tarea») instead of
@@ -29,6 +31,13 @@ public struct TaskColumnContext: Equatable {
         return TaskListing(items: items, today: today, calendar: calendar, context: self, parkedOpen: false, first: first).sections
             .flatMap { section in section.items.filter { section.kind != .pending || $0.due.map { $0.date <= key } ?? true } }
     }
+}
+
+public enum TaskMemoState: Equatable {
+    case saving
+    /// Its origin does not answer: it goes by itself when it does.
+    case waiting
+    case refused(String)
 }
 
 /// The tasks Gestor chose for today, read-only for the column.
