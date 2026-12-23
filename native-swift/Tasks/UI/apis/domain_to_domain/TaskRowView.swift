@@ -144,14 +144,17 @@ public final class TaskRowView: NSView {
         let title = item.title, tint = highlightInk
         dateWidth = !canDate ? 0 : dateText.map { style.width($0, dateFont) } ?? 22
         checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint
-        checkbox.setAccessibilityLabel(item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»")
+        checkbox.setAccessibilityLabel(look.filling ? "Poner «\(title)» en el hueco" : item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»")
+        // It answers a question: neither a box nor checked.
+        checkbox.setAccessibilityRole(look.filling ? .button : .checkBox); checkbox.setAccessibilityValue(look.filling ? nil : item.completed ? 1 : 0)
         checkbox.isHidden = look.placeholder || editor != nil
         if let hoverButtons { name(hoverButtons) }
         dateButton.title = dateText ?? ""; dateButton.tint = dateColor
-        dateButton.setAccessibilityLabel(item.due == nil ? "Poner fecha a «\(title)»" : "Cambiar la fecha de «\(title)», \(dateText ?? "")")
+        dateButton.setAccessibilityLabel(look.filling ? "Poner «\(title)» en el hueco" : item.due == nil ? "Poner fecha a «\(title)»" : "Cambiar la fecha de «\(title)», \(dateText ?? "")")
         for child in look.placeholder ? [] : look.children {
             let box = TaskButton(.checkbox(done: child.completed, small: true),
                                  label: child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»", style: style) { [weak self] in
+                if self?.look.filling == true { self?.choose(); return }
                 child.completed ? self?.onEdit(child.id, [.uncomplete]) : self?.onComplete(child.id)
             }
             box.isHidden = editor != nil; box.tint = tint
