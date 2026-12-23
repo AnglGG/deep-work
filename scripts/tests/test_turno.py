@@ -100,6 +100,7 @@ class TestLanes(unittest.TestCase):
 
     def test_what_measures_runs_alone_and_nobody_slips_in_before_it(self):
         first = self.go(self.MAC); self.assertIsNone(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC, before=[self.ALONE]))
+        self.assertIsNone(self.go(self.MAC, before=[{'phone': True, 'alone': True}]))
         self.leave(first); self.assertTrue(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC))
 
     def test_a_refusal_keeps_no_lock(self):
@@ -120,6 +121,8 @@ class TestLanes(unittest.TestCase):
         inner.write_text('zsh ios/build.sh test'); outer.write_text(f'cd x\nzsh "{inner}"')
         self.assertEqual(turno.needs(['zsh', str(outer)]), self.PHONE); self.assertEqual(turno.needs(['python3', 'scripts/bench.py']), self.ALONE)
         self.assertEqual(turno.needs(['zsh', str(PROJECT / 'scripts/check.sh'), '--all']), self.MAC)
+        outer.write_text(f'U={turno.FOLDER}\nzsh $U/inner.sh'); self.assertEqual(turno.needs(['zsh', str(outer)]), self.PHONE)
+        outer.write_text(f'python3 {PROJECT}/scripts/verify.py unit'); self.assertEqual(turno.needs(['zsh', str(outer)]), self.MAC)
         with mock.patch.dict(os.environ, {'TURNO_IPHONE': '1'}): self.assertEqual(turno.needs(['true']), self.PHONE)
 
     def test_a_ticket_left_behind_holds_nobody_even_if_its_number_is_someone_else_now(self):
@@ -127,6 +130,13 @@ class TestLanes(unittest.TestCase):
         (folder / f'{os.getpid()}-1.json').write_text(json.dumps({'since': 0, **self.MAC}))
         own, locks = turno.turn(['true'], 1, room=lambda: True); self.held.append(locks)
         self.assertEqual((own, len(locks), list(folder.iterdir())), (self.MAC, 1, []))
+
+    def test_a_ticket_is_never_seen_without_its_lock(self):
+        seen, rename = [], Path.rename
+        def renamed(path, target):
+            seen.append(turno.queue()); rename(path, target); seen.append(turno.take(target))
+        with mock.patch.object(Path, 'rename', renamed): self.held.append(turno.turn(['true'], 1, room=lambda: True)[1])
+        self.assertEqual(seen, [[], None])
 
     def test_one_that_starts_a_simulator_in_the_second_lane_is_stopped(self):
         with contextlib.redirect_stderr(io.StringIO()) as said:

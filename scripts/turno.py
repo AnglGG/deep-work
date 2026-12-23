@@ -31,20 +31,28 @@ LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock')
 SIMULATOR = 'iPhone 17e'
 PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
 ALONE = ('bench.py', 'xctrace')
+# They speak of simulators and of bench.py without starting them.
+OURS = ('turno.py', 'turno.sh', 'test_turno.py', 'verify.py', 'swift_targets.py')
+
+
+def expanded(word, given):
+    return os.path.expanduser(re.sub(r'\$\{?(\w+)\}?', lambda each: given.get(each[1], each[0]), word))
 
 
 def said(command, folder=None):
     """The command and the text of the scripts it names, and of those they name: what it is going to do is written there."""
-    folder, text, seen, pending = Path(folder or Path.cwd()), [], set(), [(' '.join(command), 0)]
+    folder, text, seen, pending, given = Path(folder or Path.cwd()), [], set(), [(' '.join(command), 0)], dict(os.environ)
     while pending:
         words, depth = pending.pop(); text.append(words)
         if depth > 4 or len(seen) > 60: continue
+        # `U=/carpeta` in a script, then `zsh $U/otro.sh`.
+        for name, value in re.findall(r'''(?:^|[;\s])(\w+)=["']?([^\s"';]+)''', words): given[name] = expanded(value, given)
         for word in set(re.findall(r'[\w./~$@{}+-]+\.(?:z?sh|py|bash)\b', words)) | (set(command) if depth == 0 else set()):
             try:
-                path = Path(os.path.expandvars(os.path.expanduser(word)))
+                path = Path(expanded(word, given))
                 path = (path if path.is_absolute() else folder / path).resolve()
                 # What every checkout has says of itself what it is: only these start a simulator or measure.
-                if path in seen or path.name in ('turno.py', 'turno.sh', 'test_turno.py') or not path.is_file() or path.stat().st_size > 200_000: continue
+                if path in seen or path.name in OURS or not path.is_file() or path.stat().st_size > 200_000: continue
                 seen.add(path); pending.append((path.read_text(errors='ignore'), depth + 1))
             except (OSError, ValueError): pass
     return '\n'.join(text)
@@ -97,7 +105,8 @@ def turn(command, since, room=room, every=1.0):
     folder = FOLDER / 'deep-work-cola'
     folder.mkdir(exist_ok=True)
     path = folder / f'{os.getpid()}-{time.time_ns()}.json'
-    ticket = open(path, 'a+'); fcntl.flock(ticket, fcntl.LOCK_EX)
+    # Seen by the others only once it is locked: before, it would pass for an orphan.
+    draft = path.with_suffix('.new'); ticket = open(draft, 'a+'); fcntl.flock(ticket, fcntl.LOCK_EX); draft.rename(path)
     try:
         said_before = None
         while True:
@@ -117,7 +126,7 @@ def grant(own, before, room):
         if not own['alone']: return [first]
         if second := take(FOLDER / LANES[1]): return [first, second]
         first.close(); return None
-    if own['phone'] or own['alone'] or any(not each['phone'] for each in before) or not room(): return None
+    if own['phone'] or own['alone'] or any(each['alone'] or not each['phone'] for each in before) or not room(): return None
     second = take(FOLDER / LANES[1])
     return [second] if second else None
 
@@ -157,7 +166,7 @@ def doing(root):
 
 def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
     """`spent`: a counter that gets the seconds of each kind of work, looked at `every` so many. `forbidden`: a kind that ends it."""
-    process, end = subprocess.Popen(command), time.monotonic() + seconds
+    process, end, before = subprocess.Popen(command), time.monotonic() + seconds, None
     while (left := end - time.monotonic()) > 0:
         begun = time.monotonic()
         try: return process.wait(min(left, every))
@@ -165,7 +174,9 @@ def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
         if spent is None: continue
         try:
             kind = doing(process.pid); spent[kind] += time.monotonic() - begun
-            if kind == forbidden: why = 'usa el simulador sin decirlo: lánzalo con TURNO_IPHONE=1'; break
+            # Twice: `xcrun` calls xcodebuild for a moment to ask it where the SDK is.
+            if kind == forbidden == before: why = 'usa el simulador sin decirlo: lánzalo con TURNO_IPHONE=1'; break
+            before = kind
         except (OSError, subprocess.SubprocessError, ValueError): pass  # Only the account is lost.
     else: why = f'más de {seconds / 60:.0f} minutos'
     print(f'turno.sh: {why}; se para y se suelta el turno: {" ".join(command)}', file=sys.stderr, flush=True)
