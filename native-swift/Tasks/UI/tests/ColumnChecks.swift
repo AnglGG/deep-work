@@ -60,6 +60,11 @@ func columnChecks(_ checks: Checks) throws {
     let built = column.rows.values.flatMap(\.subviews).filter { $0 is TaskButton }.map(\.subviews.count)
     try checks.check("A row's buttons are drawn, not built of views (\(built.reduce(0, +)) in \(built.count) buttons)", !built.isEmpty && built.allSatisfy { $0 == 0 })
 
+    let bare = column.rows["gestor"]!, soon = column.rows["later"]!
+    try checks.check("Under «Hoy» a row says only its hour, and nothing without one; VoiceOver still hears the day",
+        essay.shownDate == "9:30" && bare.shownDate == nil && bare.dateText == "hoy" && bare.dateButton.isHidden && bare.dateButton.accessibilityLabel()?.contains("hoy") == true && soon.shownDate == soon.dateText)
+    let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+    try checks.check("The groups' names are headings, in their place", read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }.prefix(3) == ["Atrasado", "Hoy", "Próximos días"])
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }
