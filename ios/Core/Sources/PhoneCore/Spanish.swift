@@ -24,7 +24,6 @@ public enum Spanish {
     }
     public static func weekday(_ day: Day, _ calendar: Calendar) -> String { weekdays[day.weekday(calendar) - 1] }
     public static func shortMonth(_ day: Day) -> String { shortMonths[day.month - 1] }
-    public static func month(_ day: Day) -> String { months[day.month - 1].capitalized }
     public static func title(_ day: Day, _ calendar: Calendar) -> String { "\(weekday(day, calendar).capitalized) \(day.day)" }
     public static func inDays(_ n: Int) -> String { n == 0 ? "hoy" : n == 1 ? "mañana" : "en \(n) días" }
     /// A task's date in its row: «del viernes» (overdue), «hoy», «mañana», «jueves», «4 ene».

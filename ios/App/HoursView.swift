@@ -104,7 +104,8 @@ struct HoursView: View {
         }.accessibilityHidden(true)
     }
     private func gaps(_ first: Int) -> some View {
-        ForEach(model.gaps(day), id: \.end) { gap in
+        let all = model.gaps(day)
+        return ForEach(all, id: \.end) { gap in
             let height = max(10, gap.duration / 3600 * hour - 3)
             let hour_ = hour
             // A tap asks what; holding offers the first tasks, and letting go on one puts it there: one gesture.
@@ -113,15 +114,16 @@ struct HoursView: View {
                     ForEach(model.offers) { offer in Button { model.place(offer.task, in: gap) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } } }
                 }
             } label: {
-                Text("\(Spanish.duration(gap.duration)) libre").font(.system(size: 15 * scale)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0)
-                    // A long gap says it where it starts, or it would be off screen.
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: gap.duration > 7200 ? .topLeading : .leading)
+                // The first one says what a gap is; the rest are the same black, and answer to the same touch.
+                // A long gap says it where it starts, or it would be off screen.
+                Color.clear.overlay(alignment: gap.duration > 7200 ? .topLeading : .leading) {
+                    if gap == all.first { Text("\(Spanish.duration(gap.duration)) libre").font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
+                }
                     .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
             } primaryAction: { model.openPlan(at: gap.start) }
                 .menuStyle(.button).buttonStyle(.plain)
                 .frame(height: min(height, max(44, 2 * hour_)), alignment: .top).offset(y: y(gap.start.hour, first) + 1.5)
-                .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
+                .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityValue("\(Spanish.spokenDuration(gap.duration)) \(gap.duration == 3600 ? "libre" : "libres")").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
                 .transition(.opacity)
         }
     }

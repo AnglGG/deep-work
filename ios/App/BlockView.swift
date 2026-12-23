@@ -93,8 +93,8 @@ struct BlockView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(block.title).font(.system(size: 16 * scale, weight: .semibold)).foregroundStyle(title).lineLimit(1)
                     Spacer(minLength: 0)
-                    if !big { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.padding(.trailing, action != nil ? actionWidth : small ? 98 : 0) }
-                }.frame(height: 22 * scale).padding(.trailing, big && !stacked ? 118 * scale : 0).offset(y: lift[0])
+                    if !big, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil } }
+                }.frame(height: 22 * scale).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil ? actionWidth : small ? 98 : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
                 else if !about.isEmpty && room >= 48 { Text(about).font(.system(size: 13 * scale)).lineLimit(1).frame(height: 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
             }.padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
@@ -128,10 +128,12 @@ struct BlockView: View {
         default: return steps.isEmpty ? own : block.project
         }
     }
+    /// Planned, its hour is where it starts, beside the hours of the day. Only one that starts at 10:10 has to say it.
     private var detail: String {
         if held { return "\(block.start.clock) – \(block.end.clock)" }
         if live { return Self.clock(block.remaining(at: now)) }
-        return phase == .done ? Spanish.duration(block.workedTime(at: now)) : block.start.clock
+        if phase == .done { return Spanish.duration(block.workedTime(at: now)) }
+        return model.calendar.component(.minute, from: block.start) % 30 == 0 ? "" : block.start.clock
     }
 
     // MARK: Buttons

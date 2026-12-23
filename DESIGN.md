@@ -15,7 +15,7 @@ paneles, etiquetas ni IA dentro.
    Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio.
 4. **Mover o estirar empuja** a los siguientes (`DayPush`). Reuniones y lo trabajado no se mueven; lo que no cabe vuelve a la
    lista con fecha de hoy. Un solo «Deshacer» lo devuelve todo.
-5. **Huecos** (`DayGaps`): desde 30 min dicen «1 h libre»; al tocarlos se elige una tarea y se pregunta por el siguiente.
+5. **Huecos** (`DayGaps`): desde 30 min dicen «1 h libre» (en el iPhone solo el primero; los demás, el mismo gesto sin texto); al tocarlos se elige una tarea y se pregunta por el siguiente.
 6. **Un campo** para apuntar: sin fecha, a la lista; con día, a la lista con fecha; con hora, al calendario. Antes de guardar se
    ilumina lo entendido y se dice dónde irá.
 7. **Los controles son los del sistema** (Ángel, 22/12/2026): botones, menús, casillas, interruptores, campos, fechas, popovers,
