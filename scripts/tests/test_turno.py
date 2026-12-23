@@ -110,23 +110,36 @@ class TestLanes(unittest.TestCase):
         for file in locks: file.close()
         self.held.remove(locks)
 
-    def test_three_at_most_and_each_only_if_there_is_room_for_it(self):
+    def test_five_at_most_and_each_only_if_there_is_room_for_it(self):
         first = self.go(self.MAC); self.assertTrue(first)
         self.assertIsNone(self.go(self.MAC, room=False))
-        self.assertTrue(self.go(self.MAC, room=[1])); self.assertIsNone(self.go(self.MAC, room=[1]))
-        self.assertTrue(self.go(self.MAC, room=[1, 2])); self.assertIsNone(self.go(self.MAC))
+        for running in range(1, 5):
+            self.assertIsNone(self.go(self.MAC, room=[each for each in range(1, 5) if each != running])); self.assertTrue(self.go(self.MAC, room=[running]))
+        self.assertIsNone(self.go(self.MAC))
         self.leave(first); self.assertTrue(self.go(self.MAC, room=False))
+
+    def test_each_one_more_asks_for_more(self):
+        for idle in (0, 400):
+            passed = []
+            for running in range(1, 5):
+                least = next(left for left in range(101) if self.room(running, left, 100, idle)), next(left for left in range(101) if self.room(running, 100, left, idle))
+                passed.append(least)
+            self.assertEqual(passed, sorted(passed)); self.assertEqual([len(set(each)) for each in zip(*passed)], [4, 4])
+
+    def room(self, running, memory, processor, idle):
+        said = {'pmset': "Now drawing from 'AC Power'", 'sysctl': str(memory), 'iostat': f'0 0 {processor} 1.0 1.0 1.0', 'ioreg': f'"HIDIdleTime" = {int(idle * 1e9)}'}
+        with mock.patch.object(turno, 'read', lambda name, *_, **__: said[name]): return turno.room(running)
 
     def test_the_third_is_judged_as_the_third_in_whatever_lane_it_goes(self):
         self.go(self.MAC); second = self.go(self.MAC); self.go(self.MAC); self.leave(second)
         self.assertIsNone(self.go(self.MAC, room=[1])); self.assertTrue(self.go(self.MAC, room=[2]))
 
-    def test_beside_a_simulator_only_one_more(self):
-        phone = self.go(self.PHONE); self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
-        self.leave(phone); self.assertTrue(self.go(self.MAC)); self.assertTrue(self.go(self.MAC))
+    def test_beside_a_simulator_three_at_most(self):
+        phone = self.go(self.PHONE); self.assertTrue(all(self.go(self.MAC) for _ in range(3))); self.assertIsNone(self.go(self.MAC))
+        self.leave(phone); self.assertTrue(self.go(self.MAC)); self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
 
-    def test_a_simulator_waits_with_its_lane_until_only_one_is_beside(self):
-        first, second, third = (self.go(self.MAC) for _ in range(3)); self.leave(first); got = []
+    def test_a_simulator_waits_with_its_lane_until_only_three_are_beside(self):
+        first, second, *rest = (self.go(self.MAC) for _ in range(5)); self.assertTrue(all(rest)); self.leave(first); got = []
         phone = threading.Thread(target=lambda: got.append(turno.grant(self.PHONE, [], lambda running: True, every=0.02)), daemon=True); phone.start()
         # Seen in what it writes: trying the lock could take it from the phone at that very moment.
         for _ in range(500):
@@ -134,7 +147,7 @@ class TestLanes(unittest.TestCase):
             time.sleep(0.01)
         time.sleep(0.1); self.assertEqual(got, []); self.assertIsNone(self.go(self.MAC))
         self.leave(second); phone.join(20); self.assertTrue(got and got[0]); self.held.append(got[0])
-        self.assertIsNone(self.go(self.MAC)); self.leave(third); self.assertTrue(self.go(self.MAC))
+        self.assertIsNone(self.go(self.MAC)); self.leave(rest[0]); self.assertTrue(self.go(self.MAC))
 
     def test_the_third_waits_until_the_last_one_has_taken_its_memory(self):
         with mock.patch.object(turno, 'SETTLE', 20):
@@ -159,6 +172,14 @@ class TestLanes(unittest.TestCase):
         other = self.go(self.MAC, before=[self.PHONE, self.ALONE]); self.assertTrue(other); self.leave(other)
         self.assertIsNone(self.go(self.MAC, before=[self.PHONE, self.ALONE, self.MAC]))
         self.leave(first); self.assertTrue(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC))
+
+    def test_what_measures_lets_the_others_by_until_it_has_waited_enough(self):
+        first, new, old = self.go(self.MAC), {**self.ALONE, 'since': time.time() - 5}, {**self.ALONE, 'since': time.time() - turno.PATIENCE - 5}
+        self.assertIsNone(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC, before=[old])); second = self.go(self.MAC, before=[new]); self.assertTrue(second)
+        self.leave(first); self.assertIsNone(self.go(self.PHONE, before=[old])); self.assertIsNone(self.go(self.ALONE))
+        phone = self.go(self.PHONE, before=[new]); self.assertTrue(phone)
+        # Among those that measure, the order they came in; and with the Mac empty it does not wait any more.
+        self.leave(phone); self.leave(second); self.assertIsNone(self.go(self.ALONE, before=[new])); self.assertTrue(self.go(self.ALONE))
 
     def test_a_refusal_keeps_no_lock(self):
         second = self.go(self.MAC, before=[self.PHONE]); self.assertIsNone(self.go(self.ALONE))
@@ -208,10 +229,33 @@ class TestLanes(unittest.TestCase):
         self.assertEqual(seen, [[], None])
 
     def test_a_queue_that_is_not_the_real_one_never_turns_the_simulator_off(self):
-        with mock.patch.object(turno, 'read', return_value='1') as said: turno.quiet_phone()
-        said.assert_not_called()
-        with mock.patch.object(turno, 'read', return_value='1') as said, mock.patch.object(turno, 'FOLDER', Path(tempfile.gettempdir())), mock.patch.object(turno, 'queue', return_value=[]): turno.quiet_phone()
-        self.assertIn('shutdown', said.call_args.args)
+        with mock.patch.object(turno, 'read', return_value='1') as said, mock.patch.object(turno.subprocess, 'Popen') as later: turno.quiet_phone()
+        said.assert_not_called(); later.assert_not_called()
+
+    def test_the_simulator_stays_on_for_a_while_and_goes_off_now_only_without_memory(self):
+        for left, waiting, now, after in (('60', [], False, True), ('20', [], True, False), ('20', [self.PHONE], False, False), ('60', [self.PHONE], False, False), ('60', [self.MAC], False, True)):
+            with self.subTest(left=left, waiting=waiting), mock.patch.object(turno, 'read', return_value=left) as said, mock.patch.object(turno, 'FOLDER', Path(tempfile.gettempdir())), \
+                    mock.patch.object(turno, 'queue', return_value=waiting), mock.patch.object(turno.subprocess, 'Popen') as later: turno.quiet_phone()
+            self.assertEqual((any('shutdown' in call.args for call in said.call_args_list), later.called), (now, after))
+            if after: self.assertEqual(later.call_args.args[0][2:], ['--apagar', str(turno.WARM)])
+
+    def test_nobody_comes_in_while_a_simulator_starts(self):
+        for listing, young in (('  00:12 launchd_sim', True), ('01:29 launchd_sim', True), ('01:30 launchd_sim', False), ('01:00:05 launchd_sim', False), ('01-00:00:05 launchd_sim', False),
+                               ('00:05 launchd', False), ('10:00 launchd_sim\n00:03 launchd_sim', True), ('', False)):
+            with self.subTest(listing): self.assertEqual(turno.newborn(listing), young)
+        self.assertFalse(turno.newborn())  # Not the real queue.
+        with mock.patch.object(turno, 'newborn', side_effect=[True, True, False]) as asked, mock.patch.object(turno, 'grant', wraps=turno.grant) as granted:
+            self.held.append(turno.turn(['true'], 1, room=lambda lane: True, every=0.01)[1])
+        self.assertEqual((asked.call_count, granted.call_count), (3, 1))
+
+    def test_it_goes_off_unless_another_turn_of_it_came_or_waits(self):
+        first = turno.FOLDER / turno.LANES[0]
+        def off(waiting=(), text='', later=False):
+            first.write_text(text); os.utime(first, (time.time() + (60 if later else -60),) * 2)
+            with mock.patch.object(turno, 'read') as said, mock.patch.object(turno, 'queue', return_value=list(waiting)): turno.cool(0)
+            return said.called
+        self.assertTrue(off()); self.assertTrue(off(text='simulador')); self.assertTrue(off(later=True)); self.assertTrue(off(waiting=[self.MAC]))
+        self.assertFalse(off(waiting=[self.PHONE])); self.assertFalse(off(text='simulador', later=True))
 
     def test_asking_where_the_sdk_is_is_no_simulator(self):
         for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador'),
