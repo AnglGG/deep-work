@@ -9,10 +9,11 @@ sudo systemsetup -setusingnetworktime off >/dev/null 2>&1 || true
 sudo systemsetup -settimezone Europe/Madrid >/dev/null 2>&1 || true
 real=$(date +%s); SECONDS=0
 sudo TZ=Europe/Madrid date 122111422026
-# El Mac de Ángel tiene trackpad: barras que aparecen al desplazar. Sobre un fondo de color se ven el cristal y las sombras.
-defaults write -g AppleShowScrollBars -string ${VISOR_BARRAS:-WhenScrolling}
-fondo=$(ls /System/Library/Desktop\ Pictures/*.heic | head -1); [[ -n $fondo ]] && osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$fondo\"" || true
 print 'sistema:' $(sw_vers -productVersion) $(date)
-VISOR_OUT=$PWD/build/visor/fotos build/visor/Visor.app/Contents/MacOS/Visor -AppleLanguages '(es)' -AppleLocale es_ES || fallo=$?
+visor() { build/visor/Visor.app/Contents/MacOS/Visor -AppleLanguages '(es)' -AppleLocale es_ES -AppleShowScrollBars $1 & local app=$!; ( sleep 240; kill $app ) 2>/dev/null & wait $app }
+export VISOR_OUT=$PWD/build/visor/fotos
+# Barras que aparecen al desplazar, como con trackpad; y, sin elegir escenas, dos fotos con ellas siempre a la vista, como con ratón.
+visor WhenScrolling || fallo=$?
+[[ -n $VISOR_SCENES ]] || VISOR_OUT=$VISOR_OUT/barras VISOR_SCENES=abrir,estrecha visor Always || fallo=$?
 sudo date -u $(date -u -r $((real + SECONDS)) +%m%d%H%M%Y.%S)
 exit ${fallo:-0}

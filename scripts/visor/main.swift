@@ -65,7 +65,10 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             await wait(0.8); await photo("elegir-tarea"); organizer.stopPicking(); await wait(0.6)
         }),
         ("captura", { [self] in
-            organizer.openCapture(); await wait(0.8); await photo("captura-vacia")
+            organizer.openCapture()
+            // The way in, frame by frame: nothing false on the way.
+            for frame in 1...4 { await photo("captura-entra-\(frame)") }
+            await wait(0.8); await photo("captura-vacia")
             await Hand.type("Llamar a Marta mañana a las 10"); await photo("captura-escrita"); await Hand.key(53); await Hand.key(53)
         }),
         ("semana", { [self] in await Hand.key(19, .maskCommand); await photo("tres-dias"); await Hand.key(20, .maskCommand); await photo("semana"); await Hand.key(18, .maskCommand) }),
@@ -94,6 +97,10 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
         NSApp.activate(ignoringOtherApps: true); NSApp.hideOtherApplications(nil)
         await wait(3)
         let screen = window.screen ?? NSScreen.screens[0]
+        // Over a picture, glass and shadows can be seen.
+        if let picture = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: "/System/Library/Desktop Pictures"), includingPropertiesForKeys: nil).filter({ $0.pathExtension == "heic" }).min(by: { $0.path < $1.path }) {
+            try? NSWorkspace.shared.setDesktopImageURL(picture, for: screen)
+        }
         window.setContentSize(NSSize(width: min(1440, screen.visibleFrame.width - 80), height: min(900, screen.visibleFrame.height - 80))); window.center()
         await wait(1.5)
         print("pantalla \(screen.frame) ×\(screen.backingScaleFactor), activa \(NSApp.isActive), clave \(window.isKeyWindow), eventos \(CGPreflightPostEventAccess()), foco \(String(describing: window.firstResponder.map { type(of: $0) }))")
