@@ -1,0 +1,145 @@
+"""The iPhone's changes, frame by frame: recorded in the simulator and looked at by itself (`ios/UITests/FilmTests.swift`).
+
+  zsh ios/peliculas.sh               record and look, or say when they were right with this same content
+  zsh ios/peliculas.sh --otra-vez    look again anyway
+  zsh ios/peliculas.sh --mirar <carpeta>   only look at films already exported
+
+Says which film is wrong and when. What it cannot see: whether a movement is pretty.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import recorridos
+
+PROJECT = recorridos.PROJECT
+SEEN = Path.home() / 'Library/Caches/deep-work-peliculas'
+RESULT = 'build/peliculas.xcresult'
+WIDTH, HEIGHT, RATE = 150, 326, 60
+NAMES = {'testCaptura': 'Apuntar', 'testTerminar': 'Terminar un bloque', 'testPestana': 'Cambiar de pestaña', 'testDia': 'Cambiar de día', 'testFicha': 'Abrir una ficha',
+         'testCompletar': 'Completar', 'testZAbrir': 'Abrir la app'}
+# Bands of the screen, in rows of HEIGHT. What is in the first never empties on the way from one still picture to the next.
+CONTENT = (60, 240)
+# What is written there changes at once: fading, two texts are read together.
+AT_ONCE = {'testTerminar': {'los avisos de arriba': (88, 96)}}
+
+
+def ink(frame, band):
+    """How much is drawn: the steps between neighbours, as letters and edges have."""
+    count = 0
+    for y in range(*band):
+        row = frame[y * WIDTH:(y + 1) * WIDTH]
+        count += sum(1 for a, b in zip(row, row[1:]) if abs(a - b) > 14)
+    return count
+
+
+def stills(series, least=int(0.25 * RATE), slack=0.04):
+    """Where the picture stays: [(first, last)]. A caret or a clock that ticks is still."""
+    found, start = [], 0
+    for index in range(1, len(series) + 1):
+        window = series[start:index + 1]
+        if index == len(series) or max(window) - min(window) > slack * max(max(window), 100):
+            if index - start >= least: found.append((start, index - 1))
+            start = index
+    return found
+
+
+def holes(series, longest=RATE):
+    """Between two still pictures, the frames where most of both is gone: [(first, last)]. The hole may stay still too, up to `longest`."""
+    found, pictures = [], stills(series)
+    for at, (_, a) in enumerate(pictures):
+        for b, _ in pictures[at + 1:]:
+            if b - a > 2 * longest: break
+            floor = 0.5 * min(series[a], series[b])
+            low = [index for index in range(a, b + 1) if series[index] < floor]
+            if low and low[-1] - low[0] < longest and not any(first <= low[0] <= last for first, last in found): found.append((low[0], low[-1]))
+    return found
+
+
+def slow(series, most=3):
+    """Between two still pictures that are not the same, more frames than `most` in between."""
+    found = []
+    for (_, a), (b, _) in zip(stills(series), stills(series)[1:]):
+        if abs(series[a] - series[b]) > 0.1 * max(series[a], series[b]) and b - a > most: found.append((a, b))
+    return found
+
+
+def frames(video):
+    raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', str(video), '-vf', f'scale={WIDTH}:{HEIGHT},format=gray', '-fps_mode', 'cfr', '-r', str(RATE), '-f', 'rawvideo', '-'],
+                         capture_output=True, check=True).stdout
+    size = WIDTH * HEIGHT
+    return [raw[at:at + size] for at in range(0, len(raw) - size + 1, size)]
+
+
+def inks(pictures, band):
+    """The same picture is not counted twice."""
+    series = []
+    for index, picture in enumerate(pictures):
+        series.append(series[-1] if index and picture == pictures[index - 1] else ink(picture, band))
+    return series
+
+
+def first(pictures, ready):
+    """Where `ready`, the picture just before the first touch, is first seen. Before it iOS brings the app in: nothing of it is a change of his."""
+    for index, picture in enumerate(pictures):
+        if sum(abs(a - b) for a, b in zip(picture[::7], ready[::7])) < 2 * len(ready[::7]): return index
+    return None
+
+
+def wrong(test, pictures, ready=None):
+    skip = 0 if ready is None else first(pictures, ready)
+    if skip is None: return ['no se ve la pantalla de antes del primer toque']
+    pictures = pictures[skip:]
+    def when(span): return f'del segundo {(span[0] + skip) / RATE:.2f} al {(span[1] + skip) / RATE:.2f}'.replace('.', ',')
+    found = [f'el contenido desaparece {when(span)}' for span in holes(inks(pictures, CONTENT))]
+    for what, band in AT_ONCE.get(test, {}).items(): found += [f'{what}: un texto se funde con otro {when(span)}' for span in slow(inks(pictures, band))]
+    return found
+
+
+def look(folder):
+    """Every film of `folder`. How many were right, or 0 if any was not or is missing."""
+    films = {}
+    for test in json.loads((folder / 'manifest.json').read_text()):
+        name = re.sub(r'\(\)$', '', test['testIdentifier'].split('/')[-1])
+        ready = next((folder / item['exportedFileName'] for item in test['attachments'] if item['suggestedHumanReadableName'].startswith('listo')), None)
+        for item in test['attachments']:
+            if item['exportedFileName'].endswith('.mp4'): films[name] = folder / item['exportedFileName'], ready
+    bad = 0
+    for test, name in NAMES.items():
+        if test not in films: print(f'✗ {name}: no hay película'); bad += 1; continue
+        film, ready = films[test]; faults = wrong(test, frames(film), ready and frames(ready)[0])
+        for fault in faults: print(f'✗ {name}: {fault} · {film}')
+        if not faults: print(f'✓ {name}')
+        bad += bool(faults)
+    print(f'Películas: {len(NAMES) - bad} de {len(NAMES)} bien.')
+    return 0 if bad else len(NAMES)
+
+
+def record(udid):
+    folder = PROJECT / 'build/peliculas'
+    for old in (RESULT, 'build/peliculas'): subprocess.run(['rm', '-rf', old], cwd=PROJECT, check=True)
+    code = subprocess.run(['zsh', 'ios/build.sh', '-quiet', '-resultBundlePath', RESULT, '-only-testing:DeepWorkUITests/FilmTests', 'test'], cwd=PROJECT,
+                          env={**os.environ, 'ESQUEMA': 'Peliculas', 'DESTINO': f'platform=iOS Simulator,id={udid}'}).returncode
+    if subprocess.run(['xcrun', 'xcresulttool', 'export', 'attachments', '--path', RESULT, '--output-path', str(folder)], cwd=PROJECT, capture_output=True).returncode:
+        print(f'Películas: FALLO, no hay informe (código {code}).'); return 0
+    right = look(folder)
+    if code: print('Alguna no se pudo grabar entera.')
+    return 0 if code else right
+
+
+def main(arguments):
+    if arguments[:1] == ['--mirar'] and len(arguments) == 2: return 0 if look(Path(arguments[1])) else 1
+    if set(arguments) - {'--otra-vez', '--con-turno'}: raise SystemExit(__doc__)
+    again, inside = '--otra-vez' in arguments, '--con-turno' in arguments
+    used, udid = recorridos.tools(); used.append(Path(__file__).read_text())
+    def turn():
+        code = subprocess.run(['zsh', 'scripts/turno.sh', 'zsh', str(PROJECT / 'ios/peliculas.sh'), '--con-turno', *(['--otra-vez'] if again else [])], cwd=PROJECT,
+                              env={**os.environ, 'TURNO_IPHONE': '1'}).returncode
+        sys.exit(code)
+    return 0 if recorridos.once(PROJECT, used, (lambda: record(udid)) if inside else turn, SEEN, again) else 1
+
+
+if __name__ == '__main__': sys.exit(main(sys.argv[1:]))

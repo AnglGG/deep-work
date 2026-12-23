@@ -1,0 +1,43 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import peliculas as films
+
+
+def still(value, seconds=0.5): return [value] * int(seconds * films.RATE)
+
+
+class Films(unittest.TestCase):
+    def test_what_disappears_on_the_way_is_found_and_when(self):
+        series = still(2300) + [1700, 900, 400, 365, 1100] + still(1800)
+        self.assertEqual(films.holes(series), [(32, 33)])
+
+    def test_a_hole_that_stays_still_is_a_hole(self):
+        self.assertEqual(films.holes(still(2300) + still(200, 0.4) + still(1800)), [(30, 53)])
+
+    def test_less_to_draw_is_not_a_hole(self):
+        self.assertEqual(films.holes(still(2300) + [1500, 700, 420] + still(400)), [])
+        self.assertEqual(films.holes(still(400) + [500, 900, 1500] + still(2300)), [])
+
+    def test_a_caret_that_blinks_keeps_the_picture_still(self):
+        self.assertEqual(len(films.stills([1800, 1800, 1812, 1812] * 20)), 1)
+
+    def test_a_text_that_fades_into_another_is_slow_and_one_that_changes_at_once_is_not(self):
+        self.assertEqual(films.slow(still(149) + [155, 150, 140, 125, 117, 114] + still(110)), [(31, 36)])
+        self.assertEqual(films.slow(still(149) + still(110)), [])
+
+    def test_the_same_text_is_no_change(self):
+        self.assertEqual(films.slow(still(149) + [170, 170, 170, 170, 170] + still(149)), [])
+
+    def test_before_the_first_touch_nothing_counts(self):
+        full = bytes((0, 255) * (films.WIDTH // 2)) * films.HEIGHT; empty = bytes(films.WIDTH * films.HEIGHT)
+        film = [full] * 60 + [empty] * 20 + [full] * 120
+        self.assertIn('del segundo 1,00 al 1,32', films.wrong('testDia', film)[0])
+        half = full[:len(full) // 2] + empty[:len(full) // 2]
+        self.assertEqual(films.wrong('testDia', film + [half] * 60, ready=half), [])
+        self.assertEqual(films.wrong('testDia', film, ready=bytes([90]) * len(full)), ['no se ve la pantalla de antes del primer toque'])
+
+
+if __name__ == '__main__': unittest.main()

@@ -17,8 +17,9 @@ import time
 PROJECT = Path(__file__).resolve().parents[1]
 PASSED = Path.home() / 'Library/Caches/deep-work-recorridos'
 SIMULATOR = 'Turno 17e'  # The one of the queue (`turno.py`).
-# The first opens a real page of the web in Safari; the second is for `ios/upgrade.sh`, over an older app, and here would only be left out.
-SKIPPED = ['FlowTests/testShareAPage', 'FlowTests/testOpensOverTheOlderApp']
+# The first opens a real page of the web in Safari; the second is for `ios/upgrade.sh`, over an older app, and here would only be left out;
+# the last ones are looked at by `ios/peliculas.sh`.
+SKIPPED = ['FlowTests/testShareAPage', 'FlowTests/testOpensOverTheOlderApp', 'FilmTests']
 NOT_USED = ('ios/README.md', 'ios/device.sh')
 
 
