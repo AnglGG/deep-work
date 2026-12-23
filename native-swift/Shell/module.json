@@ -1,16 +1,9 @@
 {
   "name": "AppShell",
   "owner": "shell",
-  "state": "navigation, theme, notices and lifecycle presentation; session records owned by Sessions",
-  "api": "apis/domain_to_domain",
-  "sources": "**/*.swift",
-  "consumers": [
-    "DesktopComposition",
-    "verification"
-  ],
+  "state": "notices and lifecycle presentation; session records owned by Sessions",
   "dependencies": [
     "Sessions",
-    "Contracts",
     "MotionSystem"
   ],
   "frameworks": [
@@ -18,17 +11,12 @@
     "AppKit",
     "QuartzCore"
   ],
-  "extraSources": [],
   "kind": "ui",
-  "impact": "local",
   "tests": {
     "group": "swift-shell",
     "harness": "native-swift/Shell/tests",
-    "runner": "module",
-    "visual": true,
     "dependencies": [
-      "Infrastructure",
-      "SessionUI"
+      "Infrastructure"
     ]
   }
 }

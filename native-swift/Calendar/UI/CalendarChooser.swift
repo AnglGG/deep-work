@@ -2,16 +2,18 @@ import AppKit
 
 /// Ajustes › Calendarios: whether sessions are written to a calendar, which writable calendar receives them and which
 /// calendars are shown, grouped by account. Nothing is stored until «Guardar»; the draft survives «Actualizar».
-/// At 560 px or more it lays out in two columns (the organizer's Ajustes tab); narrower it keeps one column.
+public func calendarSettingsView(controller: CalendarController, note: String? = nil, onDismiss: @escaping () -> Void = {}) -> NSView {
+    CalendarChooser(controller: controller, note: note, onDismiss: onDismiss)
+}
+
 final class CalendarChooser: NSView {
-    weak var screen: CalendarScreen?
+    let controller: CalendarController
+    let style = CalendarStyle()
     let enabled = NSButton(checkboxWithTitle: "Guardar sesiones en Calendario", target: nil, action: nil)
     let destination = NSPopUpButton(), status = NSTextField(wrappingLabelWithString: "")
     /// The composition's note under the status (Google receives only what you create or confirm); nil: none.
     let note: NSTextField?
-    /// How far the note pushed «Destino de escritura» and the list down in one column (set by `layout`).
-    var shift: CGFloat = 0
-    /// The visible calendars' rows height in the wide layout (its card hugs them).
+    /// The visible calendars' rows height (the card hugs them).
     var listRows: CGFloat?
     let scroll = NSScrollView(), list = ChooserList()
     /// One checkbox per entry of `options`, in the same order (grouped by account).
@@ -23,18 +25,17 @@ final class CalendarChooser: NSView {
     var message = "", requesting = false
     /// `message` comes from reading the calendars (not from saving).
     private var loadFailed = false
-    let onDismiss: (() -> Void)?
+    let onDismiss: () -> Void
     /// While open, the list is read again a few times: Google's calendar list arrives in the background.
     private var followUp: Timer?
     private var followUps = 0
     override var isFlipped: Bool { true }
-    var wide: Bool { bounds.width >= 560 }
-    init(screen: CalendarScreen, note: String? = nil, onDismiss: (() -> Void)? = nil) {
-        self.screen = screen; self.onDismiss = onDismiss
+    init(controller: CalendarController, note: String? = nil, onDismiss: @escaping () -> Void = {}) {
+        self.controller = controller; self.onDismiss = onDismiss
         self.note = note.map { NSTextField(wrappingLabelWithString: $0) }
-        draftIDs = Set(screen.controller.settings.visibleIDs); draftDestination = screen.controller.settings.destination
-        super.init(frame: .zero)
-        enabled.state = screen.controller.settings.enabled ? .on : .off
+        draftIDs = Set(controller.settings.visibleIDs); draftDestination = controller.settings.destination
+        super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        enabled.state = controller.settings.enabled ? .on : .off
         enabled.setAccessibilityLabel("Guardar sesiones en Calendario")
         destination.setAccessibilityLabel("Destino de escritura")
         destination.target = self; destination.action = #selector(destinationChanged)
@@ -48,8 +49,8 @@ final class CalendarChooser: NSView {
         let close = CalendarButton("Cancelar") { [weak self] in self?.dismiss() }
         save.emphasized = true
         buttons = [save, allow, close]
-        for button in buttons { button.style = screen.style; addSubview(button) }
-        reloadOptions()
+        for button in buttons { addSubview(button) }
+        followAppearance(); reloadOptions()
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { followUp?.invalidate() }
@@ -66,9 +67,8 @@ final class CalendarChooser: NSView {
         return order.flatMap { source in options.filter { $0.source == source } }
     }
     func reloadOptions() {
-        guard let screen else { return }
         do {
-            options = Self.grouped(try screen.controller.settingsCalendars())
+            options = Self.grouped(try controller.settingsCalendars())
             // A read that works clears its own earlier failure («Cargando…»), never a failed save.
             if loadFailed { message = ""; loadFailed = false }
         } catch { options = []; message = error.localizedDescription; loadFailed = true }
@@ -104,20 +104,20 @@ final class CalendarChooser: NSView {
     @objc func visibilityChanged() { captureDraft(); needsDisplay = true }
     @objc func destinationChanged() { captureDraft(); styleRows() }
     func requestAccess() {
-        guard let screen, !requesting else { return }
+        guard !requesting else { return }
         captureDraft(); message = ""; requesting = true; updateStatus()
-        screen.controller.requestPermission { [weak self] _ in
+        controller.requestPermission { [weak self] _ in
             self?.requesting = false; self?.reloadOptions()
         }
     }
     func save() {
-        guard let screen else { return }; captureDraft()
+        captureDraft()
         do {
-            try screen.controller.saveSettings(enabled: enabled.state == .on, destination: draftDestination, visibleIDs: Array(draftIDs))
-            screen.refresh(); dismiss()
+            try controller.saveSettings(enabled: enabled.state == .on, destination: draftDestination, visibleIDs: Array(draftIDs))
+            controller.refresh(); dismiss()
         } catch { message = error.localizedDescription; loadFailed = false; updateStatus() }
     }
-    func dismiss() { if let onDismiss { onDismiss() } else { removeFromSuperview(); screen?.window?.makeFirstResponder(screen) } }
+    func dismiss() { onDismiss() }
     override var acceptsFirstResponder: Bool { true }
     override func cancelOperation(_ sender: Any?) { dismiss() }
     override func keyDown(with event: NSEvent) {
@@ -139,7 +139,7 @@ final class CalendarChooser: NSView {
     }
     /// Reads the list again and rebuilds it only when calendars appeared, left or changed (the draft is kept).
     func reloadIfChanged() {
-        guard let screen, !requesting, let fresh = try? screen.controller.settingsCalendars(),
+        guard !requesting, let fresh = try? controller.settingsCalendars(),
               Self.grouped(fresh) != options else { return }
         captureDraft(); reloadOptions()
     }

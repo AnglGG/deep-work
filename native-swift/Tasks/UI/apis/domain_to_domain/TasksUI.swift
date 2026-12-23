@@ -5,20 +5,6 @@ public enum TasksUI {
     public static let dragType = NSPasteboard.PasteboardType("local.angel.deepwork.task-id")
 }
 
-/// The column's tabs go by state, not by day: what is for now, what is still unsorted, what is not yet (a later day,
-/// waiting for someone or Algún día) and everything open.
-public enum TaskTab: String, CaseIterable {
-    case now, inbox, later, all
-    public var title: String {
-        switch self {
-        case .now: "Ahora"
-        case .inbox: "Bandeja"
-        case .later: "Todavía no"
-        case .all: "Todo"
-        }
-    }
-}
-
 /// Write state of a task as the composition derives it from its confirmed units.
 public enum TaskRowState: Hashable {
     /// Not confirmed by the origin yet (also while waiting for a retry).
@@ -30,23 +16,6 @@ public enum TaskRowState: Hashable {
     case undoRefused
 }
 
-/// A day's load: minutes planned against free minutes left in the calendar.
-public struct TaskCapacity: Hashable {
-    public var committedMinutes: Int
-    public var freeMinutes: Int
-    /// The filtered projects' label: the planned figure reads «3 h 20 de Budgy y Universidad».
-    public var scope: String?
-    /// What the committed tasks still need outside their future blocks; above `freeMinutes` the load reads «N de más».
-    /// nil: unknown, and the load only compares planned and free.
-    public var unplacedMinutes: Int?
-    /// With a day's list («Hoy»): what its open tasks still need; the load then reads «X h en Hoy · Y h libres».
-    public var todayMinutes: Int?
-    public init(committedMinutes: Int, freeMinutes: Int, scope: String? = nil, unplacedMinutes: Int? = nil, todayMinutes: Int? = nil) {
-        self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes; self.scope = scope
-        self.unplacedMinutes = unplacedMinutes; self.todayMinutes = todayMinutes
-    }
-}
-
 /// A project as the column shows it: its name and logo (nil: its initial on a grey square).
 public struct TaskProject: Equatable {
     public var name: String
@@ -54,32 +23,28 @@ public struct TaskProject: Equatable {
     public init(name: String, logo: NSImage? = nil) { self.name = name; self.logo = logo }
 }
 
-/// Projects of the column (Proyectos): the ordered list, each task's project, the filter and grouping. An empty
-/// filter shows every project; a filter keeps only its projects' tasks (Hoy, Mañana and Bandeja alike).
+/// Projects of the column: the ordered list, each task's project and the filter (empty: every project).
 public struct TaskProjects: Equatable {
     public var list: [TaskProject]
     /// Task id → project name; a task without an entry has no project.
     public var of: [String: String]
     public var filter: Set<String>
-    public var grouped: Bool
-    /// Projects listed first (CutMax, Budky): their tasks go before others of the same day and time.
+    /// Projects listed first (CutMax, Budky): their tasks go before others of the same day, priority and hour.
     public var first: Set<String>
-    public init(list: [TaskProject] = [], of: [String: String] = [:], filter: Set<String> = [], grouped: Bool = false, first: Set<String> = []) {
-        self.list = list; self.of = of; self.filter = filter; self.grouped = grouped; self.first = first
+    public init(list: [TaskProject] = [], of: [String: String] = [:], filter: Set<String> = [], first: Set<String> = []) {
+        self.list = list; self.of = of; self.filter = filter; self.first = first
     }
-    /// Whether a task belongs to a project listed first.
     public func isFirst(_ id: String) -> Bool { of[id].map(first.contains) == true }
     public func project(_ id: String) -> TaskProject? {
         guard let name = of[id] else { return nil }
         return list.first { $0.name == name } ?? TaskProject(name: name)
     }
-    /// Whether a task stays visible under the filter.
     public func shows(_ id: String) -> Bool { filter.isEmpty || of[id].map(filter.contains) == true }
-    /// «Todos los proyectos», «Budgy», «Budgy y Universidad», «Budgy, CutMax y 2 más».
+    /// «Todo», «Budgy», «Budgy y Universidad», «Budgy, CutMax y 2 más».
     public var label: String {
         let names = list.map(\.name).filter(filter.contains)
         switch names.count {
-        case 0: return "Todos los proyectos"
+        case 0: return "Todo"
         case 1: return names[0]
         case 2: return names[0] + " y " + names[1]
         default: return names[0] + ", " + names[1] + " y \(names.count - 2) más"

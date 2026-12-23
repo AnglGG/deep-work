@@ -1,0 +1,19 @@
+{
+  "name": "CaptureAdapter",
+  "owner": "capture",
+  "state": "the page, file or message in front when the capture opens, read from the other app without ever asking for a permission",
+  "dependencies": [
+    "CaptureDomain",
+    "TasksDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit",
+    "ApplicationServices"
+  ],
+  "kind": "adapter",
+  "tests": {
+    "group": "swift-capture-adapter",
+    "harness": "native-swift/Capture/Adapter/tests"
+  }
+}

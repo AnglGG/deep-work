@@ -62,7 +62,7 @@ let here=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLast
 let work=URL(fileURLWithPath:"/private/tmp").appendingPathComponent("dwpt-\(getpid())")
 try? FileManager.default.removeItem(at:work);try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
 let watcher=work.appendingPathComponent("w").path,stub=work.appendingPathComponent("pmset").path,stubLog=work.appendingPathComponent("log").path
-let cc=run(["/usr/bin/xcrun","clang","-O2","-DDEEPWORK_POWER_TEST","-mmacosx-version-min=14.0",here.appendingPathComponent("watcher/power-watcher.c").path,"-o",watcher]);cc.waitUntilExit()
+let cc=run(["/usr/bin/xcrun","clang","-O2","-DDEEPWORK_POWER_TEST","-mmacosx-version-min=27.0",here.appendingPathComponent("watcher/power-watcher.c").path,"-o",watcher]);cc.waitUntilExit()
 try "#!/bin/sh\necho \"$3\" >> \(stubLog)\n".write(toFile:stub,atomically:true,encoding:.utf8)
 chmod(stub,0o755)
 check("watcher compiles",cc.terminationStatus == 0)
@@ -153,7 +153,7 @@ if cc.terminationStatus == 0{
     check("lock with an idle client around",waitFor{stubLines().count > mark7 && stubLines().last == "1"})
     kill(holder7.processIdentifier,SIGKILL)
     check("release with an idle client around",waitFor{stubLines().last == "0"})
-    for _ in 0..<5{RunLoop.current.run(until:Date().addingTimeInterval(1))}
+    for _ in 0..<500 where w7.isRunning{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}
     check("idle client dropped after the handshake timeout, watcher gone",!w7.isRunning)
     kill(idle.processIdentifier,SIGKILL);kill(flood.processIdentifier,SIGKILL)
 

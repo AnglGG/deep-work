@@ -3,7 +3,7 @@ import Foundation
 enum SessionJSON {
     static let recordKeys: Set<String> = ["deepWorkRegistrationSource", "id", "objective", "kind", "mode", "targetMs", "elapsedMs",
         "checkpointAt", "segments", "since", "startedAt", "phase", "audioPaused", "endedAt", "result",
-        "quality", "interruptions", "segmentBoundary", "reviewDraft", "deadline"]
+        "quality", "interruptions", "segmentBoundary", "reviewDraft", "deadline", "overtimeFromMs"]
     static let segmentKeys: Set<String> = ["start", "end", "elapsedMs", "provisionalEnd", "removed"]
     static func prepare(_ original: [String: Any], keys: Set<String>) throws -> [String: Any] {
         var data = original
@@ -29,9 +29,15 @@ enum SessionJSON {
     /// The same stored session. One left untouched since the last save is the same dictionary holding the same
     /// objects, which needs no walk; anything else is compared value by value.
     static func same(_ first: [String: Any], _ second: [String: Any]) -> Bool {
+        if shared(first, second) { return true }
         guard first.count == second.count else { return false }
         if zip(first, second).allSatisfy({ $0.key == $1.key && identical($0.value, $1.value) }) { return true }
         return first.allSatisfy { key, value in second[key].map { identical(value, $0) || same(value, $0) } ?? false }
+    }
+    /// Two copies of one dictionary that nobody has written to: Swift copies the storage on the first write, so the same
+    /// storage is the same content. A save has 129 of these and walking them was a quarter of the time of a gesture.
+    private static func shared(_ first: [String: Any], _ second: [String: Any]) -> Bool {
+        withUnsafeBytes(of: first) { first in withUnsafeBytes(of: second) { first.elementsEqual($0) } }
     }
     private static func identical(_ first: Any, _ second: Any) -> Bool { (first as AnyObject) === (second as AnyObject) }
     /// The same JSON value, type by type: `true` and `1` are different (one decodes, the other is rejected).

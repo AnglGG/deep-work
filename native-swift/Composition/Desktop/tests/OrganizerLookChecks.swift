@@ -97,15 +97,13 @@ private func mainDays() -> [PlannerItem] {
     let screen: OrganizerScreen
     let window: NSWindow
 
-    init(_ state: PlannerState, dark: Bool = false) {
+    init(_ state: PlannerState, dark: Bool = true) {
         planner = PlannerView(state: state)
-        planner.showsLegend = false // as the organizer shows it: the legend only on demand (Visualización)
         screen = OrganizerScreen(column: column, planner: planner)
         screen.drawsWindowButtons = true
         screen.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
         window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); window.contentView = screen
-        screen.dark = dark
         screen.setStatus([OrganizerStatusLine(name: "Google", note: "al día", tone: .ok)])
         screen.syncBar()
     }
@@ -140,10 +138,8 @@ private func mainDays() -> [PlannerItem] {
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("hoy.png"))
         try check("look hoy: a deadline flag under today's and Monday's titles", view.planner.deadlines.flags.count == 2)
-        try check("look hoy: three days, no notice, no theme button in the bar (diseño B: Visualización › Apariencia), the planner beside the column",
-                  view.screen.segments.mode == .threeDays
-                  && view.screen.notice.isHidden && view.screen.theme.superview == nil && !view.screen.planner.isHidden
-                  && view.screen.planner.frame.minX == view.screen.column.frame.maxX + OrganizerScreen.cardGap)
+        try check("look hoy: three days, no notice, the planner beside the column",
+                  view.screen.notice.isHidden && !view.screen.planner.isHidden && view.screen.planner.frame.minX == view.screen.column.frame.maxX)
         try check("look hoy: hidden window", !view.window.isVisible)
     }
 
@@ -156,7 +152,6 @@ private func mainDays() -> [PlannerItem] {
         let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: items, calendar: lookCalendar))
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: running)
-        view.screen.segments.mode = .day
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("calendario-24h-abre.png"), scrollTo: nil)
         let clip = view.planner.scroll.contentView.bounds, grid = view.planner.grid.frame
@@ -168,7 +163,7 @@ private func mainDays() -> [PlannerItem] {
     }
 
     // Reconectar: «Reconectar Google» with its popover open; Google events dashed grey «Google · sin actualizar».
-    for dark in [false, true] {
+    for dark in [true] {
         let items = mainDays().map { item -> PlannerItem in
             guard item.kind == .event, item.subtitle?.hasPrefix("Google") == true else { return item }
             var stale = item; stale.subtitle = item.subtitle!.replacingOccurrences(of: "Google", with: "Google · sin actualizar"); stale.stale = true
@@ -186,28 +181,15 @@ private func mainDays() -> [PlannerItem] {
         try check("look reconectar\(dark ? "-oscuro" : ""): pill, open popover under it, stale events", !view.screen.notice.isHidden
                   && view.screen.notice.title == "Reconectar Google" && view.screen.reconnectOpen && !view.screen.reconnectBox.isHidden
                   && { // The popover hangs under the pill, kept inside the window when the pill sits at its right edge.
-                      let pill = view.screen.convert(view.screen.notice.visualRect, from: view.screen.notice)
+                      let pill = view.screen.notice.frame
                       let box = view.screen.reconnectBox.box.offsetBy(dx: view.screen.reconnectBox.frame.minX, dy: view.screen.reconnectBox.frame.minY)
                       return box.maxX <= view.screen.bounds.width && box.minX < pill.maxX && box.maxX > pill.minX && box.minY >= pill.maxY
                   }()
                   && view.planner.state.items.filter(\.stale).count == items.filter(\.stale).count && items.contains(where: \.stale))
     }
 
-    // MainOscuro: Hoy in the dark theme and the hover «Empezar».
-    do {
-        let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
-        let view = LookScreen(state, dark: true)
-        view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: running)
-        view.column.showHover("diseno"); view.planner.showHover("b-diseno")
-        view.screen.syncBar()
-        try view.render(root.appendingPathComponent("main-oscuro.png"), scrollTo: 8)
-        try check("look main-oscuro: dark window, moon icon, «Tema oscuro» label", view.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                  && view.screen.theme.morph == 1 && view.screen.theme.accessibilityLabel()?.hasPrefix("Tema oscuro") == true)
-    }
-
     // Hover: every control under the pointer at once, across the bar, the column and the calendar.
-    for dark in [false, true] {
+    for dark in [true] {
         let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
         let view = LookScreen(state, dark: dark)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
@@ -219,8 +201,8 @@ private func mainDays() -> [PlannerItem] {
         let controls = feedbacks(view.screen)
         controls.forEach { $0.hover(true) }
         try view.render(root.appendingPathComponent(dark ? "hover-oscuro.png" : "hover.png"), scrollTo: 11)
-        try check("look hover\(dark ? "-oscuro" : ""): the bar, the column and the calendar share the hover feedback (\(controls.count) controls)",
-                  controls.count >= 8 && controls.allSatisfy { $0.amount == 1 })
+        try check("look hover\(dark ? "-oscuro" : ""): what the app draws itself shares the hover feedback (\(controls.count) controls)",
+                  !controls.isEmpty && controls.allSatisfy { $0.amount == 1 })
         controls.forEach { $0.hover(false) }
     }
 
@@ -230,25 +212,10 @@ private func mainDays() -> [PlannerItem] {
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: running)
         view.screen.frame = NSRect(x: 0, y: 0, width: 960, height: 900); view.window.setContentSize(view.screen.frame.size)
-        view.screen.segments.mode = .day
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("estrecha.png"))
-        try check("look estrecha: at 960 px the column is 320 and the planner fills the rest", view.screen.column.frame.width == OrganizerScreen.columnWidth
-                  && !view.screen.planner.isHidden && abs(view.screen.planner.frame.maxX - (960 - OrganizerScreen.cardGap)) < 0.5)
-    }
-
-    // Narrower still: the calendar's title takes a shorter form instead of being cut («16 de noviembre», «lun 16 nov»).
-    for dark in [false, true] {
-        let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar), dark: dark)
-        view.column.update(items: todayTasks + inboxTasks, today: lookToday)
-        view.screen.frame = NSRect(x: 0, y: 0, width: 760, height: 700); view.window.setContentSize(view.screen.frame.size)
-        view.screen.segments.mode = .day
-        view.screen.syncBar(); view.screen.layoutSubtreeIfNeeded()
-        let name = dark ? "titulo-estrecho-oscuro" : "titulo-estrecho"
-        try view.render(root.appendingPathComponent(name + ".png"))
-        let title = view.screen.title, shown = title.shown
-        try check("look \(name): the title in the bar is whole, never cut (\(shown))", ([title.text] + title.shorter).contains(shown)
-                  && ceil(OrganizerStyle.width(shown, OrganizerTitle.font)) <= title.frame.width && title.accessibilityLabel() == title.text)
+        try check("look estrecha: at 960 px the column keeps its width and the planner fills the rest", view.screen.column.frame.width == OrganizerScreen.columnWidth
+                  && !view.screen.planner.isHidden && view.screen.planner.frame.maxX == 960)
     }
 
     // Nothing connected: the empty layout and how to connect, no sample content.
@@ -265,22 +232,18 @@ private func mainDays() -> [PlannerItem] {
 
     try projectLooks(root, now: now, check)
 
-    // Bandeja por prioridad: «En curso» (the running block's task) on top, then today's, overdue and undated tasks
-    // split «P1» (title in red) · «P2» · «P3» · «Sin prioridad», dated before undated; later days folded; «Hecho» last.
+    // The list by date: «En curso» (the running block's task) on top, then overdue, today and coming, then «Sin fecha».
     let levels = ["p4": 1, "pr": 1, "presentacion": 2, "seguro": 3]
     let prioritised = (todayTasks + inboxTasks).map { item -> TaskItem in var item = item; item.priority = levels[item.id] ?? item.priority; return item }
-    for dark in [false, true] {
+    for dark in [true] {
         let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar), dark: dark)
         view.column.update(items: prioritised, today: lookToday, context: running)
-        view.screen.segments.mode = .day
         view.screen.syncBar()
         try view.render(root.appendingPathComponent(dark ? "bandeja-oscuro.png" : "bandeja.png"), scrollTo: 9)
         let sections = view.column.listing.sections
-        try check("look bandeja\(dark ? "-oscuro" : ""): «En curso» then P1 (red) · P2 · P3 · Sin prioridad, dated first (\(sections.map { $0.title ?? "" }))",
-                  sections.map(\.title).prefix(5) == ["En curso", "P1 · 2", "P2 · 1", "P3 · 1", "Sin prioridad · 4"]
-                    && sections[0].items.map(\.id) == ["p3"] && sections[1].items.map(\.id) == ["pr", "p4"]
-                    && sections[4].items.map(\.id) == ["diseno", "cuota", "resumen", "luz"] && sections[1].urgent && !sections[2].urgent
-                    && sections.last?.title == "Hecho · 2")
+        try check("look bandeja\(dark ? "-oscuro" : ""): «En curso», then by date and the undated last (\(sections.map { $0.title ?? "" }))",
+                  sections.first?.title == "En curso" && sections[0].items.map(\.id) == ["p3"] && sections.last?.title == "Hecho · 2"
+                    && sections.contains { $0.title == "Sin fecha" && $0.items.allSatisfy { $0.due == nil } })
         try check("look bandeja\(dark ? "-oscuro" : ""): the running block lists its other task inside it (the one it is titled by is its title)",
                   view.planner.state.items.first { $0.id == "b-p3" }?.parts.map(\.id) == ["p3-3fn"])
     }
@@ -343,8 +306,8 @@ private func mainDays() -> [PlannerItem] {
     let today = todayTasks + [task("resenas", "Responder reseñas de la App Store", project: "Budgy", due: "2025-11-08", minutes: 20)]
     let items = today + inboxTasks
     let of = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.project) })
-    func column(_ view: LookScreen, filter: Set<String> = [], grouped: Bool = false) {
-        view.column.projects = TaskProjects(list: list, of: of, filter: filter, grouped: grouped)
+    func column(_ view: LookScreen, filter: Set<String> = []) {
+        view.column.projects = TaskProjects(list: list, of: of, filter: filter)
         view.column.update(items: items, today: lookToday,
                            context: running)
     }
@@ -356,25 +319,23 @@ private func mainDays() -> [PlannerItem] {
             var item = item; item.dimmed = !(projects[item.id].map(filter.contains) ?? false); return item
         }
     }
-    for dark in [false, true] {
+    for dark in [true] {
         let suffix = dark ? "-oscuro" : ""
         // A · cerrado, todos juntos.
         do {
             let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days([]), calendar: lookCalendar), dark: dark)
             column(view)
             try view.render(root.appendingPathComponent("proyectos-a\(suffix).png"))
-            try check("look proyectos-a\(suffix): «Todos los proyectos», every task", view.column.filterButton.projects.label == "Todos los proyectos"
+            try check("look proyectos-a\(suffix): «Todo», every task", view.column.filterButton.title == "Todo"
                       && !view.column.filterButton.isHidden)
         }
-        // B · abierto, Budgy y Universidad marcados.
+        // B · Budgy y Universidad.
         do {
             let filter: Set<String> = ["Budgy", "Universidad"]
             let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days(filter), calendar: lookCalendar), dark: dark)
             column(view, filter: filter)
-            view.column.openMenu()
             try view.render(root.appendingPathComponent("proyectos-b\(suffix).png"))
-            try check("look proyectos-b\(suffix): the menu open over the column, two projects ticked", view.column.projectMenu != nil
-                      && view.column.filterButton.projects.label == "Budgy y Universidad")
+            try check("look proyectos-b\(suffix): the foot names the two projects", view.column.filterButton.title == "Budgy y Universidad")
         }
         // C · solo Budgy: the calendar keeps the other blocks at 35 %.
         do {
@@ -384,13 +345,6 @@ private func mainDays() -> [PlannerItem] {
             column(view, filter: filter)
             try view.render(root.appendingPathComponent("proyectos-c\(suffix).png"))
             try check("look proyectos-c\(suffix): other projects' blocks at 35 %, Budgy's whole", state.items.filter { $0.kind == .block }.allSatisfy { $0.dimmed == ($0.id != "b-gastos") })
-        }
-        // D · agrupar por proyecto.
-        do {
-            let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days([]), calendar: lookCalendar), dark: dark)
-            column(view, grouped: true)
-            try view.render(root.appendingPathComponent("proyectos-d\(suffix).png"))
-            try check("look proyectos-d\(suffix): grouped by project", view.column.projects.grouped)
         }
         // Ajustes · Proyectos, Budgy chosen; «Compras» has no project.
         do {

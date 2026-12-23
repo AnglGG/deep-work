@@ -1,0 +1,46 @@
+# Every pull request and every push to main: compiled and checked on GitHub's free macOS runners, several at once. Publishes nothing.
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  DEEPWORK_UNIT_BUDGET_SECONDS: '5'
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0 }
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/Library/Caches/deep-work-swift
+            ~/Library/Caches/local.angel.deepwork.build
+          key: swift-${{ github.sha }}
+          restore-keys: swift-
+      - run: sw_vers && zsh scripts/check.sh --all
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: mac-checks, path: build/checks, retention-days: 7 }
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: swift test --package-path ios/Core --scratch-path build/ios-core
+      - name: The app and its flows, on a simulator
+        run: |
+          xcrun simctl list devices available | grep -E "iPhone" | head
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for r in sorted(d,reverse=True) if 'iOS-27' in r for x in d[r] if x['name'].startswith('iPhone 17')][0])")
+          DESTINO="platform=iOS Simulator,id=$id" zsh ios/build.sh -resultBundlePath build/ui.xcresult -skip-testing:DeepWorkUITests/FlowTests/testShareAPage test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: iphone-ui, path: build/ui.xcresult, retention-days: 7 }

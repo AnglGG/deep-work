@@ -10,6 +10,11 @@ func persistenceChecks(_ root: URL, _ checks: Checks) throws {
     let document = CompatibleDocument.open(directory: directory)
     try checks.expect("Canonical path resolves to one real document owner",
         document === CompatibleDocument.open(directory: directory.appendingPathComponent("../document")))
+    let linked = URL(fileURLWithPath: "/private/tmp/deep-work-checks-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: linked) }
+    let first = CompatibleDocument.open(directory: linked)
+    try first.appearanceSettings().apply(SettingsPatch(["appearance": .string("dark")]))
+    try checks.expect("A folder that did not exist yet, under a system link, keeps one owner", first === CompatibleDocument.open(directory: linked))
     let calendar = document.calendarSettings()
     let sound = document.soundSettings()
     let appearance = document.appearanceSettings()

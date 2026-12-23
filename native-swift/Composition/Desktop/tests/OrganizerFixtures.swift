@@ -10,8 +10,11 @@ import RoutinesDomain
 /// Todoist-like origin in memory: answers reads and writes, records every write it receives.
 final class TaskSourceFake: TaskSource {
     let cursorKey: String, origin: TaskOrigin
-    var items: [String: TaskItem] = [:]
-    var writes: [TaskSourceWrite] = []
+    // The engine writes off the main thread while a check waits reading them.
+    private let lock = NSLock()
+    private var kept: (items: [String: TaskItem], writes: [TaskSourceWrite]) = ([:], [])
+    var items: [String: TaskItem] { get { lock.withLock { kept.items } } set { lock.withLock { kept.items = newValue } } }
+    var writes: [TaskSourceWrite] { get { lock.withLock { kept.writes } } set { lock.withLock { kept.writes = newValue } } }
     var failPull = false, pulls = 0
     var rejected: Set<String> = []
     var offline: Set<String> = []
@@ -30,18 +33,29 @@ final class TaskSourceFake: TaskSource {
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { items[originID] }
     func apply(_ write: TaskSourceWrite) async throws -> String? {
         writes.append(write)
+        // Todoist answers a command id it has already seen with what it answered then, and makes nothing.
+        if let id = write.originID, offline.contains(id) || rejected.contains(id) {} else if let done = lock.withLock({ answered[write.operationID] }) { return done }
+        let id = try make(write)
+        if let id { lock.withLock { answered[write.operationID] = id } }
+        return id
+    }
+    private var answered: [String: String] = [:]
+    private func make(_ write: TaskSourceWrite) throws -> String? {
         if let id = write.originID, offline.contains(id) { throw TaskSourceError.network("offline") }
         if let id = write.originID, rejected.contains(id) { throw TaskSourceError.rejected(status: 403, message: "forbidden") }
-        if case let .create(title, due, origin, _, _) = write.change {
+        if case let .create(title, due, origin, _, place, link) = write.change {
             created += 1
             let id = "new-\(created)"
             items[id] = TaskItem(origin: origin, originID: id, title: title, due: due, version: "v1")
+            if origin == .reminders { items[id]?.repeats = place }
+            items[id]?.notes = link
             return id
         }
         if case let .restore(copy) = write.change {
             created += 1
             let id = "new-\(created)"
-            items[id] = TaskItem(origin: copy.origin, originID: id, title: copy.title, due: copy.due, version: "v1")
+            var item = copy; item.id = ""; item.originID = id; item.version = "v1"
+            items[id] = item
             return id
         }
         if case .delete = write.change, let id = write.originID, items[id] != nil { items[id] = nil; return nil }
@@ -83,7 +97,27 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
     return condition()
 }
 
-/// A composed app whose organizer reads fakes: tasks, Google events, a finished session and routines.
+/// `count` finished sessions, six hours apart, as an older `state.json` holds them.
+func seedSessions(_ directory: URL, count: Int) throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let formatter = ISO8601DateFormatter()
+    let records: [[String: Any]] = (0..<count).map { index in
+        let end = Date(timeIntervalSince1970: 1792843200 - Double(index * 21600))
+        return ["id": "seed-\(index)", "kind": "deep", "mode": "timer", "phase": "finished",
+         "objective": "Proyecto \(index % 20)", "elapsedMs": 1500000, "targetMs": 1500000,
+         "startedAt": formatter.string(from: end.addingTimeInterval(-1500)), "endedAt": formatter.string(from: end)]
+    }
+    let state: [String: Any] = ["version": 1, "settings": [:], "active": NSNull(), "sessions": records]
+    try JSONSerialization.data(withJSONObject: state).write(to: directory.appendingPathComponent("state.json"))
+}
+
+/// The composed app over a runtime the caller made, with no task origins.
+@MainActor func composedApp(_ root: URL, _ runtime: NativeRuntime, _ clock: Clock) throws -> DesktopApplication {
+    try DesktopApplication(runtime: runtime, clock: clock, factories: ShellAdapterFactories(pulse: { Pulse() }),
+        organizer: OrganizerServices(directory: root.appendingPathComponent("Organizer"), sources: [], origins: [], refreshInterval: 3600))
+}
+
+/// A composed app whose organizer reads fakes: tasks, Google events, and a finished session.
 @MainActor struct OrganizerFixture {
     let clock = Clock(), service = CalendarServiceFake(), source: TaskSourceFake, tokens = TokenRecorder()
     let runtime: NativeRuntime, app: DesktopApplication, window: ShellWindowController
@@ -110,11 +144,6 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
         ])
         directory = root.appendingPathComponent("Organizer")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let routines = RoutineStore(directory: directory)
-        try routines.load()
-        let walk = try routines.add(RoutineDraft(title: "Caminar", recurrence: .daily, startMinutes: 13 * 60, durationMinutes: 30, firstDay: Self.day(now, -2))).routine
-        _ = try routines.toggle(id: walk.id, day: Self.day(now, -1)); _ = try routines.toggle(id: walk.id, day: key)
-        _ = try routines.add(RoutineDraft(title: "Leer", recurrence: .daily, startMinutes: 21 * 60, durationMinutes: 30, firstDay: key))
         runtime = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: service)
         try runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
         var services = OrganizerServices(directory: directory, sources: [source],
@@ -128,7 +157,7 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
         }
         services.saveToken = { [tokens] in tokens.saved.append(($0, $1)) }
         let pulse = Pulse()
-        app = try DesktopApplication(runtime: runtime, clock: clock, engine: Engine(), factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
+        app = try DesktopApplication(runtime: runtime, clock: clock, factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
         window = ShellWindowController(host: app.shell)
     }
 
@@ -152,7 +181,7 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
     func finishedSession(from block: CalendarEvent, _ start: Date, _ end: Date) throws {
         let saved = clock.now
         clock.now = start.timeIntervalSince1970 * 1000
-        try runtime.commands.startPrepared(runtime.calendar.preparedSession(block, fromSchedule: true))
+        try runtime.commands.startPrepared(runtime.calendar.preparedSession(block))
         clock.now = end.timeIntervalSince1970 * 1000
         try runtime.commands.finish()
         if runtime.sessions.snapshot().active != nil { try runtime.commands.finish() }
@@ -162,7 +191,6 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
     /// Offscreen renders draw the window buttons the title bar would show.
     func render(_ size: NSSize, to url: URL) throws {
         organizer.screen.drawsWindowButtons = true
-        app.shell.navigate(.calendar)
         app.shell.view.frame.size = size
         app.shell.view.layoutSubtreeIfNeeded()
         organizer.render()

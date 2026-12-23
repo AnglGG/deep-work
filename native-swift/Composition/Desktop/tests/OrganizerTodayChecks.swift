@@ -109,11 +109,10 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
     _ = try fixture.start()
     let t1 = fixture.taskID("t1"), t2 = fixture.taskID("t2"), t3 = fixture.taskID("t3"), t5 = fixture.taskID("t5")
     func bandeja() -> [String] { column.listing.sections.flatMap(\.items).map(\.id) }
-    func titles() -> [String] { column.listing.sections.map { $0.title ?? "" } }
-    try check("Without a list the bandeja is by priority (\(titles()))", titles().first == "P2 · 1" && organizer.gestorToday == nil)
+    try check("Without Gestor's list the column is the origin's tasks", bandeja().count == 5 && organizer.gestorToday == nil)
     let before = bandeja()
 
-    func refresh() { Task { await organizer.refresh() }; spin { organizer.refreshing }; spin { !organizer.refreshing } }
+    func refresh() { var done = false; Task { await organizer.refresh(); done = true }; spin { done } }
     try writeGestorDay(plan, day, gestorDayJSON(day, items: [
         gestorItem("t3", "Llamar al gestor"), gestorItem("t5", "Ideas para el blog", minutes: 45), gestorItem("t1", "Práctica 4", minutes: 90),
         gestorItem("zz", "Tarea que no está cargada", minutes: 20), gestorItem("t2", "Revisar presupuesto"),
@@ -124,9 +123,8 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
         organizer.gestorToday?.day == day && column.context.today?.order == [t3, t5, t1, missing, t2]
             && column.context.today?.missing.map(\.id) == [missing])
     let all = bandeja()
-    try check("The bandeja keeps its priority order with the list (no «Hoy» section), adds the list's task not loaded yet (dimmed) and lists each task once (\(titles()))",
-        all.filter { $0 != missing } == before && all.contains(missing) && all.count == Set(all).count
-            && !column.listing.sections.contains { TaskListing.isToday($0) })
+    try check("The column keeps its order with the list, adds its task not loaded yet (dimmed) and lists each task once",
+        all.filter { $0 != missing } == before && all.contains(missing) && all.count == Set(all).count)
 
     organizer.complete(t1)
     spin { fixture.source.items["t1"]?.completed == true }

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Semana, cielo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+.sem{--bg:#000;--ink:#f5f5f7;--sec:#98989d;--soft:#1c1c1e}.sem.cla{--bg:#fff;--ink:#1d1d1f;--sec:#6e6e73;--soft:#f5f5f7}
+.sem a:focus-visible{outline:2px solid currentColor;outline-offset:4px;border-radius:8px}
+</style>
+</helmet>
+<div class="{{ cls }}" style="width: 100%; min-width: 900px; height: 100vh; min-height: 820px; box-sizing: border-box; background: #000; padding-top: 34px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; font-size: 15px; line-height: 20px">
+<main style="height: 100%; box-sizing: border-box; background: var(--bg); color: var(--ink); border-radius: 12px 12px 0 0; padding: 48px 48px 30px; display: flex; flex-direction: column; gap: 30px">
+<h1 style="margin: 0; font-size: 40px; line-height: 44px; font-weight: 700; letter-spacing: -0.028em">14 – 20 <span style="color: var(--sec)">de diciembre</span></h1>
+<div style="flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{ dias }}" as="d" hint-placeholder-count="7">
+<a href="Cielo.dc.html" aria-label="{{ d.aria }}" style="display: flex; flex-direction: column; gap: 12px; min-width: 0">
+<span style="display: flex; justify-content: space-between; padding: 0 6px"><strong style="font-weight: 600">{{ d.n }}</strong><span style="color: var(--sec)">{{ d.f }}</span></span>
+<div style="position: relative; flex: 1">
+<sc-for list="{{ d.b }}" as="b" hint-placeholder-count="4"><div style="position: absolute; left: 0; right: 0; top: calc({{ b.top }} + 1.5px); height: calc({{ b.alto }} - 3px); box-sizing: border-box; padding: 9px 13px; border-radius: 14px; box-shadow: inset 0 1px 0 rgba(255,255,255,.28); background: {{ b.color }}; color: {{ b.tinta }}; font-size: 13px; line-height: 17px; font-weight: 600; overflow: hidden">{{ b.t }}</div></sc-for>
+</div>
+</a>
+</sc-for>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["oscuro","claro"],"default":"oscuro"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  rgb(h) {
+    const c = [[8, 124, 172, 255], [10, 104, 194, 250], [11.7, 164, 220, 252], [12.6, 252, 236, 204], [14, 255, 214, 112], [16.5, 255, 177, 84], [18.5, 255, 138, 92], [20, 245, 104, 126], [21.3, 152, 76, 190], [22.7, 86, 76, 196], [24, 56, 58, 156]];
+    let i = 0; while (i < c.length - 2 && h > c[i + 1][0]) i++;
+    const a = c[i], b = c[i + 1], f = Math.min(1, Math.max(0, (h - a[0]) / (b[0] - a[0])));
+    return [1, 2, 3].map((n) => Math.round(a[n] + (b[n] - a[n]) * f));
+  }
+  sky(h) { return 'rgb(' + this.rgb(h).join(',') + ')'; }
+  grad(s, e, dir) { return 'linear-gradient(' + (dir || '180deg') + ',' + Array.from({ length: 9 }, (_, i) => this.sky(s + (e - s) * i / 8)).join(',') + ')'; }
+  sobre(h) { const [r, g, b] = this.rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff'; }
+  renderVals() {
+    const dias = [
+      ['lun', 14, [[8.5, 11.5, 'Práctica 3 de Redes'], [12, 13.5, 'Correos'], [16, 18.5, 'Memoria del TFG'], [21, 22, 'Repaso']]],
+      ['mar', 15, [[9, 13, 'Conectar pagos'], [15.5, 17, 'Práctica 3 de Redes'], [17.5, 19, 'Correos']]],
+      ['mié', 16, [[8, 9.5, 'Repaso'], [10, 12.5, 'Página de planes'], [15, 19.5, 'Memoria del TFG']]],
+      ['jue', 17, [[10, 13.5, 'Presentación'], [16.5, 18, 'Práctica 3 de Redes'], [20, 23, 'Conectar pagos']]],
+      ['vie', 18, [[8.5, 12, 'Memoria del TFG'], [12.5, 14, 'Correos'], [16, 17.5, 'Presentación']]],
+      ['sáb', 19, [[11, 13, 'Ideas para el blog'], [18, 20.5, 'Deep Work']]],
+      ['dom', 20, [[17, 19, 'Repaso'], [21, 22.5, 'Plan de la semana']]]
+    ];
+    return { cls: (this.props.tema ?? 'oscuro') === 'claro' ? 'sem cla' : 'sem',
+      dias: dias.map(([n, f, b]) => ({ n, f, aria: 'Abrir ' + n + ' ' + f, b: b.map(([s, e, t]) => ({ t, top: (s - 8) / 16 * 100 + '%', alto: (e - s) / 16 * 100 + '%', color: this.grad(s, e), tinta: this.sobre(s + 0.2) })) })) };
+  }
+}
+</script>
+</body>
+</html>

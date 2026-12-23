@@ -35,8 +35,6 @@ public protocol SessionConfigurationStorage: SessionStorage {
 }
 public protocol SessionsReading: AnyObject {
     func snapshot() -> SessionSnapshot
-    /// Changes whenever closed records are assigned or mutated; nil readers are never cached.
-    var recordsRevision: UUID? { get }
     func records() -> [SessionRecord]
 }
 public protocol SessionCommands: AnyObject {
@@ -48,8 +46,7 @@ public protocol SessionCommands: AnyObject {
     func checkpoint() throws
     func tick() throws
 }
-public protocol SessionAudioControl: AnyObject { func setAudioPaused(_ paused: Bool) throws }
-public protocol SessionsAPI: SessionsReading, SessionCommands, SessionAudioControl, SessionCalendarMetadata, SessionCompletionCommands {}
+public protocol SessionsAPI: SessionsReading, SessionCommands, SessionCalendarMetadata, SessionCompletionCommands {}
 public struct SessionSnapshot: Sendable {
     public let configuration: SessionConfiguration
     public let active: SessionRecord?
@@ -62,5 +59,3 @@ public func makeSessions(storage: SessionStorage, clock: SessionClock,
                          identify: @escaping () -> String = { UUID().uuidString }) throws -> any SessionsAPI {
     try ActiveSessions(storage: storage, clock: clock, identify: identify)
 }
-
-public extension SessionsReading { var recordsRevision: UUID? { nil } }

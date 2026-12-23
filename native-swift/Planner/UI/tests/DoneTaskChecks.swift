@@ -17,7 +17,8 @@ func doneTaskChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("A task noted done shows as a done row of «Tareas del bloque», with «Añadir tarea» as the list's last entry",
         card.rows().filter{$0.row == .blockTasks}.count==1 && card.listTasks==[.init(id:"a",title:"Leer el enunciado",done:true,active:false)]
         && card.checks.count==1 && card.addTasks.superview===card.body && card.addTasks.title=="+ Añadir tarea"
-        && card.addTasks.frame.minX==PlannerBlockCard.textX && card.addTasks.frame.minY>=card.checks[0].frame.maxY
+        && card.addTasks.frame.minX<PlannerBlockCard.textX && // its words, not its frame, are in the column of text
+         card.addTasks.frame.minY>=card.checks[0].frame.maxY
         && card.addTasks.frame.maxX<=PlannerBlockCard.width-8)
     try snapshot(card,root.appendingPathComponent("done-tasks-card.png"))
     card.addTasks.performClick(nil)
@@ -76,7 +77,7 @@ func mergedListChecks(_ root:URL,_ checks:Checks)throws{
         zip(frames,frames.dropFirst()).allSatisfy{abs($1.minY-$0.minY-PlannerBlockCard.taskRow)<0.01}
         && frames.allSatisfy{$0.minX==PlannerBlockCard.textX} && frames[2].width<frames[0].width
         && card.checks.allSatisfy{($0.accessibilityLabel() ?? "").hasPrefix("«")})
-    for dark in [false,true]{
+    for dark in [true]{
         let holder=NSView(frame:NSRect(x:0,y:0,width:PlannerBlockCard.width+20,height:card.frame.height+20))
         let copy=PlannerBlockCard(detail);copy.frame.origin=NSPoint(x:10,y:10);holder.addSubview(copy)
         let window=host(holder,dark:dark)
@@ -96,9 +97,9 @@ func cardScrollChecks(_ root:URL,_ checks:Checks)throws{
     detail.doneTasks=[.init(id:"t1",title:titles[1],subtitle:"",logo:nil),.init(id:"x",title:"Contestar a la gestoría",subtitle:"",logo:nil)]
     detail.closable=true
     let block=PlannerItem(id:"focus",kind:.block,title:detail.title,start:at(15),end:at(17),depth:.deep,editable:true)
-    for dark in [false,true]{
+    for dark in [true]{
         let name=dark ? "dark":"light"
-        let view=PlannerView(state:state(.day,items:[block]));view.frame=NSRect(x:0,y:0,width:1110,height:600)
+        let view=PlannerView(state:state(.day,items:[block]));view.frame=NSRect(x:0,y:0,width:1110,height:500)
         let window=host(view,dark:dark);view.scroll(toHour:14)
         view.detail={ $0=="focus" ? detail:nil }
         view.showDetail("focus")

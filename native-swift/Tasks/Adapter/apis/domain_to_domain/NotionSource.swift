@@ -55,6 +55,9 @@ public final class NotionSource: TaskSource {
     let base = URL(string: "https://api.notion.com/v1/")!
     var botID: String?
     var relationTitles: [String: String] = [:]
+    /// Database → its URL column for links («Enlace», «Link», «URL»), as its pages show it. Any other URL column is for something else.
+    var linkColumns: [String: String] = [:]
+    static let linkNames: Set<String> = ["enlace", "link", "url"]
     /// Archived pages leave query results without a trace, so a full read replaces the cache this often.
     let fullReadInterval: TimeInterval
     let now: () -> Date
@@ -70,6 +73,12 @@ public final class NotionSource: TaskSource {
     /// drops those, instead of keeping them beside the board that replaced it.
     public func handles(_ origin: TaskOrigin) -> Bool {
         if case let .notion(workspace, _) = origin { workspace == self.workspace } else { false }
+    }
+
+    public func keepsDates(_ origin: TaskOrigin) -> Bool { mapped(origin)?.dateProperty != nil }
+    public func keepsEstimates(_ origin: TaskOrigin) -> Bool { mapped(origin)?.estimateProperty != nil }
+    private func mapped(_ origin: TaskOrigin) -> NotionDatabaseMapping? {
+        if case let .notion(_, database) = origin { mapping(database) } else { nil }
     }
 
     public func pull(cursor: String?) async throws -> TaskPull {
@@ -133,7 +142,7 @@ public final class NotionSource: TaskSource {
         guard case let .notion(_, database) = write.origin, let mapping = mapping(database) else {
             throw TaskSourceError.rejected(status: 0, message: "database not configured")
         }
-        if case let .create(title, due, _, _, place) = write.change { return try await create(title, due, place, write.operationID, mapping) }
+        if case let .create(title, due, _, _, place, link) = write.change { return try await create(title, due, place, link, write.operationID, mapping) }
         guard let id = write.originID else { throw TaskSourceError.rejected(status: 0, message: "missing page") }
         let body: [String: Any]
         switch write.change {
@@ -170,13 +179,23 @@ public final class NotionSource: TaskSource {
     // MARK: Requests
 
     /// `place` is the value of the board's project property («Budky»), written as a select option.
-    func create(_ title: String, _ due: TaskDue?, _ place: String?, _ operationID: String, _ mapping: NotionDatabaseMapping) async throws -> String {
+    func create(_ title: String, _ due: TaskDue?, _ place: String?, _ link: String?, _ operationID: String, _ mapping: NotionDatabaseMapping) async throws -> String {
         var properties = try properties(.setTitle(title), mapping)
         properties.merge(try self.properties(.uncomplete, mapping)) { $1 }
         if let due { properties.merge(try self.properties(.setDue(due), mapping)) { $1 } }
         if let place, let property = mapping.projectProperty { properties[property] = ["select": ["name": place]] }
         properties[mapping.deepWorkIDProperty] = ["rich_text": [["text": ["content": operationID]]]]
-        let body: [String: Any] = ["parent": ["database_id": mapping.databaseID], "properties": properties]
+        var body: [String: Any] = ["parent": ["database_id": mapping.databaseID]]
+        if let link {
+            // Its own column if the board already has one; otherwise the page's text, which every page has.
+            if let column = linkColumns[mapping.databaseID] { properties[column] = ["url": link] }
+            else {
+                var text: [String: Any] = ["content": link]
+                if link.lowercased().hasPrefix("http") { text["link"] = ["url": link] }
+                body["children"] = [["object": "block", "type": "paragraph", "paragraph": ["rich_text": [["type": "text", "text": text]]]]]
+            }
+        }
+        body["properties"] = properties
         let data: Data, response: HTTPURLResponse
         do { (data, response) = try await transport.send(request("pages", "POST", body)) }
         catch { throw TaskSourceError.uncertain(String(describing: error)) }
@@ -270,6 +289,10 @@ public final class NotionSource: TaskSource {
                         due: start.map { TaskDue(date: String($0.prefix(10)), time: $0.count > 10 ? String($0.dropFirst(11).prefix(5)) : nil) },
                         estimateMinutes: estimate, completed: status == mapping.doneValue, status: status,
                         version: page["last_edited_time"] as? String ?? "", url: page["url"] as? String ?? "")
+        if let column = properties.first(where: { $0.value["type"] as? String == "url" && Self.linkNames.contains(Self.key($0.key)) })?.key {
+            linkColumns[mapping.databaseID] = column
+            task.keptLink = (properties[column]?["url"] as? String).flatMap { TaskLink.first(in: $0) }
+        }
         // Notion keeps no completion time: a done page's last edit is the closest one.
         if task.completed { task.completedAt = task.version.isEmpty ? nil : task.version }
         return task

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Sessions
 import CalendarDomain
 import Contracts
@@ -61,4 +61,10 @@ func event(_ title:String="Escribir el ensayo",offset:Double=0,minutes:Double=90
 }
 func controller(_ storage:MemorySettings,_ service:Service,_ sessions:any SessionsAPI,_ clock:Clock)throws->CalendarController{
     try CalendarController(storage:storage,deletions:storage,service:service,reading:sessions,metadata:sessions,clock:{Date(timeIntervalSince1970:clock.now/1000)})
+}
+func snapshot(_ view: NSView, _ url: URL) throws {
+    view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
+    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    try bitmap.representation(using: .png, properties: [:])!.write(to: url)
 }

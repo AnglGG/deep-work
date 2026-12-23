@@ -5,7 +5,13 @@ public struct CaptureDestination: Hashable {
     public var id: String
     /// Origin name shown as text next to the task.
     public var label: String
-    public init(id: String, label: String) { self.id = id; self.label = label }
+    /// Whether it can keep a task's date and its duration. What it cannot keep is not read out of the text: it stays
+    /// written in the title, so nothing typed is lost.
+    public var keepsDates: Bool
+    public var keepsDurations: Bool
+    public init(id: String, label: String, keepsDates: Bool = true, keepsDurations: Bool = true) {
+        self.id = id; self.label = label; self.keepsDates = keepsDates; self.keepsDurations = keepsDurations
+    }
 }
 
 public struct CaptureProject: Hashable {
@@ -30,6 +36,8 @@ public struct CaptureContext {
     /// Every list a project can be saved in, its usual one first (same name as in `projects`); a project missing here
     /// has only its entry in `projects`.
     public var targets: [String: [CaptureProject]]
+    /// Whether birthdays can be kept as a yearly reminder; without it one is a task with its date.
+    public var birthdays = true
     public init(now: Date, calendar: Calendar, projects: [CaptureProject], defaultDestination: CaptureDestination,
                 targets: [String: [CaptureProject]] = [:]) {
         self.now = now; self.calendar = calendar; self.projects = projects; self.defaultDestination = defaultDestination
@@ -42,65 +50,65 @@ public struct CaptureContext {
     }
 }
 
-/// A task to create in its origin. `day` and `time` use the TaskDue formats ("yyyy-MM-dd", "HH:mm").
+/// The page, file or message in front when the capture opened. `url` is already clean (`TaskLink.clean`).
+public struct CaptureLink: Hashable, Sendable {
+    public var url: String, title: String
+    public init(url: String, title: String) { self.url = url; self.title = title }
+}
+
+/// A task to create in its origin; `day` is "yyyy-MM-dd".
 public struct CaptureTask: Hashable {
     public var title: String
     public var project: CaptureProject?
     public var destination: CaptureDestination
     public var day: String?
-    public var time: String?
     public var durationMinutes: Int?
     /// 1 (most urgent) … 3; nil is no priority (Todoist's 4).
     public var priority: Int?
+    /// Saved in the task's notes.
+    public var link: CaptureLink?
     public init(title: String, project: CaptureProject? = nil, destination: CaptureDestination, day: String? = nil,
-                time: String? = nil, durationMinutes: Int? = nil, priority: Int? = nil) {
+                durationMinutes: Int? = nil, priority: Int? = nil) {
         self.title = title; self.project = project; self.destination = destination
-        self.day = day; self.time = time; self.durationMinutes = durationMinutes; self.priority = priority
+        self.day = day; self.durationMinutes = durationMinutes; self.priority = priority
     }
 }
 
-/// A calendar block to create directly in Google Calendar from ⌘K («bloque Revisar PR mañana 10:00 1h» or «bloque Standup 10:00-10:30»).
+/// A calendar block: what carries an hour. `day` is "yyyy-MM-dd" and `time` "HH:mm", both local.
 public struct CaptureBlock: Hashable {
     public var title: String
-    /// Local day ("yyyy-MM-dd"); nil defaults to today (or next free slot).
-    public var day: String?
-    /// Start time ("HH:mm"); nil lets the organizer place it on the next free slot.
-    public var time: String?
+    public var day: String
+    public var time: String
     public var durationMinutes: Int
-    public var allDay: Bool
-    public init(title: String, day: String? = nil, time: String? = nil, durationMinutes: Int = 60, allDay: Bool = false) {
-        self.title = title; self.day = day; self.time = time; self.durationMinutes = durationMinutes; self.allDay = allDay
+    /// Saved in the event's description.
+    public var link: CaptureLink?
+    public init(title: String, day: String, time: String, durationMinutes: Int = 60) {
+        self.title = title; self.day = day; self.time = time; self.durationMinutes = durationMinutes
     }
+}
+
+/// «Cumpleaños de Luis el 14 de marzo»: a yearly reminder («Que no se te olvide»). `day` is its next date.
+public struct CaptureBirthday: Hashable {
+    public var title: String
+    public var day: String
+    public init(title: String, day: String) { self.title = title; self.day = day }
 }
 
 public enum CaptureIntent: Hashable {
-    /// Nothing to do yet; `CaptureParse.problem` says what is missing, if anything.
+    /// Nothing to do yet: no text, or no title left (`CaptureParse.notice` says what is missing).
     case none
     case createTask(CaptureTask)
-    case createRoutine(RoutineDraft)
     case createBlock(CaptureBlock)
+    case createBirthday(CaptureBirthday)
     case search(String)
-}
-
-/// One piece the parser recognised, for the preview chips.
-public enum CaptureDetail: Hashable {
-    case day(String)
-    case time(String)
-    case duration(Int, assumed: Bool)
-    case project(CaptureProject)
-    case unknownProject(String)
-    case recurrence(RoutineRecurrence)
-    case block
-    case allDay
-    case search
 }
 
 public struct CaptureParse: Hashable {
     public var intent: CaptureIntent
-    /// In reading order.
-    public var details: [CaptureDetail]
-    /// Why the text cannot be created yet (Spanish, shown to the user).
-    public var problem: String?
-    /// Text left after removing what was recognised; also the query for search results while creating.
-    public var title: String
+    /// The «#project» named in the text.
+    public var project: CaptureProject?
+    /// What was understood, as ranges (UTF-16) of the text exactly as it was given: the field lights them up.
+    public var understood: [NSRange] = []
+    /// Said before saving (Spanish): what is missing, or what stays written because it was not clear or cannot be kept.
+    public var notice: String?
 }

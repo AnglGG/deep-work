@@ -17,9 +17,6 @@ public struct MotionSpring: Equatable {
     public static let snappy = MotionSpring(response: 0.32, damping: 0.9)
     /// Layout moves and panels; same family as the notch spring.
     public static let smooth = MotionSpring(response: 0.46, damping: 0.86)
-    /// Leading and trailing edges of a stretching selection indicator.
-    public static let leading = MotionSpring(response: 0.26, damping: 0.9)
-    public static let trailing = MotionSpring(response: 0.40, damping: 0.9)
 
     /// Step response from 0 to 1.
     public func value(at time: Double) -> Double { Self.step(time, response: response, damping: damping) }
@@ -84,7 +81,7 @@ public struct MotionPolicy {
 ///   and `FadeBlurCleanup` drops the filter when it stops, unless a newer fade or entrance owns the view.
 /// - An animation with `beginTime == 0` was added this turn and has drawn nothing; a future `beginTime` is a
 ///   delay not reached yet. Both count as unseen when something else takes over.
-/// - `moves` / `stretches` hold the spring state of running slides and capsules so a retarget keeps the drawn
+/// - `moves` holds the spring state of running slides so a retarget keeps the drawn
 ///   position and speed; ghosts (`MotionGhost`) are plain image layers with no filters that remove themselves.
 /// - `settle` ends all of it at once (tab change, Reduce Motion, hidden window) in the final state.
 /// Marks a view whose drawing advances its own render state (the session dial): it is drawn only by its own display
@@ -121,7 +118,6 @@ public enum Motion {
     /// Views whose Core Image compositing this module turned on, so only those are turned back off.
     static let coreImageOwners = NSHashTable<NSView>.weakObjects()
     static let moves = NSMapTable<CALayer, MoveState>.weakToStrongObjects()
-    static let stretches = NSMapTable<CALayer, StretchState>.weakToStrongObjects()
     /// The departing image each view left, while it may still be drawn, so the view coming back takes over from it.
     static let departures = NSMapTable<NSView, MotionGhost>.weakToWeakObjects()
     static var observers: [NSObjectProtocol] = []
@@ -390,59 +386,12 @@ public enum Motion {
         layer.add(animation, forKey: moveKey)
     }
 
-    /// Selection indicator whose leading edge travels on a quicker spring than its trailing edge,
-    /// so it stretches towards the target and settles back to the target width. Horizontal only: the vertical
-    /// position and height are the target's from the first frame (selection rows never move vertically).
-    public static func stretch(_ layer: CALayer, from previous: CGRect, to target: CGRect, key: String,
-                               velocity: (left: CGFloat, right: CGFloat) = (0, 0)) {
-        let state = StretchState(from: previous, to: target, velocity: velocity)
-        stretches.setObject(state, forKey: layer)
-        let edges = state.track()
-        // Layer-backed views anchor at their origin, so position.x is the leading-left edge.
-        let position = keyframes("position.x", edges.map { NSNumber(value: Double($0.minX + layer.anchorPoint.x * $0.width)) })
-        let width = keyframes("bounds.size.width", edges.map { NSNumber(value: Double($0.width)) })
-        let group = CAAnimationGroup()
-        group.animations = [position, width]
-        group.duration = StretchState.duration
-        layer.add(group, forKey: key)
-        track(layer, key: key)
-    }
-    /// Moves a capsule-shaped selection indicator to `target`: the model frame is final at once and, when
-    /// `animated`, the drawn edges stretch from where they are now, keeping the rounded ends undistorted.
-    public static func stretchIndicator(_ view: NSView, to target: NSRect, animated: Bool, key: String = "selection") {
-        view.wantsLayer = true
-        guard view.frame != target else { return }
-        // Where the running stretch draws the edges now, and how fast they move, from its own springs: exact
-        // even in the same turn, and a quick reversal keeps the drawn speed instead of stopping dead.
-        let elapsed = view.layer.flatMap { drawnElapsed($0, key: key) } ?? 0
-        let running = view.layer.flatMap { layer in layer.animation(forKey: key) != nil ? stretches.object(forKey: layer) : nil }
-        let velocity = running.map { $0.velocity(after: elapsed) } ?? (0, 0)
-        let start = running.map { $0.edges(after: elapsed) }.map { NSRect(x: $0.left, y: target.minY, width: max(1, $0.right - $0.left), height: target.height) }
-            ?? view.layer?.presentation().map { drawn in
-            NSRect(x: drawn.position.x - drawn.anchorPoint.x * drawn.bounds.width, y: target.minY,
-                   width: drawn.bounds.width, height: target.height)
-        } ?? view.frame
-        let animate = animated && view.frame.width > 0
-        view.layer?.removeAnimation(forKey: key)
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        view.frame = target
-        CATransaction.commit()
-        guard animate, let layer = view.layer else { return }
-        keepCapsuleEnds(layer, size: target.size)
-        stretch(layer, from: start, to: target, key: key, velocity: velocity)
-    }
     /// The width animates while the drawn contents stay fixed: stretch only the straight middle of the capsule.
     public static func keepCapsuleEnds(_ layer: CALayer, size: NSSize) {
         guard size.width > size.height else { layer.contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1); return }
         let cap = size.height / 2 / size.width
         layer.contentsCenter = CGRect(x: cap, y: 0, width: max(0.001, 1 - 2 * cap), height: 1)
     }
-    /// Sampled frames of `stretch`, exposed for verification.
-    public static func edgeTrack(from previous: CGRect, to target: CGRect, count: Int = 36,
-                                 velocity: (left: CGFloat, right: CGFloat) = (0, 0)) -> [CGRect] {
-        StretchState(from: previous, to: target, velocity: velocity).track(count: count)
-    }
-
     /// Leaves a blurred, fading image of views that are about to disappear; the caller hides the views themselves in the same turn.
     public static func dissolve(_ views: [NSView], in container: NSView, duration: Double = 0.11) {
         dissolve(rows: [views], in: container, duration: duration)
@@ -694,43 +643,6 @@ final class MoveState {
         guard elapsed < spring.settlingDuration else { return .zero }
         return CGPoint(x: spring.speed(at: elapsed, from: Double(start.x), velocity: Double(velocity.x)),
                        y: spring.speed(at: elapsed, from: Double(start.y), velocity: Double(velocity.y)))
-    }
-}
-
-/// Edges of a running selection stretch: the edge in the direction of travel leads on the quicker spring,
-/// the other trails; each starts from its drawn place and speed and comes to rest on the target.
-final class StretchState {
-    let target: CGRect
-    let left: (start: CGFloat, velocity: CGFloat, spring: MotionSpring)
-    let right: (start: CGFloat, velocity: CGFloat, spring: MotionSpring)
-    static var duration: Double { MotionSpring.trailing.settlingDuration }
-    init(from previous: CGRect, to target: CGRect, velocity: (left: CGFloat, right: CGFloat)) {
-        let forward = target.midX >= previous.midX
-        self.target = target
-        left = (previous.minX - target.minX, velocity.left, forward ? .trailing : .leading)
-        right = (previous.maxX - target.maxX, velocity.right, forward ? .leading : .trailing)
-    }
-    func edges(after elapsed: Double) -> (left: CGFloat, right: CGFloat) {
-        guard elapsed < Self.duration else { return (target.minX, target.maxX) }
-        func place(_ edge: (start: CGFloat, velocity: CGFloat, spring: MotionSpring)) -> CGFloat {
-            CGFloat(edge.spring.displacement(at: elapsed, from: Double(edge.start), velocity: Double(edge.velocity)))
-        }
-        return (target.minX + place(left), target.maxX + place(right))
-    }
-    func velocity(after elapsed: Double) -> (left: CGFloat, right: CGFloat) {
-        guard elapsed > 0 else { return (left.velocity, right.velocity) }
-        guard elapsed < Self.duration else { return (0, 0) }
-        func speed(_ edge: (start: CGFloat, velocity: CGFloat, spring: MotionSpring)) -> CGFloat {
-            CGFloat(edge.spring.speed(at: elapsed, from: Double(edge.start), velocity: Double(edge.velocity)))
-        }
-        return (speed(left), speed(right))
-    }
-    func track(count: Int = 36) -> [CGRect] {
-        (0...count).map { index in
-            // The last sample is exactly the target.
-            let edge: (left: CGFloat, right: CGFloat) = index == count ? (target.minX, target.maxX) : edges(after: Self.duration * Double(index) / Double(count))
-            return CGRect(x: edge.left, y: target.minY, width: max(1, edge.right - edge.left), height: target.height)
-        }
     }
 }
 

@@ -16,6 +16,8 @@ final class TaskDetailCard: NSView {
     var onToggle: () -> Void = {}
     /// A subtask's checkbox: its id and whether it is done now.
     var onToggleChild: (String, Bool) -> Void = { _, _ in }
+    /// Not in the system's popover: it draws its own ground and arrow.
+    var floats = true { didSet { close.isHidden = !floats; needsLayout = true; needsDisplay = true } }
     /// Where the arrow points (y in the card), on the card's left side.
     var arrowY: CGFloat = 0 { didSet { needsDisplay = true } }
 
@@ -65,7 +67,7 @@ final class TaskDetailCard: NSView {
             addSubview(button); start = button
         }
         if !item.url.isEmpty {
-            let title = "Abrir en \(TaskText.origin(item.origin)) ↗"
+            let title = "Abrir en \(TaskText.origin(item.origin))"
             let button = TaskButton(.link, title: title, label: title, style: style) { [weak self] in self?.onOpen() }
             addSubview(button); open = button
         }
@@ -160,7 +162,7 @@ final class TaskDetailCard: NSView {
     override func layout() {
         super.layout()
         close.frame = NSRect(x: Self.width - 8 - 28, y: 8, width: 28, height: 28)
-        edit.frame = NSRect(x: close.frame.minX - 2 - 28, y: 8, width: 28, height: 28)
+        edit.frame = NSRect(x: (floats ? close.frame.minX - 2 : Self.width - 8) - 28, y: 8, width: 28, height: 28)
         delete.frame = NSRect(x: edit.frame.minX - 2 - 28, y: 8, width: 28, height: 28)
         for row in rows() {
             switch row.row {
@@ -172,12 +174,11 @@ final class TaskDetailCard: NSView {
             case .actions:
                 var x = Self.textX
                 if let start {
-                    let width = TaskButton.startWidth(start.title, style: style)
+                    let width = start.fittingWidth
                     start.frame = NSRect(x: x, y: row.y + 1, width: width, height: 28); x = start.frame.maxX + 16
                 }
                 if let open {
-                    let width = style.width(open.title, style.font(12))
-                    open.frame = NSRect(x: x, y: row.y + 7, width: width + 2, height: 17)
+                    open.frame = NSRect(x: x - (start == nil ? 6 : 8), y: row.y + 3, width: open.fittingWidth, height: 24)
                 }
             default: break
             }
@@ -185,10 +186,9 @@ final class TaskDetailCard: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let box = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 12)
-        Theme.drawPopover(box)
+        if floats { Theme.drawPopover(NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 16)) }
         // The arrow towards the task, on the left.
-        if arrowY > 14 && arrowY < bounds.height - 14 {
+        if floats, arrowY > 14 && arrowY < bounds.height - 14 {
             let arrow = NSBezierPath(); arrow.move(to: NSPoint(x: bounds.minX + 1, y: arrowY - 7))
             arrow.line(to: NSPoint(x: bounds.minX + 1 - 6, y: arrowY)); arrow.line(to: NSPoint(x: bounds.minX + 1, y: arrowY + 7)); arrow.close()
             Theme.popBackground.setFill(); arrow.fill()
@@ -205,7 +205,7 @@ final class TaskDetailCard: NSView {
                     y += Self.titleLine
                 }
                 style.line(whenText, x: Self.textX, top: y + 4, width: textWidth, height: 17, font: Self.bodyFont,
-                           color: overdue ? style.postponed : style.foreground)
+                           color: overdue ? style.overdue : style.foreground)
             case .project:
                 if let project, project.logo != nil {
                     project.draw(in: NSRect(x: iconX + 2, y: row.y + 2, width: 14, height: 14), radius: 4)

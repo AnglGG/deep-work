@@ -24,6 +24,7 @@ import CalendarDomain
     let id = service.events.first { $0.title == "Vulnerabilidades hardware" }!.eventID
     organizer.render()
     organizer.startBlock(id)
+    fixture.runtime.settleNow()
     let session = organizer.openSession?.id
     organizer.render()
     try check("Just started (no time of its own yet), its block is already the active one, without «Empezar»",
@@ -52,8 +53,8 @@ import CalendarDomain
     try check("Google keeps the worked start, not the plan's", stored()?.start == CalendarDates.text(fixture.at(14, 20)))
     service.versioned = false; service.writeDelay = 0
     // A pause is a gap in the block, named «Pausa · N min»; the block in Google ends there and the next stretch is its own.
-    set(14, 30); try fixture.runtime.commands.pause()
-    set(14, 45); try fixture.runtime.commands.resume()
+    set(14, 30); try fixture.runtime.commands.pause(); fixture.runtime.settleNow()
+    set(14, 45); try fixture.runtime.commands.resume(); fixture.runtime.settleNow()
     set(14, 50); organizer.render()
     let pause = DateInterval(start: fixture.at(14, 30), end: fixture.at(14, 45))
     try check("The pause is drawn as a gap in its block", item()?.pauses == [pause]

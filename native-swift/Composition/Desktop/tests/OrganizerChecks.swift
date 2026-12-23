@@ -9,6 +9,7 @@ import Foundation
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
     try organizerBlockChecks(root.appendingPathComponent("blocks"), check)
     try organizerDragChecks(root.appendingPathComponent("drag"), check)
+    try organizerCieloChecks(root.appendingPathComponent("cielo"), check)
     try organizerMidnightChecks(root.appendingPathComponent("midnight"), check)
     try organizerReconnectChecks(root.appendingPathComponent("reconnect"), check)
     try organizerDayChecks(root.appendingPathComponent("day"), check)

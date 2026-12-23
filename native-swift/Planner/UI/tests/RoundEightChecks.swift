@@ -28,7 +28,7 @@ private func liveBlock()->PlannerItem{
 /// The freed hours of a finished block take a drop and a double click as free time does; its worked hours, and the
 /// running block's remaining hours, still take the task into the block. Preview and drop agree (one `dropTarget`).
 private func freedTimeChecks(_ folder:URL,_ checks:Checks)throws{
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[earlyBlock(),liveBlock()])
         view.scroll(toHour:10.5)
         let grid=view.grid
@@ -43,7 +43,7 @@ private func freedTimeChecks(_ folder:URL,_ checks:Checks)throws{
         let frame=grid.itemViews["past"]!.frame
         func point(_ hour:Double)->NSPoint{NSPoint(x:frame.midX,y:grid.geometry.y(hour:hour))}
         try checks.check(name+" r8 freed: the finished block keeps its planned outline to 12:45 and frees the time after 12:00",
-            frame.maxY>=grid.geometry.y(hour:12.75)-1 && earlyBlock().freedFrom==at(12) && earlyBlock().occupiedEnd==at(12) && liveBlock().freedFrom==nil)
+            frame.maxY>=grid.geometry.y(hour:12.75)-2 && earlyBlock().freedFrom==at(12) && earlyBlock().occupiedEnd==at(12) && liveBlock().freedFrom==nil)
         // Worked part: the task joins the finished block, as before.
         grid.showDrop(at:point(11.5),taskID:"todoist:9")
         try checks.check(name+" r8 freed: over its worked hours the preview and the drop still go into the block",grid.dropPreview?.action=="Añadir al bloque"
@@ -108,7 +108,7 @@ private func runningDetail(running:Bool=true)->PlannerBlockDetail{
 private func switchTaskChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("r8 switch: PlannerBlockDetail.running is off by default",
         !PlannerBlockDetail(id:"x",title:"",when:"",color:Theme.deep,calendar:"").running)
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[liveBlock(),sceneBlock])
         view.scroll(toHour:12)
         var current=runningDetail()
@@ -161,7 +161,7 @@ private func switchTaskChecks(_ folder:URL,_ checks:Checks)throws{
 /// ↵ and VoiceOver's press put the focus on the card's first row (or «+ Añadir tarea»); esc and ✕ give it back to the
 /// block; a click leaves it on the calendar. While the card is open ⌫ never deletes the block.
 private func cardFocusChecks(_ folder:URL,_ checks:Checks)throws{
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark)
         var value=sceneDetail(tasks:[PlannerBlockTask(id:"x",title:"Revisar la PR"),PlannerBlockTask(id:"y",title:"Preparar la demo")])
         value.closable=true

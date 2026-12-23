@@ -1,0 +1,72 @@
+import AppKit
+
+/// The system's own controls with the two things the app adds to them: a closure for the press, and word of the focus
+/// leaving (an editor saves when it leaves all of its controls). Their look, sizes, states and animations are AppKit's.
+open class SystemButton: NSButton {
+    public var handler: () -> Void
+    public var onBlur: (() -> Void)?
+    /// `symbol`: an SF Symbol before the title, or alone when there is none (then `label` names it).
+    public init(_ title: String = "", symbol: String? = nil, size: NSControl.ControlSize = .large, label: String? = nil, handler: @escaping () -> Void = {}) {
+        self.handler = handler
+        super.init(frame: .zero)
+        self.title = title; controlSize = size; font = .systemFont(ofSize: NSFont.systemFontSize(for: size))
+        bezelStyle = .push; setButtonType(.momentaryPushIn)
+        if let symbol { set(symbol: symbol) }
+        target = self; action = #selector(fire)
+        setAccessibilityLabel(label ?? title); if title.isEmpty { toolTip = label }
+        sizeToFit()
+    }
+    public required init?(coder: NSCoder) { fatalError() }
+    public func set(symbol: String) {
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        if title.isEmpty { borderShape = .circle }
+    }
+    /// The one action of a panel: the system's prominent button, on ↵ (or ⌘↵ where ↵ belongs to the text).
+    @discardableResult public func prominent(command: Bool = false) -> Self {
+        tintProminence = .primary; keyEquivalent = "\r"; keyEquivalentModifierMask = command ? .command : []
+        return self
+    }
+    /// No bezel until the pointer comes: an action inside a row or a card's bar.
+    @discardableResult public func quiet() -> Self { bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; return self }
+    @objc private func fire() { handler() }
+    /// The width the title and the symbol need, whole.
+    public var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
+    // Reached with ⇥ whatever «Navegación con el teclado» says in Ajustes del Sistema: the editors are filled in with the keyboard.
+    open override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    open override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+    open override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder(); if resigned { onBlur?() }
+        return resigned
+    }
+}
+
+/// A view of the app in the system's popover: its glass, its arrow, its way of closing with a click elsewhere or esc.
+/// Only a window on screen can have one: in the checks' windows, never ordered in, `show` answers false and the owner lays
+/// the same view over its own.
+public final class SystemPopover: NSObject, NSPopoverDelegate {
+    private let popover = NSPopover(), content: NSView
+    /// It closed, whoever closed it.
+    private var onClose: (() -> Void)?
+    public init(_ content: NSView, behavior: NSPopover.Behavior = .semitransient, onClose: @escaping () -> Void) {
+        self.content = content; self.onClose = onClose
+        super.init()
+        popover.behavior = behavior; popover.delegate = self; popover.appearance = NSAppearance(named: .darkAqua)
+    }
+    @discardableResult public func show(beside rect: NSRect, of host: NSView, edge: NSRectEdge) -> Bool {
+        guard host.window?.isVisible == true else { return false }
+        let controller = NSViewController(); controller.view = content
+        popover.contentViewController = controller; popover.contentSize = content.frame.size
+        popover.show(relativeTo: rect.intersection(host.bounds).isEmpty ? host.bounds : rect.intersection(host.bounds), of: host, preferredEdge: edge)
+        return true
+    }
+    public var isShown: Bool { popover.isShown }
+    /// The content changed size, or what it points at moved.
+    public func follow(_ rect: NSRect? = nil) {
+        if popover.contentSize != content.frame.size { popover.contentSize = content.frame.size }
+        if let rect, popover.positioningRect != rect { popover.positioningRect = rect }
+    }
+    /// Closed by its owner: `onClose` does not run.
+    public func close() { onClose = nil; popover.close() }
+    public func popoverDidClose(_ notification: Notification) { let run = onClose; onClose = nil; run?() }
+}

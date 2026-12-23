@@ -10,7 +10,8 @@
   ],
   "dependencies": [
     "TasksDomain",
-    "MotionSystem"
+    "MotionSystem",
+    "DayDomain"
   ],
   "frameworks": [
     "Foundation",

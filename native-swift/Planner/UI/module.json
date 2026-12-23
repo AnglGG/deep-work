@@ -9,7 +9,8 @@
     "verification"
   ],
   "dependencies": [
-    "MotionSystem"
+    "MotionSystem",
+    "DayDomain"
   ],
   "frameworks": [
     "Foundation",

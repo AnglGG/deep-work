@@ -25,7 +25,7 @@ extension DesktopOrganizer {
     /// «16:00 · Escribir memoria»: the next timed event of today after the block in progress (or after now).
     func nextBlockText() -> String? {
         let now = now(), running = runningBlock
-        let after = running.flatMap { CalendarDates.parse($0.end) } ?? now
+        let after = max(now, running.flatMap { CalendarDates.parse($0.end) } ?? now)
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
         let next = knownEvents.filter { !$0.allDay && $0.eventID != running?.eventID }
             .compactMap { event in CalendarDates.parse(event.start).map { (event, $0) } }
@@ -45,9 +45,11 @@ extension DesktopOrganizer {
     }
 
     /// «+15 min»: the session gets a quarter of an hour more and its block in Google ends that much later.
+    /// The own blocks in its way step aside, and one «Deshacer» takes the minutes and the pushes back.
     func extendRunningBlock(_ minutes: Int = DesktopOrganizer.extendMinutes) {
         guard let open = openSession else { return }
         let block = runningBlock
+        let left = secondsLeft(open), target = now().addingTimeInterval(left > 0 ? left : 0)
         do { try runtime.commands.addTime(minutes: minutes) } catch { shell?.notify("No se pudo alargar el bloque."); return }
         if endNoticeShown == open.id { endNoticeShown = nil }
         if let block, block.ownedEditable, !block.recurrent, let end = CalendarDates.parse(block.end) {
@@ -88,6 +90,24 @@ extension DesktopOrganizer {
         }
         scheduleEndWarning()
         render()
+        if let block, let end = CalendarDates.parse(block.end), let plan = pushAfterRunning(from: end, until: target.addingTimeInterval(TimeInterval(minutes * 60))) {
+            rearrange(plan, notice: "+\(minutes) min.") { [weak self] in self?.shrinkRunningBlock(block, target: target) }
+        }
+    }
+    /// «Deshacer» of a «+15 min» that pushed the day: the timer and the block end where they did.
+    private func shrinkRunningBlock(_ before: CalendarEvent, target: Date) {
+        guard openSession.flatMap(sessionBlock) == before.eventID else { return }
+        extendedEnds[before.eventID] = nil
+        if let current = event(before.eventID) ?? knownEvents.first(where: { $0.eventID == before.eventID }) {
+            var fields = current; fields.end = before.end
+            _ = replanSessions(from: current, to: fields, syncActive: false)
+            if reading.worked[before.eventID] == nil, todayReading.worked[before.eventID] == nil {
+                let done: (Error?) -> Void = { [weak self] error in if let error { self?.shell?.notify(error.localizedDescription) }; self?.render() }
+                do { if try !runtime.calendar.updateInBackground(current, to: fields, done: done) { try runtime.calendar.update(current, to: fields) } } catch { done(error) }
+            }
+        }
+        if target > now() { try? runtime.commands.retarget(endAtMs: target.timeIntervalSince1970 * 1000, objective: nil) }
+        scheduleEndWarning()
     }
 
     /// Keeps the running session's timer and title in lockstep with its calendar block (resize, move, edit or Google sync).
@@ -123,7 +143,9 @@ extension DesktopOrganizer {
             guard open.phase == "running", let segment = open.segments?.last, segment.end == nil else { return }
             let writtenEnd = segment.provisionalEnd.flatMap(CalendarDates.parse)
             let remoteEnd = CalendarDates.parse(raw.end), planEnd = CalendarDates.parse(plan.end)
-            let endChanged = remoteEnd.map { r in
+            // An end the app itself left there at a pause is not a change made elsewhere, even when it is first seen after resuming.
+            let ownEnds = (open.segments ?? []).compactMap(\.end)
+            let endChanged = !ownEnds.contains { Self.same($0, raw.end) } && remoteEnd.map { r in
                 (writtenEnd.map { abs(r.timeIntervalSince($0)) >= 5 } ?? true)
                     && (planEnd.map { abs(r.timeIntervalSince($0)) >= 5 } ?? true)
             } ?? false

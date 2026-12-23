@@ -24,7 +24,7 @@ import CalendarDomain
     organizer.render()
     let waiting = screen.planner.state.items
     try check("While Google is loading the events stay as they were and the bar says «Sincronizando calendario…»",
-              screen.barNotice == .syncing && screen.notice.quiet && screen.notice.feedback.cursor == nil && !waiting.contains(where: \.stale) && [lunch, meeting, block].allSatisfy { event in waiting.contains { $0.id == event.eventID } })
+              screen.barNotice == .syncing && screen.notice.quiet && !waiting.contains(where: \.stale) && [lunch, meeting, block].allSatisfy { event in waiting.contains { $0.id == event.eventID } })
     service.loading = false
     organizer.render()
 

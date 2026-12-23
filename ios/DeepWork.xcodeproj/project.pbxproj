@@ -1,0 +1,118 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = { };
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B5F8FA498CBB33D03D33FBCA = { isa = PBXBuildFile; fileRef = C40DF6054C0CA13EEC3541F9; settings = { ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		16BF8D530FE1C17FE67A787B = { isa = PBXBuildFile; productRef = 560926935E24E4B8CE4A70A3; };
+		BB093AA6FD420293BCC9D49E = { isa = PBXBuildFile; productRef = 7B18E00B221F2FC2CDB7B2F5; };
+		87ADC80CA202496D02DF230F = { isa = PBXBuildFile; productRef = 59F83108B68A3DEE8661FEFF; };
+		23B9F83EAC48E446DAC4531C = { isa = PBXBuildFile; fileRef = 14610B8FC55922EFB9CD2688; settings = { ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5D685A13C9EA139204AA0EB4 = { isa = PBXContainerItemProxy; containerPortal = 4DC844ABCCFC0D132D087C1C; proxyType = 1; remoteGlobalIDString = EFE96747FBB902012D5E0E36; remoteInfo = DeepWorkWidgets; };
+		745BA923A202F208ECF62AC0 = { isa = PBXContainerItemProxy; containerPortal = 4DC844ABCCFC0D132D087C1C; proxyType = 1; remoteGlobalIDString = 299779D61F7384D22E5DC156; remoteInfo = DeepWork; };
+		A904EF130B61964F4044F520 = { isa = PBXContainerItemProxy; containerPortal = 4DC844ABCCFC0D132D087C1C; proxyType = 1; remoteGlobalIDString = 5BE3185585BB58CCE1D38657; remoteInfo = DeepWorkShare; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		210F1D561352E25F858A1F7B = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = ( B5F8FA498CBB33D03D33FBCA, 23B9F83EAC48E446DAC4531C, ); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		D2A57DC1D883FD21FB995169 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Deep Work.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C40DF6054C0CA13EEC3541F9 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DeepWorkWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		91B40CD81FB2A51014AA79BC = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DeepWorkUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		011134986548F3458AA3E7E2 = { isa = PBXFileReference; lastKnownFileType = folder; path = Config; sourceTree = "<group>"; };
+		14610B8FC55922EFB9CD2688 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DeepWorkShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		30BAE363BF904CFF4BA52B3A = { isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		A01B5CB932856B6168E43F89 = { isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		2EC315634F7785AE43927C87 = { isa = PBXFileSystemSynchronizedRootGroup; path = Widgets; sourceTree = "<group>"; };
+		2C567166D8F325609771D851 = { isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+		079A881AEEB5B9B2BA6731DE = { isa = PBXFileSystemSynchronizedRootGroup; path = Capture; sourceTree = "<group>"; };
+		F993DEAD3CD9DFEEFE7339A8 = { isa = PBXFileSystemSynchronizedRootGroup; path = Share; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		08B57330242D7B23FF917394 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( 16BF8D530FE1C17FE67A787B, ); runOnlyForDeploymentPostprocessing = 0; };
+		983361867B586A46AED3863B = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( BB093AA6FD420293BCC9D49E, ); runOnlyForDeploymentPostprocessing = 0; };
+		4404DF485BE120192D3A24EA = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (  ); runOnlyForDeploymentPostprocessing = 0; };
+		A471CC1B2BC308DAD48B2B73 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( 87ADC80CA202496D02DF230F, ); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		F82C06BF29B68F0EB5A72E1D = { isa = PBXGroup; children = ( D2A57DC1D883FD21FB995169, C40DF6054C0CA13EEC3541F9, 14610B8FC55922EFB9CD2688, 91B40CD81FB2A51014AA79BC, ); name = Products; sourceTree = "<group>"; };
+		63A9F0EA7BB98050796B649E = { isa = PBXGroup; children = ( 30BAE363BF904CFF4BA52B3A, A01B5CB932856B6168E43F89, 2EC315634F7785AE43927C87, 079A881AEEB5B9B2BA6731DE, F993DEAD3CD9DFEEFE7339A8, 2C567166D8F325609771D851, 011134986548F3458AA3E7E2, F82C06BF29B68F0EB5A72E1D, ); sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		299779D61F7384D22E5DC156 = { isa = PBXNativeTarget; buildConfigurationList = C03179E284094E00B4383D7F; buildPhases = ( 4B0EBA73163690C89C4D0CFE, 08B57330242D7B23FF917394, 64601E3217B7935293E91F6D, 210F1D561352E25F858A1F7B, ); buildRules = ( ); dependencies = ( 1F2121F36F817BD18540E5FA, 522748524AD010358705B685, ); fileSystemSynchronizedGroups = ( 30BAE363BF904CFF4BA52B3A, 079A881AEEB5B9B2BA6731DE, A01B5CB932856B6168E43F89, ); name = DeepWork; packageProductDependencies = ( 560926935E24E4B8CE4A70A3, ); productName = DeepWork; productReference = D2A57DC1D883FD21FB995169; productType = "com.apple.product-type.application"; };
+		EFE96747FBB902012D5E0E36 = { isa = PBXNativeTarget; buildConfigurationList = CEDCFA34BB026B20234B8D20; buildPhases = ( 123225D0AC42D4EFEFB37066, 983361867B586A46AED3863B, F7E536EB3E113836C07862E3, ); buildRules = ( ); dependencies = (  ); fileSystemSynchronizedGroups = ( 2EC315634F7785AE43927C87, A01B5CB932856B6168E43F89, ); name = DeepWorkWidgets; packageProductDependencies = ( 7B18E00B221F2FC2CDB7B2F5, ); productName = DeepWorkWidgets; productReference = C40DF6054C0CA13EEC3541F9; productType = "com.apple.product-type.app-extension"; };
+		4E20F2BA781AA2D0EDEE2E9B = { isa = PBXNativeTarget; buildConfigurationList = 00A7D985EDDECD05CE5CBB77; buildPhases = ( B409B2032E957C8BBDAD0D6A, 4404DF485BE120192D3A24EA, 0D14F74DA3FD8446D4A5A63A, ); buildRules = ( ); dependencies = ( 5CA2AA845C8CD5ACE6B01684, ); fileSystemSynchronizedGroups = ( 2C567166D8F325609771D851, ); name = DeepWorkUITests; packageProductDependencies = (  ); productName = DeepWorkUITests; productReference = 91B40CD81FB2A51014AA79BC; productType = "com.apple.product-type.bundle.ui-testing"; };
+		5BE3185585BB58CCE1D38657 = { isa = PBXNativeTarget; buildConfigurationList = C2AD919DF536DCA2AF9A14B0; buildPhases = ( 25217653F10A7BF6F2C8946D, A471CC1B2BC308DAD48B2B73, 526091252D26BCF8C24FF7FC, ); buildRules = ( ); dependencies = ( ); fileSystemSynchronizedGroups = ( F993DEAD3CD9DFEEFE7339A8, 079A881AEEB5B9B2BA6731DE, A01B5CB932856B6168E43F89, ); name = DeepWorkShare; packageProductDependencies = ( 59F83108B68A3DEE8661FEFF, ); productName = DeepWorkShare; productReference = 14610B8FC55922EFB9CD2688; productType = "com.apple.product-type.app-extension"; };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4DC844ABCCFC0D132D087C1C = { isa = PBXProject; attributes = { BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2720; TargetAttributes = { 4E20F2BA781AA2D0EDEE2E9B = { TestTargetID = 299779D61F7384D22E5DC156; }; }; }; buildConfigurationList = 2CA666E9AB7FD185F98B8152; developmentRegion = es; hasScannedForEncodings = 0; knownRegions = ( es, Base, ); mainGroup = 63A9F0EA7BB98050796B649E; minimizedProjectReferenceProxies = 1; packageReferences = ( A46A1BCE0B67C45BEC8F435B, ); preferredProjectObjectVersion = 77; productRefGroup = F82C06BF29B68F0EB5A72E1D; projectDirPath = ""; projectRoot = ""; targets = ( 299779D61F7384D22E5DC156, EFE96747FBB902012D5E0E36, 5BE3185585BB58CCE1D38657, 4E20F2BA781AA2D0EDEE2E9B, ); };
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		64601E3217B7935293E91F6D = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		F7E536EB3E113836C07862E3 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		0D14F74DA3FD8446D4A5A63A = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		526091252D26BCF8C24FF7FC = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4B0EBA73163690C89C4D0CFE = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		123225D0AC42D4EFEFB37066 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		B409B2032E957C8BBDAD0D6A = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		25217653F10A7BF6F2C8946D = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1F2121F36F817BD18540E5FA = { isa = PBXTargetDependency; target = EFE96747FBB902012D5E0E36; targetProxy = 5D685A13C9EA139204AA0EB4; };
+		5CA2AA845C8CD5ACE6B01684 = { isa = PBXTargetDependency; target = 299779D61F7384D22E5DC156; targetProxy = 745BA923A202F208ECF62AC0; };
+		522748524AD010358705B685 = { isa = PBXTargetDependency; target = 5BE3185585BB58CCE1D38657; targetProxy = A904EF130B61964F4044F520; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		7581458507BED5B85C84FC4E = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = "Deep Work"; PRODUCT_MODULE_NAME = "DeepWork"; PRODUCT_BUNDLE_IDENTIFIER = "local.angel.deepwork.ios"; INFOPLIST_FILE = "Config/App.plist"; CODE_SIGN_ENTITLEMENTS = "$(APP_ENTITLEMENTS)"; ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; }; };
+		8077315DF0453EAD92AECC3F = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = "Deep Work"; PRODUCT_MODULE_NAME = "DeepWork"; PRODUCT_BUNDLE_IDENTIFIER = "local.angel.deepwork.ios"; INFOPLIST_FILE = "Config/App.plist"; CODE_SIGN_ENTITLEMENTS = "$(APP_ENTITLEMENTS)"; ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; }; };
+		C6A8C54C115E1CE1E7FA9EDB = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = "DeepWorkWidgets"; PRODUCT_BUNDLE_IDENTIFIER = "local.angel.deepwork.ios.widgets"; INFOPLIST_FILE = "Config/Widgets.plist"; CODE_SIGN_ENTITLEMENTS = "Config/DeepWork.entitlements"; SKIP_INSTALL = "YES"; APPLICATION_EXTENSION_API_ONLY = "YES"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; }; };
+		71589C1514823692ED827299 = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = "DeepWorkWidgets"; PRODUCT_BUNDLE_IDENTIFIER = "local.angel.deepwork.ios.widgets"; INFOPLIST_FILE = "Config/Widgets.plist"; CODE_SIGN_ENTITLEMENTS = "Config/DeepWork.entitlements"; SKIP_INSTALL = "YES"; APPLICATION_EXTENSION_API_ONLY = "YES"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; }; };
+		C5E64D75785D8DEFF311A736 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = "DeepWorkUITests"; PRODUCT_BUNDLE_IDENTIFIER = "local.angel.deepwork.ios.uitests"; TEST_TARGET_NAME = "DeepWork"; GENERATE_INFOPLIST_FILE = "YES"; }; };
+		45CFFD093021B1225819C6A5 = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = "DeepWorkUITests"; PRODUCT_BUNDLE_IDENTIFIER = "local.angel.deepwork.ios.uitests"; TEST_TARGET_NAME = "DeepWork"; GENERATE_INFOPLIST_FILE = "YES"; }; };
+		0E6344945EEE4CC479E24F71 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = "iphoneos"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; IPHONEOS_DEPLOYMENT_TARGET = "27.0"; TARGETED_DEVICE_FAMILY = "1"; SWIFT_VERSION = "5.0"; CODE_SIGN_STYLE = "Manual"; CODE_SIGN_IDENTITY = "-"; DEVELOPMENT_TEAM = ""; APP_ENTITLEMENTS = "Config/DeepWork.entitlements"; CLOUD_CONTAINER = ""; MARKETING_VERSION = "1.0"; CURRENT_PROJECT_VERSION = "1"; CLANG_ENABLE_MODULES = "YES"; ENABLE_USER_SCRIPT_SANDBOXING = "YES"; LOCALIZATION_PREFERS_STRING_CATALOGS = "NO"; ALWAYS_SEARCH_USER_PATHS = "NO"; SUPPORTS_MACCATALYST = "NO"; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = "NO"; SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = "NO"; ONLY_ACTIVE_ARCH = "YES"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG"; ENABLE_TESTABILITY = "YES"; DEBUG_INFORMATION_FORMAT = "dwarf"; GCC_OPTIMIZATION_LEVEL = "0"; }; };
+		D6607AF674C1AA08FA023715 = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = "iphoneos"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; IPHONEOS_DEPLOYMENT_TARGET = "27.0"; TARGETED_DEVICE_FAMILY = "1"; SWIFT_VERSION = "5.0"; CODE_SIGN_STYLE = "Manual"; CODE_SIGN_IDENTITY = "-"; DEVELOPMENT_TEAM = ""; APP_ENTITLEMENTS = "Config/DeepWork.entitlements"; CLOUD_CONTAINER = ""; MARKETING_VERSION = "1.0"; CURRENT_PROJECT_VERSION = "1"; CLANG_ENABLE_MODULES = "YES"; ENABLE_USER_SCRIPT_SANDBOXING = "YES"; LOCALIZATION_PREFERS_STRING_CATALOGS = "NO"; ALWAYS_SEARCH_USER_PATHS = "NO"; SUPPORTS_MACCATALYST = "NO"; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = "NO"; SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = "NO"; SWIFT_COMPILATION_MODE = "wholemodule"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; VALIDATE_PRODUCT = "YES"; }; };
+		4AEAE121C695769AEC7DF7BB = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = "DeepWorkShare"; PRODUCT_BUNDLE_IDENTIFIER = "local.angel.deepwork.ios.share"; INFOPLIST_FILE = "Config/Share.plist"; CODE_SIGN_ENTITLEMENTS = "Config/DeepWork.entitlements"; SKIP_INSTALL = "YES"; APPLICATION_EXTENSION_API_ONLY = "YES"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; }; };
+		5F36D8D5A755C53BA2FC44AF = { isa = XCBuildConfiguration; name = Release; buildSettings = { PRODUCT_NAME = "DeepWorkShare"; PRODUCT_BUNDLE_IDENTIFIER = "local.angel.deepwork.ios.share"; INFOPLIST_FILE = "Config/Share.plist"; CODE_SIGN_ENTITLEMENTS = "Config/DeepWork.entitlements"; SKIP_INSTALL = "YES"; APPLICATION_EXTENSION_API_ONLY = "YES"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"; }; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C03179E284094E00B4383D7F = { isa = XCConfigurationList; buildConfigurations = ( 7581458507BED5B85C84FC4E, 8077315DF0453EAD92AECC3F, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CEDCFA34BB026B20234B8D20 = { isa = XCConfigurationList; buildConfigurations = ( C6A8C54C115E1CE1E7FA9EDB, 71589C1514823692ED827299, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		00A7D985EDDECD05CE5CBB77 = { isa = XCConfigurationList; buildConfigurations = ( C5E64D75785D8DEFF311A736, 45CFFD093021B1225819C6A5, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		2CA666E9AB7FD185F98B8152 = { isa = XCConfigurationList; buildConfigurations = ( 0E6344945EEE4CC479E24F71, D6607AF674C1AA08FA023715, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		C2AD919DF536DCA2AF9A14B0 = { isa = XCConfigurationList; buildConfigurations = ( 4AEAE121C695769AEC7DF7BB, 5F36D8D5A755C53BA2FC44AF, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A46A1BCE0B67C45BEC8F435B = { isa = XCLocalSwiftPackageReference; relativePath = Core; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		560926935E24E4B8CE4A70A3 = { isa = XCSwiftPackageProductDependency; package = A46A1BCE0B67C45BEC8F435B; productName = PhoneCore; };
+		7B18E00B221F2FC2CDB7B2F5 = { isa = XCSwiftPackageProductDependency; package = A46A1BCE0B67C45BEC8F435B; productName = PhoneCore; };
+		59F83108B68A3DEE8661FEFF = { isa = XCSwiftPackageProductDependency; package = A46A1BCE0B67C45BEC8F435B; productName = PhoneCore; };
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4DC844ABCCFC0D132D087C1C;
+}

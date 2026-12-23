@@ -39,7 +39,7 @@ import TasksDomain
     try check("Round 4: a one-task block's card lists its task, open", organizer.blockDetail(single)?.blockTasks.map(\.outcome) == [nil])
     organizer.setOutcome(block: single, task: ideas, .complete)
     try check("Round 4: its check completes it and the card shows it done",
-        spin { fixture.source.items["t5"]?.completed == true && organizer.blockDetail(single)?.blockTasks.first?.outcome == .complete })
+        spin { fixture.source.items["t5"]?.completed == true && organizer.tasks.item(id: ideas)?.completed == true && organizer.blockDetail(single)?.blockTasks.first?.outcome == .complete })
     organizer.setOutcome(block: single, task: ideas, .missed)
     try check("Round 4: pressed again it reopens and the card shows it open",
         spin { fixture.source.items["t5"]?.completed == false && organizer.blockDetail(single)?.blockTasks.first?.outcome == nil })
@@ -193,9 +193,9 @@ import TasksDomain
     // Round 12. A block started part-way ends its countdown exactly at its end (14:31:30 → 15:00:00, not 15:00:30).
     let late = try fixture.runtime.calendar.create(title: "Con segundos", start: CalendarDates.text(fixture.at(21)), end: CalendarDates.text(fixture.at(22)),
                                                    kind: "deep", url: "")
+    if organizer.openSession != nil { _ = organizer.finishOpen() }
     setClock(fixture.at(21, 31).addingTimeInterval(30))
     organizer.render()
-    if organizer.openSession != nil { _ = organizer.finishOpen() }
     organizer.startBlock(late.eventID)
     if let open = organizer.openSession {
         let endsAt = fixture.clock.now / 1000 + organizer.secondsLeft(open)
@@ -263,7 +263,7 @@ import TasksDomain
 
     // 3. The block card's check: done, then pressed again, open.
     organizer.setOutcome(block: block.eventID, task: call, .complete)
-    try check("Continuity: the card's check completes the task", spin { fixture.source.items["t3"]?.completed == true })
+    try check("Continuity: the card's check completes the task", spin { fixture.source.items["t3"]?.completed == true && organizer.tasks.item(id: call)?.completed == true })
     organizer.setOutcome(block: block.eventID, task: call, .missed)
     try check("Continuity: pressed again it reopens it and the block forgets the outcome",
         spin { fixture.source.items["t3"]?.completed == false } && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == nil)
@@ -301,7 +301,7 @@ import TasksDomain
 
     // 6. Reopening from the row's checkbox is the same operation: the block forgets it was done.
     organizer.complete(call, inBlock: block.eventID)
-    _ = spin { fixture.source.items["t3"]?.completed == true }
+    _ = spin { fixture.source.items["t3"]?.completed == true && organizer.tasks.item(id: call)?.completed == true }
     organizer.edit(call, [.uncomplete])
     let reopened = spin { fixture.source.items["t3"]?.completed == false }
     let mark = organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome ?? "nil"

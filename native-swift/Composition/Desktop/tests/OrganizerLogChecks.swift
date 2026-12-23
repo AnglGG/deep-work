@@ -23,7 +23,7 @@ import CalendarDomain
     func manual() -> [SessionRecord] { fixture.runtime.sessions.records().filter { $0.source == "manual" } }
 
     // «Apuntar trabajo…» over 9:00–10:00: the session took 9:00–9:30.
-    planner.onLog(fixture.at(9), fixture.at(10), "Ideación de vídeos", .work)
+    planner.onLog(fixture.at(9), fixture.at(10), "Ideación de vídeos")
     let noted = manual().sorted { $0.startedAt < $1.startedAt }
     let notedSpans = noted.map { (CalendarDates.parse($0.startedAt), $0.endedAt.flatMap { CalendarDates.parse($0) }) }
     try check("Noting work registers only the minutes no session worked", noted.count == 1
@@ -33,19 +33,8 @@ import CalendarDomain
         planner.state.items.contains { $0.kind == .session && $0.title == "Ideación de vídeos" && $0.start == fixture.at(9, 30) })
     shell.undoNotice()
     try check("Undo removes the noted work", manual().isEmpty)
-    planner.onLog(fixture.at(9), fixture.at(9, 30), "Otra cosa", .work)
+    planner.onLog(fixture.at(9), fixture.at(9, 30), "Otra cosa")
     try check("A stretch a session already covers notes nothing", manual().isEmpty)
-
-    // «Pérdida de tiempo · TikTok»: a Tomato event marked for counting, never a work block.
-    planner.onLog(fixture.at(10, 15), fixture.at(10, 40), "TikTok", .waste)
-    let lost = fixture.service.events.first { $0.title == "Pérdida de tiempo · TikTok" }
-    let lostStart = lost.flatMap { CalendarDates.parse($0.start) }, lostEnd = lost.flatMap { CalendarDates.parse($0.end) }
-    try check("Lost time is a Tomato Google event marked deepwork-waste", lost?.colorID == "11" && lost?.notes == "deepwork-waste:TikTok"
-        && lostStart == fixture.at(10, 15) && lostEnd == fixture.at(10, 40))
-    try check("The planner shows it as an event in its colour, not a block",
-        planner.state.items.contains { $0.kind == .event && $0.title == "Pérdida de tiempo · TikTok" && $0.color != nil })
-    shell.undoNotice()
-    try check("Undo removes the lost-time event", !fixture.service.events.contains { $0.title.hasPrefix("Pérdida de tiempo") })
 
     let probe = fixture
     // A stretch bounded mid-millisecond: the gap must still be written (its stamps keep whole milliseconds).
@@ -53,14 +42,14 @@ import CalendarDomain
     let fine = try OrganizerFixture(root.appendingPathComponent("fine"))
     try check("Fine fixture starts", try fine.start())
     fine.clock.now = fine.at(14, 30).timeIntervalSince1970 * 1000 + 0.4; fine.organizer.render()
-    fine.organizer.screen.planner.onLog(fine.at(13, 10).addingTimeInterval(0.7654321), fine.at(14, 0).addingTimeInterval(33.3333333), "Guion", .work)
+    fine.organizer.screen.planner.onLog(fine.at(13, 10).addingTimeInterval(0.7654321), fine.at(14, 0).addingTimeInterval(33.3333333), "Guion")
     func fineManual() -> [SessionRecord] { fine.runtime.sessions.records().filter { $0.source == "manual" } }
     try check("A gap bounded by real (sub-millisecond) times is noted", fineManual().count == 1)
     // Work that ended mid-second: the next gap starts after it, never a fraction inside it.
     _ = try fine.runtime.history.register(ManualWork(id: UUID().uuidString, start: CalendarDates.text(fine.at(12)),
         end: CalendarDates.text(fine.at(12, 20).addingTimeInterval(41.987)), kind: "deep", objective: "Antes", elapsedMs: 1_241_987))
     fine.organizer.render()
-    fine.organizer.screen.planner.onLog(fine.at(12, 10), fine.at(12, 40), "Después", .work)
+    fine.organizer.screen.planner.onLog(fine.at(12, 10), fine.at(12, 40), "Después")
     let after = fineManual().first { $0.objective == "Después" }
     try check("A gap after work ending mid-second starts on the next whole second",
         after.flatMap { CalendarDates.parse($0.startedAt) } == fine.at(12, 20).addingTimeInterval(42)

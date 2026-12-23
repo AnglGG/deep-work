@@ -20,13 +20,29 @@ enum OrganizerDrop {
     static let blockMinutes = 60
 }
 
+/// Answers worked out once per question; it starts again once it holds `limit`.
+final class Remembered<Question: Hashable, Answer>: @unchecked Sendable {
+    private let lock = NSLock(), limit: Int
+    private var answers: [Question: Answer] = [:]
+    init(limit: Int = 2048) { self.limit = limit }
+    subscript(question: Question, or work: () -> Answer) -> Answer {
+        lock.lock(); defer { lock.unlock() }
+        if let known = answers[question] { return known }
+        if answers.count >= limit { answers = [:] }
+        let answer = work(); answers[question] = answer
+        return answer
+    }
+}
+
 /// Deadlines (entregas) are tasks of the origin marked as such — the Todoist list «📅 Fechas fijas del curso» (any
 /// project whose name says «Fechas fijas») or the label «entrega» — so they stay where Ángel writes them and nothing
 /// is copied. Deep Work shows them as a mark at their hour, never as a task of the column.
 enum OrganizerDeadlines {
     static let label = "entrega", list = "fechas fijas"
 
-    static func folded(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES")) }
+    /// Every render folds the same labels and projects of every task: each is folded once.
+    static func folded(_ text: String) -> String { foldedTexts[text, or: { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES")) }] }
+    private static let foldedTexts = Remembered<String, String>()
     /// «HH:mm» → minutes after midnight; nil for anything else.
     static func minutes(_ text: String) -> Int? {
         let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":")
@@ -41,18 +57,21 @@ enum OrganizerDeadlines {
     static func due(_ item: TaskItem, calendar: Calendar) -> Date? {
         guard let due = item.due, let day = RoutineDays.date(due.date, calendar) else { return nil }
         let time = due.time.flatMap(minutes) ?? (23 * 60 + 59)
-        return calendar.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day)
+        return moments[Moment(day: day, minutes: time, zone: calendar.timeZone), or: { calendar.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day) }]
     }
+    private struct Moment: Hashable { var day: Date, minutes: Int, zone: TimeZone }
+    private static let moments = Remembered<Moment, Date?>()
 }
 
 extension DesktopOrganizer {
     func connectDayPlan() {
         let planner = screen.planner
-        planner.onReviewSlot = { [weak self] in self?.showSlot($0) }
         planner.previewDrop = { [weak self] task, date, block in self?.dropPreview(task, at: date, block: block) }
         planner.onDropTaskInBlock = { [weak self] task, block in self?.dropTask(task, inBlock: block) }
         planner.onCreateTaskInBlock = { [weak self] block, title, minutes in self?.createTaskInBlock(block, title: title, minutes: minutes) }
         planner.onBlockTaskOutcome = { [weak self] block, task, outcome in self?.setOutcome(block: block, task: task, outcome) }
+        // The circle on the block itself: the same as the card's, without opening it.
+        planner.onToggleBlockTask = { [weak self] block, task, done in self?.setOutcome(block: block, task: task, done ? .missed : .complete, card: false) }
         planner.onBlockTaskRemove = { [weak self] block, task in self?.removeFromBlock(block, task) }
         // «Abrir tarea» on a row: the task in its origin (Todoist, Notion, Recordatorios), as the old linked card's «Abrir».
         planner.onBlockTaskOpen = { [weak self] _, task in self?.openTask(task) }
@@ -64,7 +83,7 @@ extension DesktopOrganizer {
     }
 
     /// The tasks Ángel works on: every task but the deadlines, which are marks on the calendar.
-    var workTasks: [TaskItem] { tasks.items.filter { !OrganizerDeadlines.isDeadline($0) } }
+    var workTasks: [TaskItem] { tasks.work }
 
     // MARK: Drop
 
@@ -243,7 +262,7 @@ extension DesktopOrganizer {
     /// Closing a task of a shared block. «Completado» also completes the task in its origin (with its undo).
     /// The block card's check: done completes the task in its origin (the block records it), pressed again it reopens
     /// it. Both with the usual «Deshacer», and the task, its block and the notch agree whatever happens to the write.
-    func setOutcome(block blockID: String, task id: String, _ outcome: PlannerBlockTask.Outcome) {
+    func setOutcome(block blockID: String, task id: String, _ outcome: PlannerBlockTask.Outcome, card: Bool = true) {
         guard let item = tasks.item(id: id) else { return }
         // The task the block was made for, with nothing else in it yet: its list starts now, so it is checked like any row.
         if (state.blockTasks[blockID] ?? []).isEmpty,
@@ -253,7 +272,7 @@ extension DesktopOrganizer {
         // A row that is only an old «Tareas hechas» line of the event (not in the checklist).
         guard state.blockTasks[blockID]?.contains(where: { $0.taskID == id }) == true else {
             if outcome == .complete { if !item.completed { complete(id) } } else { reopenNoted(block: blockID, task: id) }
-            screen.planner.showDetail(blockID)
+            if card { screen.planner.showDetail(blockID) }
             return
         }
         noteBlockDay(blockID)
@@ -266,7 +285,7 @@ extension DesktopOrganizer {
             } else { complete(id, inBlock: blockID) }
         } else if item.completed { complete(id) }
         else { clearOutcome(id); render() }
-        screen.planner.showDetail(blockID)
+        if card { screen.planner.showDetail(blockID) }
     }
 
     /// Tasks taken out of a block by an undo: if one was the running block's task in focus, it stops counting time
@@ -365,9 +384,10 @@ extension DesktopOrganizer {
 
     /// The marks of the visible range.
     func deadlineMarks(_ range: DateInterval) -> [PlannerDeadline] {
-        tasks.items.filter { !$0.completed && OrganizerDeadlines.isDeadline($0) }.compactMap { item in
+        let deadlines = tasks.deadlines
+        return tasks.items.filter { !$0.completed && deadlines.contains($0.id) }.compactMap { item in
             guard let due = OrganizerDeadlines.due(item, calendar: calendar), range.contains(due) else { return nil }
-            return PlannerDeadline(id: item.id, title: item.title, at: due, risk: false)
+            return PlannerDeadline(id: item.id, title: item.title, at: due)
         }
     }
 }

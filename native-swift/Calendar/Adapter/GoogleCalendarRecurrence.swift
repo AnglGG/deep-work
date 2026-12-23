@@ -87,8 +87,23 @@ enum GoogleCalendarRecurrence {
         var weekStart: Int // Foundation weekday (default MO=2)
     }
 
+    private static let parsedLock = NSLock()
+    /// Every rule line already read (nil: Google expands it). A calendar repeats the same few lines on each read, and reading
+    /// an UNTIL costs a date formatter each time: it was most of what a gesture waited for.
+    nonisolated(unsafe) private static var parsed: [String: Rule?] = [:]
+
     static func parse(_ rules: [String]) -> Rule? {
         guard rules.count == 1, let line = rules.first, line.hasPrefix("RRULE:") else { return nil }
+        if let known = parsedLock.withLock({ parsed[line] }) { return known }
+        let rule = read(line)
+        parsedLock.withLock {
+            if parsed.count >= 1024 { parsed = [:] }
+            parsed.updateValue(rule, forKey: line)
+        }
+        return rule
+    }
+
+    private static func read(_ line: String) -> Rule? {
         var kv: [String: String] = [:]
         for part in line.dropFirst(6).split(separator: ";") {
             let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
@@ -262,91 +277,117 @@ enum GoogleCalendarRecurrence {
         return results
     }
 
+    /// What every read of a calendar needs from all its raw records, kept up to date as they change: walking 2.000 of them to
+    /// find the few of a day cost more than drawing it.
+    struct Index {
+        struct Master { var start: Date, duration: TimeInterval, timeZone: TimeZone, allDay: Bool, rules: [String], expands: Bool }
+        /// A standalone event or an exception with its own hours; in order of `start` once settled.
+        struct Single { var id: String, start: Date, end: Date }
+        private(set) var masters: [String: Master] = [:]
+        private var singles: [Single] = [], settled = true
+        /// Series id → the key of the occurrence replaced → the record that replaces it (also a cancelled one).
+        private var overrides: [String: [String: String]] = [:]
+        /// The longest single, so a read starts looking that much before its range.
+        private var longest: TimeInterval = 0
+        /// Series only Google can expand.
+        var exotic: [String] { masters.filter { !$0.value.expands }.map(\.key) }
+        func replaced(in series: String) -> [String: String] { overrides[series] ?? [:] }
+        func overrideIDs(of series: String) -> [String] { overrides[series].map { Array($0.values) } ?? [] }
+
+        mutating func insert(_ id: String, _ rec: GoogleRawIndexed) {
+            let event = rec.event
+            if !event.seriesID.isEmpty, event.seriesID != id {
+                overrides[event.seriesID, default: [:]][event.originalStart.isEmpty ? id : overrideKey(event.originalStart, allDay: event.allDay)] = id
+            }
+            guard !event.cancelled, let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return }
+            if !event.recurrence.isEmpty, event.originalStart.isEmpty || event.seriesID == id {
+                masters[id] = Master(start: start, duration: max(0, end.timeIntervalSince(start)), timeZone: rec.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current,
+                                     allDay: event.allDay, rules: event.recurrence, expands: canExpandLocally(event.recurrence))
+            } else {
+                singles.append(Single(id: id, start: start, end: end)); settled = false
+                longest = max(longest, end.timeIntervalSince(start))
+            }
+        }
+        mutating func remove(_ id: String) {
+            if masters.removeValue(forKey: id) == nil, let index = singles.firstIndex(where: { $0.id == id }) { singles.remove(at: index) }
+            for (series, replaced) in overrides {
+                guard let key = replaced.first(where: { $0.value == id })?.key else { continue }
+                overrides[series]?[key] = nil; if overrides[series]?.isEmpty == true { overrides[series] = nil }
+                break
+            }
+        }
+        /// After one or many `insert`.
+        mutating func settle() { if !settled { singles.sort { $0.start < $1.start }; settled = true } }
+        /// The singles that touch `[start, end)`.
+        func singles(from start: Date, to end: Date) -> [String] {
+            var low = 0, high = singles.count
+            let first = start.addingTimeInterval(-longest)
+            while low < high { let middle = (low + high) / 2; if singles[middle].start < first { low = middle + 1 } else { high = middle } }
+            return singles[low...].prefix { $0.start < end }.filter { $0.end > start || $0.start == $0.end && $0.start >= start }.map(\.id)
+        }
+    }
+
     /// Builds visible `CalendarEvent` instances in `[rangeStart, rangeEnd)` from a calendar's raw records
     /// (`syncToken` store) + selective server-expanded instances for any exotic RRULE masters.
-    static func materialize(raw: [String: GoogleRawRecord],
+    static func materialize(raw: GoogleRawMap,
                             exotic: [String: [CalendarEvent]],
                             rangeStart: Date, rangeEnd: Date) -> (events: [CalendarEvent], etags: [String: String]) {
-        var overridesBySeries: [String: [String: GoogleRawRecord]] = [:]
-        var movedOverridesSeen: Set<String> = []
-        for (_, rec) in raw where rec.isOverride {
-            let key = overrideKey(rec.event.originalStart, allDay: rec.event.allDay)
-            overridesBySeries[rec.event.seriesID, default: [:]][key] = rec
+        let index = raw.index
+        var events: [CalendarEvent] = [], etags: [String: String] = [:]
+        // An exception carries the rule of its series.
+        func add(_ event: CalendarEvent, etag: String?) {
+            var event = event
+            if event.recurrence.isEmpty, !event.seriesID.isEmpty, event.seriesID != event.eventID, let master = index.masters[event.seriesID] { event.recurrence = master.rules }
+            events.append(event)
+            if let etag { etags[event.eventID] = etag }
         }
-
-        var events: [CalendarEvent] = []
-        var etags: [String: String] = [:]
-
-        func overlaps(_ ev: CalendarEvent) -> Bool {
-            guard let s = CalendarDates.parse(ev.start), let e = CalendarDates.parse(ev.end) else { return false }
-            return s < rangeEnd && e > rangeStart || (s == e && s >= rangeStart && s < rangeEnd)
-        }
-
-        for (id, rec) in raw {
-            if rec.isOverride || rec.isDeletedRoot || rec.event.cancelled { continue }
-            if rec.isMaster {
-                guard let masterStart = CalendarDates.parse(rec.event.start),
-                      let masterEnd = CalendarDates.parse(rec.event.end) else { continue }
-                let duration = max(0, masterEnd.timeIntervalSince(masterStart))
-                let tz = rec.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
-                if let dates = expandDates(rules: rec.event.recurrence, masterStart: masterStart, duration: duration,
-                                           timeZone: tz, rangeStart: rangeStart, rangeEnd: rangeEnd) {
-                    let seriesOverrides = overridesBySeries[id] ?? [:]
-                    for occStart in dates {
-                        let startText = CalendarDates.text(occStart)
-                        let oKey = overrideKey(startText, allDay: rec.event.allDay)
-                        if let ov = seriesOverrides[oKey] {
-                            movedOverridesSeen.insert(ov.event.eventID)
-                            if !ov.event.cancelled, overlaps(ov.event) {
-                                var ev = ov.event
-                                if ev.recurrence.isEmpty { ev.recurrence = rec.event.recurrence }
-                                events.append(ev)
-                                if let tag = ov.etag { etags[ev.eventID] = tag }
-                            }
-                            continue
-                        }
-                        var inst = rec.event
-                        inst.eventID = syntheticInstanceID(seriesID: id, start: occStart, allDay: rec.event.allDay, timeZone: tz)
-                        inst.seriesID = id
-                        inst.originalStart = startText
-                        inst.start = startText
-                        inst.end = CalendarDates.text(occStart.addingTimeInterval(duration))
-                        inst.recurrent = true
-                        events.append(inst)
-                        if let tag = rec.etag { etags[inst.eventID] = tag }
-                    }
-                } else if let serverInstances = exotic[id] {
-                    for var inst in serverInstances where !inst.cancelled && overlaps(inst) {
-                        if inst.recurrence.isEmpty { inst.recurrence = rec.event.recurrence }
-                        events.append(inst)
-                        if let tag = raw[inst.eventID]?.etag ?? rec.etag { etags[inst.eventID] = tag }
-                    }
+        for (id, master) in index.masters {
+            guard let dates = knownDates(master, from: rangeStart, to: rangeEnd) else {
+                // An exception Google lists here too is one of the singles, in its newest version.
+                let replaced = Set(index.overrideIDs(of: id))
+                for instance in exotic[id] ?? [] where !instance.cancelled && !replaced.contains(instance.eventID) {
+                    guard let start = CalendarDates.parse(instance.start), let end = CalendarDates.parse(instance.end),
+                          start < rangeEnd && end > rangeStart || start == end && start >= rangeStart && start < rangeEnd else { continue }
+                    add(instance, etag: raw[instance.eventID]?.etag ?? raw[id]?.etag)
                 }
-            } else {
-                if overlaps(rec.event) {
-                    events.append(rec.event)
-                    if let tag = rec.etag { etags[rec.event.eventID] = tag }
-                }
+                continue
+            }
+            guard !dates.isEmpty, let rec = raw[id] else { continue }
+            let replaced = index.replaced(in: id)
+            for start in dates {
+                let text = CalendarDates.text(start)
+                // The exception is one of the singles below, wherever it was moved to; a cancelled one leaves the hole.
+                if !replaced.isEmpty, replaced[overrideKey(text, allDay: master.allDay)] != nil { continue }
+                var instance = rec.event
+                instance.eventID = syntheticInstanceID(seriesID: id, start: start, allDay: master.allDay, timeZone: master.timeZone)
+                instance.seriesID = id
+                instance.originalStart = text; instance.start = text
+                instance.end = CalendarDates.text(start.addingTimeInterval(master.duration))
+                instance.recurrent = true
+                add(instance, etag: rec.etag)
             }
         }
-
-        // Also include moved overrides whose originalStart was outside [rangeStart, rangeEnd)
-        // but whose new start/end moved INTO [rangeStart, rangeEnd)!
-        for (_, rec) in raw where rec.isOverride && !rec.event.cancelled && !movedOverridesSeen.contains(rec.event.eventID) {
-            if overlaps(rec.event) {
-                var ev = rec.event
-                if ev.recurrence.isEmpty, let masterRules = raw[ev.seriesID]?.event.recurrence {
-                    ev.recurrence = masterRules
-                }
-                events.append(ev)
-                if let tag = rec.etag { etags[ev.eventID] = tag }
-            }
+        for id in index.singles(from: rangeStart, to: rangeEnd) {
+            if let rec = raw[id] { add(rec.event, etag: rec.etag) }
         }
-
         return (events, etags)
     }
 
-    private static func overrideKey(_ isoText: String, allDay: Bool) -> String {
+    /// Every gesture reads the same few days again and a rule gives the same dates for them each time.
+    private static func knownDates(_ master: Index.Master, from start: Date, to end: Date) -> [Date]? {
+        let question = Expansion(rules: master.rules, start: master.start, duration: master.duration, zone: master.timeZone, from: start, to: end)
+        expansionLock.lock(); defer { expansionLock.unlock() }
+        if let known = expansions[question] { return known }
+        let dates = expandDates(rules: master.rules, masterStart: master.start, duration: master.duration, timeZone: master.timeZone, rangeStart: start, rangeEnd: end)
+        if expansions.count >= 2048 { expansions = [:] }
+        expansions[question] = .some(dates)
+        return dates
+    }
+    private struct Expansion: Hashable { var rules: [String], start: Date, duration: TimeInterval, zone: TimeZone, from: Date, to: Date }
+    private static let expansionLock = NSLock()
+    nonisolated(unsafe) private static var expansions: [Expansion: [Date]?] = [:]
+
+    static func overrideKey(_ isoText: String, allDay: Bool) -> String {
         guard let date = CalendarDates.parse(isoText) else { return isoText }
         if allDay { return GoogleDateFormat.dayString(date) }
         return String(Int(date.timeIntervalSince1970.rounded()))

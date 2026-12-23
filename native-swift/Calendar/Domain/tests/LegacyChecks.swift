@@ -26,5 +26,5 @@ func legacyChecks(_ checks:Checks)throws{
     try calendar.resolveSyncConflict(calendar.syncConflicts[0],keepCalendar:true);try calendar.synchronize()
     try checks.check("Keep Calendar resolves missing linked occurrence",service.events.isEmpty && calendar.syncConflicts.isEmpty)
     var empty=event();empty.allDay=true;service.events=[empty];calendar.refresh()
-    try checks.check("All-day events excluded from preparation",calendar.preparedEvent==nil)
+    try checks.rejects("All-day events cannot start a session"){_ = try calendar.prepareStart(empty)}
 }

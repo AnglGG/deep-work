@@ -71,6 +71,10 @@ public struct ShellNotchFeed: Equatable {
     /// Tareas: the id of the task being worked on; its row says «Ahora».
     public var activeTaskID: String?
     public var switchTitle: String?
+    /// The title of the meeting to join now: «Unirse» in the tab bar, on every tab; nil hides it.
+    public var join: String?
+    /// The running block's sky, from its start to now (`DayColor`): its bar takes the whole of it, its ring the last. Empty: white.
+    public var sky: [NSColor] = []
     /// The last change made from the notch (a delete, a completion), still undoable: shown in Tareas' footer and in
     /// Bloque in place of «Después»; nil hides it. Composition clears it after its time (8 s) or once `undo` runs.
     public var undo: ShellNotchUndoNotice?
@@ -97,6 +101,8 @@ public struct ShellNotchEvents {
     public var delete: ((String) -> Void)?
     /// «Deshacer» of `ShellNotchFeed.undo` (either tab): reverts the change it names.
     public var undo: () -> Void = {}
+    /// «Unirse» of `ShellNotchFeed.join`.
+    public var join: () -> Void = {}
     /// «Despierto»: the switch (on/off), a duration chip (its index; turns it on) and «Dejar que la pantalla se apague».
     public var keepAwakeSwitch: (Bool) -> Void = { _ in }
     public var keepAwakeDuration: (Int) -> Void = { _ in }

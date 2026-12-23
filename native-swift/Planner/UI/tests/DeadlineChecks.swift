@@ -7,8 +7,8 @@ func deadlineChecks(_ root:URL,_ checks:Checks)throws{
     let risky=PlannerDeadlineFlag(id:"risk",day:at(0),title:"Práctica 4 · Bases de datos",source:"Todoist",atRisk:true)
     let calm=PlannerDeadlineFlag(id:"calm",day:at(0,day:2),title:"Revisión de gastos",source:"Todoist")
     let second=PlannerDeadlineFlag(id:"second",day:at(0,day:2),title:"Declaración trimestral",source:"Todoist")
-    for dark in [false,true]{for mode in [PlannerMode.threeDays,.day,.week]{
-        var s=state(mode,risk:nil);s.deadlineFlags=[risky,calm,second]
+    for dark in [true]{for mode in [PlannerMode.threeDays,.day,.week]{
+        var s=state(mode);s.deadlineFlags=[risky,calm,second]
         let view=PlannerView(state:s);view.frame=NSRect(x:0,y:0,width:mode == .week ? 640:960,height:600)
         let window=host(view,dark:dark);view.scroll(toHour:8)
         let name="deadlines-\(dark ? "dark":"light")-\(mode == .day ? "day":mode == .threeDays ? "3days":"week")"
@@ -45,9 +45,9 @@ func deadlineChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check(name+" hidden",!window.isVisible && !NSApp.isActive)
     }}
     // Two independent targets, even when the first event starts at the top of the viewport.
-    for dark in [false,true] {
+    for dark in [true] {
         let top=PlannerItem(id:"top",kind:.block,title:"Bloque arriba",start:at(8),end:at(9),depth:.deep,editable:true)
-        var s=state(.day,items:[top],risk:nil);s.deadlineFlags=[risky]
+        var s=state(.day,items:[top]);s.deadlineFlags=[risky]
         let view=PlannerView(state:s);view.frame=NSRect(x:0,y:0,width:960,height:600)
         let window=host(view,dark:dark);view.scroll(toHour:8)
         view.layoutSubtreeIfNeeded()
@@ -67,7 +67,7 @@ func deadlineChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check("space returns to the calendar after the last deadline disappears",view.scroll.frame.minY==view.header.frame.maxY)
     }
     // No deadline in range: no flag, nothing over the grid.
-    let empty=PlannerView(state:state(.threeDays,risk:nil));empty.frame=NSRect(x:0,y:0,width:960,height:600);_=host(empty)
+    let empty=PlannerView(state:state(.threeDays));empty.frame=NSRect(x:0,y:0,width:960,height:600);_=host(empty)
     try checks.check("without deadlines nothing is drawn or takes the pointer",empty.deadlines.flags.isEmpty
         && empty.deadlines.hitTest(NSPoint(x:200,y:empty.deadlines.frame.midY))==nil)
 }

@@ -1,7 +1,10 @@
 import AppKit
+import CaptureAdapter
+import CaptureDomain
 @testable import DesktopComposition
 import NativeApp
 import CalendarDomain
+import CalendarUI
 import TasksDomain
 @testable import TasksUI
 import RoutinesDomain
@@ -31,14 +34,53 @@ import RoutinesDomain
         && capture.context.defaultDestination.label == "Todoist")
     capture.text = "Comprar pilas mañana"
     capture.confirm()
-    let created = spin { source.items.values.contains { $0.title == "Comprar pilas mañana" } }
-    let createWrite = source.writes.last
-    try check("⌘K creates the task in its origin through the engine, its title as typed (no date read out of it)", created
-        && { if case let .create(title, due, origin, parent, _)? = createWrite?.change { title == "Comprar pilas mañana" && due == nil && origin == .todoist && parent == nil } else { false } }())
-    try check("The created task joins the column", spin { organizer.tasks.items.contains { $0.title == "Comprar pilas mañana" } })
+    try check("⌘K creates the task in its origin through the engine, with the day read out of its title",
+        spin { source.items.values.contains { $0.title == "Comprar pilas" && $0.due == TaskDue(date: tomorrowKey) } }
+        && { if case let .create(title, due, origin, parent, _, _)? = source.writes.last?.change { title == "Comprar pilas" && due?.date == tomorrowKey && origin == .todoist && parent == nil } else { false } }())
+    try check("The created task joins the column", spin { organizer.tasks.items.contains { $0.title == "Comprar pilas" } })
     spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
-    try check("Undo removes the created task from its origin", spin { !source.items.values.contains { $0.title == "Comprar pilas mañana" } })
+    try check("Undo removes the created task from its origin", spin { !source.items.values.contains { $0.title == "Comprar pilas" } })
+    // With no calendar to write to, what carries an hour is kept as a task with its day and hour.
+    try fixture.runtime.calendar.configure(enabled: false, destination: "work", visibleIDs: ["work"]); organizer.render()
+    capture.text = "Dentista mañana a las 10"; capture.confirm()
+    try check("Without a calendar a block is kept as a dated task, and it is said", spin {
+        source.items.values.contains { $0.title == "Dentista" && $0.due == TaskDue(date: tomorrowKey, time: "10:00") } && shell.view.notice.stringValue.hasPrefix("Sin calendario") })
+    shell.undoNotice()
+    spin { !source.items.values.contains { $0.title == "Dentista" } }
+    try fixture.runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"]); organizer.render()
+    // The page in front goes with the task, late or never without holding the field; undoing takes both.
+    let page = CaptureLink(url: "https://github.com/a", title: "Mi repositorio")
+    var asked = 0, slow: CheckedContinuation<CaptureLink?, Never>?
+    organizer.services.frontPage = { asked += 1; return { await withCheckedContinuation { next in DispatchQueue.main.async { slow = next } } } }
+    organizer.openCapture()
+    let noted = asked == 1 && capture.link == nil
+    capture.text = "Revisar esto"; spin { slow != nil }; slow?.resume(returning: page)
+    try check("The capture opens at once and the page arrives apart", noted && spin { capture.link == page } && capture.text == "Revisar esto")
+    capture.confirm()
+    try check("The link is saved in the task's notes and the row can open it", spin { source.items.values.contains { $0.title == "Revisar esto" && $0.notes == page.url } && organizer.tasks.items.contains { $0.title == "Revisar esto" && $0.link == page.url } })
+    var urls: [URL] = []; organizer.openURL = { urls.append($0) }
+    organizer.screen.column.onOpenLink(organizer.tasks.items.first { $0.title == "Revisar esto" }?.id ?? "")
+    try check("«Abrir» opens it", urls.map(\.absoluteString) == [page.url])
+    spin { shell.view.undoButton.title == "Deshacer" && !shell.view.undoButton.isHidden }; shell.undoNotice()
+    try check("Undoing the capture leaves nothing", spin { !source.items.values.contains { $0.title == "Revisar esto" } })
+    slow = nil; organizer.openCapture(); spin { slow != nil }; let earlier = slow
+    organizer.services.frontPage = { nil }; organizer.openCapture(); earlier?.resume(returning: page)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    try check("A page read for an earlier capture is not put in this one", capture.link == nil)
+
+    // A birthday goes to Reminders as a yearly reminder; without access it is a dated task instead (the parser's rule).
+    let reminders = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
+    try check("Without Reminders the field knows it cannot keep birthdays", !capture.context.birthdays)
+    organizer.services.sources.append(reminders); organizer.services.destinations = [DesktopOrganizer.remindersDestination]
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: calendar))
+    organizer.openCapture()
+    capture.text = "Cumpleaños de Luis mañana"; capture.confirm()
+    try check("A birthday is written to Reminders to repeat every year", spin { reminders.writes.contains {
+        if case let .create(title, due, .reminders, _, place, _) = $0.change { title == "Cumpleaños de Luis" && due?.date == tomorrowKey && place == TaskRepeat.yearly } else { false } } })
+    spin { shell.view.notice.stringValue == "Te lo recordaré cada año." }
+    shell.undoNotice()
+    try check("Its undo removes it", spin { reminders.items.isEmpty })
     try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "CutMax", "Personal"])
         && capture.context.projects.allSatisfy { $0.destination.label.hasPrefix("Todoist · ") })
     capture.text = "Comprar cables #cutmax"
@@ -62,14 +104,11 @@ import RoutinesDomain
     try check("Picking completes the tag without creating", capture.text == "Revisar logo #CutMax " && !source.items.values.contains { $0.title == "Revisar logo" })
     capture.confirm()
     try check("The task is created inside the project's Todoist project", spin {
-        source.writes.contains { if case let .create(title, _, _, _, place) = $0.change { title == "Revisar logo" && place == "p-cutmax" } else { false } } })
+        source.writes.contains { if case let .create(title, _, _, _, place, _) = $0.change { title == "Revisar logo" && place == "p-cutmax" } else { false } } })
     spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
     spin { !source.items.values.contains { $0.title == "Revisar logo" } }
-    capture.text = "Meditar cada día 7:30"
-    capture.confirm()
-    try check("⌘K «Crear rutina» is unhooked: nothing is written for it", !source.items.values.contains { $0.title.hasPrefix("Meditar") })
-    let previousTab = screen.column.tab, previousMode = organizer.mode, previousDate = organizer.anchor
+    let previousMode = organizer.mode, previousDate = organizer.anchor
     capture.onOpenResult(CaptureRow(id: t4, title: "Preparar demo", detail: ""))
     try check("A search result takes the planner to the task's day", RoutineDays.key(organizer.anchor, calendar) == tomorrowKey && organizer.mode == .day
         && screen.planner.state.anchor == organizer.anchor)
@@ -87,7 +126,7 @@ import RoutinesDomain
         && screen.blockEditor.map { calendar.isDate($0.draft.start, inSameDayAs: organizer.anchor) } == true)
     screen.blockEditor?.onCancel()
     try check("Cancel is inert, then Escape restores the previous context", screen.blockEditor == nil && fixture.service.events == beforePlan
-        && screen.column.onReturnFromResult() && screen.column.tab == previousTab && organizer.mode == previousMode && organizer.anchor == previousDate)
+        && screen.column.onReturnFromResult() && organizer.mode == previousMode && organizer.anchor == previousDate)
     organizer.anchor = fixture.today; organizer.render()
 
     // ▶ «Hacer ahora» (diseño B): the task's block from now; the notch carries its title; when it ends Deep Work offers
@@ -95,7 +134,7 @@ import RoutinesDomain
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60)
     try check("A task's block shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
-        && shell.presentation.progressMinutes == "0 / 60 min"
+        && shell.presentation.planned == "1 h"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
     setClock(fixture.at(20, 5))
     try fixture.runtime.commands.finish()
@@ -109,13 +148,11 @@ import RoutinesDomain
     shell.undoNotice()
     try check("Undo reopens the task in its origin", spin { source.items["t1"]?.completed == false })
 
-    // The bar holds no assistant: today, ‹ ›, the notice, the gear and the theme, at both widths.
     for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
         let url = root.appendingPathComponent("organizer-bar-\(name).png")
         try fixture.render(size, to: url)
-        try check("Bar \(name) keeps only the title inside the window (theme and view in the menu, ⌘1–3)",
-            screen.title.frame.maxX <= size.width - 16 + 0.5 && screen.theme.superview == nil && screen.segments.superview == nil
-            && !screen.planner.isHidden && FileManager.default.fileExists(atPath: url.path))
+        try check("Organizer \(name) keeps its date inside the window",
+            screen.title.frame.maxX <= size.width - 16 + 0.5 && !screen.planner.isHidden && FileManager.default.fileExists(atPath: url.path))
     }
     let stateFile = fixture.directory.appendingPathComponent("organizer-state.json")
     let stored = try JSONDecoder().decode(OrganizerState.self, from: Data(contentsOf: stateFile))
@@ -123,18 +160,13 @@ import RoutinesDomain
     setClock(fixture.at(14)); organizer.anchor = fixture.today; organizer.render()
 
     // «Ajustes»: the calendar chooser plus tokens (saved only on «Guardar»).
-    try check("The settings menu item reads «Ajustes…» with the organizer", shell.settingsTitle == "Ajustes…")
-    try check("«Ajustes» opens from a visible view while the single screen hides «⋯»",
-              shell.view.more.isHidden && !shell.settingsAnchor.view.isHidden)
-    try check("«Ajustes» (⌘,) has no button in the bar: its popover points at the window's corner", shell.settingsButton === screen.settings
-              && screen.settings.superview == nil && shell.settingsAnchor.view === shell.view
-              && screen.accessibilityChildren()?.contains { ($0 as? NSView) === screen.settings } == false)
-    screen.settings.handler()
+    try check("«Ajustes» (⌘,) has no button: its popover points at the window's corner", shell.settingsAnchor.view === shell.view)
+    screen.onSettings()
     let panel = shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel
     shell.calendarPopover?.close(); panel?.layoutSubtreeIfNeeded()
     try check("«Ajustes» opens on «Calendarios» with the chooser filling the tab", panel?.tab == .calendars
               && panel?.calendars.isHidden == false && panel?.generalScroll.isHidden == true && (panel?.calendars.frame.width ?? 0) >= 560)
-    panel?.generalTab.performClick(nil)
+    panel?.show(.general)
     try check("«General» keeps the tokens and the day", panel?.tab == .general && panel?.generalScroll.isHidden == false && panel?.calendars.isHidden == true)
     if let chooser = panel?.calendars {
         chooser.layoutSubtreeIfNeeded()
@@ -143,6 +175,8 @@ import RoutinesDomain
         try check("Ajustes › Calendarios says what Google receives, under the connection status", note != nil && !note!.isHidden
                   && status.map { note!.frame.minY >= $0.frame.maxY } != false && chooser.bounds.contains(note!.frame))
     } else { try check("Ajustes › Calendarios says what Google receives", false) }
+    let permits = PermitsFake(); organizer.services.frontPermits = permits
+    try organizerFrontSettingsChecks(organizer, permits, check)
     let view = organizer.settingsView()
     view.todoist.stringValue = "typed-token"
     try check("Typing a token saves nothing", fixture.tokens.saved.isEmpty)
@@ -153,24 +187,19 @@ import RoutinesDomain
         && view.subviews.contains { ($0 as? NSTextField)?.stringValue.contains("Notion: sin configurar") == true })
     try check("«General» has no assistant section", !view.subviews.contains { ($0 as? NSTextField)?.stringValue.contains("MCP") == true }
         && !view.subviews.contains { ($0 as? NSTextField)?.stringValue.contains("Cierre del día") == true })
-    for dark in [false, true] {
-        // The popover draws the background in the app; the snapshot gives the view the same window colour.
-        // The calendar chooser follows the app theme, so each appearance gets the view as the app would build it.
-        shell.chooseAppearance(dark ? .dark : .light)
-        let shot = organizer.settingsPanel(calendar: fixture.app.calendar.settingsView(note: DesktopOrganizer.calendarNote))
-        shot.general.show(view.status.stringValue)
-        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!, backdrop = NSView(frame: shot.bounds)
-        backdrop.appearance = appearance; backdrop.wantsLayer = true
-        appearance.performAsCurrentDrawingAppearance { backdrop.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
-        backdrop.addSubview(shot)
-        let url = root.appendingPathComponent("organizer-settings-\(dark ? "dark" : "light").png")
-        try snapshot(backdrop, url)
-        shot.show(.general); shot.layoutSubtreeIfNeeded()
-        let general = root.appendingPathComponent("organizer-settings-general-\(dark ? "dark" : "light").png")
-        try snapshot(backdrop, general)
-        try check("«Ajustes» \(dark ? "dark" : "light") fits its controls inside the view", shot.general.subviews.allSatisfy { $0.isHidden || shot.general.bounds.contains($0.frame) }
-            && FileManager.default.fileExists(atPath: url.path) && FileManager.default.fileExists(atPath: general.path))
-    }
+    // The popover draws the background in the app; the snapshot gives the view the same window colour.
+    let fresh = PermitsFake(); fresh.states["helium"] = .allowed; organizer.services.frontPermits = fresh
+    let shot = organizer.settingsPanel(calendar: calendarSettingsView(controller: fixture.runtime.calendar, note: DesktopOrganizer.calendarNote))
+    shot.general.show(view.status.stringValue)
+    let appearance = NSAppearance(named: .darkAqua)!, backdrop = NSView(frame: shot.bounds)
+    backdrop.appearance = appearance; backdrop.wantsLayer = true
+    appearance.performAsCurrentDrawingAppearance { backdrop.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+    backdrop.addSubview(shot)
+    try snapshot(backdrop, root.appendingPathComponent("organizer-settings.png"))
+    spin { shot.general.frontRows.allSatisfy { $0.permit != nil } }
+    shot.show(.general); shot.layoutSubtreeIfNeeded()
+    try snapshot(backdrop, root.appendingPathComponent("organizer-settings-general.png"))
+    try check("«Ajustes» fits its controls inside the view", shot.general.subviews.allSatisfy { $0.isHidden || shot.general.bounds.contains($0.frame) })
 
     // organizer.json: mappings take NotionDatabaseMapping's defaults; a missing file is «sin configurar».
     let configURL = root.appendingPathComponent("organizer.json")

@@ -7,8 +7,9 @@ let checks = Checks(); var errorText = ""
 // Hover is driven by synthetic events; the real pointer is wherever Ángel left it.
 TaskRowView.pointer = { _ in nil }
 do {
-    try groupingChecks(checks); try textChecks(checks); try parsingChecks(checks); try tokenChecks(checks)
-    try interactionChecks(checks); try accessibilityChecks(checks); try projectChecks(checks); try groupedBandejaChecks(root, checks); try unifiedLocateChecks(root, checks); try actionChecks(root, checks); try performanceChecks(checks); try detailChecks(root, checks); try visualChecks(root, checks); try runningChecks(root, checks); try scrollChecks(root, checks)
+    try listingChecks(checks); try dateChecks(checks); try tokenChecks(checks)
+    try columnChecks(checks); try fillingChecks(checks); try editorChecks(checks); try performanceChecks(checks)
+    try detailChecks(root, checks); try visualChecks(root, checks); try scrollChecks(root, checks)
 } catch { errorText = String(describing: error) }
 let report: [String: Any] = ["passed": errorText.isEmpty, "checks": checks.values, "error": errorText,
     "verification": ["becameActive": app.isActive], "windowCountVisible": app.windows.filter(\.isVisible).count,

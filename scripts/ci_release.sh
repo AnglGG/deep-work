@@ -1,7 +1,7 @@
 #!/bin/zsh
 # One release, as .github/workflows/release.yml runs it (and as it can be rehearsed locally without publishing).
 #
-# One release line, no channels: every push to main is an update for everyone. CFBundleVersion N = commits
+# One release line, no channels: each manual run is an update for everyone. CFBundleVersion N = commits
 # reachable from HEAD (needs a full clone); short version 0.2.N; GitHub release tag build-N. Env:
 #   RELEASES_REPO   owner/repo whose Releases host archives and the feed (required)
 #   CHECK_BASE      commit the change is measured from (check.sh --base, state round trip); default HEAD~1
@@ -25,11 +25,10 @@ base="${CHECK_BASE:-HEAD~1}"
 echo "release $tag: CFBundleVersion=$count short=$short base=$base feed=$DEEPWORK_FEED_URL"
 
 if [[ "${SKIP_CHECK:-0}" != 1 ]]; then
-  groups=(--group unit); [[ "${FULL_CHECK:-0}" == 1 ]] && groups=()
-  zsh scripts/check.sh --base "$base" $groups              # feedback mode; no attestation
+  if [[ "${FULL_CHECK:-0}" == 1 ]]; then zsh scripts/check.sh --all; else zsh scripts/verify.sh unit; fi
   python3 scripts/state_roundtrip.py --base "$base"        # N (base) ↔ N+1 (this commit) on one state.json
 fi
-zsh scripts/build.sh --incremental                         # reuses check.sh's build when sources match
+zsh scripts/build.sh
 python3 scripts/install.py --check "build/Deep Work.app"   # approved icon, bundle id, codesign strict/deep
 plutil -extract CFBundleVersion raw "build/Deep Work.app/Contents/Info.plist"
 

@@ -2,13 +2,6 @@
   "name": "PowerAdapter",
   "owner": "power",
   "state": "IOKit power assertions, IOPS/thermal notifications and the client of the lid-closed dead-man lock (launchd watcher)",
-  "api": "apis/domain_to_domain",
-  "sources": "**/*.swift",
-  "consumers": [
-    "PowerUI",
-    "DesktopComposition",
-    "verification"
-  ],
   "dependencies": [
     "PowerDomain"
   ],
@@ -17,14 +10,9 @@
     "IOKit",
     "notify"
   ],
-  "extraSources": [],
   "kind": "adapter",
-  "impact": "local",
   "tests": {
     "group": "swift-power-adapter",
-    "harness": "native-swift/Power/Adapter/tests",
-    "runner": "module",
-    "visual": false,
-    "dependencies": []
+    "harness": "native-swift/Power/Adapter/tests"
   }
 }

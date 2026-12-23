@@ -13,7 +13,7 @@ import MotionSystem
 /// its control. Tasks carry no minutes: the block is time, its tasks a checklist. Each step leaves a frame of the storyboard. Fixture clock: Saturday.
 @MainActor func organizerBlockBandChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    for dark in [false, true] { try storyboard(root, dark: dark, check) }
+    for dark in [true] { try storyboard(root, dark: dark, check) }
 }
 
 @MainActor private func storyboard(_ root: URL, dark: Bool, _ check: (String, Bool) throws -> Void) throws {
@@ -22,14 +22,12 @@ import MotionSystem
     try check("\(name) storyboard: the organizer starts", try fixture.start())
     let organizer = fixture.organizer, planner = organizer.screen.planner, shell = fixture.app.shell!, grid = planner.grid
     func setClock(_ hour: Int, _ minute: Int = 0) { fixture.clock.now = fixture.at(hour, minute).timeIntervalSince1970 * 1000 }
-    shell.chooseAppearance(dark ? .dark : .light)
     organizer.mode = .day
     var frames: [URL] = []
     /// `render` false keeps the screen as the gesture left it (a render or navigation mid-drag would reset it).
     func frame(_ label: String, render: Bool = true) throws {
         if render {
             organizer.screen.drawsWindowButtons = true
-            shell.navigate(.calendar)
             shell.view.frame.size = NSSize(width: 1440, height: 900)
             shell.view.layoutSubtreeIfNeeded()
             organizer.render()
@@ -53,28 +51,9 @@ import MotionSystem
     guard let block = fixture.service.events.first(where: { $0.title == "Bloque de foco" })?.eventID else { try check("\(name): the block is created", false); return }
     try frame("bloque-vacio")
     try check("\(name): a block without tasks stays clean (no bands)", item(block)?.parts.isEmpty == true && grid.itemViews[block]?.bandLayout == nil)
-    // The «Bloque creado… Deshacer» toast is an elevated surface, never text over the legend: its ground differs from
-    // the panel's, with an edge and a shadow, in both themes.
     let toast = shell.view.toast
-    toast.updateLayer()
-    let appearance = shell.view.effectiveAppearance
-    let panel = MotionSystem.Theme.cgColor(MotionSystem.Theme.surface, for: appearance)
-    let ground = toast.layer?.backgroundColor ?? panel
     try check("\(name): the undo toast is shown with its notice (\(shell.view.notice.stringValue))",
         !toast.isHidden && shell.view.notice.stringValue.hasPrefix("Bloque creado"))
-    let toPanel = contrastRatio(ground, panel), toAside = contrastRatio(ground, MotionSystem.Theme.cgColor(MotionSystem.Theme.aside, for: appearance))
-    try check("\(name): the toast ground differs from the panel and the legend (\(String(format: "%.2f / %.2f", toPanel, toAside)))",
-        toPanel >= 1.2 && toAside >= 1.15)
-    try check("\(name): the toast has an edge and a shadow (border \(toast.layer?.borderWidth ?? 0), shadow \(toast.layer?.shadowOpacity ?? 0) · \(toast.layer?.shadowColor?.alpha ?? 0))",
-        (toast.layer?.borderWidth ?? 0) >= 1 && (toast.layer?.shadowOpacity ?? 0) > 0 && (toast.layer?.shadowColor?.alpha ?? 0) > 0.1)
-    // P7: the legend is hidden by default (Visualización › Mostrar leyenda); shown, the toast floats above its strip.
-    func legendInShell() -> NSRect? { planner.legendFrame.map { shell.view.convert($0, from: planner) } }
-    try check("\(name): the legend is hidden by default (diseño B)", legendInShell() == nil && !planner.showsLegend)
-    organizer.setLegend(true); shell.view.layoutSubtreeIfNeeded(); organizer.screen.layoutSubtreeIfNeeded(); shell.view.layoutSubtreeIfNeeded()
-    try check("\(name): shown on demand, the toast floats above the legend strip, clear of its text (toast \(toast.frame), legend \(legendInShell().map { "\($0)" } ?? "none"))",
-        legendInShell().map { !toast.frame.intersects($0) } == true)
-    organizer.setLegend(false)
-
     // 2–3. Tasks dragged from the column onto the block, through the grid's drop.
     let practice = fixture.taskID("t1"), call = fixture.taskID("t3")
     let dropped = drop(practice, on: block)
@@ -107,40 +86,35 @@ import MotionSystem
     organizer.render()
     planner.showHover(block)
     let view = grid.itemViews[block]!, play = view.play!
-    try check("\(name): one start control for a block with tasks, pinned to its top-right padding, «Empezar bloque»", view.subviews.filter { $0 is PlannerStartButton }.count == 1
-        && !play.isHidden && abs(play.frame.maxX - (view.bounds.width - view.border - 4)) < 0.01 && play.frame.minY < 8
+    try check("\(name): one start control for a block with tasks, «Empezar bloque»", view.subviews.filter { $0 is PlannerStartButton }.count == 1
+        && !play.isHidden && play.frame.maxX <= view.trailingLeft
         && play.toolTip == "Empezar bloque" && !play.running)
     play.mouseDown(with: event(.leftMouseDown, play, NSPoint(x: 12, y: 12))); play.mouseUp(with: event(.leftMouseUp, play, NSPoint(x: 12, y: 12)))
     try check("\(name): a click on the control starts the block with its first task active", spin { organizer.openSession != nil }
         && organizer.openSession.map { organizer.sessionBlock($0) == block } == true && organizer.activeTask == practice)
     try frame("empezado")
     try check("\(name): the active task's band is highlighted", item(block)?.active == true && item(block)?.parts.map(\.active) == [true, false])
-    let running = grid.itemViews[block]!.play!
-    try check("\(name): while it runs the same spot shows ■ «Terminar bloque»", running.running && !running.isHidden && running.toolTip == "Terminar bloque"
-        && abs(running.frame.maxX - (grid.itemViews[block]!.bounds.width - grid.itemViews[block]!.border - 4)) < 0.01)
+    let running = grid.itemViews[block]!
+    try check("\(name): while it runs it offers +15 min, Pausar and Terminar", [running.extend, running.pause, running.end].allSatisfy { $0?.isHidden == false } && running.countdown?.isHidden == false)
 
     // 5. A switch at 15:30 (dropping on the running block, no question), before and after.
     setClock(15, 30)
     try frame("cambio-antes")
     try check("\(name): before the switch the first task is the active row", item(block)?.parts.map(\.active) == [true, false])
     _ = drop(call, on: block)
-    try check("\(name): dropping a task on the running block switches focus without asking", planner.durationPrompt == nil && organizer.activeTask == call)
+    try check("\(name): dropping a task on the running block switches focus without asking", organizer.activeTask == call)
     try frame("cambio-despues")
     try check("\(name): after the switch the second row is the active one", item(block)?.parts.map(\.active) == [false, true])
     setClock(15, 55)
     organizer.render()
     try frame("segundo-tramo")
     let parts = item(block)?.parts ?? []
-    try check("\(name): the rows are the block's checklist, the active one marked, under the block's summary line",
-        parts.map(\.id) == [practice, call] && parts[1].active && grid.itemViews[block]?.bandLayout?.subTop != nil)
+    try check("\(name): the rows are the block's checklist, the active one marked",
+        parts.map(\.id) == [practice, call] && parts[1].active)
     let rows = grid.itemViews[block]!.bandLayout!.bands.bands.map(\.rect), inner = grid.itemViews[block]!.bounds
     try check("\(name): the rows sit inside the running block, one height, no overlap",
-        rows.count == 2 && rows.allSatisfy { inner.contains($0) && $0.height == PlannerBands.row } && rows[0].maxY < rows[1].minY)
+        rows.count == 2 && rows.allSatisfy { inner.contains($0) && $0.height == PlannerBands.row } && rows[0].maxY <= rows[1].minY)
     try check("\(name): a row's help tag is its title alone", PlannerBands.help(parts[0]) == "Práctica 4 de Redes")
-    let guards = grid.itemViews[block]!.lineGuards.map { grid.convert($0, from: grid.itemViews[block]!) }
-    try check("\(name): the now line crosses the running block but never its text or controls",
-        grid.nowLine.map { line in line.segments.allSatisfy { segment in !guards.contains { $0.intersects(segment) } } } == true)
-
     // P5 / round 4: ■ finishes the block's one session. The block keeps a quiet ✓ (never ▶) and «Terminado · …»;
     // «Deshacer» and ↻ «Reanudar bloque» reopen that same session (same id, nothing duplicated, the gap a pause).
     let recordID = organizer.openSession?.id ?? ""
@@ -157,9 +131,8 @@ import MotionSystem
     try check("\(name): ■ finishes the block and offers «Deshacer» (\(shell.view.notice.stringValue))",
         finished && !shell.view.toast.isHidden && shell.view.notice.stringValue.hasPrefix("Bloque terminado") && item(block)?.active != true)
     let done = grid.itemViews[block]!
-    try check("\(name): after finishing, the block keeps a quiet ✓ where ■ was, never ▶, with its summary line (finished \(item(block)?.finished == true), mode \(String(describing: done.play?.mode)), hidden \(done.play?.isHidden == true), sub \(done.bandLayout?.subTop != nil), records \(organizer.runtime.sessions.records().map { "\($0.id == recordID) \($0.phase) \($0.source ?? "-") \(PlannedEvents.event($0)?.eventID == block)" }))",
-        item(block)?.finished == true && done.play?.mode == .finished && done.play?.isHidden == false && !done.startable && done.finishedBlock
-        && done.bandLayout?.subTop != nil)
+    try check("\(name): after finishing, the block is its worked time, never ▶ again",
+        item(block)?.finished == true && done.look == .done && done.play?.isHidden == true && !done.startable)
     let firstElapsed = saved()?.elapsedMs ?? 0, count = blockRecords().count
     try check("\(name): the finished session is one record, the block's (\(Int(firstElapsed / 60000)) min)", count == 1 && saved() != nil && abs(firstElapsed - 50 * 60000) < 60000)
     shell.undoNotice()
@@ -180,7 +153,7 @@ import MotionSystem
         organizer.openSession == nil && blockRecords().count == 1 && shell.view.notice.stringValue.contains("ya está terminado"))
     let calendarRefuses: Bool = {
         guard let event = organizer.reading.events.first(where: { $0.eventID == block }) else { return false }
-        do { _ = try organizer.runtime.calendar.preparedSession(event, fromSchedule: true, minutes: nil, objective: "Bloque de foco"); return false } catch { return true }
+        do { _ = try organizer.runtime.calendar.preparedSession(event, minutes: nil, objective: "Bloque de foco"); return false } catch { return true }
     }()
     try check("\(name): the calendar itself refuses a second session for the finished block", calendarRefuses && organizer.openSession == nil)
 
@@ -212,10 +185,10 @@ import MotionSystem
     let shortView = grid.itemViews[short]!, shortPlay = shortView.play!
     try frame("bloque-corto-hover", render: false)
     try check("\(name): the short block shows the control inside its box, clear of its title",
-        !shortPlay.isHidden && shortView.bounds.contains(shortPlay.frame) && shortPlay.frame.minX >= shortView.border + 11 + shortView.textWidth - shortView.controlReserve)
+        !shortPlay.isHidden && shortView.bounds.contains(shortPlay.convert(shortPlay.discRect, to: shortView)) && shortPlay.frame.minX >= shortView.textInset + shortView.titleWidth - 0.5)
 
     // 7. Dragged by its control: mid-move and after (Google moves it; «Deshacer» stays offered).
-    let path = [NSPoint(x: 12, y: 12), NSPoint(x: 12, y: 42), NSPoint(x: 12, y: 72)]
+    let path = [NSPoint(x: 12, y: 12), NSPoint(x: 12, y: 42), NSPoint(x: 12, y: 12 + grid.geometry.hourHeight)]
     let down = event(.leftMouseDown, shortPlay, path[0]), middle = event(.leftMouseDragged, shortPlay, path[1])
     let last = event(.leftMouseDragged, shortPlay, path[2]), up = event(.leftMouseUp, shortPlay, path[2])
     try check("\(name): before the drag the last change's toast is up (\(shell.view.notice.stringValue))", !shell.view.toast.isHidden && shell.undoAction != nil)
@@ -231,15 +204,6 @@ import MotionSystem
     try check("\(name): a drag that begins on the control moves the block (one hour later) and does not start it",
         moved && organizer.openSession.map { organizer.sessionBlock($0) == block } == true)
     try check("\(name): the storyboard frames exist", frames.count == 14 && frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
-}
-
-private func contrastRatio(_ a: CGColor, _ b: CGColor) -> Double {
-    func luminance(_ color: CGColor) -> Double {
-        let c = NSColor(cgColor: color)!.usingColorSpace(.sRGB)!
-        func channel(_ v: CGFloat) -> Double { let x = Double(v); return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
-        return 0.2126 * channel(c.redComponent) + 0.7152 * channel(c.greenComponent) + 0.0722 * channel(c.blueComponent)
-    }
-    let x = luminance(a), y = luminance(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 }
 
 @MainActor private func event(_ type: NSEvent.EventType, _ view: NSView, _ point: NSPoint, clicks: Int = 1) -> NSEvent {

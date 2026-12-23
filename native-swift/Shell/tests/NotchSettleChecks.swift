@@ -8,7 +8,7 @@ import AppKit
 /// unfolded «Hechas» under more open tasks than room scrolls, so every done task it counts can be reached by pointer,
 /// keyboard and VoiceOver (round 5: open tasks past the room scroll too, folded or not). Frames go to the run directory as notch-settle-*.png.
 func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .tasks; state.hover(true)

@@ -37,7 +37,7 @@ final class PlannerTaskPicker: NSView {
     private(set) var picked: [String] = []
     private(set) var complete: [String: Bool] = [:]
     var onAdd: ([PlannerTaskPick]) -> Void = { _ in }, onCancel: () -> Void = {}
-    let search = BlockInput("", placeholder: "Buscar tarea", label: "Buscar tarea")
+    let search = PickerSearch()
     let scroll = NSScrollView(), list = PickerList()
     lazy var close = BlockButton("", style: .icon(.x), label: "Cerrar (esc)") { [weak self] in self?.onCancel() }
     lazy var cancel = BlockButton("Cancelar", style: .bordered) { [weak self] in self?.onCancel() }
@@ -45,6 +45,8 @@ final class PlannerTaskPicker: NSView {
     /// The shown rows' controls, in the shown order; every task keeps its pair for the picker's life (`controls`).
     private(set) var rows: [(check: BlockButton, done: BlockButton)] = []
     private var controls: [String: (check: BlockButton, done: BlockButton)] = [:]
+    /// Not in the system's popover: it draws its own ground and arrow, and its ✕.
+    var floats = true { didSet { close.isHidden = !floats; needsDisplay = true } }
     var arrowY: CGFloat = 0 { didSet { needsDisplay = true } }
     var arrowRight = true { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
@@ -209,15 +211,32 @@ final class PlannerTaskPicker: NSView {
         cancel.frame = NSRect(x: add.frame.minX - 8 - cancel.fittingWidth, y: footer, width: cancel.fittingWidth, height: 32)
     }
     override func draw(_ dirtyRect: NSRect) {
-        Theme.drawPopover(NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 12))
+        if floats { Theme.drawPopover(NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 16)) }
         let tip = arrowRight ? bounds.maxX - 1 + 6 : bounds.minX + 1 - 6, base = arrowRight ? bounds.maxX - 1 : bounds.minX + 1
-        if arrowY > 14 && arrowY < bounds.height - 14 {
+        if floats, arrowY > 14 && arrowY < bounds.height - 14 {
             let arrow = NSBezierPath(); arrow.move(to: NSPoint(x: base, y: arrowY - 7)); arrow.line(to: NSPoint(x: tip, y: arrowY)); arrow.line(to: NSPoint(x: base, y: arrowY + 7)); arrow.close()
             Theme.popBackground.setFill(); arrow.fill()
         }
         BlockText.draw(Self.title, at: NSPoint(x: 20, y: 13), font: Self.titleFont, color: Theme.text)
     }
     override func cancelOperation(_ sender: Any?) { onCancel() }
+}
+
+/// «Buscar tarea»: the system's search field.
+final class PickerSearch: NSSearchField, NSSearchFieldDelegate {
+    var field: NSSearchField { self }
+    var onChange: (String) -> Void = { _ in }, onEnter: () -> Void = {}
+    var text: String { get { stringValue } set { stringValue = newValue } }
+    init() {
+        super.init(frame: .zero)
+        controlSize = .large; placeholderString = "Buscar tarea"; delegate = self; setAccessibilityLabel("Buscar tarea")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func controlTextDidChange(_ notification: Notification) { onChange(stringValue) }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        onEnter(); return true
+    }
 }
 
 /// The picker's rows: each task's subtitle under its checkbox, a hairline between rows, the «En otros bloques» heading

@@ -5,9 +5,7 @@ extension ShellHost {
         guard view.modalContent() == nil else { return }
         if calendarPopover?.isShown == true { calendarPopover?.close(); return }
         let popover = NSPopover(), controller = NSViewController()
-        controller.view = slots.calendarSettings { [weak self, weak popover] in
-            popover?.close(); self?.view.window?.makeFirstResponder(self?.view.more)
-        }
+        controller.view = settingsPanel { [weak popover] in popover?.close() }
         popover.contentViewController = controller
         popover.contentSize = controller.view.frame.size
         popover.behavior = .transient
@@ -19,10 +17,8 @@ extension ShellHost {
         }
     }
 
-    /// Where Ajustes opens: the content's own settings button, the «⋯» button, or its corner of the window when the single screen hides it
-    /// (a popover tied to a hidden view never shows).
+    /// Where Ajustes opens: the top right corner of the window.
     public var settingsAnchor: (rect: NSRect, view: NSView) {
-        if let button = settingsButton, !button.isHiddenOrHasHiddenAncestor, button.window != nil { return (button.bounds, button) }
-        return view.more.isHidden ? (view.more.frame, view) : (view.more.bounds, view.more)
+        return (NSRect(x: view.bounds.width - 56, y: 10, width: 32, height: 32), view)
     }
 }

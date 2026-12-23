@@ -1,0 +1,332 @@
+import Foundation
+import SyncAdapter
+import SyncDomain
+
+/// The phone's end of the synchronisation, and the only file that knows `SyncDomain` and iCloud.
+///
+/// The agenda file is what everybody here changes (app, widgets, Siri). This compares it with the last agenda it sent, turns the
+/// difference into one order, and brings back the Mac's picture. An order is on disk before it leaves, so nothing is lost.
+@MainActor public final class Connection {
+    public struct Failure: Identifiable, Equatable, Sendable { public var id: String, title: String, reason: String }
+
+    private let store: AgendaStore, client: SyncClient, sent: SyncStore, going: SyncStore, calendar: Calendar, now: () -> Date
+    /// The Mac's picture `last` came from, with what has left since: a photo may be here already that Ángel has not seen, and a change is made over what he saw.
+    private var last: Agenda, shown: SyncPicture, cloud: CloudSyncTransport?
+    private let real: Bool
+    private var recovered = false, behind = false
+
+    /// Over iCloud, when the app is signed for `container`; with nil what changes waits on disk and goes out with the first real one.
+    public convenience init(store: AgendaStore, container: String?, folder: URL, calendar: Calendar, now: @escaping () -> Date) throws {
+        let cloud = container.map(CloudSyncTransport.init(container:))
+        try self.init(store: store, transport: cloud, folder: folder, calendar: calendar, now: now)
+        self.cloud = cloud
+    }
+    /// Asks to be woken when the Mac publishes. Harmless to repeat.
+    public func subscribe() async { try? await cloud?.subscribe(as: "iphone") }
+    public static func isSync(_ userInfo: [AnyHashable: Any]) -> Bool { CloudSyncTransport.isSync(userInfo) }
+
+    /// Why this may not be what the Mac has, when Ángel can do something about it.
+    public var trouble: String? {
+        if case let .blocked(reason)? = client.problem { return reason }
+        if client.needsUpdate { return "Actualiza Deep Work en el iPhone" }
+        if recovered { return "Se dañó el archivo del iPhone y lo he recuperado: revisa lo último que apuntaste" }
+        return real && client.problem == nil && client.photoAt == nil ? "Abre Deep Work en el Mac para ver aquí tu día" : nil
+    }
+
+    /// Without `transport`, one in memory.
+    public convenience init(store: AgendaStore, transport: SyncTransport? = nil, folder: URL, calendar: Calendar, now: @escaping () -> Date) throws {
+        try self.init(store: store, transport: transport, files: { SyncFile(folder.appendingPathComponent($0 + ".json")) }, calendar: calendar, now: now)
+    }
+    init(store: AgendaStore, transport: SyncTransport?, files: (String) -> SyncStore, calendar: Calendar, now: @escaping () -> Date) throws {
+        self.store = store; self.calendar = calendar; self.now = now; real = transport != nil
+        sent = files("sent"); going = files("going")
+        client = try SyncClient(transport: transport ?? MemorySyncTransport(), queue: files("queue"), photo: files("photo"), now: now)
+        shown = client.picture
+        if let data = try sent.load() { last = try SyncCoding.decode(Agenda.self, data) } else { last = try store.read(); try sent.save(SyncCoding.encode(last)) }
+        // The app died between the two files: what had already left, or arrived, is not a change of here to send again.
+        guard let step = try going.load().flatMap({ try? SyncCoding.decode(Step.self, $0) }), try SyncCoding.encode(step.from) == SyncCoding.encode(last) else { return }
+        if try step.next.map({ client.queueNext > $0 }) ?? (SyncCoding.encode(store.read()) == SyncCoding.encode(step.agenda)) { last = step.agenda; behind = true }
+    }
+    /// Written down before the agenda leaves (`next`: the number of its first order) or a new one from the Mac is put in the file. `from`: what it was before.
+    private struct Step: Codable { var from: Agenda, agenda: Agenda, next: Int? }
+    /// Pauses that began and ended since the last time (on the lock screen, with the app asleep): one the Mac never heard of would count as work.
+    static func tangled(from old: Agenda, to new: Agenda) -> Bool {
+        new.blocks.contains { block in
+            guard !block.isEvent, let work = block.work else { return false }
+            let was = old.block(block.id)?.work
+            return (was?.end == nil || again(was, work)) && work.pauses.dropFirst(was?.pauses.count ?? 0).contains { $0.end != nil }
+        }
+    }
+    /// Then everything measured since goes as it happened, each step an order, so the Mac takes one after the other.
+    static func timeline(from old: Agenda, to new: Agenda, now: Date) -> [(ops: [SyncOp], title: String)] {
+        var steps: [(at: Date, stops: Bool, op: SyncOp, title: String)] = []
+        for block in new.blocks where !block.isEvent {
+            let before = old.block(block.id), title = block.title
+            // Another session than the one it had (`ops` takes that one away).
+            let was = before?.work.flatMap { was in again(was, block.work) ? nil : was }
+            guard block.work != was, !logged(block, before, now) else { continue }
+            var list: [(at: Date, stops: Bool, op: SyncOp)] = []
+            func start(_ at: Date) { list.append((at, false, .startWork(block: block.id, at: at))) }
+            func pause(_ at: Date, _ since: Date?) { list.append((at, true, .pauseWork(block: block.id, title: title, since: since, at: at))) }
+            func finish(_ at: Date, _ since: Date?) { list.append((at, true, .finishWork(block: block.id, title: title, since: since, at: at))) }
+            guard let work = block.work else { if let was, was.end == nil { finish(now, was.pauses.last.map(\.end) ?? was.start); steps += list.map { ($0.at, $0.stops, $0.op, title) } }; continue }
+            var known = was?.pauses.count ?? 0, since: Date? = work.start
+            if let was, let ended = was.end {
+                // «Deshacer» of having finished: from the end of the pause it left.
+                let resumed = work.pauses.last { $0.end != nil }?.end.map { max($0, ended) } ?? now
+                known = work.pauses.count - (work.pauses.last.map { $0.end == nil } == true ? 1 : 0); since = resumed; start(resumed)
+            } else if let was, let last = was.pauses.last {
+                since = last.end
+                if last.end == nil, known <= work.pauses.count, let resumed = work.pauses[known - 1].end { start(resumed); since = resumed }
+            } else if was == nil { start(work.start) }
+            for pause_ in work.pauses.dropFirst(known) { pause(pause_.start, since); since = pause_.end; if let resumed = pause_.end { start(resumed) } }
+            if let end = work.end, was?.end == nil || was!.end! < end { finish(end, since) }
+            // One after the other even within the same second.
+            var last = Date.distantPast
+            for step in list { let at = max(step.at, last.addingTimeInterval(0.001)); last = at; steps.append((at, step.stops, step.op, title)) }
+        }
+        return steps.enumerated().sorted { a, b in (a.element.at, a.element.stops ? 0 : 1, a.offset) < (b.element.at, b.element.stops ? 0 : 1, b.offset) }.map { ([$0.element.op], $0.element.title) }
+    }
+    /// A session begun after the end of the one it had: not that one going on.
+    private static func again(_ was: Work?, _ work: Work?) -> Bool { was?.end.flatMap { end in work.map { $0.start >= end } } ?? false }
+    /// «Lo hice»: counted at the hour it had, without measuring it.
+    private static func logged(_ block: Block, _ before: Block?, _ now: Date) -> Bool {
+        guard let work = block.work, let before, before.work == nil else { return false }
+        return work.end != nil && work.start == block.start && work.end == block.end && before.start == block.start && before.phase(at: now) == .missed
+    }
+    /// What is new goes by itself: something the Mac refuses never takes it along. The rest is one order, whole or not at all, and says all it is about.
+    static func orders(_ ops: [SyncOp], from old: Agenda, to new: Agenda) -> [(ops: [SyncOp], title: String)] {
+        func made(_ op: SyncOp) -> [String]? {
+            switch op {
+            case let .createTask(id, _, _, _): [id]
+            case let .createBlock(id, _, _, tasks): [id] + tasks.map(\.id)
+            case let .addReminder(reminder): [reminder.id]
+            default: nil
+            }
+        }
+        var tied = Set<String>(), groups: [(ids: Set<String>, ops: [SyncOp])] = []
+        for op in ops where made(op) == nil { tied.formUnion(op.touches) }
+        // A block and the task it turns into, either way.
+        for id in tied { if id.hasPrefix("t-") { tied.insert(String(id.dropFirst(2))) } else { tied.insert("t-" + id) } }
+        // What is new and something else in the order speaks of goes with it.
+        var grown = true
+        while grown { grown = false; for op in ops { if let ids = made(op), !tied.isDisjoint(with: ids), !tied.isSuperset(of: ids) { tied.formUnion(ids); grown = true } } }
+        var rest: [SyncOp] = []
+        for op in ops {
+            guard let ids = made(op).map(Set.init), tied.isDisjoint(with: ids) else { rest.append(op); continue }
+            let near = groups.indices.filter { !groups[$0].ids.isDisjoint(with: ids) }
+            let joined = (ids: near.reduce(ids) { $0.union(groups[$1].ids) }, ops: near.flatMap { groups[$0].ops } + [op])
+            for index in near.reversed() { groups.remove(at: index) }
+            groups.append(joined)
+        }
+        func title(_ ops: [SyncOp]) -> String {
+            var words: [String] = []
+            func say(_ text: String?) { if let text, !text.isEmpty, !words.contains(text) { words.append(text) } }
+            for op in ops {
+                switch op {
+                case let .createTask(_, title, _, _), let .createBlock(_, title, _, _): say(title)
+                case let .setTitle(_, _, title): say(title)
+                case let .editBlock(_, _, _, text): say(text.title)
+                case let .addReminder(reminder), let .removeReminder(reminder): say(reminder.title)
+                default: for id in op.touches { say(new.task(id)?.title ?? old.task(id)?.title ?? new.block(id)?.title ?? old.block(id)?.title) }
+                }
+            }
+            return words.joined(separator: " · ")
+        }
+        return (groups.map(\.ops) + (rest.isEmpty ? [] : [rest])).map { ($0, title($0)) }
+    }
+    public var failures: [Failure] { client.notices.map { Failure(id: $0.id, title: $0.title, reason: $0.reason) } }
+    public func answer(_ failure: Failure, retry: Bool) { _ = retry ? try? client.retry(failure.id) : { try? client.dismiss(failure.id); return nil }() }
+
+    /// After each change here, and when the app comes to the front.
+    public func sync() async {
+        do {
+            try send()
+            await client.sync()
+            try bring()
+        } catch {} // Still on disk: the next pass tries again.
+    }
+    /// It is so even if it cannot be written now: `going` says it when the app opens again.
+    private func remember(_ agenda: Agenda) throws { last = agenda; behind = true; try sent.save(SyncCoding.encode(agenda)); behind = false }
+    /// `going` speaks of the step after the one `sent` has: that one goes first if it could not be written.
+    private func leaving(_ agenda: Agenda, next: Int?) throws { if behind { try remember(last) }; try going.save(SyncCoding.encode(Step(from: last, agenda: agenda, next: next))) }
+    private func send() throws {
+        var agenda = try store.read()
+        // The file began again from nothing: that is not Ángel deleting everything. What was there comes back, with what was written since.
+        if agenda.lost == true, last != agenda {
+            recovered = !(last.tasks.isEmpty && last.blocks.isEmpty && last.reminders.isEmpty)
+            agenda = try store.update { a in
+                a.tasks += last.tasks.filter { a.task($0.id) == nil }; a.blocks += last.blocks.filter { a.block($0.id) == nil }
+                a.reminders += last.reminders.filter { old in !a.reminders.contains { $0.id == old.id } }; a.lost = nil
+            }
+        }
+        guard agenda != last else { return }
+        let now = now(), tangled = Self.tangled(from: last, to: agenda), ops = Self.ops(from: last, to: agenda, seen: shown, now: now, sessions: !tangled)
+        let orders = (ops.isEmpty ? [] : Self.orders(ops, from: last, to: agenda)) + (tangled ? Self.timeline(from: last, to: agenda, now: now) : [])
+        if !orders.isEmpty {
+            try leaving(agenda, next: client.queueNext)
+            try client.perform(all: orders).forEach { shown.apply($0) }
+        }
+        try remember(agenda)
+    }
+    private func bring() throws {
+        guard client.photoAt != nil else { return }
+        var mine: Agenda?
+        try store.update { a in
+            // Something changed meanwhile: it goes out first, in the next pass.
+            guard a == last else { return }
+            let new = Self.agenda(client.picture, over: a, waiting: Set(client.pending.flatMap(\.ops).flatMap(\.touches)), now: now(), calendar)
+            if new != a { try leaving(new, next: nil) }
+            a = new; mine = new
+        }
+        if let mine {
+            // Of what the picture no longer shows, what is known of it.
+            let new = client.picture; shown.blocks.removeAll { old in new.blocks.contains { $0.id == old.id } || mine.block(old.id) == nil }
+            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days
+            try remember(mine)
+        }
+    }
+
+    // MARK: Out
+
+    /// The changes that lead from one agenda to the other, over the Mac's picture the first came from.
+    /// `sessions`: with what was measured; without it, `timeline` tells it.
+    static func ops(from old: Agenda, to new: Agenda, seen: SyncPicture, now: Date, sessions: Bool = true) -> [SyncOp] {
+        var tasks: [SyncOp] = [], stops: [SyncOp] = [], blocks: [SyncOp] = [], starts: [SyncOp] = [], begun: [(at: Date, ops: [SyncOp])] = [], rest: [SyncOp] = []
+        func due(_ task: TaskEntry) -> SyncDue? { task.due.map { SyncDue(day: $0.description) } }
+        // `seen` adds what the agenda leaves out: the time of a date, the end of a block that finished early.
+        func seenDue(_ task: TaskEntry) -> SyncDue? { seen.tasks.first { $0.id == task.id }.map(\.due) ?? due(task) }
+        func inside(_ block: Block, _ agenda: Agenda) -> [SyncBlockTask] { block.tasks.compactMap { agenda.task($0) }.map { SyncBlockTask(id: $0.id, title: $0.title, done: $0.done) } }
+        func slipped(_ work: Work?) -> TimeInterval { work?.pauses.reduce(0) { $0 + ($1.end?.timeIntervalSince($1.start) ?? 0) } ?? 0 }
+        func seenSpan(_ block: Block) -> SyncSpan { seen.blocks.first { $0.id == block.id }?.span ?? SyncSpan(start: block.start, end: block.end.addingTimeInterval(-slipped(block.work))) }
+        func since(_ work: Work) -> Date? { work.pauses.last.map(\.end) ?? work.start }
+
+        for task in new.tasks {
+            guard let before = old.task(task.id) else {
+                let detail = SyncTaskDetail(project: task.project.isEmpty ? nil : task.project, priority: task.priority, link: task.link?.absoluteString)
+                tasks.append(.createTask(id: task.id, title: task.title, due: due(task), detail: detail == SyncTaskDetail() ? nil : detail))
+                if task.done { rest.append(.completeTask(id: task.id, done: true)) }
+                continue
+            }
+            if task.due != before.due { rest.append(.setDue(task: task.id, from: seenDue(before), to: due(task))) }
+            if task.title != before.title { rest.append(.setTitle(task: task.id, from: before.title, to: task.title)) }
+            if task.priority != before.priority { rest.append(.setPriority(task: task.id, title: task.title, from: before.priority ?? 4, to: task.priority ?? 4)) }
+            if task.done != before.done { rest.append(.completeTask(id: task.id, done: task.done)) }
+        }
+        let gone = Set(new.removed ?? [])
+        for task in old.tasks where new.task(task.id) == nil && gone.contains(task.id) { rest.append(.deleteTask(id: task.id, title: task.title, due: seenDue(task))) }
+
+        for block in old.blocks where !block.isEvent && new.block(block.id) == nil && gone.contains(block.id) {
+            blocks.append(.removeBlock(id: block.id, title: block.title, span: seenSpan(block), tasks: inside(block, old)))
+        }
+        for block in new.blocks where !block.isEvent {
+            let before = old.block(block.id)
+            if before == nil { blocks.append(.createBlock(id: block.id, title: block.title, span: SyncSpan(start: block.start, end: block.end), tasks: inside(block, new))) }
+            if let before, before.title != block.title || before.tasks != block.tasks {
+                let old = SyncBlockText(title: before.title, tasks: inside(before, old)), new = SyncBlockText(title: block.title, tasks: inside(block, new))
+                if old.title != new.title || old.tasks.map(\.id) != new.tasks.map(\.id) { blocks.append(.editBlock(id: block.id, at: seenSpan(before).start, from: old, to: new)) }
+            }
+            let was = before?.work, work = block.work, open = work != nil && work!.end == nil
+            if let before, !(work?.end != nil || was?.end != nil) {
+                // The Mac's countdown already stops in a pause, so the time a pause pushed is not a change of hours.
+                let span = seenSpan(before), later = block.end.timeIntervalSince(before.end) - (slipped(work) - slipped(was))
+                let to = was == nil ? SyncSpan(start: block.start, end: block.end.addingTimeInterval(-slipped(work)))
+                    : SyncSpan(start: span.start.addingTimeInterval(block.start.timeIntervalSince(before.start)), end: span.end.addingTimeInterval(later))
+                if to != span { blocks.append(.changeBlock(id: block.id, from: span, to: to)) }
+            }
+            guard work != was else { continue }
+            // Begun at another hour and already ended: the block is there now.
+            if was == nil, work?.end != nil, let before, before.start != block.start { blocks.append(.changeBlock(id: block.id, from: seenSpan(before), to: SyncSpan(start: block.start, end: block.start.addingTimeInterval(before.end.timeIntervalSince(before.start))))) }
+            // «Lo hice» undone, and then measured for real.
+            let relogged = again(was, work)
+            if relogged, let was { blocks.append(.unlogWork(block: block.id, title: block.title, span: SyncSpan(start: was.start, end: was.end!))) }
+            guard sessions || logged(block, before, now) || was?.end != nil && work == nil else { continue }
+            switch (was, work) {
+            case (nil, let work?) where logged(block, before, now):
+                starts.append(.logWork(block: block.id, title: block.title, span: SyncSpan(start: work.start, end: work.end!)))
+            case (nil, let work?):
+                var list: [SyncOp] = [.startWork(block: block.id, at: work.start)]
+                if let end = work.end { list.append(.finishWork(block: block.id, title: block.title, since: work.start, at: end)) }
+                else if let pause = work.pauses.last { list.append(.pauseWork(block: block.id, title: block.title, since: work.start, at: pause.start)) }
+                begun.append((work.start, list))
+            case (let was?, let work?) where was.end == nil && !open:
+                // Ended in the pause the Mac already knew: no hours are left to tell.
+                let paused = since(was) == nil && work.pauses.count < was.pauses.count
+                stops.append(.finishWork(block: block.id, title: block.title, since: paused ? nil : since(work), at: work.end!))
+            case (_?, let work?) where relogged:
+                var list: [SyncOp] = [.startWork(block: block.id, at: work.start)]
+                if let end = work.end { list.append(.finishWork(block: block.id, title: block.title, since: work.start, at: end)) }
+                else if let pause = work.pauses.last { list.append(.pauseWork(block: block.id, title: block.title, since: work.start, at: pause.start)) }
+                begun.append((work.start, list))
+            // «Deshacer» of having finished; perhaps paused, or ended again, before this could leave.
+            case (let was?, let work?) where was.end != nil && open:
+                let resumed = work.pauses.last { $0.end != nil }?.end
+                starts.append(.startWork(block: block.id, at: resumed.map { max($0, was.end!) } ?? now))
+                if let pause = work.pauses.last, pause.end == nil { starts.append(.pauseWork(block: block.id, title: block.title, since: resumed, at: pause.start)) }
+            case (let was?, let work?) where was.end != nil && work.end! > was.end!:
+                stops.append(.finishWork(block: block.id, title: block.title, since: max(since(work) ?? was.end!, was.end!), at: work.end!))
+            case (let was?, nil):
+                stops.append(was.end == nil ? .finishWork(block: block.id, title: block.title, since: since(was), at: now) : .unlogWork(block: block.id, title: block.title, span: SyncSpan(start: was.start, end: was.end!)))
+            case (let was?, let work?) where open:
+                if let pause = work.pauses.last, pause.end == nil, work.pauses.count > was.pauses.count {
+                    stops.append(.pauseWork(block: block.id, title: block.title, since: work.pauses.count > 1 ? work.pauses[work.pauses.count - 2].end : work.start, at: pause.start))
+                }
+                else if since(was) == nil, work.pauses.count == was.pauses.count, let resumed = since(work) { starts.append(.startWork(block: block.id, at: resumed)) }
+            default: break
+            }
+        }
+        func reminder(_ r: Reminder) -> SyncReminder { SyncReminder(id: r.id, title: r.title, due: SyncDue(day: r.day.description, time: r.minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }), yearly: r.yearly) }
+        rest += old.reminders.filter { old in !new.reminders.contains(old) && (gone.contains(old.id) || new.reminders.contains { $0.id == old.id }) }.map { .removeReminder(reminder($0)) } + new.reminders.filter { !old.reminders.contains($0) }.map { .addReminder(reminder($0)) }
+        // One after the other, as they were.
+        return tasks + stops + blocks + begun.sorted { $0.at < $1.at }.flatMap(\.ops) + starts + rest
+    }
+
+    // MARK: In
+
+    /// The Mac's picture as this phone's agenda. `mine` gives what the picture leaves out: other days, where the pauses were, and the blocks of `waiting`:
+    /// yesterday's moved to today is nowhere until the Mac answers.
+    static func agenda(_ picture: SyncPicture, over mine: Agenda, waiting: Set<String> = [], now: Date, _ calendar: Calendar) -> Agenda {
+        var tasks = picture.tasks.filter { !$0.later }.map {
+            TaskEntry(id: $0.id, title: $0.title, project: $0.project, due: $0.due.flatMap { Day($0.day) }, priority: $0.priority < 4 ? $0.priority : nil, done: $0.done, link: $0.link.flatMap(URL.init))
+        }
+        let blocks = picture.blocks.map { b -> Block in
+            for t in b.tasks where !tasks.contains(where: { $0.id == t.id }) { tasks.append(TaskEntry(id: t.id, title: t.title, project: b.project, done: t.done)) }
+            var block = Block(id: b.id, title: b.title, project: b.project, start: b.span.start, end: b.busyUntil, isEvent: !b.own, tasks: b.tasks.map(\.id), join: b.meet.flatMap(URL.init))
+            if let work = picture.work, work.block == b.id {
+                let left = work.target.map { max(60, $0 - work.done) } ?? Int(b.span.duration)
+                // It says how much was worked before, not when: at the beginning, and the rest was pause. Without it the pause would count as work, here
+                // and, on ending it here, on the Mac.
+                let start = min(b.span.start, work.since ?? now), paused = start.addingTimeInterval(Double(work.done))
+                if let since = work.since {
+                    block.work = Work(start: start, pauses: since.timeIntervalSince(paused) > 1 ? [Pause(start: paused, end: since)] : []); block.end = since.addingTimeInterval(Double(left))
+                } else {
+                    block.work = Work(start: start, pauses: [Pause(start: min(paused, now))]); block.end = min(paused, now).addingTimeInterval(Double(left))
+                }
+            } else if b.finished { block.work = Work(start: b.span.start, end: b.busyUntil, counted: Double(b.worked)) }
+            // The same session measured here: its own cuts and hours are finer.
+            if let own = mine.block(b.id), own.work != nil, own.phase(at: now) == block.phase(at: now), abs(own.start.timeIntervalSince(block.start)) < 60,
+               abs(own.end.timeIntervalSince(block.end)) < 90, own.phase(at: now) != .done || abs(own.workedTime(at: now) - block.workedTime(at: now)) < 90 {
+                block.start = own.start; block.end = own.end; block.work = own.work
+            }
+            return block
+        }
+        // A task that waits for the Mac to reopen it is nowhere in the picture yet.
+        for task in mine.tasks where waiting.contains(task.id) && !task.done && !tasks.contains(where: { $0.id == task.id }) && !picture.tasks.contains(where: { $0.id == task.id }) { tasks.append(task) }
+        var beyond = mine.blocks.filter { b in !blocks.contains { $0.id == b.id } && (waiting.contains(b.id) || !(b.start >= picture.days.start && b.start < picture.days.end)) }
+        // Of another day and still going on here: only if the Mac says so too.
+        for i in beyond.indices where beyond[i].work != nil && beyond[i].work!.end == nil && !waiting.contains(beyond[i].id) && picture.work?.block != beyond[i].id {
+            let end = max(beyond[i].work!.start, min(beyond[i].openPause?.start ?? now, beyond[i].end))
+            if beyond[i].openPause != nil { beyond[i].work!.pauses.removeLast() }
+            beyond[i].work!.end = end; beyond[i].end = end
+        }
+        beyond.removeAll { b in !waiting.contains(b.id) && b.end > picture.days.start && b.start < picture.days.end }
+        // Every open task is in the picture, also the ones that wait beyond its days: one that is not has been done or deleted there.
+        for id in beyond.flatMap(\.tasks) where !tasks.contains(where: { $0.id == id }) {
+            guard var task = mine.task(id) else { continue }
+            if !waiting.contains(id) { task.done = !picture.tasks.contains { $0.id == id && !$0.done } }
+            tasks.append(task)
+        }
+        let reminders = picture.reminders.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } }
+        return Agenda(tasks: tasks, blocks: blocks + beyond, reminders: reminders)
+    }
+}

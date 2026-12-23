@@ -1,0 +1,218 @@
+import DayDomain
+import PhoneCore
+import SwiftUI
+
+/// The day by hours. Its scroll stays the system's: a block is only picked up after holding it.
+struct HoursView: View {
+    @Environment(DayModel.self) private var model
+    @ScaledMetric(relativeTo: .body) private var type: CGFloat = 1
+    @State private var position = ScrollPosition()
+    @State private var scroll = ScrollHandle()
+    @State private var viewport: CGFloat = 0
+    var day: Day
+
+    private var scale: CGFloat { min(max(type, 0.9), 2) }
+    private var hour: CGFloat { 62 * scale }
+    private var gutter: CGFloat { 60 * min(scale, 1.35) }
+
+    var body: some View {
+        let blocks = model.blocks(day), first = 0, isToday = day == model.today
+        VStack(spacing: 0) {
+        pinned.accessibilityHidden(model.day != day)
+        ScrollView {
+            VStack(spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    Color.clear.background(ScrollFinder(handle: scroll))
+                    labels(first, isToday)
+                    empty(first)
+                    gaps(first)
+                    grid(blocks, first)
+                    ghost(first)
+                    if isToday { nowLine(blocks, first) }
+                }
+                .frame(height: CGFloat(24 - first) * hour + 8).padding(.leading, gutter).padding(.trailing, 16).padding(.top, 10)
+            }.padding(.bottom, model.sheet == .plan ? 460 : 150).accessibilityHidden(model.day != day) // The days at the sides are loaded, not read.
+        }
+        .scrollIndicators(.hidden).scrollEdgeEffectHidden(true, for: .top).scrollPosition($position).scrollDisabled(model.held != nil).scrollClipDisabled(false)
+        .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18); Color.black } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
+        .onAppear { go(to: model.target.flatMap { $0.day == day ? $0.hour : nil } ?? model.opening(day), first, animated: false) }
+        .onChange(of: model.target) { if let t = model.target, t.day == day { go(to: t.hour, first, animated: t.animated) } }
+        .accessibilityIdentifier(model.day == day ? "horas" : "horas-\(day)")
+        }
+    }
+
+    private func y(_ h: Double, _ first: Int) -> CGFloat { CGFloat(h - Double(first)) * hour }
+    /// Leaves that hour 52 pt under the top, like the prototype.
+    private func go(to h: Double, _ first: Int, animated: Bool) {
+        let top = max(0, y(h, first) + 10 - 52)
+        DispatchQueue.main.async { withAnimation(animated ? Move.smooth : nil) { position.scrollTo(y: top) } }
+    }
+
+    /// Always in sight, like the all-day events of Calendar: what did not reach the Mac, birthdays and dates.
+    @ViewBuilder private var pinned: some View {
+        let all = dayNotices, dates = all.filter { model.agenda.task($0.id) == nil }, due = all.filter { model.agenda.task($0.id) != nil }
+        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6) }
+                ForEach(model.failures) { f in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(f.title).font(.subheadline.weight(.semibold))
+                        Text("No ha llegado al Mac. \(f.reason)").font(.footnote).foregroundStyle(.orange)
+                        HStack { Button("Repetir") { model.answer(f, retry: true) }; Button("Descartar") { model.answer(f, retry: false) } }.buttonStyle(.bordered).controlSize(.small).padding(.vertical, 6)
+                    }.padding(.top, 6)
+                }
+                ForEach(dates) { row($0, symbol: $0.urgent ? "gift" : "bell") }
+                // All that is due that day, in one line that opens the list.
+                if let first = due.first {
+                    Button { model.tab = .tasks } label: { row(first, symbol: "checklist", detail: due.count > 1 ? "y \(due.count - 1) más" : nil) }.buttonStyle(.plain).accessibilityIdentifier("vencen")
+                }
+            }.padding(.horizontal, 20).padding(.bottom, 4).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+    }
+    private var dayNotices: [DayNotice] { model.agenda.notices(on: day, now: model.now, model.calendar) }
+    private func row(_ n: DayNotice, symbol: String, detail: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label(n.title, systemImage: symbol).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(detail ?? n.detail).foregroundStyle(n.urgent ? .orange : .secondary).fixedSize()
+        }.font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine)
+    }
+    /// Twenty-four small texts: one tall drawing would keep three megabytes of empty pixels for each day.
+    private func labels(_ first: Int, _ isToday: Bool) -> some View {
+        ForEach(first..<24, id: \.self) { h in
+            if !(isToday && abs(Double(h) - model.now.hour) < 0.35) {
+                Text("\(h):00").font(.system(size: 12 * min(scale, 1.35)).monospacedDigit()).foregroundStyle(Color.quiet)
+                    .frame(width: gutter - 22, height: 18, alignment: .trailing).offset(x: 12 - gutter, y: y(Double(h), first) - 9)
+            }
+        }.accessibilityHidden(true)
+    }
+    private func nowLine(_ blocks: [Block], _ first: Int) -> some View {
+        let busy = blocks.contains { $0.start <= model.now && $0.projectedEnd(at: model.now) > model.now }
+        return ZStack(alignment: .topLeading) {
+            Text(model.now.clock).font(.system(size: 14 * min(scale, 1.35), weight: .bold).monospacedDigit()).contentTransition(.numericText()).fixedSize()
+                .frame(width: gutter - 16, height: 20, alignment: .trailing).offset(x: 8 - gutter, y: -10)
+            Capsule().fill(.white).frame(height: 2).offset(y: -1).opacity(busy ? 0 : 1)
+        }.offset(y: y(model.now.hour, first)).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// Any other free hour can be tapped too: before eight, or a corner under half an hour.
+    private func empty(_ first: Int) -> some View {
+        Color.clear.contentShape(.rect).onTapGesture { place in
+            let quarter = Int((place.y / hour + CGFloat(first)) * 4), start = day.at(minutes: quarter / 2 * 30, model.calendar)
+            if start >= model.now, start < day.end(model.calendar) { model.openPlan(at: start) }
+        }.accessibilityHidden(true)
+    }
+    private func gaps(_ first: Int) -> some View {
+        ForEach(model.gaps(day), id: \.end) { gap in
+            let height = max(10, gap.duration / 3600 * hour - 3)
+            let hour_ = hour
+            // A tap asks what; holding offers the first tasks, and letting go on one puts it there: one gesture.
+            Menu {
+                Section("A las \(gap.start.clock)") {
+                    ForEach(model.offers) { offer in Button { model.place(offer.task, in: gap) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } } }
+                }
+            } label: {
+                Text("\(Spanish.duration(gap.duration)) libre").font(.system(size: 15 * scale)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0)
+                    // A long gap says it where it starts, or it would be off screen.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: gap.duration > 7200 ? .topLeading : .leading)
+                    .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
+            } primaryAction: { model.openPlan(at: gap.start) }
+                .menuStyle(.button).buttonStyle(.plain)
+                .frame(height: min(height, max(44, 2 * hour_)), alignment: .top).offset(y: y(gap.start.hour, first) + 1.5)
+                .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
+                .transition(.opacity)
+        }
+    }
+    /// Where the block being made falls.
+    @ViewBuilder private func ghost(_ first: Int) -> some View {
+        if model.sheet == .plan, let plan = model.plan, Day(plan.start, model.calendar) == day {
+            let h = min(20, plan.start.hour), height = max(20 * scale, plan.length / 3600 * hour - 3)
+            Text("Aquí, \(Spanish.duration(plan.length))").font(.system(size: 15 * scale, weight: .semibold)).foregroundStyle(Color.over(h)).padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, alignment: .leading).frame(height: height)
+                .background { RoundedRectangle(cornerRadius: height < 34 * scale ? 10 : 16, style: .continuous).fill(Color.hour(h)).shadow(color: .hour(h).opacity(0.6), radius: 21) }
+                .offset(y: y(plan.start.hour, first) + 1.5).animation(Move.smooth, value: plan.start).animation(Move.smooth, value: plan.length).transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+    private func grid(_ blocks: [Block], _ first: Int) -> some View {
+        let places = DayColumns.assign(blocks.map { DaySlot(id: $0.id, start: $0.start, end: $0.projectedEnd(at: model.now)) })
+        return GeometryReader { room in
+            ForEach(blocks) { block in
+                let place = places[block.id] ?? .init(column: 0, of: 1), width = (room.size.width - CGFloat(place.of - 1) * 3) / CGFloat(place.of)
+                let length = block.projectedEnd(at: model.now).timeIntervalSince(block.start) / 3600
+                BlockView(block: block, height: max(20 * scale, length * hour - 3), scale: scale, hour: hour, scroll: scroll)
+                    .frame(width: width).offset(x: CGFloat(place.column) * (width + 3), y: y(block.start.hour, first) + 1.5)
+                    .zIndex(model.held == block.id ? 3 : [.running, .paused].contains(block.phase(at: model.now)) ? 2 : 1)
+                    .transition(.asymmetric(insertion: .modifier(active: Fall(on: true), identity: Fall(on: false)), removal: .opacity))
+            }
+        }
+    }
+}
+/// A task falling into its hour.
+private struct Fall: ViewModifier {
+    var on: Bool
+    func body(content: Content) -> some View { content.scaleEffect(on ? 0.9 : 1).offset(y: on ? 70 : 0).opacity(on ? 0 : 1) }
+}
+
+/// The system scroll view under the hours, for the drag to follow it and push it at the edges.
+@MainActor final class ScrollHandle { weak var view: UIScrollView? }
+private struct ScrollFinder: UIViewRepresentable {
+    var handle: ScrollHandle
+    final class Finder: UIView {
+        var handle: ScrollHandle?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var up = superview
+            while let v = up, !(v is UIScrollView) { up = v.superview }
+            if let found = up as? UIScrollView { handle?.view = found }
+        }
+    }
+    func makeUIView(context: Context) -> Finder { let v = Finder(); v.handle = handle; v.isUserInteractionEnabled = false; return v }
+    func updateUIView(_ view: Finder, context: Context) {}
+}
+
+/// Hold 0.22 s and drag. Before that the finger belongs to the scroll.
+struct HoldAndDrag: UIGestureRecognizerRepresentable {
+    var scroll: ScrollHandle, enabled: Bool
+    var began: (_ inBlock: CGPoint) -> Void
+    /// Vertical distance in the day, counting what it scrolled.
+    var moved: (CGFloat) -> Void
+    var ended: (_ cancelled: Bool) -> Void
+
+    @MainActor final class Coordinator: NSObject {
+        var origin: CGFloat = 0, link: CADisplayLink?, step: (() -> Void)?
+        func start(_ body: @escaping () -> Void) {
+            step = body; link = CADisplayLink(target: self, selector: #selector(tick)); link?.add(to: .main, forMode: .common)
+        }
+        @objc func tick() { step?() }
+        func stop() { link?.invalidate(); link = nil; step = nil }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let g = UILongPressGestureRecognizer(); g.minimumPressDuration = 0.22; g.allowableMovement = 8; return g
+    }
+    func updateUIGestureRecognizer(_ g: UILongPressGestureRecognizer, context: Context) { g.isEnabled = enabled }
+    func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
+        let c = context.coordinator, view = scroll.view
+        switch g.state {
+        case .began:
+            c.origin = g.location(in: view).y
+            began(context.converter.localLocation)
+            let held = c.origin - (view?.contentOffset.y ?? 0)
+            c.start { [weak g, weak view] in
+                guard let g, let view else { return }
+                // Near an edge the day comes along, if the finger is going there.
+                let y = g.location(in: view).y - view.contentOffset.y, top = 70.0, low = view.bounds.height - 150
+                let speed = y < min(top, held - 8) ? (y - top) / 10 : y > max(low, held + 8) ? (y - low) / 10 : 0
+                guard speed != 0 else { return }
+                let limit = max(0, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom), next = min(limit, max(0, view.contentOffset.y + min(12, max(-12, speed))))
+                if next != view.contentOffset.y { view.contentOffset.y = next; moved(g.location(in: view).y - c.origin) }
+            }
+        case .changed: moved(g.location(in: view).y - c.origin)
+        case .ended: c.stop(); ended(false)
+        case .cancelled, .failed: c.stop(); ended(true)
+        default: break
+        }
+    }
+}

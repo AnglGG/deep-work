@@ -1,10 +1,10 @@
 import AppKit
 
-/// What a row offers from its «⋯» menu, its right click and its keys: send it to a day, back to the Bandeja,
+/// What a row offers from its «⋯» menu, its right click and its keys: its date, back to «Sin fecha»,
 /// to «Algún día» or «Esperando a alguien», change its priority, edit it or delete it. Each one becomes the origin changes the
 /// composition writes as one unit (one undo).
 enum TaskAction: Equatable {
-    case plan, inbox, someday, waiting, edit, delete
+    case plan, date, inbox, someday, waiting, edit, delete
     /// 1 (most urgent) … 4 (none), keys 1–4.
     case priority(Int)
 
@@ -12,7 +12,8 @@ enum TaskAction: Equatable {
     var title: String {
         switch self {
         case .plan: "Planificar…"
-        case .inbox: "A la bandeja (sin fecha)"
+        case .date: "Fecha"
+        case .inbox: "Sin fecha"
         case .someday: "Algún día"
         case .waiting: "Esperando a alguien"
         case .edit: "Editar"
@@ -23,6 +24,7 @@ enum TaskAction: Equatable {
     var key: String {
         switch self {
         case .plan: "p"
+        case .date: "f"
         case .inbox: "b"
         case .someday: "a"
         case .waiting: "w"
@@ -35,12 +37,11 @@ enum TaskAction: Equatable {
 
 enum TaskActions {
     /// The actions that change something for `item`, in menu order; a done task can only be edited or deleted.
-    static func available(_ item: TaskItem, today: Date, calendar: Calendar) -> [TaskAction] {
+    static func available(_ item: TaskItem) -> [TaskAction] {
         guard !item.completed else { return [.edit, .delete] }
-        // Tasks go by priority, not by day (Ángel, 21/12/2026): no «Para hoy» / «Para mañana»; a block plans them.
         let day = item.due?.date
         let someday = item.labels.contains(TaskLabels.someday), waiting = item.labels.contains(TaskLabels.waiting)
-        var actions: [TaskAction] = []
+        var actions: [TaskAction] = [.date]
         if day != nil || someday || waiting { actions.append(.inbox) }
         if !someday { actions.append(.someday) }
         if !waiting { actions.append(.waiting) }
@@ -55,7 +56,7 @@ enum TaskActions {
 
     /// The writes of `action`; nil for the ones that open the editor (`edit`). Labels leave before the
     /// new one arrives: in Notion both live in one status, and the last write must be the one that stays.
-    static func changes(_ action: TaskAction, _ item: TaskItem, today: Date, calendar: Calendar) -> [TaskChange]? {
+    static func changes(_ action: TaskAction, _ item: TaskItem) -> [TaskChange]? {
         func leaving(_ keep: String? = nil) -> [TaskChange] { leavingBuckets(item).filter { $0 != .setLabel(keep ?? "", add: false) } }
         func bucket(_ label: String) -> [TaskChange] {
             leaving(label) + (item.due == nil ? [] : [.setDue(nil)]) + [.setLabel(label, add: true)]
@@ -66,7 +67,7 @@ enum TaskActions {
         case .waiting: return bucket(TaskLabels.waiting)
         case .delete: return [.delete]
         case let .priority(value): return [.setPriority(value)]
-        case .plan, .edit: return nil
+        case .plan, .date, .edit: return nil
         }
     }
 
@@ -75,6 +76,7 @@ enum TaskActions {
         if keyCode == 51 || keyCode == 117 { return .delete }
         switch characters.lowercased() {
         case "p": return .plan
+        case "f": return .date
         case "b": return .inbox
         case "a": return .someday
         case "w": return .waiting
@@ -84,7 +86,7 @@ enum TaskActions {
         }
     }
 
-    /// The menu of a row: days, then the Bandeja's buckets, then «Prioridad» (a submenu, the current one ticked),
+    /// The menu of a row: when, then its buckets, then «Prioridad» (a submenu, the current one ticked),
     /// then edit and delete.
     static func menu(_ actions: [TaskAction], run: @escaping (TaskAction) -> Void) -> NSMenu {
         let menu = NSMenu(title: "Tarea")
@@ -93,7 +95,7 @@ enum TaskActions {
         let priorities = actions.compactMap { if case let .priority(value) = $0 { value } else { nil } }
         for action in actions {
             let group: Int = switch action {
-            case .plan: 0
+            case .plan, .date: 0
             case .inbox, .someday, .waiting: 1
             case .priority: 2
             case .edit, .delete: 3
@@ -141,5 +143,5 @@ final class TaskMenuAction: NSMenuItem {
         target = self
     }
     required init(coder: NSCoder) { fatalError() }
-    @objc private func runAction() { run() }
+    @objc func runAction() { run() }
 }

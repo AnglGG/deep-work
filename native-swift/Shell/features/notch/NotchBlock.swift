@@ -3,7 +3,7 @@ import AppKit
 /// «Bloque» in the tabbed notch: a context line (project · planned length), the title, a large clock with «restantes»,
 /// a slim bar of the time worked and one row of controls (Pausar/Reanudar · +15 min, Terminar bloque on the right);
 /// under them the block's checklist (a circle completes a task) and what comes next («Después · 16:00 Escribir
-/// memoria»). The session's state («● En curso», «⏸ En pausa», «Descanso») and the ··· menu («Descartar bloque») sit
+/// memoria»). The session's state («● En curso», «⏸ En pausa») and the ··· menu («Descartar bloque») sit
 /// at the right of the tab bar.
 extension ShellNotchView {
     static let blockContext: CGFloat = 16, blockTitle: CGFloat = 20, blockTimer: CGFloat = 40, blockBar: CGFloat = 4, blockButtons: CGFloat = 32
@@ -75,13 +75,12 @@ extension ShellNotchView {
         let parts = (feed.blockTask?.isEmpty == false ? [p.objective] : []) + [length]
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
-    /// Paused by hand (not on a break).
-    var blockPaused: Bool { state.presentation.phase == "paused" && state.presentation.rest == nil }
+    var blockPaused: Bool { state.presentation.phase == "paused" }
 
-    /// What the clock counts, beside it: «restantes», «de más», «transcurridos» or the break's countdown.
+    /// What the clock counts, beside it: «restantes», «de más», or «transcurridos».
     var blockCountsText: String {
         let p = state.presentation
-        return p.rest.map { "Descanso · " + $0 } ?? (p.overtime ? "de más" : p.mode == "stopwatch" ? "transcurridos" : "restantes")
+        return p.overtime ? "de más" : p.mode == "stopwatch" ? "transcurridos" : "restantes"
     }
     // Rects of Bloque's drawn texts, shared by the drawing and VoiceOver (`ShellNotchView.accessibilityChildren`).
     var blockContextRect: NSRect { NSRect(x: contentLeft, y: contentTop, width: contentWidth, height: Self.blockContext) }
@@ -117,8 +116,12 @@ extension ShellNotchView {
         Theme.white.withAlphaComponent(0.38).setFill(); NSBezierPath(roundedRect: bar, xRadius: 2, yRadius: 2).fill()
         let fraction = CGFloat(p.fraction ?? 0)
         if fraction > 0 {
-            (p.overtime ? Theme.warnText : Theme.white).withAlphaComponent(p.phase == "paused" ? 0.71 : 1).setFill()
-            NSBezierPath(roundedRect: NSRect(x: bar.minX, y: bar.minY, width: max(4, bar.width * fraction), height: bar.height), xRadius: 2, yRadius: 2).fill()
+            let done = NSBezierPath(roundedRect: NSRect(x: bar.minX, y: bar.minY, width: max(4, bar.width * fraction), height: bar.height), xRadius: 2, yRadius: 2)
+            if feed.sky.count > 1, !p.overtime {
+                NSGradient(colors: feed.sky.map { $0.withAlphaComponent(blockPaused ? 0.71 : 1) })?.draw(in: done, angle: 0)
+            } else {
+                (p.overtime ? Theme.warnText : Theme.white).withAlphaComponent(blockPaused ? 0.71 : 1).setFill(); done.fill()
+            }
         }
         // The checklist draws its own rows (NotchBlockList); after it, the undo toast while it lasts, else what comes next.
         if let undo = feed.undo, let pill = buttons["blockUndo"] {
@@ -129,13 +132,11 @@ extension ShellNotchView {
     }
 
     /// Text and colour of the status at the right of Bloque's tab bar: a notice over the session («Quedan 5 min», «Tiempo
-    /// cumplido») while the notch is open over it, else «Descanso», «En pausa» or «En curso». Every colour keeps WCAG AA on
+    /// cumplido») while the notch is open over it, else «En pausa» or «En curso». Every colour keeps WCAG AA on
     /// the black notch (white at 0.6 is about 7:1, the dark `warnText` about 10:1).
     var blockStatus: (text: String, color: NSColor) {
-        let p = state.presentation
         if state.nudging, let notice = state.notice, !notice.isEmpty { return (notice, Theme.warnText) }
-        return p.rest != nil ? ("Descanso", Theme.white.withAlphaComponent(0.6))
-            : blockPaused ? ("En pausa", Theme.warnText) : ("En curso", Theme.white.withAlphaComponent(0.6))
+        return blockPaused ? ("En pausa", Theme.warnText) : ("En curso", Theme.white.withAlphaComponent(0.6))
     }
     var blockStatusRect: NSRect {
         let text = blockStatus.text
@@ -145,36 +146,34 @@ extension ShellNotchView {
     }
     var blockStatusRight: CGFloat { contentLeft + contentWidth - (events.discard == nil ? 0 : 24 + 10) }
 
-    /// Right of the tab bar on Bloque: «● En curso», «⏸ En pausa» or «Descanso», left of the ··· button.
+    /// Right of the tab bar on Bloque: «● En curso», or «⏸ En pausa», left of the ··· button.
     func drawBlockStatus() {
-        let p = state.presentation, (text, color) = blockStatus, rect = blockStatusRect
+        let (text, color) = blockStatus, rect = blockStatusRect
         NotchText.draw(text, in: rect, size: 12, weight: .semibold, alpha: 1, alignment: .right, color: color)
         let mark = NSRect(x: rect.minX - 14, y: tabFrame(0).midY - 4.5, width: 9, height: 9)
-        if p.rest == nil && blockPaused {
+        if blockPaused {
             Theme.warnText.setFill()
             NSBezierPath(roundedRect: NSRect(x: mark.minX + 1, y: mark.minY, width: 2.6, height: 9), xRadius: 0.8, yRadius: 0.8).fill()
             NSBezierPath(roundedRect: NSRect(x: mark.minX + 5.4, y: mark.minY, width: 2.6, height: 9), xRadius: 0.8, yRadius: 0.8).fill()
-        } else if p.rest == nil {
+        } else {
             (state.nudging ? Theme.warnText : Theme.ok).setFill(); NSBezierPath(ovalIn: mark.insetBy(dx: 1, dy: 1)).fill()
         }
     }
 
+    var sessionSummaryLeft: CGFloat {
+        let clock = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        return contentLeft + contentWidth - 13 - 8 - ceil((state.presentation.clock as NSString).size(withAttributes: [.font: clock]).width) - 6 - NotchText.width("Bloque", size: 11)
+    }
     /// Right of the tab bar on the other tabs during a session: «Bloque 32:10» and the ring of time worked (a pause mark when paused).
     func drawSessionSummary() {
         let p = state.presentation, row = tabFrame(0), right = contentLeft + contentWidth
-        if let rest = p.rest {
-            // On a break: its countdown, not the stopped work clock.
-            NotchText.draw("Descanso · " + rest, in: NSRect(x: right - 200, y: row.midY - 8, width: 200, height: 16), size: 12, weight: .medium,
-                           alpha: 0.6, alignment: .right, color: Theme.white)
-            return
-        }
         let ring = NSRect(x: right - 13, y: row.midY - 6, width: 12, height: 12)
         if blockPaused {
             Theme.warnText.setFill()
             NSBezierPath(roundedRect: NSRect(x: ring.minX + 2, y: ring.minY + 0.5, width: 3, height: 11), xRadius: 1, yRadius: 1).fill()
             NSBezierPath(roundedRect: NSRect(x: ring.minX + 7, y: ring.minY + 0.5, width: 3, height: 11), xRadius: 1, yRadius: 1).fill()
         } else {
-            Self.drawRing(in: ring, fraction: CGFloat(p.fraction ?? 0))
+            Self.drawRing(in: ring, fraction: CGFloat(p.fraction ?? 0), color: feed.sky.last ?? Theme.white)
         }
         let clockFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         let clockWidth = ceil((p.clock as NSString).size(withAttributes: [.font: clockFont]).width)
@@ -186,7 +185,7 @@ extension ShellNotchView {
     }
 
     /// A 12 pt ring: the track and, from the top clockwise, the time worked.
-    static func drawRing(in rect: NSRect, fraction: CGFloat) {
+    static func drawRing(in rect: NSRect, fraction: CGFloat, color: NSColor = Theme.white) {
         let circle = rect.insetBy(dx: 1, dy: 1)
         let track = NSBezierPath(ovalIn: circle); track.lineWidth = 2
         Theme.white.withAlphaComponent(0.38).setStroke(); track.stroke()
@@ -196,7 +195,7 @@ extension ShellNotchView {
         arc.appendArc(withCenter: NSPoint(x: circle.midX, y: circle.midY), radius: circle.width / 2, startAngle: -90,
                       endAngle: -90 + 360 * min(1, fraction), clockwise: false)
         arc.lineWidth = 2; arc.lineCapStyle = .butt
-        Theme.white.setStroke(); arc.stroke()
+        color.setStroke(); arc.stroke()
     }
 
     /// One row of pills under the bar: Pausar/Reanudar (white), +15 min, and Terminar bloque on the right; then a circle
@@ -209,7 +208,6 @@ extension ShellNotchView {
             toggle.pill = true; toggle.filled = true; toggle.fontSize = 13; toggle.caption = running ? "Pausar" : "Reanudar"
             toggle.frame = NSRect(x: contentLeft, y: y, width: Self.toggleWidth, height: Self.blockButtons); toggle.isHidden = !open
         }
-        buttons["rest"]?.isHidden = true
         if let extend = buttons["extend"] as? NotchButton {
             extend.pill = true; extend.fontSize = 13; extend.caption = "15 min"
             extend.toolTip = "Alargar el bloque 15 minutos"
@@ -375,7 +373,7 @@ extension ShellNotchView {
             link.text = "y \(hidden) más en Deep Work"
             link.setAccessibilityLabel(link.text); link.toolTip = nil
         }
-        let width = ceil((link.text as NSString).size(withAttributes: [.font: NotchTextButton.font]).width) + 2 * NotchTextButton.inset
+        let width = link.fittingWidth
         link.frame = NSRect(x: contentLeft + 28 - NotchTextButton.inset, y: blockMoreTop + 1, width: width, height: 24)
         link.isHidden = !open || !blockToggleShown
     }
@@ -417,50 +415,31 @@ extension ShellNotchView {
     }
 }
 
-/// The 24 pt round ··· of Bloque's header.
+/// «···»: the block's other actions, as the system's round button.
 final class NotchMoreButton: NSButton {
-    override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
     override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
     override var needsPanelToBecomeKey: Bool { false }
     override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
-    override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage }
-    required init?(coder: NSCoder) { fatalError("Unavailable") }
-    override func draw(_ dirtyRect: NSRect) {
-        Theme.white.withAlphaComponent(isHighlighted ? 0.22 : 0.1).setFill(); NSBezierPath(ovalIn: bounds).fill()
-        Theme.white.setFill()
-        for dx in [-4.5, 0, 4.5] as [CGFloat] {
-            NSBezierPath(ovalIn: NSRect(x: bounds.midX + dx - 1.1, y: bounds.midY - 1.1, width: 2.2, height: 2.2)).fill()
-        }
-        if NotchKeyboard.showsFocus(self) {
-            Theme.white.setStroke(); let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)); ring.lineWidth = 1.5; ring.stroke()
-        }
+    override init(frame: NSRect) {
+        super.init(frame: frame); title = ""; bezelStyle = .push; borderShape = .circle
+        image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil); imagePosition = .imageOnly
     }
+    required init?(coder: NSCoder) { fatalError("Unavailable") }
 }
 
-/// A line of quiet text that answers a click («y N más»): drawn like the notch's other secondary text (12 pt regular,
-/// white at 0.6, about 7:1 on black), a faint wash while pressed and a ring when it has keyboard focus.
+/// A line of quiet text that answers a click («y N más»): no bezel until the pointer comes.
 final class NotchTextButton: NSButton {
-    static let font = NSFont.systemFont(ofSize: 12, weight: .regular)
     static let inset: CGFloat = 4
-    var text = "" { didSet { if oldValue != text { needsDisplay = true } } }
-    override var isFlipped: Bool { true }
-    override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage }
+    var text: String { get { title } set { if title != newValue { title = newValue } } }
+    var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
+    override init(frame: NSRect) {
+        super.init(frame: frame); title = ""; bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; imagePosition = .noImage
+        controlSize = .regular; font = .systemFont(ofSize: 12); contentTintColor = .secondaryLabelColor; alignment = .left
+    }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
     override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
     override var needsPanelToBecomeKey: Bool { false }
     override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
-    override func draw(_ dirtyRect: NSRect) {
-        if isHighlighted {
-            Theme.white.withAlphaComponent(0.12).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
-        }
-        NotchText.draw(text, in: NSRect(x: Self.inset, y: 4, width: bounds.width - Self.inset, height: 16), size: 12, weight: .regular,
-                       alpha: 0.6, color: Theme.white)
-        if NotchKeyboard.showsFocus(self) {
-            Theme.white.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
-            ring.lineWidth = 1.5; ring.stroke()
-        }
-    }
 }

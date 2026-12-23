@@ -30,7 +30,7 @@ import AppKit
         }
         return target
     }
-    // Diseño B: the bar holds the title and, at times, the notice; the rest of it is empty title bar.
+    // The band holds the notice at times; the rest of it is the window's title bar.
     func gapPoint() -> NSPoint { NSPoint(x: (screen.title.frame.maxX + screen.bounds.width - 16) / 2, y: OrganizerScreen.barHeight / 2) }
     let empty = gapPoint()
     try check("The empty bar's middle reaches the organizer through the title bar band", frame.hitTest(screen.convert(empty, to: nil)) === screen)
@@ -47,15 +47,8 @@ import AppKit
     preference = nil; actions = []; drags = 0
     press(empty, clicks: 1)
     try check("A single press on the empty bar drags the window", drags == 1 && actions.isEmpty)
-    let barButtons = [screen.search, screen.today, screen.previous, screen.next, screen.settings, screen.theme, screen.segments] as [NSView]
-    try check("Diseño B: no button of the old bar is on screen (search, today, ‹ ›, gear, theme, view switch)",
-        barButtons.allSatisfy { $0.isHidden || $0.superview == nil })
-    // A double click on the title zooms like the rest of a title bar (the title is text, not a control).
     actions = []; drags = 0
-    press(NSPoint(x: screen.title.frame.midX, y: screen.title.frame.midY), clicks: 2)
-    try check("Double click on the title zooms as the system title bar does", actions == [.zoom])
-    actions = []; drags = 0
-    screen.mouseDown(with: event(.leftMouseDown, screen.convert(NSPoint(x: empty.x, y: OrganizerScreen.barHeight + 4), to: nil), 2))
+    screen.mouseDown(with: event(.leftMouseDown, screen.convert(NSPoint(x: empty.x, y: OrganizerScreen.barHeight + 8), to: nil), 2))
     try check("A double click under the bar is not a title bar click", actions.isEmpty && drags == 0)
 
     // The real zoom on the real (hidden) window: the production answer, not a recorder. performZoom works on a window

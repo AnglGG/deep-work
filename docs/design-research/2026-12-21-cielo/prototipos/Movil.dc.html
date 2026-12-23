@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Móvil</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#000}
+.m button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.m textarea{font-family:inherit;box-sizing:border-box;background:none;border:0;outline:0;padding:0}.m textarea::placeholder{color:#8e8e93}
+.m button:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:12px}
+.m *::-webkit-scrollbar{display:none}
+@keyframes m-sube{from{transform:translateY(100%)}}
+@keyframes m-entra{from{opacity:0;transform:scale(.97)}}
+@keyframes m-cae{0%{opacity:0;transform:translateY(70px) scale(.9)}60%{opacity:1;transform:translateY(-4px) scale(1.02)}100%{transform:none}}
+@keyframes m-pop{0%{transform:scale(.6)}45%{transform:scale(1.25)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.m *{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="m" ref="{{ setR }}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; font-size: 16px; line-height: 21px">
+
+<header style="position: absolute; top: 58px; left: 20px; right: 20px">
+<h1 style="margin: 0; font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.028em">{{ dia }} <span style="color: #8e8e93">{{ mes }}</span></h1>
+<div role="group" aria-label="Semana" style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 14px -6px 0"><sc-for list="{{ semana }}" as="d" hint-placeholder-count="7"><button type="button" onClick="{{ d.f }}" aria-label="{{ d.a }}" aria-pressed="{{ d.si }}" style="height: 66px; border-radius: 14px; background: {{ d.bg }}; display: flex; flex-direction: column; align-items: center; padding: 6px 0; box-sizing: border-box; gap: 5px"><span style="font-size: 13px; line-height: 16px; font-weight: 600; color: {{ d.c }}">{{ d.n }}</span><span aria-hidden="true" style="position: relative; width: 22px; flex: 1"><sc-for list="{{ d.b }}" as="s" hint-placeholder-count="3"><span style="position: absolute; left: 0; right: 0; top: {{ s.y }}; height: {{ s.h }}; border-radius: 2px; background: {{ s.c }}; opacity: {{ s.o }}"></span></sc-for></span></button></sc-for></div>
+</header>
+
+<div ref="{{ setS }}" style="position: absolute; top: 188px; left: 0; right: 0; bottom: 0; overflow-y: auto; scrollbar-width: none; isolation: isolate; -webkit-mask-image: linear-gradient(transparent, #000 18px); mask-image: linear-gradient(transparent, #000 18px)">
+<sc-if value="{{ hayFijo }}" hint-placeholder-val="{{ true }}"><div style="margin: 0 16px 16px 60px; padding: 5px 14px; border-radius: 16px; background: #1c1c1e"><sc-for list="{{ fijos }}" as="x" hint-placeholder-count="2"><div style="display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 15px; font-weight: 600"><span>{{ x.t }}</span><span style="font-weight: 400; color: {{ x.c }}; font-size: 14px">{{ x.d }}</span></div></sc-for></div></sc-if>
+<div style="position: relative; height: 1000px; margin: 10px 16px {{ aire }} 60px">
+<sc-for list="{{ horas }}" as="h" hint-placeholder-count="16"><span aria-hidden="true" style="position: absolute; left: -48px; width: 38px; text-align: right; top: {{ h.y }}; margin-top: -9px; font-size: 13px; line-height: 18px; color: #8e8e93; opacity: {{ h.o }}">{{ h.n }}</span></sc-for>
+<sc-for list="{{ huecos }}" as="g" hint-placeholder-count="3"><button type="button" onClick="{{ g.f }}" aria-label="{{ g.a }}" style="position: absolute; left: 0; right: 0; top: {{ g.y }}; height: {{ g.h }}; border-radius: 16px; box-sizing: border-box; padding: 0 14px; text-align: left; font-size: 15px; font-weight: {{ g.w }}; color: {{ g.c }}; background: {{ g.bg }}; box-shadow: {{ g.s }}; transition: background .3s, box-shadow .3s, color .3s">{{ g.t }}</button></sc-for>
+<sc-for list="{{ bloques }}" as="b" hint-placeholder-count="7">
+<article aria-label="{{ b.a }}" onPointerDown="{{ b.coge }}" style="position: absolute; left: 0; right: 0; top: {{ b.y }}; height: {{ b.h }}; border-radius: {{ b.r }}; background: {{ b.bg }}; box-shadow: {{ b.s }}; z-index: {{ b.z }}; transform: {{ b.esc }}; animation: {{ b.cae }}; transition: {{ b.tr }}; cursor: {{ b.cur }}">
+<div aria-hidden="true" style="position: absolute; inset: 0; border-radius: inherit; padding: 2px; box-sizing: border-box; background: {{ b.borde }}; opacity: {{ b.oB }}; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)"></div>
+<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; height: {{ b.lleno }}; border-radius: {{ b.rl }}; background: {{ b.color }}; box-shadow: {{ b.filo }}"></div>
+<div style="position: absolute; inset: 0; padding: {{ b.pad }}; box-sizing: border-box; color: {{ b.tinta }}; -webkit-mask-image: {{ b.resto }}; mask-image: {{ b.resto }}">
+<div style="display: flex; justify-content: space-between; gap: 10px; line-height: 22px; transform: {{ b.f0 }}; transition: transform .5s cubic-bezier(.3,1.12,.4,1)"><strong style="font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{ b.tit }}">{{ b.t }}</strong><span style="flex: none; font-size: 13px">{{ b.d }}</span></div>
+<div style="font-size: 13px; line-height: 18px; transform: {{ b.f1 }}; transition: transform .5s cubic-bezier(.3,1.12,.4,1)">{{ b.p }}</div>
+<div style="position: absolute; right: 14px; top: 8px; font-size: 34px; line-height: 40px; font-weight: 300; letter-spacing: -0.04em">{{ b.gran }}</div>
+<div style="padding-top: 6px"><sc-for list="{{ b.k }}" as="k" hint-placeholder-count="0"><button type="button" onClick="{{ k.toca }}" aria-label="{{ k.a }}" style="display: flex; align-items: center; gap: 11px; height: 34px; text-align: left; transform: {{ k.f }}; transition: transform .5s cubic-bezier(.3,1.12,.4,1)"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="9.5" stroke="currentColor" stroke-width="1.6" fill="{{ k.r }}"></circle><path d="M6.8 11.4l2.9 2.9 5.6-6" stroke="{{ k.v }}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="font-size: 15px">{{ k.t }}</span></button></sc-for></div>
+</div>
+<div aria-hidden="true" style="position: absolute; inset: 0; padding: {{ b.pad }}; box-sizing: border-box; color: {{ b.sobre }}; clip-path: {{ b.corte }}; pointer-events: none">
+<div style="display: flex; justify-content: space-between; gap: 10px; line-height: 22px; transform: {{ b.f0 }}; transition: transform .5s cubic-bezier(.3,1.12,.4,1)"><strong style="font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit">{{ b.t }}</strong><span style="flex: none; font-size: 13px">{{ b.d }}</span></div>
+<div style="font-size: 13px; line-height: 18px; transform: {{ b.f1 }}; transition: transform .5s cubic-bezier(.3,1.12,.4,1)">{{ b.p }}</div>
+<div style="position: absolute; right: 14px; top: 8px; font-size: 34px; line-height: 40px; font-weight: 300; letter-spacing: -0.04em">{{ b.gran }}</div>
+<div style="padding-top: 6px"><sc-for list="{{ b.k }}" as="k" hint-placeholder-count="0"><div style="display: flex; align-items: center; gap: 11px; height: 34px; text-align: left; transform: {{ k.f }}; transition: transform .5s cubic-bezier(.3,1.12,.4,1)"><svg width="21" height="21" viewBox="0 0 22 22" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="9.5" stroke="currentColor" stroke-width="1.6" fill="{{ k.r }}"></circle><path d="M6.8 11.4l2.9 2.9 5.6-6" stroke="{{ k.w }}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="font-size: 15px">{{ k.t }}</span></div></sc-for></div>
+</div>
+<sc-if value="{{ b.vivo }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px"><button type="button" onClick="{{ pausa }}" aria-label="{{ pausaA }}" style="width: 46px; height: 46px; border-radius: 23px; background: #323235; display: grid; place-items: center"><svg width="16" height="18" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><path d="{{ pausaD }}"></path></svg></button><button type="button" onClick="{{ fin }}" aria-label="Terminar" style="width: 46px; height: 46px; border-radius: 23px; background: #f5f5f7; color: #000; display: grid; place-items: center"><svg width="20" height="16" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8.5L7.5 14 18 2"></path></svg></button></div></sc-if>
+</article>
+</sc-for>
+<sc-if value="{{ hoy }}" hint-placeholder-val="{{ true }}"><div style="position: absolute; left: -52px; right: 0; top: {{ nowY }}; height: 0"><span style="position: absolute; left: 0; top: -10px; width: 44px; text-align: right; font-size: 14px; line-height: 20px; font-weight: 700">{{ hora }}</span><span aria-hidden="true" style="position: absolute; left: 52px; right: 0; top: -1px; height: 2px; border-radius: 1px; background: #fff; opacity: {{ nowO }}"></span></div></sc-if>
+</div>
+</div>
+
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 14px 30px; background: linear-gradient(transparent, #000 45%); display: flex; gap: 8px; pointer-events: none">
+<button type="button" onClick="{{ abreL }}" aria-label="{{ listaA }}" style="pointer-events: auto; width: 56px; height: 56px; border-radius: 28px; background: #232326; font-weight: 700; font-size: 18px; flex: none">{{ n }}</button>
+<button type="button" onClick="{{ abreC }}" style="pointer-events: auto; flex: 1; height: 56px; border-radius: 28px; background: #232326; color: #a1a1a6; font-size: 17px; text-align: left; padding: 0 22px">Apunta lo que sea</button>
+</div>
+
+<sc-if value="{{ lista }}" hint-placeholder-val="{{ false }}">
+<section aria-label="Lista" style="position: absolute; left: 0; right: 0; bottom: 0; height: 474px; border-radius: 34px 34px 0 0; background: #19191b; box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 -24px 40px rgba(0,0,0,.55); animation: m-sube .5s cubic-bezier(.3,1.12,.4,1); display: flex; flex-direction: column">
+<button type="button" onClick="{{ cierra }}" aria-label="Bajar la lista" style="height: 28px; flex: none; display: grid; place-items: center"><span style="width: 38px; height: 5px; border-radius: 3px; background: #48484c"></span></button>
+<div style="flex: none; padding: 4px 22px 12px"><h2 style="margin: 0; font-size: 25px; line-height: 31px; font-weight: 700; letter-spacing: -0.022em">{{ preg }} <span style="color: {{ pregC }}">{{ pregH }}</span></h2></div>
+<div style="flex: 1; overflow-y: auto; scrollbar-width: none; padding: 0 22px 40px; -webkit-mask-image: linear-gradient(#000 88%, transparent); mask-image: linear-gradient(#000 88%, transparent)">
+<sc-for list="{{ tareas }}" as="t" hint-placeholder-count="6"><sc-if value="{{ t.sep }}" hint-placeholder-val="{{ false }}"><h3 style="margin: 16px 0 2px; font-size: 15px; line-height: 20px; font-weight: 600; color: #98989d">Sin fecha</h3></sc-if><div style="display: flex; align-items: center; gap: 4px; opacity: {{ t.o }}; transition: opacity .4s ease .2s"><button type="button" onClick="{{ t.hecha }}" aria-label="{{ t.a }}" style="width: 44px; height: 50px; margin-left: -10px; display: grid; place-items: center; flex: none; animation: {{ t.pop }}"><svg width="25" height="25" viewBox="0 0 22 22" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="9.6" stroke="{{ t.b }}" stroke-width="1.4" fill="{{ t.r }}"></circle><path d="M6.8 11.4l2.9 2.9 5.6-6" stroke="{{ t.v }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button><button type="button" onClick="{{ t.al }}" aria-label="{{ t.ad }}" style="flex: 1; min-width: 0; min-height: 58px; padding: 8px 0; text-align: left"><span style="display: block; font-size: 17px; line-height: 22px; font-weight: 500">{{ t.t }}</span><span style="display: block; font-size: 14px; line-height: 18px; color: #98989d">{{ t.p }}</span></button><button type="button" onClick="{{ t.ed }}" aria-label="{{ t.fa }}" style="flex: none; min-width: 44px; min-height: 50px; margin-right: -6px; padding: 0 6px; text-align: right; font-size: 15px; font-weight: {{ t.fw }}; color: {{ t.fc }}">{{ t.fe }}<sc-if value="{{ t.sinF }}" hint-placeholder-val="{{ false }}"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="#6f6f74" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align: middle"><path d="M3 7.5h14M6.5 2v3M13.5 2v3M5 3.6h10a2 2 0 012 2V15a2 2 0 01-2 2H5a2 2 0 01-2-2V5.600a2 2 0 012-2z"></path></svg></sc-if></button></div>
+<sc-if value="{{ t.abre }}" hint-placeholder-val="{{ false }}"><div role="group" aria-label="Cambiar fecha" style="display: flex; gap: 6px; padding: 2px 0 10px; animation: m-entra .25s ease-out"><sc-for list="{{ t.op }}" as="o" hint-placeholder-count="5"><button type="button" onClick="{{ o.f }}" style="flex: 1 1 auto; height: 44px; padding: 0 4px; border-radius: 14px; font-size: 15px; font-weight: 600; background: {{ o.bg }}; color: {{ o.c }}">{{ o.n }}</button></sc-for></div></sc-if></sc-for>
+<h3 style="margin: 22px 0 2px; font-size: 15px; line-height: 20px; font-weight: 600; color: #98989d">Que no se te olvide</h3>
+<sc-for list="{{ pronto }}" as="p" hint-placeholder-count="2"><div style="display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 46px"><span style="font-size: 17px; line-height: 22px; font-weight: 500">{{ p.t }}</span><span style="flex: none; font-size: 14px; color: {{ p.c }}">{{ p.d }}</span></div></sc-for>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ cap }}" hint-placeholder-val="{{ false }}">
+<form onSubmit="{{ guarda }}" style="position: absolute; inset: 0; background: rgba(0,0,0,.72); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); padding: 58px 22px 0; box-sizing: border-box; animation: m-entra .3s ease-out">
+<div style="display: flex; justify-content: space-between; margin: 0 -6px"><button type="button" onClick="{{ cierra }}" style="height: 44px; padding: 0 6px; font-size: 17px; color: #a1a1a6">Cancelar</button><button type="submit" style="height: 44px; padding: 0 22px; border-radius: 22px; background: #f5f5f7; color: #000; font-size: 17px; font-weight: 600">Guardar</button></div>
+<label for="ap" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Apunta lo que sea</label>
+<div style="position: relative; margin-top: 28px"><div aria-hidden="true" style="position: absolute; inset: 0; font-size: 27px; line-height: 36px; font-weight: 700; letter-spacing: -0.022em; white-space: pre-wrap; overflow-wrap: break-word"><sc-for list="{{ trozos }}" as="z" hint-placeholder-count="1"><span style="color: {{ z.c }}">{{ z.t }}</span></sc-for></div><textarea id="ap" rows="2" ref="{{ setI }}" value="{{ txt }}" onChange="{{ escribe }}" placeholder="Apunta lo que sea" autocomplete="off" style="display: block; width: 100%; resize: none; padding: 0; position: relative; color: transparent; caret-color: #fff; white-space: pre-wrap; overflow: hidden; font-size: 27px; line-height: 36px; font-weight: 700; letter-spacing: -0.022em; user-select: text; -webkit-user-select: text"></textarea></div>
+<div style="margin-top: 14px; border-radius: 20px; padding: 16px 18px; background: {{ d.bg }}; color: {{ d.c }}"><div style="font-size: 17px; line-height: 22px; font-weight: 600">{{ d.t }}</div><div style="font-size: 15px; line-height: 20px; margin-top: 2px">{{ d.s }}</div></div>
+<sc-if value="{{ hayYa }}" hint-placeholder-val="{{ false }}"><div style="margin: 22px 2px 0"><div style="font-size: 15px; color: #98989d">Ya lo tenías</div><sc-for list="{{ ya }}" as="y" hint-placeholder-count="1"><div style="font-size: 17px; line-height: 22px; font-weight: 500; padding-top: 8px">{{ y.t }}</div></sc-for></div></sc-if>
+<sc-if value="{{ vacio }}" hint-placeholder-val="{{ false }}"><div style="margin: 22px 2px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px"><sc-for list="{{ ejem }}" as="e" hint-placeholder-count="3"><button type="button" onClick="{{ e.f }}" style="min-height: 44px; font-size: 17px; color: #a1a1a6; text-align: left">{{ e.t }}</button></sc-for></div></sc-if>
+</form>
+</sc-if>
+
+<sc-if value="{{ aviso }}" hint-placeholder-val="{{ false }}"><div role="status" style="position: absolute; left: 14px; right: 14px; bottom: 98px; height: 52px; border-radius: 26px; background: #f5f5f7; color: #000; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 20px; font-size: 16px; font-weight: 500; animation: m-entra .3s ease-out"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ avisoT }}</span><button type="button" onClick="{{ deshaz }}" style="height: 44px; padding: 0 12px; font-weight: 700; flex: none">Deshacer</button></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"estado":{"editor":"enum","options":["hoy","apuntar","lista","mover"],"default":"hoy"},"hora":{"editor":"range","min":8,"max":23.8,"step":0.1,"default":11.7},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p); const o = (id, t, p, s, e, k) => ({ id, t, p, s, e, k: k || [] }), v = (id, t, s, e) => ({ id, t, s, e, ev: 1, k: [] });
+    this.state = {
+      now: p.hora ?? 11.7, dia: 0, hoja: p.estado === 'lista' ? 'lista' : p.estado === 'apuntar' ? 'cap' : null, txt: p.estado === 'apuntar' ? 'Llamar a Marta mañana a las 10' : '', hecho: {}, sale: null, sel: 0, nuevo: null, arr: null, aviso: null, z: null,
+      dias: [
+        [o('bd', 'Repasar Bases de datos', 'Universidad', 8, 9.25), v('daily', 'Daily de CutMax', 9.5, 10), o('pagos', 'Conectar pagos', 'CutMax', 10, 13, [['k1', 'Webhook de Stripe', 10.9], ['k2', 'Página de planes', 12.2], ['k3', 'Correo de bienvenida', 12.9]]), v('comer', 'Comer', 14, 15), o('redes', 'Práctica 4 de Redes', 'Universidad', 15.5, 17), o('gestor', 'Llamar al gestor', 'Personal', 17.5, 18), v('futbol', 'Fútbol', 19, 20.5), o('tfg', 'Memoria del TFG', 'Universidad', 21.25, 22.75)],
+        [v('d1', 'Daily de CutMax', 9.5, 10), o('m1', 'Página de planes', 'CutMax', 10, 13), v('m2', 'Clase de Redes', 16, 18), o('m3', 'Memoria del TFG', 'Universidad', 18.5, 20.5)],
+        [v('d2', 'Daily de CutMax', 9.5, 10), o('x1', 'Presentación de Budky', 'Budky', 10.5, 14), o('x2', 'Correos', 'CutMax', 16, 17)],
+        [o('j1', 'Presentación de Budky', 'Budky', 9, 11), v('j2', 'Cena de Nochebuena', 20.5, 24)], [v('v1', 'Navidad en familia', 13, 18)], [o('s1', 'Ideas para el blog', 'Personal', 11, 13)], [o('g1', 'Plan de la semana', 'Personal', 19, 20)]],
+      fijos: { 0: [['Entrega de la Práctica 3', '23:59'], ['Marta cumple años', 'en 3 días', 1]], 3: [['Cumpleaños de Marta', 'hoy', 1]] },
+      pronto: [{ t: 'Cumpleaños de Marta', d: 'en 3 días', u: 1 }, { t: 'Renovar el seguro del coche', d: 'el 4 de enero' }],
+      T: [['a', 'Entregar la práctica de Sistemas Operativos', 'Universidad', 1], ['b', 'Revisar PR de marketing', 'CutMax', 0], ['c', 'Preparar la presentación de Budky', 'Budky', 3], ['d', 'Pagar la cuota del gimnasio', 'Personal', 4], ['f', 'Mirar la factura de la luz', 'Personal', -3], ['i', 'Anonimizar los datos del TFG', 'Universidad', 14], ['g', 'Guías y bancos de frases', 'Budky'], ['h', 'Comprimir los vídeos antes de subirlos', 'CutMax'], ['e', 'Ideas para el blog', 'Personal']], edita: null
+    };
+    if (p.estado === 'mover') { this.base = this.state.dias[0]; const r = this.empuja(this.base, 'redes', 16.75); this.state.dias = [r.b, ...this.state.dias.slice(1)]; this.state.arr = 'redes'; }
+    this.setR = (e) => { this.raiz = e; }; this.setS = (e) => { this.rollo = e; }; this.setI = (e) => { this.campo = e; };
+  }
+  componentDidMount() { this.reloj = setInterval(() => { if (!this.state.z) this.setState((q) => ({ now: Math.min(23.9, q.now + 1 / 3600) })); }, 1000); if (this.rollo && this.props.estado === 'lista') this.lleva(13, true); else if (this.rollo) this.rollo.scrollTop = Math.max(0, (this.state.now - 8) * 62 - (this.props.estado === 'mover' ? -190 : 150)); }
+  componentWillUnmount() { clearInterval(this.reloj); clearTimeout(this.tA); }
+  rgb(h) { const c = [[8, 124, 172, 255], [10, 104, 194, 250], [11.7, 164, 220, 252], [12.6, 252, 236, 204], [14, 255, 214, 112], [16.5, 255, 177, 84], [18.5, 255, 138, 92], [20, 245, 104, 126], [21.3, 152, 76, 190], [22.7, 86, 76, 196], [24, 56, 58, 156]]; let i = 0; while (i < c.length - 2 && h > c[i + 1][0]) i++; const a = c[i], b = c[i + 1], f = Math.min(1, Math.max(0, (h - a[0]) / (b[0] - a[0]))); return [1, 2, 3].map((n) => Math.round(a[n] + (b[n] - a[n]) * f)); }
+  sky(h, o) { return 'rgba(' + this.rgb(h).join(',') + ',' + (o ?? 1) + ')'; }
+  grad(s, e) { return 'linear-gradient(' + Array.from({ length: 7 }, (_, i) => this.sky(s + (e - s) * i / 6)).join(',') + ')'; }
+  sobre(h) { const [r, g, b] = this.rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff'; }
+  hm(h) { const m = Math.floor(h * 60 + 0.01); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); }
+  dur(h) { const m = Math.round(h * 60), a = Math.floor(m / 60), b = m % 60; return a ? a + ' h' + (b ? ' ' + b : '') : b + ' min'; }
+  // Mover un bloque empuja a los siguientes; las citas no se mueven
+  empuja(lista, id, s, e) {
+    const now = this.state.dia ? 0 : this.state.now, quieto = (b) => b.id !== id && (b.ev || b.s <= now), puestos = lista.filter(quieto), fuera = [], sal = new Map();
+    const cabe = (h, d) => { let x = h, g = 0; while (g++ < 40) { const c = puestos.find((p) => x < p.e - 0.001 && x + d > p.s + 0.001); if (!c) return x; x = c.e; } return x; };
+    const yo = lista.find((b) => b.id === id), d = e ? e - yo.s : yo.e - yo.s, x = e ? yo.s : cabe(Math.max(s, now), d), nuevo = { ...yo, s: x, e: x + d }; puestos.push(nuevo); sal.set(id, nuevo);
+    lista.filter((b) => !quieto(b) && b.id !== id).sort((a, b) => a.s - b.s).forEach((b) => { const D = b.e - b.s, y = cabe(b.s, D); if (y + D > 24) return fuera.push(b); const m = { ...b, s: y, e: y + D }; puestos.push(m); sal.set(b.id, m); });
+    return { b: lista.filter((b) => !fuera.includes(b)).map((b) => sal.get(b.id) || b), fuera };
+  }
+  lleva(h, ya) { const r = this.rollo; if (!r) return; const y = (h - 8) * 62 + (this.arriba().length ? 28 + 33 * this.arriba().length : 0) - 52; r.scrollTo({ top: y, behavior: ya || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+  pon(b) { this.setState((q) => ({ dias: q.dias.map((d, i) => i === q.dia ? b : d) })); }
+  foto() { const { dias, T, pronto, hecho, fijos } = this.state; return { dias, T, pronto, hecho, fijos }; }
+  dice(t, antes) { this.setState({ aviso: { t, antes } }); clearTimeout(this.tA); this.tA = setTimeout(() => this.setState({ aviso: null }), 6000); }
+  coge(b, ev) {
+    if (b.ev || ev.target.closest('button') || (!this.state.dia && b.e <= this.state.now)) return;
+    const base = this.state.dias[this.state.dia], antes = this.foto(), k = this.raiz.getBoundingClientRect().height / 844, y0 = ev.clientY, vivo = !this.state.dia && b.s <= this.state.now, borde = vivo || ev.clientY > ev.currentTarget.getBoundingClientRect().bottom - 14 * k, raton = ev.pointerType === 'mouse'; let va = false, listo = raton, r = null;
+    const t = raton ? 0 : setTimeout(() => { listo = true; this.setState({ arr: b.id }); if (navigator.vibrate) navigator.vibrate(8); }, 220), no = (e) => { if (listo) e.preventDefault(); };
+    const mueve = (e) => {
+      const dy = (e.clientY - y0) / k; if (!listo) { if (Math.abs(dy) > 8) fin(); return; } if (!va && Math.abs(dy) < 4) return; va = true;
+      const h = Math.round(dy / 62 * 4) / 4; r = borde ? this.empuja(base, b.id, 0, Math.max(b.s + 0.25, this.state.dia ? 0 : this.state.now + 0.05, b.e + h)) : this.empuja(base, b.id, Math.max(8, b.s + h)); this.setState({ arr: b.id }); this.pon(r.b);
+    };
+    const fin = () => { clearTimeout(t); removeEventListener('pointermove', mueve); removeEventListener('pointerup', fin); removeEventListener('pointercancel', fin); removeEventListener('touchmove', no); this.setState({ arr: null }); if (r) { if (r.fuera.length) this.setState((q) => ({ T: [...r.fuera.map((x) => [x.id, x.t, x.p, this.state.dia]), ...q.T] })); const n = r.b.filter((x) => { const a = base.find((y) => y.id === x.id); return a && a.s !== x.s && x.id !== b.id; }).length; this.dice(n ? (n === 1 ? 'Otro bloque se ha movido' : 'Otros ' + n + ' se han movido') : 'Bloque movido', antes); } };
+    addEventListener('pointermove', mueve); addEventListener('pointerup', fin); addEventListener('pointercancel', fin); addEventListener('touchmove', no, { passive: false });
+  }
+  fecha(o) { const N = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'], d = new Date(2026, 11, 21 + o); return o === 0 ? 'hoy' : o === 1 ? 'mañana' : o < 0 ? 'del ' + N[((o % 7) + 7) % 7] : o < 7 ? N[o] : d.getDate() + ' ' + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][d.getMonth()]; }
+  arriba() { const q = this.state; return [...(q.fijos[q.dia] || []), ...q.T.filter((t) => t[3] === q.dia).map((t) => [t[1], q.dia === 0 ? 'para hoy' : 'para ese día'])]; }
+  // Un campo para todo: la fecha y la hora se leen de lo que escribes
+  lee(txt) {
+    let t = ' ' + txt + ' ', dia = null, h = null, D = 1, f = null, of = null, m; const S = ['domingo', 'lunes', 'martes', 'mi[eé]rcoles', 'jueves', 'viernes', 's[aá]bado'], vistos = [], quita = (x) => { vistos.push(x.trim()); t = t.replace(x, ' '); };
+    if (m = t.match(/ (\d+(?:[.,]5)?) ?(h|hora|horas|min|minutos) /i)) { const v = parseFloat(m[1].replace(',', '.')); D = m[2][0].toLowerCase() === 'h' ? v : v / 60; quita(m[0]); }
+    if (m = t.match(/ a las? (\d{1,2})(?::(\d\d))?(?: de la (mañana|tarde|noche))? /i)) { h = +m[1] + (+m[2] || 0) / 60; if ((m[3] && m[3] !== 'mañana' && h < 12) || (!m[3] && h < 8)) h += 12; quita(m[0]); }
+    if (m = t.match(/ (hoy|mañana) /i)) { dia = m[1].toLowerCase() === 'hoy' ? 0 : 1; quita(m[0]); }
+    S.forEach((s, i) => { if (dia === null && (m = t.match(new RegExp(' (?:el |este )?' + s + ' ', 'i')))) { dia = (i + 6) % 7 || 7; quita(m[0]); } });
+    if (m = t.match(/ (?:el )?(\d{1,2}) de ([a-záéíóú]+) /i)) { f = 'el ' + m[1] + ' de ' + m[2].toLowerCase(); const me = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'].indexOf(m[2].toLowerCase()); if (me >= 0) { of = Math.round((Date.UTC(me === 11 && +m[1] >= 21 ? 2026 : 2027, me, +m[1]) - Date.UTC(2026, 11, 21)) / 864e5); } quita(m[0]); }
+    t = t.trim().replace(/\s+/g, ' '); if (h !== null && dia === null && !f) dia = h > this.state.now ? 0 : 1;
+    return { vistos, o: of !== null ? of : dia, t: t ? t[0].toUpperCase() + t.slice(1) : '', dia, h, D, f, cumple: /cumplea/i.test(t) };
+  }
+  renderVals() {
+    const S = this.state, now = S.now, hoy = S.dia === 0, B = S.dias[S.dia], N = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'], PX = 62;
+    const de0 = S.dias[0], act = de0.find((b) => now >= b.s && now < b.e), vivo = hoy && act && !act.ev ? act : null, seg = vivo ? Math.round((vivo.e - now) * 3600) : 0, H = Math.floor(seg / 3600), M = Math.floor(seg / 60) % 60, cuenta = (H ? H + ':' + String(M).padStart(2, '0') : M) + ':' + String(seg % 60).padStart(2, '0');
+    const bloques = B.map((b) => {
+      const D = b.e - b.s, corre = b === vivo, acabo = hoy && now >= b.e, alto = D * PX - 3, fr = b.ev ? 0 : acabo ? 1 : corre ? (now - b.s) / D : 0, niv = fr * alto, R = alto < 34 ? '10px' : '16px', mia = S.arr === b.id;
+      const ks = (corre || acabo) && alto > 150 ? b.k : [], ys = [[10, 22], [32, 18], ...ks.map((_, i) => [59 + 34 * i, 24])], cr = corre ? ys.findIndex(([y, a]) => niv > y && niv < y + a) : -1, hu = cr < 0 ? 0 : niv - ys[cr][0], sit = Math.min(14, alto - 58 - 34 * ks.length), fl = (n) => 'translateY(' + (cr < 0 ? 0 : hu < sit ? (n >= cr ? hu : 0) : n === cr ? hu - ys[cr][1] : 0).toFixed(1) + 'px)';
+      return { t: b.t, p: b.ev || alto < 48 ? '' : b.p, a: b.t + ', de ' + this.hm(b.s) + ' a ' + this.hm(b.e), y: (b.s - 8) * PX + 1.5 + 'px', h: alto + 'px', r: R, rl: corre ? '16px 16px 0 0' : R, pad: alto < 34 ? '3px 14px' : '10px 14px',
+        d: corre && alto > 100 ? '' : corre ? cuenta : acabo && !b.ev ? this.dur(D) : mia ? this.hm(b.s) + ' – ' + this.hm(b.e) : this.hm(b.s), gran: corre && alto > 100 ? cuenta : '',
+        bg: b.ev ? '#1c1c1e' : corre ? '#161618' : '#000', borde: this.grad(b.s, b.e), oB: b.ev || acabo ? 0 : 1, lleno: fr * 100 + '%', color: b.ev ? 'none' : this.grad(b.s, corre ? now : b.e), filo: fr ? 'inset 0 1px 0 rgba(255,255,255,.28)' : 'none',
+        tit: b.ev ? '#98989d' : corre ? '#f5f5f7' : 'color-mix(in srgb, ' + this.sky(b.s + 0.1) + ' ' + (b.s >= 20 ? 58 : 100) + '%, #fff)', tinta: b.ev ? '#98989d' : '#f5f5f7', sobre: this.sobre(b.s + 0.2), corte: 'inset(0 0 ' + (100 - fr * 100) + '% 0)', resto: fr ? 'linear-gradient(transparent ' + fr * 100 + '%, #000 ' + fr * 100 + '%)' : 'none',
+        f0: fl(0), f1: fl(1), k: ks.map(([id, t, at], i) => { const si = S.hecho[id] ?? now >= at; return { t, f: fl(i + 2), a: (si ? 'Desmarcar ' : 'Completar ') + t, r: si ? 'currentColor' : 'transparent', v: si ? '#161618' : 'transparent', w: si ? this.sky(b.s + 1) : 'transparent', toca: () => this.setState({ hecho: { ...S.hecho, [id]: !si } }) }; }),
+        s: mia ? '0 0 50px -4px ' + this.sky(b.s, 0.55) : corre ? '0 10px 44px -4px ' + this.sky(now, 0.5) : 'none', z: mia ? 3 : corre ? 2 : 1, cae: S.nuevo === b.id ? 'm-cae .6s cubic-bezier(.3,1.2,.4,1)' : 'none', esc: mia ? 'scale(1.025)' : 'none', tr: mia ? 'transform .25s, box-shadow .25s' : 'top .45s cubic-bezier(.3,1.15,.4,1), height .45s cubic-bezier(.3,1.15,.4,1), transform .25s, box-shadow .4s',
+        vivo: corre && alto > 150, cur: b.ev || acabo ? 'default' : 'grab', coge: (e) => this.coge(b, e) };
+    });
+    const G = []; { let x = hoy ? Math.ceil(now * 4) / 4 : 9; for (const b of [...B, { s: 23, e: 24 }].sort((a, b) => a.s - b.s)) { if (b.s - x >= 0.5) G.push([x, b.s]); x = Math.max(x, b.e); } }
+    const meta = G.find((g) => g[1] - Math.max(g[0], S.sel || 0) >= 0.5) || G[0], ls = meta ? Math.max(meta[0], (S.sel || 0) < meta[1] - 0.45 ? S.sel || 0 : 0) : null, le = meta ? Math.min(ls + 1, meta[1]) : null, abierta = S.hoja === 'lista';
+    const L = this.lee(S.txt), hayH = L.h !== null, cuando = L.f || (L.dia === 0 ? 'hoy' : L.dia === 1 ? 'mañana' : L.dia !== null ? 'el ' + N[L.dia % 7].toLowerCase() : '');
+    const col = hayH ? Math.max(8, Math.min(23, L.h)) : 0, ya = S.txt.trim().length > 3 ? S.T.filter((t) => t[1].toLowerCase().includes(S.txt.trim().toLowerCase())).slice(0, 2).map((t) => ({ t: t[1] })) : [];
+    const d = !L.t ? { t: 'Escríbelo como te salga', s: 'Si pones un día o una hora, va a su sitio.', bg: '#1c1c1e', c: '#f5f5f7' } : hayH ? { t: 'Al calendario, ' + cuando, s: this.hm(L.h) + ' – ' + this.hm(L.h + L.D), bg: this.sky(col), c: this.sobre(col) } : cuando ? L.cumple ? { t: 'Que no se te olvide, ' + cuando, s: 'Te aviso unos días antes y ese mismo día.', bg: '#f5f5f7', c: '#000' } : { t: 'A la lista, para ' + cuando, s: 'Sube en la lista según se acerca. Te aviso ese día.', bg: '#ffb158', c: '#000' } : { t: 'A la lista', s: 'Lo colocas en el día cuando quieras.', bg: '#2c2c2f', c: '#f5f5f7' };
+    return {
+      setR: this.setR, setS: this.setS, setI: this.setI, dia: N[S.dia] + ' ' + (21 + S.dia), mes: 'dic', hoy, bloques, hora: this.hm(now), nowY: (now - 8) * PX + 'px', nowO: act ? 0 : 1,
+      semana: S.dias.map((bs, i) => ({ n: 'LMXJVSD'[i], a: N[i] + ' ' + (21 + i), si: S.dia === i, bg: S.dia === i ? '#232326' : 'transparent', c: S.dia === i ? '#fff' : '#8e8e93', f: () => this.setState({ dia: i }), b: bs.map((b) => ({ y: (b.s - 8) / 16 * 100 + '%', h: 'calc(' + (b.e - b.s) / 16 * 100 + '% - 1px)', c: b.ev ? '#8e8e93' : this.sky((b.s + b.e) / 2), o: b.ev ? 0.45 : i === 0 && now >= b.s ? 1 : 0.7 })) })),
+      hayFijo: this.arriba().length > 0, fijos: this.arriba().map(([t, d, u]) => ({ t, d, c: u ? '#ffb158' : '#98989d' })), horas: Array.from({ length: 16 }, (_, i) => ({ n: 8 + i + ':00', y: i * PX + 'px', o: hoy && Math.abs(8 + i - now) < 0.35 ? 0 : 1 })),
+      n: S.T.length, listaA: S.T.length + ' cosas por hacer', lista: S.hoja === 'lista', cap: S.hoja === 'cap', cierra: () => this.setState({ hoja: null, edita: null, txt: '' }), abreL: () => { this.setState({ hoja: 'lista', sel: 0 }, () => meta && this.lleva(meta[0])); }, abreC: () => this.setState({ hoja: 'cap', txt: '' }, () => this.campo && this.campo.focus()),
+      trozos: (() => { const o = []; let q = S.txt; const c = hayH ? this.sky(Math.max(8, Math.min(20, L.h))) : '#ffb158'; while (q) { let k = -1, v = ''; for (const x of L.vistos) { const n = q.toLowerCase().indexOf(x.toLowerCase()); if (n >= 0 && (k < 0 || n < k)) { k = n; v = x; } } if (k < 0) { o.push({ t: q, c: '#f5f5f7' }); break; } if (k) o.push({ t: q.slice(0, k), c: '#f5f5f7' }); o.push({ t: q.slice(k, k + v.length), c }); q = q.slice(k + v.length); } return o; })(),
+      aire: abierta ? '420px' : '130px', preg: meta ? '¿Qué haces a las' : 'Hoy ya no cabe más', pregH: meta ? this.hm(ls) + '?' : '', pregC: meta ? this.sky(Math.min(20, ls)) : '#fff',
+      huecos: G.map(([a, b]) => { const si = abierta && meta && a === meta[0], c = this.sky(Math.min(20, a)), y = si ? ls : a, z = si ? le : b; return { y: (y - 8) * PX + 1.5 + 'px', h: (z - y) * PX - 3 + 'px', a: 'Hueco de ' + this.hm(a) + ' a ' + this.hm(b), t: si ? 'Aquí, ' + this.dur(z - y) : this.dur(b - a) + ' libre', c: si ? this.sobre(Math.min(20, a)) : '#6f6f74', w: si ? 600 : 400, bg: si ? c : 'transparent', s: si ? '0 0 44px -2px ' + this.sky(Math.min(20, a), 0.6) : 'none', f: () => { this.setState({ hoja: 'lista', sel: a }, () => this.lleva(a)); } }; }),
+      pronto: S.pronto.map((p) => ({ ...p, c: p.u ? '#ffb158' : '#98989d' })),
+      tareas: [...S.T].sort((a, b) => (a[3] ?? 1e6) - (b[3] ?? 1e6)).map((t, i, l) => { const si = S.sale === t[0], o = t[3] ?? null, pon = (v) => this.setState({ edita: null, T: S.T.map((x) => x === t ? [t[0], t[1], t[2], ...(v === null ? [] : [v])] : x) }); return {
+        sep: o === null && (i === 0 || (l[i - 1][3] ?? null) !== null), sinF: o === null, fe: o === null ? '' : this.fecha(o), fw: o !== null && o <= 0 ? 600 : 400, fc: o < 0 && o !== null ? '#ff8a6b' : o === 0 ? '#ffb158' : '#98989d', fa: (o === null ? 'Poner fecha a ' : 'Cambiar la fecha de ') + t[1], ed: () => this.setState({ edita: S.edita === t[0] ? null : t[0] }), abre: S.edita === t[0],
+        op: [['Hoy', 0], ['Mañana', 1], ['Viernes', 4], ['Lunes', 7], ['Quitar', null]].filter((x) => x[1] !== null || o !== null).map(([n, v]) => ({ n, f: () => pon(v), bg: v === o ? '#f5f5f7' : '#2c2c2f', c: v === o ? '#000' : '#f5f5f7' })), t: t[1], p: t[2], o: si ? 0.25 : 1, a: 'Completar ' + t[1], ad: meta ? 'Hacer a las ' + this.hm(ls) + ', ' + t[1] : t[1], b: si ? '#f5f5f7' : '#8e8e93', r: si ? '#f5f5f7' : 'transparent', v: si ? '#000' : 'transparent', pop: si ? 'm-pop .5s cubic-bezier(.3,1.4,.5,1)' : 'none',
+        hecha: () => { const antes = this.foto(); this.setState({ sale: t[0] }); setTimeout(() => { this.setState((q) => ({ sale: null, T: q.T.filter((x) => x !== t) })); this.dice('Hecha', antes); }, 700); },
+        al: () => { if (!meta) return; const antes = this.foto(), id = 'n' + t[0]; this.setState({ nuevo: id, sel: le, T: S.T.filter((x) => x !== t), dias: S.dias.map((x, i) => i === S.dia ? [...x, { id, t: t[1], p: t[2], s: ls, e: le, k: [] }] : x) }); const g = G.find((g) => g[1] - Math.max(g[0], le) >= 0.5); setTimeout(() => this.lleva(g ? Math.max(g[0], le) : ls), 650); } }; }),
+      pausa: () => this.setState({ z: S.z ? null : 1 }), pausaA: S.z ? 'Seguir' : 'Pausar', pausaD: S.z ? 'M2 1.6v14.8c0 .9 1 1.4 1.7 1L15 9.9c.7-.4.7-1.4 0-1.8L3.7.6C3 .2 2 .7 2 1.6z' : 'M2 1h4v16H2zM10 1h4v16h-4z',
+      fin: () => { if (!vivo) return; const antes = this.foto(), q = vivo.k.filter(([id, , at]) => !(S.hecho[id] ?? now >= at)); this.setState({ T: [...q.map(([id, t]) => [id, t, vivo.p, 0]), ...S.T], dias: [de0.map((b) => b === vivo ? { ...b, e: now, k: b.k.filter((x) => !q.includes(x)) } : b), ...S.dias.slice(1)] }); this.dice(vivo.t + ', ' + this.dur(now - vivo.s), antes); },
+      txt: S.txt, escribe: (e) => this.setState({ txt: e.target.value }), d, ya, hayYa: ya.length > 0, vacio: !S.txt, ejem: ['Llamar a Marta mañana a las 10', 'Enviar la factura el viernes', 'Cumpleaños de Luis el 14 de marzo'].map((t) => ({ t, f: () => this.setState({ txt: t }) })),
+      guarda: (e) => { e.preventDefault(); if (!L.t) return this.setState({ hoja: null }); const antes = this.foto(), id = 'x' + Date.now(); this.setState({ hoja: null, txt: '' });
+        if (hayH && !L.f) { const i = L.dia % 7, base = [...S.dias[i], { id, t: L.t, s: L.h, e: L.h + L.D, p: 'Personal', k: [] }]; this.setState({ dia: i, dias: S.dias.map((x, j) => j === i ? base : x) }, () => { const r = this.empuja(base, id, L.h); this.pon(r.b); if (r.fuera.length) this.setState((q) => ({ T: [...r.fuera.map((x) => [x.id, x.t, x.p, this.state.dia]), ...q.T] })); }); this.dice(d.t, antes); }
+        else if (cuando && !L.cumple) { this.setState({ T: [...S.T, [id, L.t, 'Sin proyecto', L.o]] }); this.dice('En la lista, para ' + cuando, antes); }
+        else if (cuando) { this.setState({ pronto: [...S.pronto, { t: L.t, d: cuando + (hayH ? ', ' + this.hm(L.h) : '') }] }); this.dice('Te aviso ' + cuando, antes); }
+        else { this.setState({ T: [[id, L.t, 'Sin proyecto'], ...S.T] }); this.dice('En la lista', antes); } },
+      aviso: !!S.aviso, avisoT: S.aviso ? S.aviso.t : '', deshaz: () => { clearTimeout(this.tA); this.setState({ ...S.aviso.antes, aviso: null }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

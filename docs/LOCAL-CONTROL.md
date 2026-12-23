@@ -5,7 +5,7 @@ cliente `scripts/deep-work-history.py` intercambia archivos con el proceso de
 Deep Work en `~/Library/Application Support/Deep Work Control/`; no abre ni
 escribe el documento de sesiones. El proceso propietario procesa cada petición
 en el hilo principal mediante los comandos de historial y su journal normal.
-No instala un servicio, agente persistente, MCP ni programación.
+No instala un servicio, agente persistente ni programación.
 
 Para una edición autorizada, leer primero el identificador exacto:
 
@@ -69,3 +69,13 @@ Operaciones para `integrations/t3/` (orden `deep-work-t3`). Todas responden `ok`
 
 La versión anterior de la app responde `invalid_fields` a estas operaciones. El cliente lo traduce como «instala la
 versión nueva».
+
+## Organizar (IA por MCP)
+
+Operaciones para `integrations/mcp/`, con sus campos en `assistant` y la respuesta en `assistant` (un objeto si `ok`; si no, la frase que dice qué hacer,
+con el código en `error`): `assistant_day`, `assistant_search`, `assistant_plan` (vista previa), `assistant_apply`, `assistant_note`, `assistant_complete`,
+`assistant_work` y `assistant_undo`. Los campos están en `AssistantRequest` y las reglas en [integrations/mcp/README.md](../integrations/mcp/README.md).
+
+- Contestan cuando la escritura termina, fuera de la pasada que las encontró; de una en una (`ocupado` si hay otra en marcha).
+- Exigen el organizador (`no_organizer`). Una app anterior responde `invalid_fields`.
+- La respuesta aparece con su nombre cuando ya está entera (antes, `.partial`), para que nadie lea media respuesta.

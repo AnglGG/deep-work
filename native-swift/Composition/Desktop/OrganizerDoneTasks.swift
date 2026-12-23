@@ -72,7 +72,7 @@ extension DesktopOrganizer {
         func key(_ item: TaskItem) -> (Int, Int, Int, String, String) {
             (rank[item.id] ?? Int.max, level(item), item.due == nil ? 1 : 0, item.due?.date ?? "", item.title)
         }
-        let open = tasks.items.filter { !$0.completed && !present.contains($0.id) && !OrganizerDeadlines.isDeadline($0) }
+        let open = tasks.items.filter { !$0.completed && $0.repeats != TaskRepeat.yearly && !present.contains($0.id) && !OrganizerDeadlines.isDeadline($0) }
             .sorted { key($0) < key($1) }
         // Tasks already in another block come last, found by searching, saying where they are («En «Finanzas» · Hoy 16:00»).
         let elsewhere = plannedElsewhere(except: id)

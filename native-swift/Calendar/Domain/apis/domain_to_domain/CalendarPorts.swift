@@ -78,15 +78,8 @@ extension CalendarService {
     public func syncNow(force: Bool) {}
     public func setForeground(_ foreground: Bool) {}
 }
-// B3 connects this to Sessions' transactional history commands. No Calendar time owner.
-public protocol CalendarSegmentEditing: AnyObject {
-    func edit(sessionID: String, index: Int, title: String, start: String, end: String, expectedVersion: String) throws
-    func delete(sessionID: String, index: Int, expectedVersion: String) throws
-    func undo() throws
-}
 public struct PreparedCalendarStart: Sendable {
     public let minutes: Int, kind: String, plannedEvent: CalendarEvent
-    public let limitEvent: CalendarEvent?
     public let objective: String
 }
 public struct CalendarRange: Equatable, Sendable {

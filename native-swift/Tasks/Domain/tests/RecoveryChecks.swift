@@ -10,7 +10,9 @@ func recoveryChecks(_ checks: Checks, _ root: URL) async throws {
     try await undoRetryChecks(checks, root)
     try await undoVerifyChecks(checks, root)
     try await uncertainUndoChecks(checks, root)
-    try await unconfirmedResendChecks(checks, root)
+    try await vanishedCreateUndoChecks(checks, root)
+    try await unreadCreateChecks(checks, root)
+    try await damagedFileChecks(checks, root)
     try await lostAnswerContinuityChecks(checks, root)
     try await lostAnswerPriorityChecks(checks, root)
     try await retriedUndoChecks(checks, root)
@@ -116,6 +118,34 @@ private func undoVerifyChecks(_ checks: Checks, _ root: URL) async throws {
                      unverified?.status == .undoing && h.engine.status(of: rename.id) == .undone && h.source.remote["a"]!.title == "a")
 }
 
+/// Found by the stories: created, its answer lost, deleted in Todoist itself and undone here, it said «deshaciendo…» for ever.
+private func vanishedCreateUndoChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "vanished-create-undo")
+    h.source.lostResponses = offline
+    let made = await h.engine.confirm(units: [unit("Crear", [TaskWrite(.create(title: "Pan", due: nil, origin: .todoist, parent: nil))])])
+    h.source.delete(h.source.remote.keys.first!)
+    let undone = await h.engine.undo(unitID: made[0].id); await h.engine.resume()
+    try checks.check("Undoing a create that somebody already deleted ends", made[0].status == .pending && undone?.status == .undone && h.engine.pending.isEmpty && h.source.remote.isEmpty)
+}
+
+/// Found by the stories: without that reading the next refresh gave the task another id, and the iPhone and its block lost it.
+private func unreadCreateChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "unread-create")
+    h.source.beforeApply = { h.source.readErrors = offline }
+    let create = TaskWrite(.create(title: "Pan", due: nil, origin: .todoist, parent: nil))
+    let made = await h.engine.confirm(units: [unit("Crear", [create])])
+    h.source.readErrors = []; await h.engine.refresh()
+    try checks.check("A create whose read-back failed keeps its id when it comes with a refresh",
+                     made[0].status == .applied && h.engine.store.items.map(\.id) == [create.taskID])
+}
+
+private func damagedFileChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "damaged"), broken = Data("{\"items\":[".utf8)
+    try FileManager.default.createDirectory(at: h.directory, withIntermediateDirectories: true); try broken.write(to: h.engine.store.fileURL); let store = TaskStore(directory: h.directory); let read: Void? = try? store.load(); try store.save()
+    let kept = try FileManager.default.contentsOfDirectory(at: h.directory, includingPropertiesForKeys: nil).first { $0.lastPathComponent.contains("ilegible") }
+    try checks.check("A damaged task file is copied aside before anything writes over it", try read == nil && kept.map { try Data(contentsOf: $0) } == broken)
+}
+
 private func uncertainUndoChecks(_ checks: Checks, _ root: URL) async throws {
     let h = try Harness(root, "uncertain-undo")
     h.source.lostResponses = [.uncertain("500")]
@@ -125,18 +155,6 @@ private func uncertainUndoChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Undo of an uncertain create keeps its own operation id and discards the create once found",
                      undoing?.status == .undoing && undoing?.writes[0].undoOperationID != nil
                      && h.engine.status(of: made[0].id) == .undone && h.source.remote.isEmpty)
-}
-
-private func unconfirmedResendChecks(_ checks: Checks, _ root: URL) async throws {
-    let h = try Harness(root, "unconfirmed-resend"); h.source.idempotentCreates = false
-    h.source.applyErrors = [.uncertain("502")]
-    let create = TaskWrite(.create(title: "Notion", due: nil, origin: .todoist, parent: nil))
-    let made = await h.engine.confirm(units: [unit("Crear", [create])])
-    h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
-    let resent = await h.engine.resendUnconfirmed(unitID: made[0].id)
-    try checks.check("Ángel's resend of an unconfirmed create keeps its id and operation id",
-                     h.source.applyCalls == 2 && resent?.writes[0].taskID == create.taskID
-                     && resent?.writes[0].operationID == create.operationID)
 }
 
 private func lostAnswerContinuityChecks(_ checks: Checks, _ root: URL) async throws {

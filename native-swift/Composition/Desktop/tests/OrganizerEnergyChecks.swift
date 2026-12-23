@@ -23,12 +23,11 @@ import CalendarDomain
     fixture.service.events = events
     try check("Energy fixture starts", try fixture.start())
     let shell: ShellHost = fixture.app.shell, window = fixture.window.window
-    shell.navigate(.calendar)
     window.setContentSize(NSSize(width: 1440, height: 900))
     window.layoutIfNeeded(); window.displayIfNeeded()
     try fixture.finishedSession(from: events[1], fixture.at(10, 2), fixture.at(10, 50))
     fixture.clock.now = fixture.at(11, 5).timeIntervalSince1970 * 1000
-    try fixture.runtime.commands.startPrepared(fixture.runtime.calendar.preparedSession(events[1], fromSchedule: true))
+    try fixture.runtime.commands.startPrepared(fixture.runtime.calendar.preparedSession(events[1]))
     shell.windowVisible = true; shell.applicationActive = true
     fixture.organizer.render(); window.layoutIfNeeded(); window.displayIfNeeded()
     try check("Energy session runs", fixture.runtime.sessions.snapshot().active?.phase == "running")

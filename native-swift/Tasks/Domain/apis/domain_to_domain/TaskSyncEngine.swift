@@ -91,20 +91,6 @@ public final class TaskSyncEngine {
         return pending
     }
 
-    /// «Volver a crear en Notion»: resends an unconfirmed create with the same operation id.
-    @discardableResult
-    public func resendUnconfirmed(unitID: String) async -> TaskWriteUnit? {
-        guard let unitIndex = index(of: unitID) else { return nil }
-        for index in store.units[unitIndex].writes.indices where store.units[unitIndex].writes[index].state == .unconfirmed {
-            // Only Ángel triggers this, warned it may duplicate (ORGANIZER-VERIFICATION, Notion creates).
-            store.units[unitIndex].writes[index].state = .pending
-            store.units[unitIndex].writes[index].sentAt = nil
-        }
-        persist()
-        await process(unitID: unitID)
-        return store.units.first { $0.id == unitID }
-    }
-
     func ordered(_ ids: [String]) -> [String] {
         var result: [String] = []
         func visit(_ id: String, _ path: Set<String>) {
@@ -276,7 +262,8 @@ public final class TaskSyncEngine {
         guard let current = read else {
             update(unitID, index) { $0.state = .failed("deleted"); $0.originID = originID }; return
         }
-        let merged = store.merge(current, id: write.isCreate ? write.taskID : nil)
+        var merged = store.merge(current, id: write.isCreate ? write.taskID : nil)
+        if merged.link == nil, let link = write.link { merged.keptLink = link; merged = store.merge(merged) }
         store.resolveParents()
         // Any other field moving means someone edited between the read and the write.
         let moved = expected.map { !sameFields(merged, $0, except: field(write.change, $0)) } ?? false
@@ -326,7 +313,7 @@ public final class TaskSyncEngine {
     }
 
     func sourceWrite(_ write: TaskWrite) -> TaskSourceWrite? {
-        if case let .create(_, _, origin, parent, _) = write.change {
+        if case let .create(_, _, origin, parent, _, _) = write.change {
             var parentOriginID: String?
             if let parent {
                 guard let item = store.item(id: parent), item.origin == origin else { return nil }
@@ -345,13 +332,14 @@ public final class TaskSyncEngine {
     func reconcileUncertain() async {
         for unit in store.units {
             for (index, write) in unit.writes.enumerated() where write.state == .uncertain {
-                guard case let .create(_, _, origin, _, _) = write.change, let sentAt = write.sentAt,
+                guard case let .create(_, _, origin, _, _, _) = write.change, let sentAt = write.sentAt,
                       now().timeIntervalSince(sentAt) >= Self.uncertainWindow, let source = source(for: origin) else { continue }
                 let found: TaskItem?
                 do { found = try await source.find(operationID: write.operationID, origin: origin, since: sentAt.addingTimeInterval(-60)) }
                 catch { continue }
                 if let found {
-                    let merged = store.merge(found, id: write.taskID)
+                    var merged = store.merge(found, id: write.taskID)
+                    if merged.link == nil, let link = write.link { merged.keptLink = link; merged = store.merge(merged) }
                     store.resolveParents()
                     store.ownVersions[merged.id] = merged.version
                     update(unit.id, index) { $0.state = .applied; $0.appliedVersion = merged.version; $0.originID = found.originID }
@@ -406,6 +394,16 @@ public final class TaskSyncEngine {
                 case .applied: await undoWrite(unitID: unit.id, index: index)
                 case .pending: await reconcileSent(unitID: unit.id, index: index)
                 default: break // uncertain: `reconcileUncertain` decides after the request window
+                }
+                // It turned out not to be there, or to be another's: nothing is left to take back, and «deshaciendo…» ends.
+                switch store.units.first(where: { $0.id == unit.id })?.writes[index] {
+                case let write? where write.undo == .pending:
+                    switch write.state {
+                    case .failed, .expired: update(unit.id, index) { $0.state = .cancelled; $0.undo = .undone }
+                    case .conflict: update(unit.id, index) { $0.undo = .conflict }
+                    default: break
+                    }
+                default: break
                 }
             }
         }
@@ -629,7 +627,7 @@ public final class TaskSyncEngine {
     }
 
     func writeOrigin(_ write: TaskWrite) -> TaskOrigin? {
-        if case let .create(_, _, origin, _, _) = write.change { return origin }
+        if case let .create(_, _, origin, _, _, _) = write.change { return origin }
         return store.item(id: write.taskID)?.origin
     }
 

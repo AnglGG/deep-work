@@ -4,12 +4,12 @@ import AppKit
 import TasksDomain
 import CalendarDomain
 
-/// Changing the planner's range with a real-sized load: 100 sessions, 150 tasks and 80 blocks. Before 09/11/2026 «Semana» took 1.9–3.3 s on the main thread.
+/// Changing the planner's range with a real-sized load: 130 sessions, 210 tasks and 80 blocks. Before 09/11/2026 «Semana» took 1.9–3.3 s on the main thread.
 @MainActor func organizerSwitchingChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let directory = root.appendingPathComponent("load")
-    try seedLatency(directory.appendingPathComponent("state"), count: 100)
+    try seedSessions(directory.appendingPathComponent("state"), count: 130)
     let base = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: Clock().now / 1000))
-    let tasks = (0..<150).map { i in
+    let tasks = (0..<210).map { i in
         TaskItem(origin: .todoist, originID: "t\(i)", title: "Tarea \(i)", project: ["Universidad", "CutMax", "Personal"][i % 3],
                  due: i % 5 == 0 ? nil : TaskDue(date: OrganizerFixture.day(base, i % 9 - 3)), estimateMinutes: [15, 30, 60][i % 3], version: "v1")
     }
@@ -23,7 +23,6 @@ import CalendarDomain
     }
     let organizer = fixture.organizer, planner = organizer.screen.planner
     fixture.app.shell.view.frame.size = NSSize(width: 1440, height: 900)
-    fixture.app.shell.navigate(.calendar)
     organizer.render()
     _ = spin(timeout: 2) { !organizer.refreshing }
 

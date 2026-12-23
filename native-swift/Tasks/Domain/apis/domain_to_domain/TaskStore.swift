@@ -20,10 +20,14 @@ public final class TaskStore {
         fileURL = directory.appendingPathComponent("tasks.json")
     }
 
-    /// A missing file is an empty cache; a damaged one throws so it is never silently replaced.
+    /// A missing file is an empty cache; a damaged one throws and a copy stays beside it: the next change writes over it, with what had not been sent.
     public func load() throws {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        let stored = try JSONDecoder().decode(Stored.self, from: Data(contentsOf: fileURL))
+        let stored: Stored
+        do { stored = try JSONDecoder().decode(Stored.self, from: Data(contentsOf: fileURL)) } catch {
+            try? FileManager.default.copyItem(at: fileURL, to: fileURL.deletingLastPathComponent().appendingPathComponent("tasks-ilegible-\(Int(Date().timeIntervalSince1970)).json"))
+            throw error
+        }
         items = stored.items; cursors = stored.cursors; units = stored.units; ownVersions = stored.ownVersions
     }
 
@@ -50,9 +54,16 @@ public final class TaskStore {
             item.postponedCount = existing.postponedCount + (TaskDates.isLater(incoming.due, than: existing.due) ? 1 : 0)
             if item.project.isEmpty { item.project = existing.project }
             if item.url.isEmpty { item.url = existing.url }
+            if item.keptLink == nil { item.keptLink = existing.keptLink }
             items[index] = item
         } else {
-            item.id = newID ?? (incoming.id.isEmpty ? UUID().uuidString : incoming.id)
+            // Made here and first read back now (its answer was lost): the id and the link it was made with.
+            let made = units.lazy.flatMap(\.writes).last { write in
+                guard case let .create(_, _, origin, _, _, _) = write.change else { return false }
+                return origin == incoming.origin && write.originID == incoming.originID
+            }
+            item.id = newID ?? made?.taskID ?? (incoming.id.isEmpty ? UUID().uuidString : incoming.id)
+            if item.link == nil { item.keptLink = made?.link }
             items.append(item)
         }
         return item
@@ -63,8 +74,8 @@ public final class TaskStore {
         for unit in units.indices {
             for index in units[unit].writes.indices {
                 if units[unit].writes[index].taskID == old { units[unit].writes[index].taskID = new }
-                if case let .create(title, due, origin, parent?, place) = units[unit].writes[index].change, parent == old {
-                    units[unit].writes[index].change = .create(title: title, due: due, origin: origin, parent: new, place: place)
+                if case let .create(title, due, origin, parent?, place, link) = units[unit].writes[index].change, parent == old {
+                    units[unit].writes[index].change = .create(title: title, due: due, origin: origin, parent: new, place: place, link: link)
                 }
             }
         }

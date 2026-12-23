@@ -5,7 +5,8 @@ final class Checks {
     var values: [[String: Any]] = []
     func check(_ name: String, _ result: @autoclosure () throws -> Bool) throws {
         let value = try result(); values.append(["name": name, "passed": value])
-        if !value { throw NSError(domain: name, code: 1) }
+        // CHECKS_KEEP_GOING lists every failure of a run instead of stopping at the first one.
+        if !value { if ProcessInfo.processInfo.environment["CHECKS_KEEP_GOING"] == nil { throw NSError(domain: name, code: 1) }; fputs("✗ " + name + "\n", stderr) }
     }
 }
 
@@ -25,7 +26,7 @@ let fixtureRows = [
 ]
 
 /// A panel inside its real NSPanel, never ordered front, with the field as first responder.
-func makePanel(width: CGFloat = 640, dark: Bool = false) -> (CapturePanel, CapturePanelView) {
+func makePanel(width: CGFloat = 600, dark: Bool = true) -> (CapturePanel, CapturePanelView) {
     let view = CapturePanelView(width: width, context: fixtureContext, rows: fixtureRows)
     let panel = CapturePanel(content: view)
     panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

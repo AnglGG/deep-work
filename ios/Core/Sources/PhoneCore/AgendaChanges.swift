@@ -1,0 +1,235 @@
+import Foundation
+import DayDomain
+
+/// Every change the phone can make. Pure: the clock and the calendar come from outside.
+extension Agenda {
+    private func index(_ id: String) -> Int? { blocks.firstIndex { $0.id == id } }
+
+    // MARK: Moving
+
+    /// Moves a block and pushes the next ones. Returns how many others moved, or nil if it fits nowhere.
+    @discardableResult
+    public mutating func move(_ id: String, to start: Date, now: Date, _ calendar: Calendar) -> Int? {
+        let day = Day(start, calendar), clock = Self.clock(on: day, now: now, calendar)
+        guard let block = block(id), !block.isEvent, block.work == nil else { return nil }
+        var slots = slots(on: day, now: now, calendar)
+        if !slots.contains(where: { $0.id == id }) { slots.append(DaySlot(id: id, start: block.start, end: block.end)) }
+        let from = day == Day(now, calendar) ? max(start, Self.nextQuarter(now, calendar)) : start
+        guard let plan = DayPush.move(id, to: from, in: slots, now: clock, dayEnd: day.end(calendar)) else { return nil }
+        return apply(plan, day)
+    }
+    /// Changes when a block ends, also the one in progress.
+    @discardableResult
+    public mutating func resize(_ id: String, to end: Date, now: Date, _ calendar: Calendar) -> Int? {
+        guard let block = block(id), !block.isEvent, block.phase(at: now) != .done else { return nil }
+        let day = Day(block.start, calendar), clock = Self.clock(on: day, now: now, calendar)
+        let least = block.work == nil ? end : max(end, now.addingTimeInterval(300))
+        guard let plan = DayPush.resize(id, to: least, in: slots(on: day, now: now, calendar), now: clock, dayEnd: day.end(calendar)) else { return nil }
+        // A meeting it already goes over would end it back there, with the time worked since: it goes on over it.
+        if block.work != nil, block.openPause == nil, let i = index(id), let end = plan.slots.first(where: { $0.id == id })?.end, end < now.addingTimeInterval(300) {
+            blocks[i].end = max(min(least, day.end(calendar)), now.addingTimeInterval(300)); return 0
+        }
+        return apply(plan, day)
+    }
+    /// Blocks changed besides `id`; what no longer fits goes back to the list, dated that day.
+    private mutating func apply(_ plan: DayArrangement, _ day: Day) -> Int {
+        for slot in plan.slots {
+            guard let i = index(slot.id), !blocks[i].isEvent, blocks[i].work?.end == nil else { continue }
+            if blocks[i].openPause == nil { blocks[i].end = slot.end }
+            blocks[i].start = slot.start
+        }
+        for id in plan.overflow { sendToList(id, due: day, pushed: true) }
+        return plan.pushed.count + plan.overflow.count
+    }
+    /// Takes a block out of the day; nothing is lost: its open tasks are in the list, and without any it stays as one.
+    /// `pushed`: another block took its hour, nobody asked for it. A name of its own stays too.
+    public mutating func sendToList(_ id: String, due: Day?, pushed: Bool = false) {
+        guard let i = index(id), !blocks[i].isEvent else { return }
+        note(removed: id)
+        let block = blocks.remove(at: i), own = block.tasks.compactMap(task), named = !own.contains { $0.title == block.title }
+        if named, !own.contains(where: { !$0.done }) || pushed && block.title != Self.unnamed && !projects.contains(block.title) {
+            tasks.insert(TaskEntry(id: "t-" + block.id, title: block.title, project: block.project, due: due), at: 0)
+        }
+        if let due { date(block.tasks, due) }
+    }
+    private static let unnamed = "Bloque de trabajo"
+    private mutating func date(_ ids: [String], _ day: Day) {
+        for i in tasks.indices where ids.contains(tasks[i].id) && !tasks[i].done && (tasks[i].due.map { $0 > day } ?? true) { tasks[i].due = day }
+    }
+    public mutating func removeBlock(_ id: String) { if block(id)?.isEvent == false { note(removed: id); blocks.removeAll { $0.id == id } } }
+
+    // MARK: Measuring
+
+    /// Closes what ended by itself. Call it with every change, so the file never keeps an open past block.
+    public mutating func settle(now: Date, _ calendar: Calendar) {
+        for i in blocks.indices where blocks[i].work != nil && blocks[i].work!.end == nil {
+            if let pause = blocks[i].openPause {
+                // Paused and forgotten until another day: it ended when it was paused.
+                if Day(pause.start, calendar) < Day(now, calendar) { close(i, at: pause.start) }
+            } else if now >= blocks[i].end { blocks[i].work!.end = blocks[i].end }
+        }
+    }
+    private mutating func close(_ i: Int, at date: Date) {
+        if blocks[i].openPause != nil { blocks[i].work!.pauses.removeLast() }
+        blocks[i].work!.end = date; blocks[i].end = date
+    }
+    /// Starts measuring now; whatever was running ends here. Its length is kept, or its end if it was its hour.
+    public mutating func start(_ id: String, now: Date, _ calendar: Calendar) {
+        settle(now: now, calendar)
+        guard let i = index(id), !blocks[i].isEvent, blocks[i].work == nil else { return }
+        if let other = running(at: now), let j = index(other.id) { close(j, at: other.openPause?.start ?? now) }
+        let block = blocks[i], left = block.end.timeIntervalSince(now)
+        let end = block.phase(at: now) == .due && left >= 900 ? block.end : now.addingTimeInterval(block.end.timeIntervalSince(block.start))
+        blocks[i].start = now; blocks[i].end = min(end, Day(now, calendar).end(calendar)); blocks[i].work = Work(start: now)
+        stretch(id, to: blocks[i].end, now: now, calendar)
+    }
+    /// The running block asks for this end. A meeting stops it, unless that would leave it with nothing.
+    private mutating func stretch(_ id: String, to end: Date, now: Date, _ calendar: Calendar) {
+        resize(id, to: end, now: now, calendar)
+        // Its place in the list may have changed: the ones that no longer fit are gone.
+        if let i = index(id), blocks[i].end.timeIntervalSince(now) < 300 { blocks[i].end = end }
+    }
+    public mutating func pause(now: Date, _ calendar: Calendar) {
+        settle(now: now, calendar)
+        guard let block = running(at: now), block.openPause == nil, let i = index(block.id) else { return }
+        blocks[i].work!.pauses.append(Pause(start: now))
+    }
+    /// Goes on with the time that was left: the pause pushes the end back.
+    public mutating func resume(now: Date, _ calendar: Calendar) {
+        settle(now: now, calendar)
+        guard let block = running(at: now), block.openPause != nil, let i = index(block.id) else { return }
+        let end = block.projectedEnd(at: now)
+        blocks[i].work!.pauses[blocks[i].work!.pauses.count - 1].end = now
+        blocks[i].end = end
+        stretch(block.id, to: end, now: now, calendar)
+    }
+    /// Ends the running block now. One task: done. Several: the ones left go back to the list for today.
+    @discardableResult
+    public mutating func finish(now: Date, _ calendar: Calendar) -> Block? {
+        settle(now: now, calendar)
+        guard let block = running(at: now), let i = index(block.id) else { return nil }
+        close(i, at: block.openPause?.start ?? now)
+        if block.tasks.count == 1 { complete(block.tasks[0], true) } else { date(block.tasks, Day(now, calendar)) }
+        return blocks[i]
+    }
+    /// «Lo hice»: a past block nobody measured counts as planned.
+    public mutating func didIt(_ id: String) {
+        guard let i = index(id), !blocks[i].isEvent, blocks[i].work == nil else { return }
+        blocks[i].work = Work(start: blocks[i].start, end: blocks[i].end)
+        if blocks[i].tasks.count == 1 { complete(blocks[i].tasks[0], true) }
+    }
+
+    // MARK: Tasks and reminders
+
+    public mutating func complete(_ id: String, _ done: Bool) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].done = done } }
+    public mutating func setDue(_ id: String, _ due: Day?) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].due = due } }
+    public mutating func setPriority(_ id: String, _ priority: Int?) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].priority = priority } }
+    /// A block that is only this task, and says its name, follows it.
+    public mutating func rename(_ id: String, _ title: String) {
+        let title = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !title.isEmpty, let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].title != title else { return }
+        for b in blocks.indices where blocks[b].tasks == [id] && blocks[b].title == tasks[i].title && blocks[b].work == nil { blocks[b].title = title }
+        tasks[i].title = title
+    }
+    public mutating func removeTask(_ id: String) { note(removed: id); tasks.removeAll { $0.id == id } }
+    public mutating func removeReminder(_ id: String) { note(removed: id); reminders.removeAll { $0.id == id } }
+    /// What a block is called when nobody names it: its only task, or the project they share.
+    public func name(for tasks: [TaskEntry]) -> String {
+        if tasks.count == 1 { return tasks[0].title }
+        let projects = Set(tasks.map(\.project))
+        return projects.count == 1 && projects.first != "" ? projects.first! : Self.unnamed
+    }
+    public func plan(for block: Block) -> BlockPlan {
+        let own = block.tasks.compactMap(task)
+        return BlockPlan(id: block.id, title: block.title == name(for: own) ? "" : block.title, start: block.start, length: block.end.timeIntervalSince(block.start), tasks: own.map(\.id))
+    }
+    public func tasks(of plan: BlockPlan) -> [TaskEntry] { plan.tasks.compactMap { id in task(id) ?? plan.fresh.first { $0.id == id } } }
+    /// Makes the block, or leaves it as the editor says, pushing the next ones. nil: it fits nowhere, and nothing changes.
+    public mutating func save(_ plan: BlockPlan, now: Date, _ calendar: Calendar) -> (id: String, others: Int)? {
+        var copy = self
+        let own = tasks(of: plan), typed = plan.title.trimmingCharacters(in: .whitespacesAndNewlines), title = typed.isEmpty ? name(for: own) : typed
+        copy.tasks.insert(contentsOf: plan.fresh.filter { plan.tasks.contains($0.id) }, at: 0)
+        let project = own.first { !$0.project.isEmpty }?.project ?? "", end = plan.start.addingTimeInterval(plan.length)
+        var others: Int? = 0
+        let id: String
+        if let old = plan.id {
+            guard let i = copy.index(old), !copy.blocks[i].isEvent else { return nil }
+            id = old; copy.blocks[i].tasks = own.map(\.id)
+            if copy.blocks[i].work == nil {
+                copy.blocks[i].title = title; if !own.isEmpty { copy.blocks[i].project = project }
+                let block = copy.blocks[i]
+                if plan.start != block.start { copy.blocks[i].end = block.start.addingTimeInterval(plan.length); others = copy.move(id, to: plan.start, now: now, calendar) }
+                else if end != block.end { others = copy.resize(id, to: end, now: now, calendar) }
+            }
+        } else {
+            let block = Block(title: title, project: project, start: plan.start, end: end, tasks: own.map(\.id))
+            id = block.id; copy.blocks.append(block); others = copy.move(id, to: plan.start, now: now, calendar)
+        }
+        guard let others, copy.block(id) != nil else { return nil }
+        self = copy; return (id, others)
+    }
+}
+
+extension Agenda {
+    fileprivate var ids: Set<String> { Set(tasks.map(\.id) + blocks.map(\.id) + reminders.map(\.id)) }
+}
+
+/// A work block while it is being made or edited: one task, several, or none.
+public struct BlockPlan: Equatable, Sendable {
+    /// nil: it does not exist yet.
+    public var id: String?
+    /// Empty: `Agenda.name(for:)` says it.
+    public var title: String
+    public var start: Date, length: TimeInterval
+    public var tasks: [String]
+    /// Written here, not in the list yet.
+    public var fresh: [TaskEntry] = []
+    public init(id: String? = nil, title: String = "", start: Date, length: TimeInterval = 3600, tasks: [String] = []) {
+        self.id = id; self.title = title; self.start = start; self.length = length; self.tasks = tasks
+    }
+    public var end: Date { start.addingTimeInterval(length) }
+}
+
+/// One «Deshacer» gives back exactly what the change touched, and nothing written meanwhile (from Siri, the widget or the Mac).
+public struct AgendaUndo: Equatable, Sendable {
+    let before: Agenda, after: Agenda
+    public init(before: Agenda, after: Agenda) { self.before = before; self.after = after }
+    public func apply(to agenda: inout Agenda, now: Date = Date()) {
+        let had = agenda.ids
+        defer { let has = agenda.ids; agenda.removed?.removeAll(where: has.contains); for id in had.subtracting(has).sorted() { agenda.note(removed: id) } }
+        Self.revert(&agenda.tasks, before.tasks, after.tasks)
+        // What is running now started after this change: it stays, and what had ended stays ended. The task a block turned into, changed since, is the
+        // one that counts: the block does not come back beside it.
+        let running = agenda.blocks.first { $0.work != nil && $0.work!.end == nil }?.id, turned = Set(agenda.tasks.map(\.id))
+        Self.revert(&agenda.blocks, before.blocks, after.blocks) { old in
+            !(old.work != nil && old.work!.end == nil && running != nil && running != old.id) && !turned.contains("t-" + old.id)
+        }
+        // Ended by mistake and going on: what went by in between is a pause, as on the Mac.
+        for i in agenda.blocks.indices {
+            guard let old = before.blocks.first(where: { $0.id == agenda.blocks[i].id }), old == agenda.blocks[i], old.work != nil, old.work!.end == nil, old.openPause == nil,
+                  let ended = after.block(old.id)?.work?.end, now.timeIntervalSince(ended) >= 1 else { continue }
+            agenda.blocks[i].work!.pauses.append(Pause(start: ended, end: now)); agenda.blocks[i].end = old.end.addingTimeInterval(now.timeIntervalSince(ended))
+        }
+        Self.revert(&agenda.reminders, before.reminders, after.reminders)
+        // The steps already done of a block that comes back left the file with it.
+        for block in before.blocks where !after.blocks.contains(where: { $0.id == block.id }) && agenda.block(block.id) != nil {
+            agenda.tasks += block.tasks.filter { agenda.task($0) == nil }.compactMap { id in before.tasks.first { $0.id == id && $0.done } }
+        }
+        // A task that comes back goes to its blocks too: the Mac took it out of them when it was deleted.
+        for old in before.tasks where !after.tasks.contains(where: { $0.id == old.id }) && agenda.task(old.id) != nil {
+            for block in before.blocks { if let place = block.tasks.firstIndex(of: old.id), let i = agenda.blocks.firstIndex(where: { $0.id == block.id }), !agenda.blocks[i].tasks.contains(old.id) {
+                agenda.blocks[i].tasks.insert(old.id, at: min(place, agenda.blocks[i].tasks.count))
+            } }
+        }
+    }
+    private static func revert<T: Identifiable & Equatable>(_ now: inout [T], _ before: [T], _ after: [T], where fits: (T) -> Bool = { _ in true }) {
+        for new in after where !before.contains(where: { $0.id == new.id }) { now.removeAll { $0.id == new.id && $0 == new } }
+        for (i, old) in before.enumerated() where fits(old) {
+            guard let changed = after.first(where: { $0.id == old.id }) else {
+                if !now.contains(where: { $0.id == old.id }) { now.insert(old, at: min(i, now.count)) }
+                continue
+            }
+            if changed != old, let j = now.firstIndex(of: changed) { now[j] = old }
+        }
+    }
+}

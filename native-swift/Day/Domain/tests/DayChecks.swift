@@ -1,0 +1,54 @@
+import Foundation
+@testable import DayDomain
+
+private let day = Date(timeIntervalSince1970: 1_798_588_800)
+private func at(_ h: Double) -> Date { day.addingTimeInterval(h * 3600) }
+private func slot(_ id: String, _ a: Double, _ b: Double, fixed: Bool = false) -> DaySlot { DaySlot(id: id, start: at(a), end: at(b), fixed: fixed) }
+private func hours(_ x: DayArrangement?, _ id: String) -> [Double]? { x?.slots.first { $0.id == id }.map { [$0.start.timeIntervalSince(day) / 3600, $0.end.timeIntervalSince(day) / 3600] } }
+
+func dayChecks(_ checks: Checks) throws {
+    // Colour
+    try checks.check("8:00 is the first stop", DayColor.at(hour: 8) == DayRGB(red: 124.0/255, green: 172.0/255, blue: 1))
+    try checks.check("before 8:00 stays as 8:00", DayColor.at(hour: 3) == DayColor.at(hour: 8))
+    try checks.check("past midnight stays as 24", DayColor.at(hour: 30) == DayColor.at(hour: 24))
+    try checks.check("colour is continuous at every stop", DayColor.stops.dropFirst().dropLast().allSatisfy { s in
+        let a = DayColor.at(hour: s.hour - 0.001), b = DayColor.at(hour: s.hour + 0.001); return abs(a.red - b.red) < 0.01 && abs(a.green - b.green) < 0.01 && abs(a.blue - b.blue) < 0.01 })
+    try checks.check("text over any hour reads at 4.5:1", stride(from: 8.0, through: 24, by: 0.05).allSatisfy {
+        let c = DayColor.at(hour: $0), l = c.luminance; return (c.wantsBlackText ? (l + 0.05) / 0.05 : 1.05 / (l + 0.05)) >= 4.5 })
+    try checks.check("a planned title reads on black at 4.5:1", stride(from: 8.0, through: 24, by: 0.05).allSatisfy { (DayColor.title(hour: $0).luminance + 0.05) / 0.05 >= 4.5 })
+    try checks.check("gradient keeps both ends", DayColor.gradient(from: 10, to: 13).first == DayColor.at(hour: 10) && DayColor.gradient(from: 10, to: 13).last == DayColor.at(hour: 13))
+
+    // Push
+    let today = [slot("bd", 8, 9.25), slot("daily", 9.5, 10, fixed: true), slot("pagos", 10, 13), slot("comer", 14, 15, fixed: true),
+                 slot("redes", 15.5, 17), slot("gestor", 17.5, 18), slot("futbol", 19, 20.5, fixed: true), slot("tfg", 21.25, 22.75)]
+    func move(_ id: String, _ h: Double) -> DayArrangement? { DayPush.move(id, to: at(h), in: today, now: at(11.7), dayEnd: at(24)) }
+    let pushed = move("redes", 16.75)
+    try checks.check("the next block steps aside", hours(pushed, "redes") == [16.75, 18.25] && hours(pushed, "gestor") == [18.25, 18.75] && pushed?.pushed == ["gestor"])
+    try checks.check("meetings never move", hours(pushed, "futbol") == [19, 20.5] && hours(pushed, "comer") == [14, 15])
+    try checks.check("untouched blocks stay", hours(pushed, "tfg") == [21.25, 22.75])
+    try checks.check("dropped on a meeting it lands after it", hours(move("redes", 19.5), "redes") == [20.5, 22])
+    try checks.check("a pushed block jumps the meeting", hours(move("redes", 17), "gestor") == [18.5, 19])
+    try checks.check("never before now", hours(move("gestor", 8), "gestor") == [13, 13.5])
+    let late = move("redes", 22)
+    try checks.check("what no longer fits goes back to the list", late?.overflow == ["tfg"] && hours(late, "tfg") == nil)
+    try checks.check("a block that fits nowhere does not move", move("redes", 23.5) == nil)
+    try checks.check("fixed and unknown are refused", move("comer", 16) == nil && move("nadie", 16) == nil)
+    try checks.check("order given is kept", pushed?.slots.map(\.id) == today.map(\.id))
+    let longer = DayPush.resize("pagos", to: at(13.5), in: today, now: at(11.7), dayEnd: at(24))
+    try checks.check("the running block stretches", hours(longer, "pagos") == [10, 13.5])
+    try checks.check("it stops at the next meeting", hours(DayPush.resize("pagos", to: at(16), in: today, now: at(11.7), dayEnd: at(24)), "pagos") == [10, 14])
+    try checks.check("stretching pushes", hours(DayPush.resize("redes", to: at(17.75), in: today, now: at(11.7), dayEnd: at(24)), "gestor") == [17.75, 18.25])
+    try checks.check("never shorter than the minimum", hours(DayPush.resize("redes", to: at(15), in: today, now: at(11.7), dayEnd: at(24)), "redes") == [15.5, 15.75])
+    for id in ["redes", "gestor", "tfg"] { for q in stride(from: 11.75, to: 23.5, by: 0.25) {
+        guard let r = move(id, q) else { continue }
+        let s = r.slots.sorted { $0.start < $1.start }
+        try checks.check("no overlap moving \(id) to \(q)", zip(s, s.dropFirst()).allSatisfy { $0.end <= $1.start } && r.slots.count + r.overflow.count == today.count)
+    } }
+
+    // Gaps
+    let gaps = DayGaps.free(in: today, from: at(11.75), to: at(23))
+    try checks.check("free time of the day", gaps.map { $0.start } == [13, 15, 17, 18, 20.5].map(at) && gaps.first?.end == at(14))
+    try checks.check("one hour at most", DayGaps.place(in: DayGaps.free(in: [], from: at(9), to: at(23)), after: at(9)) == DateInterval(start: at(9), end: at(10)))
+    try checks.check("a short gap gives what it has", DayGaps.place(in: gaps, after: at(14.2)) == DateInterval(start: at(15), end: at(15.5)))
+    try checks.check("a full day has no place", DayGaps.place(in: [], after: at(9)) == nil)
+}

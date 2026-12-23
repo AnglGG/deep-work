@@ -4,6 +4,8 @@ import AppKit
 /// screen) without bringing Deep Work forward, and hides when it loses the keyboard.
 public final class CapturePanel: NSPanel {
     public let content: CapturePanelView
+    /// The system's glass, as Spotlight's.
+    let glass = NSGlassEffectView()
     /// Called after the panel hides (esc, a confirmed row or a click elsewhere).
     public var onHide: () -> Void = {}
 
@@ -16,7 +18,9 @@ public final class CapturePanel: NSPanel {
         hidesOnDeactivate = false; becomesKeyOnlyIfNeeded = false; isReleasedWhenClosed = false
         isOpaque = false; backgroundColor = .clear; hasShadow = true
         setAccessibilityLabel("Apuntar o buscar")
-        contentView = content
+        appearance = NSAppearance(named: .darkAqua)
+        content.floats = false; content.autoresizingMask = [.width, .height]
+        glass.cornerRadius = EditorTokens.cardRadius; glass.contentView = content; contentView = glass
         content.onDismiss = { [weak self] in self?.hide() }
         content.onHeightChange = { [weak self] height in self?.resize(to: height) }
     }
@@ -31,7 +35,7 @@ public final class CapturePanel: NSPanel {
         }
         makeKeyAndOrderFront(nil)
         // Opens like the editors' card: grows from 0.96 with the «suave» spring (only a fade with Reduce Motion).
-        Motion.openEditor(content, anchor: CGPoint(x: 0.5, y: 1))
+        Motion.openEditor(glass, anchor: CGPoint(x: 0.5, y: 1))
         content.focusField()
     }
 

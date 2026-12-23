@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Hoy, cielo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.dw,.dw .osc{--bg:#000;--ink:#f5f5f7;--sec:#98989d;--soft:#1c1c1e;--line:#2a2a2c;--card:#1f1f21}
+.dw a{color:inherit;text-decoration:none}.dw a:hover{color:inherit}
+.dw button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.dw button:focus-visible,.dw a:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:8px}
+.dw .fila .play{opacity:0;transition:opacity .15s}.dw .fila:hover .play,.dw .play:focus-visible{opacity:1}
+.dw .fila:hover{background:var(--soft)}
+.dw .negro:hover{background:#3a3a3c}
+.dw .hueco{opacity:0;transition:opacity .15s}.dw .hueco:hover,.dw .hueco:focus-visible{opacity:1}.dw select{appearance:none;-webkit-appearance:none;font:inherit;color:inherit;background:none;border:0;cursor:pointer}.dw option{color:#000}
+@keyframes dw-pop{0%{transform:scale(.6)}45%{transform:scale(1.28)}100%{transform:scale(1)}}
+@keyframes dw-onda{from{box-shadow:0 0 0 0 var(--cielo);opacity:1}to{box-shadow:0 0 0 14px var(--cielo);opacity:0}}
+@keyframes dw-fin{0%{transform:scale(1)}30%{transform:scale(1.022)}100%{transform:scale(1)}}
+@keyframes dw-brillo{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@keyframes dw-entra{from{transform:scale(.96);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes dw-notch{from{transform:scale(.72,.3);opacity:.4}to{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.dw *{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div class="{{ cls }}" ref="{{ setRoot }}" style="position: relative; width: 100%; min-width: 1040px; height: 100vh; min-height: 820px; box-sizing: border-box; overflow: hidden; background: #000; color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif; font-size: 15px; line-height: 20px; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; user-select: none; --cielo: {{ cielo }}">
+
+<main style="position: absolute; top: 34px; left: 0; right: 0; bottom: 0; display: flex; background: {{ fondoMain }}; border-radius: {{ radioMain }}">
+
+<section aria-label="Tareas" style="width: 372px; flex: none; box-sizing: border-box; padding: 48px 0 26px 40px; margin: {{ margenLista }}; border-radius: {{ radioLista }}; background: var(--bg); display: flex; flex-direction: column">
+<h1 style="margin: 0 0 30px 12px; font-size: 40px; line-height: 44px; font-weight: 700; letter-spacing: -0.028em"><a href="CieloSemana.dc.html">Lunes 21<br><span style="color: var(--sec)">diciembre</span></a></h1>
+<div style="flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 18px; -webkit-mask-image: linear-gradient(#000 94%, transparent); mask-image: linear-gradient(#000 94%, transparent)">
+<sc-for list="{{ grupos }}" as="g" hint-placeholder-count="3">
+<div>
+<h2 style="margin: 0 0 4px 12px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--sec)">{{ g.n }}</h2>
+<sc-for list="{{ g.tareas }}" as="t" hint-placeholder-count="2">
+<div class="fila" onPointerDown="{{ t.coger }}" style="display: flex; align-items: flex-start; gap: 13px; padding: 7px 8px 7px 12px; border-radius: 12px; cursor: grab; touch-action: none; opacity: {{ t.op }}; transition: opacity .5s ease .25s">
+<button type="button" onClick="{{ t.marcar }}" aria-label="{{ t.aria }}" style="position: relative; width: 22px; height: 22px; flex: none; animation: {{ t.pop }}">
+<svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true" style="display: block"><circle cx="11" cy="11" r="9.25" stroke="{{ t.borde }}" stroke-width="1.5" fill="{{ t.relleno }}"></circle><path d="M6.8 11.4l2.9 2.9 5.6-6" stroke="{{ t.tick }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<span aria-hidden="true" style="position: absolute; inset: 0; border-radius: 50%; opacity: 0; animation: {{ t.onda }}"></span>
+</button>
+<div style="flex: 1; min-width: 0"><div style="font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-top: 1px">{{ t.t }}</div><div style="font-size: 13px; line-height: 17px; color: var(--sec)">{{ t.o }}</div></div>
+<button type="button" class="play" onClick="{{ t.empezar }}" aria-label="{{ t.ariaPlay }}" style="width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; flex: none"><svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true" style="margin-left: 2px"><path d="M0 1.2v9.6c0 .8.9 1.3 1.6.9l8-4.8c.7-.4.7-1.4 0-1.8l-8-4.8C.9-.1 0 .4 0 1.2z" fill="currentColor"></path></svg></button>
+</div>
+</sc-for>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; align-items: center; padding-top: 8px"><button type="button" onClick="{{ abrir }}" style="flex: 1; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; color: var(--sec); text-align: left"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M11 4.5v13M4.5 11h13"></path></svg><span>Nueva tarea</span></button><label style="display: flex; align-items: center; gap: 5px; color: var(--sec); padding-right: 8px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Filtrar por proyecto</span><select value="{{ filtro }}" onChange="{{ filtrar }}" style="height: 40px; text-align: right"><option value="">Todo</option><option value="Universidad">Universidad</option><option value="CutMax">CutMax</option><option value="Budky">Budky</option><option value="Personal">Personal</option></select><svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4 4-4"></path></svg></label></div>
+</section>
+
+<section aria-label="El día" class="{{ clsDia }}" style="color: var(--ink); background: {{ fondoDia }}; margin: {{ margenDia }}; border-radius: {{ radioDia }}; flex: 1; min-width: 0; display: flex; justify-content: center; padding: {{ padDia }}; box-sizing: border-box">
+<div ref="{{ setDia }}" style="position: relative; width: 100%; max-width: 960px; height: 100%">
+<sc-for list="{{ horas }}" as="h" hint-placeholder-count="9">
+<div style="position: absolute; top: {{ h.top }}; left: 0; right: 32px; height: 0; opacity: {{ h.op }}; transition: opacity .2s">
+<span style="position: absolute; left: 0; top: -9px; width: 48px; text-align: right; font-size: 13px; line-height: 18px; color: var(--sec)">{{ h.n }}</span>
+<span style="position: absolute; left: 68px; right: 0; top: 0; height: 1px; background: var(--line); opacity: {{ h.raya }}; transition: opacity .2s"></span>
+</div>
+</sc-for>
+
+<sc-for list="{{ huecos }}" as="g" hint-placeholder-count="0"><button type="button" class="hueco" onClick="{{ g.f }}" style="position: absolute; left: 68px; right: 32px; top: calc({{ g.top }} + 3px); height: calc({{ g.alto }} - 6px); border-radius: 14px; padding: 0 16px; font-size: 13px; color: var(--sec); background: #111113; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ g.t }}</button></sc-for>
+<sc-for list="{{ bloques }}" as="b" hint-placeholder-count="7">
+<article aria-label="{{ b.aria }}" style="position: absolute; top: calc({{ b.top }} + 1.5px); height: calc({{ b.alto }} - 3px); left: 68px; right: 32px; border-radius: {{ b.radio }}; background: {{ b.fondo }}; box-shadow: {{ b.sombra }}; animation: {{ b.fin }}; transition: box-shadow .6s">
+<div aria-hidden="true" style="position: absolute; inset: 0; border-radius: inherit; padding: 2px; box-sizing: border-box; background: {{ b.borde }}; opacity: {{ b.opB }}; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0)"></div>
+<sc-for list="{{ b.tramos }}" as="s" hint-placeholder-count="1"><div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{ s.top }}; height: {{ s.alto }}; border-radius: {{ s.r }}; background: {{ s.color }}; box-shadow: inset 0 1px 0 rgba(255,255,255,.28)"></div></sc-for>
+<div style="position: absolute; inset: 0; padding: {{ b.pad }}; color: {{ b.tinta }}; -webkit-mask-image: {{ b.resto }}; mask-image: {{ b.resto }}">
+<div style="display: flex; justify-content: space-between; gap: 20px; transform: {{ b.f0 }}; transition: transform .5s cubic-bezier(.3,1.3,.5,1)"><strong style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: {{ b.tit }}">{{ b.t }}</strong><span style="flex: none; font-size: 13px; opacity: {{ b.opD }}">{{ b.d }}</span></div>
+<div style="font-size: 13px; line-height: 17px; transform: {{ b.f1 }}; transition: transform .5s cubic-bezier(.3,1.3,.5,1)">{{ b.p }}</div>
+<div style="position: absolute; right: 16px; top: 9px; font-size: 34px; line-height: 38px; font-weight: 300; letter-spacing: -0.035em">{{ b.gran }}</div>
+<div style="padding-top: 5px"><sc-for list="{{ b.k }}" as="k" hint-placeholder-count="0"><button type="button" onClick="{{ k.marcar }}" aria-label="{{ k.aria }}" style="display: flex; align-items: center; gap: 10px; height: 25px; text-align: left; transform: {{ k.flota }}; transition: transform .5s cubic-bezier(.3,1.3,.5,1)"><svg width="17" height="17" viewBox="0 0 22 22" fill="none" aria-hidden="true" style="animation: {{ k.pop }}"><circle cx="11" cy="11" r="9.5" stroke="currentColor" stroke-width="1.75" fill="{{ k.relleno }}"></circle><path d="M6.8 11.4l2.9 2.9 5.6-6" stroke="{{ k.tick }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="font-size: 14px">{{ k.t }}</span></button></sc-for></div>
+</div>
+<div aria-hidden="true" style="position: absolute; inset: 0; padding: {{ b.pad }}; color: {{ b.sobre }}; clip-path: {{ b.corte }}; pointer-events: none">
+<div style="display: flex; justify-content: space-between; gap: 20px; transform: {{ b.f0 }}; transition: transform .5s cubic-bezier(.3,1.3,.5,1)"><strong style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit">{{ b.t }}</strong><span style="flex: none; font-size: 13px; opacity: {{ b.opD }}">{{ b.d }}</span></div>
+<div style="font-size: 13px; line-height: 17px; transform: {{ b.f1 }}; transition: transform .5s cubic-bezier(.3,1.3,.5,1)">{{ b.p }}</div>
+<div style="position: absolute; right: 16px; top: 9px; font-size: 34px; line-height: 38px; font-weight: 300; letter-spacing: -0.035em">{{ b.gran }}</div>
+<div style="padding-top: 5px"><sc-for list="{{ b.k }}" as="k" hint-placeholder-count="0"><div style="display: flex; align-items: center; gap: 10px; height: 25px; text-align: left; transform: {{ k.flota }}; transition: transform .5s cubic-bezier(.3,1.3,.5,1)"><svg width="17" height="17" viewBox="0 0 22 22" fill="none" aria-hidden="true" style="animation: {{ k.pop }}"><circle cx="11" cy="11" r="9.5" stroke="currentColor" stroke-width="1.75" fill="{{ k.relleno }}"></circle><path d="M6.8 11.4l2.9 2.9 5.6-6" stroke="{{ k.tick2 }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="font-size: 14px">{{ k.t }}</span></div></sc-for></div>
+</div>
+<sc-if value="{{ b.grande }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; right: 12px; bottom: 11px; display: flex; gap: 6px"><button type="button" onClick="{{ mas }}" style="height: 32px; padding: 0 14px; border-radius: 16px; background: #2e2e31; color: #f5f5f7; font-size: 13px; font-weight: 600">+15 min</button><button type="button" onClick="{{ pausar }}" style="height: 32px; padding: 0 14px; border-radius: 16px; background: #2e2e31; color: #f5f5f7; font-size: 13px; font-weight: 600">{{ nPausa }}</button><button type="button" onClick="{{ terminar }}" style="height: 32px; padding: 0 14px; border-radius: 16px; background: #f5f5f7; color: #000; font-size: 13px; font-weight: 600">Terminar</button></div></sc-if>
+<sc-if value="{{ b.chico }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; right: 92px; top: 6px; display: flex; gap: 6px"><button type="button" onClick="{{ pausar }}" style="height: 26px; padding: 0 11px; border-radius: 13px; background: #2e2e31; color: #f5f5f7; font-size: 12.5px; font-weight: 600">{{ nPausa }}</button><button type="button" onClick="{{ terminar }}" style="height: 26px; padding: 0 11px; border-radius: 13px; background: #f5f5f7; color: #000; font-size: 12.5px; font-weight: 600">Terminar</button></div></sc-if>
+<sc-if value="{{ b.falta }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ b.hice }}" style="position: absolute; right: 118px; top: {{ b.yb }}; height: 24px; font-size: 13px; font-weight: 600; color: var(--ink)">Lo hice</button></sc-if>
+<sc-if value="{{ b.brilla }}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; inset: 0; border-radius: inherit; overflow: hidden"><div style="position: absolute; inset: 0; transform: translateX(100%); background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.75) 50%, transparent 80%); animation: dw-brillo .9s cubic-bezier(.3,0,.2,1)"></div></div></sc-if>
+</article>
+</sc-for>
+
+<sc-for list="{{ puntos }}" as="p" hint-placeholder-count="2"><span title="{{ p.t }}" style="position: absolute; top: calc({{ p.top }} - 5px); right: 6px; width: 10px; height: 10px; border-radius: 50%; background: {{ p.color }}; animation: dw-pop .6s cubic-bezier(.3,1.4,.5,1)"></span></sc-for>
+
+<div style="position: absolute; left: 68px; right: 32px; bottom: 0; display: flex; justify-content: space-between; border-bottom: 1.5px solid var(--ink); padding: 0 14px 4px; font-size: 13px; line-height: 17px"><strong style="font-weight: 600">Entrega · Práctica 3 de Redes</strong><span>23:59</span></div>
+
+<sc-if value="{{ previa }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: 68px; right: 32px; top: {{ pv.top }}; height: {{ pv.alto }}; box-sizing: border-box; border-radius: 12px; padding: {{ pv.pad }}; background: {{ pv.fondo }}; color: {{ pv.tinta }}; font-weight: 600">{{ pv.d }}</div></sc-if>
+
+<div style="position: absolute; top: {{ ahoraTop }}; left: 0; right: 32px; height: 0">
+<span aria-hidden="true" style="position: absolute; left: 56px; right: 0; top: -0.75px; height: 1.5px; border-radius: 1px; background: var(--ink); opacity: {{ lineaOp }}"></span>
+<button type="button" onPointerDown="{{ mover }}" onKeyDown="{{ teclas }}" aria-label="{{ ahoraAria }}" style="position: absolute; left: -4px; top: -14px; height: 28px; width: 56px; padding: 0 4px 0 0; box-sizing: border-box; text-align: right; font-size: 14px; font-weight: 700; cursor: ns-resize; touch-action: none">{{ ahora }}</button>
+</div>
+</div>
+</section>
+</main>
+
+<div onMouseEnter="{{ notchSi }}" onMouseLeave="{{ notchNo }}" style="position: absolute; top: 0; left: 50%; width: 760px; margin-left: -380px; color: #f5f5f7">
+<button type="button" onClick="{{ notchTap }}" aria-label="Sesión en el notch" style="display: grid; grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr); width: 100%; height: 34px; align-items: center; font-size: 13px; font-weight: 600; opacity: {{ alas }}">
+<span style="display: flex; align-items: center; justify-content: flex-end; gap: 9px"><svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true" style="transform: rotate(-90deg)"><circle cx="10" cy="10" r="8" fill="none" stroke="{{ aroB }}" stroke-width="3.5"></circle><circle cx="10" cy="10" r="8" fill="none" stroke="{{ cieloN }}" stroke-width="3.5" stroke-linecap="round" pathLength="100" stroke-dasharray="{{ aro }}"></circle></svg>{{ nTitulo }}</span><span></span><span style="text-align: left">{{ nTiempo }}</span>
+</button>
+<sc-if value="{{ abierto }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; top: 0; left: 50%; width: 440px; margin-left: -220px; box-sizing: border-box; padding: 46px 26px 24px; background: #000; border-radius: 0 0 32px 32px; box-shadow: 0 24px 60px rgba(0,0,0,.28), 0 0 0 1px {{ filoNotch }}; transform-origin: 50% 0; animation: dw-notch .42s cubic-bezier(.22,1.25,.36,1)">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><strong style="font-size: 17px; font-weight: 600">{{ nTitulo }}</strong><span style="font-size: 13px; color: #a1a1a6">{{ nHasta }}</span></div>
+<div style="font-size: 60px; line-height: 68px; font-weight: 600; letter-spacing: -0.035em; margin-top: 6px">{{ nTiempo }}</div>
+<div aria-hidden="true" style="height: 8px; border-radius: 4px; background: #2c2c2e; overflow: hidden; margin: 10px 0 20px"><div style="height: 100%; width: {{ nPct }}; border-radius: 4px; background: {{ nBarra }}"></div></div>
+<div style="display: flex; gap: 8px"><button type="button" onClick="{{ pausar }}" style="flex: 1; height: 44px; border-radius: 22px; background: #f5f5f7; color: #000; font-weight: 600">{{ nPausa }}</button><button type="button" class="negro" onClick="{{ mas }}" style="flex: 1; height: 44px; border-radius: 22px; background: #2c2c2e; font-weight: 600">+15 min</button><button type="button" class="negro" onClick="{{ terminar }}" style="flex: 1; height: 44px; border-radius: 22px; background: #2c2c2e; font-weight: 600">Terminar</button></div>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{ fantasma }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: {{ f.x }}; top: {{ f.y }}; width: 260px; box-sizing: border-box; padding: 13px 16px; border-radius: 14px; background: var(--card); box-shadow: 0 18px 48px rgba(0,0,0,.22), 0 0 0 1px var(--line); transform: rotate(-1.5deg); pointer-events: none; font-weight: 600">{{ f.t }}</div></sc-if>
+
+<sc-if value="{{ aviso }}" hint-placeholder-val="{{ false }}"><div role="status" style="position: absolute; left: 36px; bottom: 84px; max-width: 320px; box-sizing: border-box; display: flex; gap: 18px; align-items: center; padding: 0 20px; height: 44px; border-radius: 22px; background: var(--ink); color: var(--bg); font-weight: 500; white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{ avisoT }}</span><button type="button" onClick="{{ deshacer }}" style="font-weight: 700; height: 44px">Deshacer</button></div></sc-if>
+
+<sc-if value="{{ captura }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 34px 0 0; background: var(--velo); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); display: flex; justify-content: center; align-items: flex-start; padding-top: 220px; --velo: {{ velo }}">
+<form onSubmit="{{ guardar }}" onKeyDown="{{ escapar }}" style="width: 600px; box-sizing: border-box; padding: 26px; border-radius: 28px; background: var(--card); box-shadow: 0 40px 100px -20px rgba(0,0,0,.35), 0 0 0 .5px var(--line); animation: dw-entra .44s cubic-bezier(.3,1.35,.5,1)">
+<label for="titulo" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Título de la tarea</label>
+<input id="titulo" value="{{ titulo }}" onChange="{{ escribir }}" placeholder="¿Qué hay que hacer?" autocomplete="off" style="width: 100%; box-sizing: border-box; border: 0; outline: 0; background: transparent; color: var(--ink); font: 600 28px/36px -apple-system, BlinkMacSystemFont, Inter, sans-serif; letter-spacing: -0.02em; padding: 0 4px">
+<div style="display: flex; align-items: center; gap: 8px; margin-top: 26px">
+<button type="button" onClick="{{ otroProyecto }}" aria-label="Cambiar proyecto" style="height: 44px; padding: 0 18px; border-radius: 22px; background: {{ chip }}; font-weight: 600">{{ proyecto }}</button>
+<div role="group" aria-label="Prioridad" style="display: flex; border-radius: 22px; background: {{ chip }}"><sc-for list="{{ prios }}" as="q" hint-placeholder-count="3"><button type="button" onClick="{{ q.elegir }}" aria-pressed="{{ q.si }}" style="min-width: 48px; height: 44px; border-radius: 22px; font-weight: 600; background: {{ q.bg }}; color: {{ q.c }}">{{ q.n }}</button></sc-for></div>
+<button type="submit" style="margin-left: auto; height: 44px; padding: 0 22px; border-radius: 22px; background: var(--ink); color: var(--bg); font-weight: 600">Guardar</button>
+</div>
+</form>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"medido":{"editor":"boolean","default":true},"hora":{"editor":"range","min":8,"max":23.9,"step":0.1,"default":11.7},"captura":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = {
+      now: p.hora ?? 11.7, hecho: {}, sale: null, pop: null, brilla: null, drag: null, aviso: null, notch: false, cap: !!p.captura, titulo: '', proy: 0, prio: 1,
+      filtro: '', tareas: [
+        { id: 'a', t: 'Entregar la práctica de Sistemas Operativos', o: 'Universidad · Todoist', q: 0 },
+        { id: 'b', t: 'Revisar PR de marketing', o: 'CutMax · Notion', q: 0 },
+        { id: 'c', t: 'Preparar la presentación de Budky', o: 'Budky · Notion', q: 1 },
+        { id: 'd', t: 'Pagar la cuota del gimnasio', o: 'Personal · Recordatorios', q: 1 },
+        { id: 'g', t: 'Guías y bancos de frases: revisar textos y voces', o: 'Budky · Notion', q: 3 },
+        { id: 'i', t: 'Documentar el TFG y anonimizar los datos', o: 'Universidad · Todoist', q: 3 },
+        { id: 'e', t: 'Ideas para el blog', o: 'Personal · Todoist', q: 3 },
+        { id: 'h', t: 'Comprimir los vídeos antes de subirlos', o: 'CutMax · Notion', q: 3 },
+        { id: 'f', t: 'Mirar la factura de la luz', o: 'Personal · Recordatorios', q: 3 }],
+      bloques: [
+        { id: 'bd', t: 'Repasar Bases de datos', p: 'Universidad', s: 8, e: 9.25, k: [] },
+        { id: 'daily', t: 'Daily de CutMax', s: 9.5, e: 10, ev: 1 },
+        { id: 'pagos', t: 'Conectar pagos', p: 'CutMax', s: 10, e: 13, k: [{ id: 'k1', t: 'Webhook de Stripe', at: 10.9 }, { id: 'k2', t: 'Página de planes', at: 12.2 }, { id: 'k3', t: 'Correo de bienvenida', at: 12.9 }] },
+        { id: 'comer', t: 'Comer', s: 14, e: 15, ev: 1 },
+        { id: 'redes', t: 'Práctica 4 de Redes', p: 'Universidad', s: 15.5, e: 17, k: [], z: [[16.5, 16.7]] },
+        { id: 'gestor', t: 'Llamar al gestor', p: 'Personal', s: 17.5, e: 18, k: [] },
+        { id: 'futbol', t: 'Fútbol', s: 19, e: 20.5, ev: 1 },
+        { id: 'tfg', t: 'Memoria del TFG', p: 'Universidad', s: 21.25, e: 22.75, k: [] }],
+      sueltas: []
+    };
+    if (p.medido === false) this.state.bloques = this.state.bloques.map((b) => ({ ...b, nm: !b.ev && b.e < (p.hora ?? 11.7) }));
+    this.setRoot = (el) => { this.root = el; };
+    this.setDia = (el) => { this.dia = el; };
+  }
+  componentDidMount() { this.reloj = setInterval(() => this.poner(this.state.now + 1 / 3600), 1000); }
+  componentWillUnmount() { clearInterval(this.reloj); clearTimeout(this.tA); clearTimeout(this.tB); if (this.soltarTodo) this.soltarTodo(); }
+  componentDidUpdate(prev) { if (prev.hora !== this.props.hora && this.props.hora != null) this.poner(this.props.hora); }
+  poner(h) {
+    const now = Math.min(23.98, Math.max(8, h)), antes = this.state.now;
+    const cerrado = this.state.bloques.find((b) => !b.ev && antes < b.e && now >= b.e);
+    this.setState({ now });
+    if (cerrado) this.brillar(cerrado.id);
+  }
+  brillar(id) { this.setState({ brilla: id }); clearTimeout(this.tB); this.tB = setTimeout(() => this.setState({ brilla: null }), 1000); }
+  // El cielo: un color por hora
+  rgb(h) {
+    const c = [[8, 124, 172, 255], [10, 104, 194, 250], [11.7, 164, 220, 252], [12.6, 252, 236, 204], [14, 255, 214, 112], [16.5, 255, 177, 84], [18.5, 255, 138, 92], [20, 245, 104, 126], [21.3, 152, 76, 190], [22.7, 86, 76, 196], [24, 56, 58, 156]];
+    let i = 0; while (i < c.length - 2 && h > c[i + 1][0]) i++;
+    const a = c[i], b = c[i + 1], f = Math.min(1, Math.max(0, (h - a[0]) / (b[0] - a[0])));
+    return [1, 2, 3].map((n) => Math.round(a[n] + (b[n] - a[n]) * f));
+  }
+  sky(h, o) { return 'rgba(' + this.rgb(h).join(',') + ',' + (o ?? 1) + ')'; }
+  grad(s, e, o) { const n = 6; return 'linear-gradient(' + Array.from({ length: n + 1 }, (_, i) => this.sky(s + (e - s) * i / n, o)).join(',') + ')'; }
+  sobre(h) { const [r, g, b] = this.rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff'; }
+  hm(h) { const m = Math.round(h * 60 - 0.01); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); }
+  dur(h) { const m = Math.round(h * 60), a = Math.floor(m / 60), b = m % 60; return a ? a + ' h' + (b ? ' ' + b : '') : b + ' min'; }
+  pc(h) { return (h - 8) / 16 * 100 + '%'; }
+  tramos(b, now) {
+    let r = [], d = b.s; const fin = Math.min(now, b.e);
+    for (const [x, y] of (b.z || [])) { if (x < fin) { r.push([d, x]); d = y ?? fin; } }
+    if (d < fin) r.push([d, fin]);
+    return r;
+  }
+  avisar(t, antes) { this.setState({ aviso: { t, antes } }); clearTimeout(this.tA); this.tA = setTimeout(() => this.setState({ aviso: null }), 6000); }
+  foto() { const { tareas, bloques, sueltas, hecho } = this.state; return { tareas, bloques, sueltas, hecho }; }
+  hueco(h) {
+    let s = Math.max(h, this.state.now); const orden = [...this.state.bloques].sort((a, b) => a.s - b.s);
+    for (const b of orden) if (s < b.e && s >= b.s - 0.2) s = b.e;
+    const sig = orden.find((b) => b.s >= s); return [s, Math.min(s + 1, sig ? sig.s : 23.5)];
+  }
+  colocar(t, h) {
+    const antes = this.foto(), now = this.state.now; const desde = Math.max(h, now);
+    const tareas = this.state.tareas.filter((x) => x.id !== t.id);
+    const dentro = this.state.bloques.find((b) => !b.ev && desde >= b.s && desde < b.e);
+    if (dentro) {
+      this.setState({ tareas, bloques: this.state.bloques.map((b) => b === dentro ? { ...b, k: [...b.k, { id: t.id, t: t.t }] } : b) });
+      return this.avisar('Añadida a ' + dentro.t, antes);
+    }
+    const [s, e] = this.hueco(h);
+    if (e - s < 0.24) return this.avisar('Ahí no cabe', antes);
+    this.setState({ tareas, bloques: [...this.state.bloques, { id: 'n' + t.id, t: t.t, p: t.o.split(' · ')[0], s, e, k: [] }] });
+    this.avisar(this.hm(s) + ' – ' + this.hm(e), antes);
+  }
+  coger(t, ev) {
+    if (ev.button || ev.target.closest('button')) return;
+    ev.preventDefault(); const x0 = ev.clientX, y0 = ev.clientY; let hora = null, va = false;
+    const mueve = (m) => {
+      if (!va && Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return; va = true;
+      const r = this.root.getBoundingClientRect(), k = r.width / this.root.offsetWidth || 1, d = this.dia.getBoundingClientRect();
+      hora = m.clientX > d.left && m.clientX < d.right && m.clientY > d.top && m.clientY < d.bottom ? Math.round((8 + (m.clientY - d.top) / d.height * 16) * 4) / 4 : null;
+      this.setState({ drag: { t: t.t, id: t.id, x: (m.clientX - r.left) / k + 10, y: (m.clientY - r.top) / k + 8, hora } });
+    };
+    this.escuchar(mueve, () => { this.setState({ drag: null }); if (va && hora != null) this.colocar(t, hora); });
+  }
+  escuchar(mueve, fin) {
+    const suelta = () => { this.soltarTodo(); fin(); };
+    this.soltarTodo = () => { window.removeEventListener('pointermove', mueve); window.removeEventListener('pointerup', suelta); window.removeEventListener('pointercancel', suelta); this.soltarTodo = null; };
+    window.addEventListener('pointermove', mueve); window.addEventListener('pointerup', suelta); window.addEventListener('pointercancel', suelta);
+  }
+  renderVals() {
+    const S = this.state, now = S.now, duo = false, osc = true, noche = true, cielo = this.sky(now);
+    const suave = noche ? 0.26 : 0.17, tintaCheck = this.sobre(now);
+    const hechoEn = (k) => S.hecho[k.id] !== undefined ? S.hecho[k.id] : (k.at !== undefined && now >= k.at ? k.at : null);
+    const vivo = S.bloques.find((b) => !b.ev && now >= b.s && now < b.e);
+    const parado = vivo && (vivo.z || []).some((z) => z[1] === null);
+    const desde = parado ? vivo.z[vivo.z.length - 1][0] : now;
+    const resta = vivo ? Math.max(0, Math.round((vivo.e - desde) * 3600)) : 0;
+    const sig = [...S.bloques].sort((a, b) => a.s - b.s).find((b) => b.s > now);
+    const mm = String(Math.floor(resta / 60) % 60), ss = String(resta % 60).padStart(2, '0'), hh = Math.floor(resta / 3600);
+    const cambiar = (f) => this.setState({ bloques: S.bloques.map((b) => b === vivo ? f(b) : b) });
+    const puntos = [];
+    const bloques = S.bloques.map((b) => {
+      const tr = b.ev || b.nm ? [] : this.tramos(b, now), D = b.e - b.s, corre = b === vivo, acabo = now >= b.e, alto = D * 48;
+      const frac = Math.min(1, Math.max(0, (now - b.s) / D)) * 100, total = tr.reduce((x, y) => x + y[1] - y[0], 0);
+      const px = ((this.dia && this.dia.offsetHeight) || 800) / 16, nivel = frac / 100 * D * px, sitio = D * px - (49 + 25 * (b.k || []).length);
+      // Los textos flotan: el nivel nunca corta una línea
+      const altos = [[8, 19], [28, 16], ...(b.k || []).map((_, i) => [51 + 25 * i, 21])];
+      const cruza = corre ? altos.findIndex(([y, a]) => nivel > y && nivel < y + a) : -1;
+      const hueco = cruza < 0 ? 0 : nivel - altos[cruza][0], baja = Math.min(14, sitio);
+      const flota = (n) => 'translateY(' + (cruza < 0 ? 0 : hueco < baja ? (n >= cruza ? hueco : 0) : n === cruza ? hueco - altos[cruza][1] : 0).toFixed(1) + 'px)';
+      const k = (b.k || []).map((x, i) => {
+        const at = hechoEn(x), si = at !== null; 
+        return { t: x.t, flota: flota(i + 2), aria: (si ? 'Desmarcar ' : 'Completar ') + x.t, relleno: si ? 'currentColor' : 'transparent', tick: si ? 'var(--bg)' : 'transparent', tick2: si ? this.sky(at) : 'transparent', pop: S.pop === x.id ? 'dw-pop .5s cubic-bezier(.3,1.4,.5,1)' : 'none',
+          marcar: () => this.setState({ pop: si ? null : x.id, hecho: { ...S.hecho, [x.id]: si ? null : now } }) };
+      });
+      return {
+        f0: flota(0), f1: flota(1), t: b.t, p: alto >= 58 && !b.ev ? b.p : '', opD: 1, aria: b.t + ', de ' + this.hm(b.s) + ' a ' + this.hm(b.e),
+        d: corre && alto >= 96 ? '' : corre ? (hh ? hh + ':' + mm.padStart(2, '0') : mm) + ':' + ss : b.ev || !acabo || b.nm ? this.hm(b.s) + ' – ' + this.hm(b.e) : this.dur(total),
+        top: this.pc(b.s), alto: D / 16 * 100 + '%', radio: alto < 30 ? '9px' : '14px', pad: alto < 30 ? '1px 16px' : '8px 16px', yb: alto < 30 ? '-1px' : '6px',
+        fondo: b.ev ? 'var(--soft)' : corre ? '#161618' : acabo && !b.nm ? 'transparent' : '#000',
+        borde: b.nm && acabo ? '#48484c' : this.grad(b.s, b.e, 1), opB: b.ev || (acabo && !b.nm) ? 0 : 1, tit: b.ev || (b.nm && acabo) ? 'var(--sec)' : corre ? 'var(--ink)' : 'color-mix(in srgb, ' + this.sky(b.s + 0.1) + ' ' + (b.s >= 20 ? 58 : 100) + '%, #fff)', gran: corre && alto >= 96 ? (hh ? hh + ':' + mm.padStart(2, '0') : mm) + ':' + ss : '',
+        tinta: b.ev || (b.nm && acabo) ? 'var(--sec)' : 'var(--ink)', sobre: this.sobre(b.s + 0.2), corte: b.ev || b.nm ? 'inset(0 0 100% 0)' : 'inset(0 0 ' + (100 - frac) + '% 0)', resto: b.ev || b.nm || !frac ? 'none' : 'linear-gradient(transparent ' + frac + '%, #000 ' + frac + '%)',
+        k: b.nm && acabo ? [] : k, grande: corre && alto >= 96, chico: corre && alto >= 40 && alto < 96, falta: !!b.nm && acabo, hice: () => { this.setState({ bloques: S.bloques.map((q) => q === b ? { ...q, nm: false } : q) }); this.brillar(b.id); },
+        sombra: corre ? '0 12px 46px -6px ' + this.sky(now, 0.5) : '0 0 0 0 transparent', fin: S.brilla === b.id ? 'dw-fin .7s cubic-bezier(.3,1.3,.5,1)' : 'none', brilla: S.brilla === b.id,
+        tramos: tr.map(([x, y], q) => { const R = alto < 30 ? '9px' : '14px', arr = q === 0 ? R : '5px', aba = corre && y === now ? '0' : q === tr.length - 1 ? R : '5px'; return { top: q ? 'calc(' + (x - b.s) / D * 100 + '% - 3px)' : (x - b.s) / D * 100 + '%', alto: q ? 'calc(' + (y - x) / D * 100 + '% + 3px)' : (y - x) / D * 100 + '%', r: arr + ' ' + arr + ' ' + aba + ' ' + aba, color: this.grad(x, y) }; })
+      };
+    });
+    const orden = [...S.bloques].sort((a, b) => a.s - b.s), huecos = [];
+    let fin0 = Math.max(now, 8);
+    for (const b of [...orden, { s: 23.4, e: 24 }]) { if (b.s - fin0 >= 0.5 && !S.drag) { const x = fin0, y = b.s, t0 = S.tareas[0]; huecos.push({ top: this.pc(x), alto: (y - x) / 16 * 100 + '%', t: this.dur(y - x) + ' libre' + (t0 ? '. Pulsa para poner aquí «' + t0.t + '»' : ''), f: () => t0 && this.colocar(t0, x) }); } fin0 = Math.max(fin0, b.e); }
+    S.sueltas.forEach((x) => { if (x.at <= now) puntos.push({ t: x.t, top: this.pc(x.at), color: this.sky(x.at) }); });
+    const fila = (t) => { const si = S.sale === t.id; return { ...t, op: si || (S.drag && S.drag.id === t.id) ? 0.25 : 1, borde: si ? cielo : 'var(--sec)', relleno: si ? cielo : 'transparent', tick: si ? tintaCheck : 'transparent', pop: si ? 'dw-pop .5s cubic-bezier(.3,1.4,.5,1)' : 'none', onda: si ? 'dw-onda .65s ease-out' : 'none',
+      aria: 'Completar ' + t.t, ariaPlay: 'Empezar ahora ' + t.t, coger: (e) => this.coger(t, e), empezar: () => this.colocar(t, now),
+      marcar: () => { if (S.sale) return; const antes = this.foto(); this.setState({ sale: t.id }); setTimeout(() => { this.setState((q) => ({ sale: null, tareas: q.tareas.filter((x) => x.id !== t.id), sueltas: [...q.sueltas, { t: t.t, at: q.now }] })); this.avisar('Hecha', antes); }, 800); } }; };
+    const D = S.drag, pvH = D && D.hora != null ? Math.max(D.hora, now) : null, pvB = pvH != null ? S.bloques.find((b) => !b.ev && pvH >= b.s && pvH < b.e) : null, pvR = pvH == null ? null : pvB ? [pvB.s, pvB.e] : this.hueco(pvH), proys = ['Budky', 'CutMax', 'Universidad', 'Personal'];
+    return {
+      cls: osc ? 'dw osc' : 'dw', setRoot: this.setRoot, setDia: this.setDia, cielo, aroB: vivo ? '#48484a' : 'transparent', cieloN: vivo ? this.sky(Math.min(now, 21.3)) : 'transparent', bloques, huecos, puntos, filtro: S.filtro, filtrar: (e) => this.setState({ filtro: e.target.value }),
+      grupos: ['P1', 'P2', 'P3', 'Sin prioridad'].map((n, q) => ({ n, tareas: S.tareas.filter((t) => t.q === q && (!S.filtro || t.o.startsWith(S.filtro))).map(fila) })).filter((g) => g.tareas.length),
+      horas: Array.from({ length: 16 }, (_, i) => ({ n: 8 + i + ':00', top: this.pc(8 + i), raya: D ? 1 : 0, op: Math.abs(8 + i - now) < 0.4 ? 0 : D || i % 2 === 0 ? 1 : 0 })),
+      ahora: this.hm(now), ahoraAria: 'Son las ' + this.hm(now) + '. Arrastra o usa las flechas para mover la hora', ahoraTop: this.pc(now), lineaOp: S.bloques.some((b) => now >= b.s && now < b.e) ? 0 : 1,
+      mover: (e) => { e.preventDefault(); this.escuchar((m) => { const d = this.dia.getBoundingClientRect(); this.poner(8 + (m.clientY - d.top) / d.height * 16); }, () => {}); },
+      teclas: (e) => { const d = { ArrowDown: 0.25, ArrowUp: -0.25 }[e.key]; if (d) { e.preventDefault(); this.poner(now + d); } },
+      previa: !!pvR && pvR[1] - pvR[0] >= 0.24, pv: pvR ? { pad: pvR[1] - pvR[0] < 0.7 ? '2px 14px' : '8px 14px', top: this.pc(pvR[0]), alto: (pvR[1] - pvR[0]) / 16 * 100 + '%', fondo: this.grad(pvR[0], pvR[1]), tinta: this.sobre(pvR[0] + 0.2), d: pvB ? 'Añadir a ' + pvB.t : this.hm(pvR[0]) + ' – ' + this.hm(pvR[1]) } : {},
+      fantasma: !!D, f: D ? { x: D.x + 'px', y: D.y + 'px', t: D.t } : {},
+      nTitulo: vivo ? vivo.t : sig ? sig.t : 'Hasta mañana', nTiempo: vivo ? (hh ? hh + ':' + mm.padStart(2, '0') : mm) + ':' + ss : sig ? 'a las ' + this.hm(sig.s) : '', nHasta: vivo ? (parado ? 'En pausa' : 'hasta las ' + this.hm(vivo.e)) : '',
+      aro: (vivo ? (now - vivo.s) / (vivo.e - vivo.s) * 100 : 0) + ' 100', nPct: vivo ? (now - vivo.s) / (vivo.e - vivo.s) * 100 + '%' : '0%', nBarra: vivo ? this.grad(vivo.s, Math.min(now, vivo.e)).replace('linear-gradient(', 'linear-gradient(90deg,') : 'none',
+      abierto: S.notch && !!vivo, alas: S.notch && vivo ? 0 : 1, notchSi: () => this.setState({ notch: true }), notchNo: () => this.setState({ notch: false }), notchTap: () => this.setState({ notch: true }),
+      nPausa: parado ? 'Seguir' : 'Pausar',
+      pausar: () => vivo && cambiar((b) => ({ ...b, z: parado ? b.z.map((z) => z[1] === null ? [z[0], now] : z) : [...(b.z || []), [now, null]] })),
+      mas: () => vivo && cambiar((b) => ({ ...b, e: Math.min(b.e + 0.25, sig ? sig.s : 23.75) })),
+      terminar: () => { if (!vivo) return; const antes = this.foto(); const faltan = (vivo.k || []).filter((x) => hechoEn(x) === null).map((x) => ({ id: x.id, t: x.t, o: vivo.p + ' · Notion', q: 0 })); if (faltan.length) this.setState((q) => ({ tareas: [...faltan, ...q.tareas] })); cambiar((b) => ({ ...b, k: b.k.filter((x) => hechoEn(x) !== null), e: now, z: (b.z || []).map((z) => [z[0], z[1] ?? now]) })); this.setState({ notch: false }); this.brillar(vivo.id); this.avisar(vivo.t + ' · ' + this.dur(this.tramos(vivo, now).reduce((x, y) => x + y[1] - y[0], 0)), antes); },
+      aviso: !!S.aviso, avisoT: S.aviso ? S.aviso.t : '', deshacer: () => { clearTimeout(this.tA); this.setState({ ...S.aviso.antes, aviso: null }); },
+      captura: S.cap, escapar: (e) => { if (e.key === 'Escape') this.setState({ cap: false }); }, abrir: () => this.setState({ cap: true, titulo: '' }), titulo: S.titulo, escribir: (e) => this.setState({ titulo: e.target.value }), fondoMain: 'var(--bg)', radioMain: '12px 12px 0 0', padLista: duo ? '40px 12px 24px 24px' : '44px 0 28px 36px', margenLista: '0', radioLista: '12px 0 0 0', margenDia: duo ? '14px 14px 14px 10px' : '0', radioDia: duo ? '26px' : '0', fondoDia: duo ? '#000' : 'transparent', padDia: '44px 44px 26px 28px', clsDia: noche ? 'osc' : '', filoNotch: noche ? 'rgba(255,255,255,.14)' : 'transparent', velo: noche ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.55)', chip: osc ? '#2c2c2e' : '#f5f5f7',
+      proyecto: proys[S.proy], otroProyecto: () => this.setState({ proy: (S.proy + 1) % 4 }),
+      prios: ['P1', 'P2', 'P3', 'Sin'].map((n, i) => ({ n, si: S.prio === i, bg: S.prio === i ? 'var(--ink)' : 'transparent', c: S.prio === i ? 'var(--bg)' : 'var(--ink)', elegir: () => this.setState({ prio: i }) })),
+      guardar: (e) => { e.preventDefault(); const t = S.titulo.trim(); this.setState({ cap: false, titulo: '', tareas: t ? [...S.tareas, { id: 't' + Date.now(), t, o: proys[S.proy] + ' · ' + (S.proy === 3 ? 'Deep Work' : S.proy === 2 ? 'Todoist' : 'Notion'), q: S.prio }] : S.tareas }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

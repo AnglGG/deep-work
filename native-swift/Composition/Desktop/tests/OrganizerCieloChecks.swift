@@ -1,0 +1,233 @@
+import AppKit
+@testable import AppShell
+@testable import DesktopComposition
+import CalendarDomain
+import Sessions
+import TasksDomain
+@testable import TasksUI
+@testable import PlannerUI
+
+/// «Cielo» with the real calendar, sessions and tasks behind it: pushes written block by block with one «Deshacer», a
+/// refusal in the middle, what leaves the day, «Lo hice», the question of a free gap, «+15 min», overtime and a clash.
+@MainActor func organizerCieloChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try pushedDay(root.appendingPathComponent("push"), root, check)
+    try leavesTheDay(root.appendingPathComponent("overflow"), check)
+    try claimed(root.appendingPathComponent("claim"), check)
+    try picked(root.appendingPathComponent("pick"), root, check)
+    try runningGrows(root.appendingPathComponent("running"), check)
+    try joined(root.appendingPathComponent("join"), root, check)
+}
+
+@MainActor private struct Day {
+    let fixture: OrganizerFixture
+    var organizer: DesktopOrganizer { fixture.organizer }
+    var planner: PlannerView { organizer.screen.planner }
+    var shell: ShellHost { fixture.app.shell }
+    init(_ root: URL, hour: Int, _ minute: Int = 0) throws {
+        fixture = try OrganizerFixture(root)
+        fixture.clock.now = fixture.at(hour, minute).timeIntervalSince1970 * 1000
+        _ = try fixture.start()
+        organizer.mode = .day; organizer.anchor = fixture.today
+        fixture.window.window.setContentSize(NSSize(width: 1440, height: 900))
+    }
+    func at(_ hour: Double) -> Date { fixture.at(Int(hour), Int((hour - hour.rounded(.down)) * 60 + 0.5)) }
+    func setClock(_ hour: Double) { fixture.clock.now = at(hour).timeIntervalSince1970 * 1000 }
+    @discardableResult func add(_ title: String, _ from: Double, _ to: Double, task: String? = nil, foreign: Bool = false) -> String {
+        let event = fixture.event(title, at(from), at(to), url: task.map(OrganizerPlan.blockURL) ?? "", foreign: foreign)
+        fixture.service.events.append(event); return event.eventID
+    }
+    /// Google's own hours of an event.
+    func hours(_ id: String) -> [Double]? {
+        fixture.service.events.first { $0.eventID == id }.map { [$0.start, $0.end].compactMap(CalendarDates.parse).map { $0.timeIntervalSince(fixture.today) / 3600 } }
+    }
+    func shown(_ id: String) -> PlannerItem? { planner.state.items.first { $0.id == id } }
+    var notice: String { shell.view.notice.stringValue }
+    func drag(_ id: String, by hours: Double) {
+        fixture.window.window.layoutIfNeeded()
+        let grid = planner.grid, frame = grid.itemViews[id]!.frame, from = NSPoint(x: frame.minX + 220, y: frame.minY + 10)
+        func mouse(_ type: NSEvent.EventType, _ y: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: grid.convert(NSPoint(x: from.x, y: y), to: nil), modifierFlags: [], timestamp: 0, windowNumber: grid.window!.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        let to = from.y + CGFloat(hours) * grid.geometry.hourHeight
+        grid.mouseDown(with: mouse(.leftMouseDown, from.y)); grid.mouseDragged(with: mouse(.leftMouseDragged, to)); grid.mouseUp(with: mouse(.leftMouseUp, to))
+    }
+}
+
+@MainActor private func pushedDay(_ state: URL, _ folder: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 11), service = day.fixture.service
+    let a = day.add("Práctica", 15.5, 17), b = day.add("Llamar al gestor", 17.5, 18), c = day.add("Correos", 18, 18.75), meeting = day.add("Reunión", 19, 20, foreign: true)
+    day.organizer.render()
+    // Google answers later, as it does.
+    service.writeDelay = 0.05
+    day.drag(a, by: 1)
+    try check("push: every block it moved shows its new hours at once, marked as on their way", day.shown(a)?.start == day.at(16.5) && day.shown(b)?.start == day.at(18)
+        && day.shown(c)?.start == day.at(20) && [a, b, c].allSatisfy { day.shown($0)?.writeStatus == .pending } && day.shown(meeting)?.start == day.at(19))
+    try check("push: once Google has them all, one notice", spin { day.notice == "Bloque movido." }
+        && day.hours(a) == [16.5, 18] && day.hours(b) == [18, 18.5] && day.hours(c) == [20, 20.75])
+    try day.shell.undoAction?()
+    try check("push: one «Deshacer» takes all of it back", spin { day.hours(a) == [15.5, 17] && day.hours(b) == [17.5, 18] && day.hours(c) == [18, 18.75] })
+    // Google refuses one of the three.
+    spin(timeout: 0.3) { false }
+    service.rejectedMoves = ["Llamar al gestor"]
+    day.organizer.render(); day.drag(a, by: 1)
+    try check("partial failure: the notice names the block that did not move", spin { day.notice.hasPrefix("Google no movió «Llamar al gestor»") })
+    try check("partial failure: the calendar shows what Google has, the refused one marked with its retry", day.shown(b)?.start == day.at(17.5) && day.shown(b)?.writeStatus == .failed
+        && day.shown(a)?.start == day.at(16.5) && day.organizer.retryMoves[b] != nil && day.hours(b) == [17.5, 18])
+    try fixtureShot(day, folder.appendingPathComponent("fallo-parcial.png"))
+    service.rejectedMoves = []
+    try day.shell.undoAction?()
+    try check("partial failure: «Deshacer» brings back the ones that did move", spin { day.hours(a) == [15.5, 17] && day.hours(c) == [18, 18.75] && day.hours(b) == [17.5, 18] })
+    // A meeting arrives from Google over the first block.
+    spin(timeout: 0.3) { false }
+    day.add("Reunión nueva", 16, 16.5, foreign: true); day.organizer.render()
+    try check("clash: marked, and nothing moves on its own", day.shown(a)?.clash == true && day.hours(a) == [15.5, 17] && day.shown(b)?.clash == false)
+    day.planner.onReadjust(a)
+    try check("clash: «Reajustar» jumps the meeting and pushes the day", spin { day.notice == "Día reajustado." } && day.hours(a) == [16.5, 18] && day.hours(b) == [18, 18.5] && day.shown(a)?.clash == false)
+    try day.shell.undoAction?()
+    try check("clash: its one «Deshacer» puts the day back", spin { day.hours(a) == [15.5, 17] && day.hours(b) == [17.5, 18] })
+}
+@MainActor private func fixtureShot(_ day: Day, _ url: URL) throws {
+    day.organizer.screen.drawsWindowButtons = true; day.shell.view.layoutSubtreeIfNeeded(); try snapshot(day.shell.view, url)
+}
+
+@MainActor private func leavesTheDay(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 18), source = day.fixture.source, key = OrganizerFixture.day(day.fixture.today)
+    let task = day.fixture.taskID("t4")
+    let long = day.add("Memoria", 19, 21.5), late = day.add("Preparar demo", 21.5, 23, task: task)
+    day.organizer.render()
+    try check("overflow: the block's task waits in it", day.organizer.columnContext(now: day.at(18)).planned.contains(task))
+    day.drag(long, by: 2)
+    try check("overflow: the block that no longer fits leaves the calendar, and the notice says where it went",
+        spin { day.notice.contains("«Preparar demo» vuelve a la lista") } && day.hours(long) == [21, 23.5] && day.hours(late) == nil)
+    try check("overflow: its task is back in the list for that day", spin { source.items["t4"]?.due?.date == key } && !day.organizer.columnContext(now: day.at(18)).planned.contains(task))
+    try day.shell.undoAction?()
+    try check("overflow: «Deshacer» brings the block, its hours and its task's day back", spin {
+        source.items["t4"]?.due?.date == OrganizerFixture.day(day.fixture.today, 1) && day.hours(long) == [19, 21.5]
+            && day.fixture.service.events.contains { $0.title == "Preparar demo" && OrganizerPlan.taskID(url: $0.url) == task } })
+}
+
+@MainActor private func claimed(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 14), sessions = day.fixture.runtime.sessions
+    let id = day.add("Repasar Bases de datos", 8, 9.25), before = day.fixture.service.events.count, records = sessions.records().count
+    day.organizer.render()
+    try check("claim: a past block is not worked time by itself", day.shown(id)?.session == nil)
+    day.planner.onDidIt(id)
+    let record = sessions.records().first
+    try check("claim: «Lo hice» registers its planned hours by hand, tied to the block", sessions.records().count == records + 1 && record?.source == "manual" && record?.elapsedMs == 75 * 60000
+        && day.shown(id)?.realMinutes == 75 && day.shown(id)?.manual == true && day.shown(id)?.start == day.at(8))
+    try check("claim: Google keeps one event for it, never a second one", day.fixture.service.events.count == before && day.fixture.service.events.filter { $0.title.contains("Repasar Bases de datos") }.count == 1)
+    try day.shell.undoAction?(); day.organizer.render()
+    try check("claim: «Deshacer» leaves it unmeasured again, as planned in Google", sessions.records().count == records && day.shown(id)?.session == nil && day.shown(id)?.start == day.at(8)
+        && day.fixture.service.events.contains { $0.eventID == id && $0.title == "Repasar Bases de datos" && !$0.isSegment })
+    // Part of its hours were already measured in another session: only the rest is claimed.
+    let other = day.add("Otra cosa", 10, 11), event = day.fixture.service.events.first { $0.eventID == other }!
+    try day.fixture.finishedSession(from: event, day.at(10), day.at(10.5))
+    let over = day.add("Encima", 10, 11.5); day.organizer.render(); day.planner.onDidIt(over)
+    try check("claim: never counts twice the time of another session", day.shown(over)?.realMinutes == 60)
+}
+
+/// The whole flow with the pointer and the keyboard, one picture per step (`hueco-*.png`).
+@MainActor private func picked(_ state: URL, _ folder: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 12), organizer = day.organizer, planner = day.planner, grid = planner.grid, column = organizer.screen.column
+    day.add("Comer", 14, 15, foreign: true); day.add("Tarde", 16.5, 24 - 0.25)
+    organizer.render(); day.fixture.window.window.layoutIfNeeded()
+    func mouse(_ type: NSEvent.EventType, _ view: NSView, _ point: NSPoint) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: view.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+    func click(_ view: NSView, _ point: NSPoint) { view.mouseDown(with: mouse(.leftMouseDown, view, point)); view.mouseUp(with: mouse(.leftMouseUp, view, point)) }
+    func row(_ id: String) -> TaskRowView? {
+        func find(_ view: NSView) -> TaskRowView? { (view as? TaskRowView).flatMap { $0.item.id == id ? $0 : nil } ?? view.subviews.lazy.compactMap(find).first }
+        return find(column)
+    }
+    func choose(_ id: String) { day.fixture.window.window.layoutIfNeeded(); if let row = row(id) { click(row, NSPoint(x: 80, y: row.bounds.midY)) } }
+    func shot(_ step: String) throws { try fixtureShot(day, folder.appendingPathComponent("hueco-" + step + ".png")) }
+    func planned(_ id: String) -> [Double]? { day.fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == id }.flatMap { day.hours($0.eventID) } }
+    let one = day.fixture.taskID("t5"), two = day.fixture.taskID("t2"), three = day.fixture.taskID("t3")
+    let free = NSPoint(x: grid.geometry.columnX(0) + 300, y: grid.geometry.y(hour: 13))
+    grid.hover(at: free)
+    try check("pick: free time says how long it is under the pointer", grid.hoveredGap == DateInterval(start: day.at(12), end: day.at(14)))
+    try shot("1-raton")
+    click(grid, free)
+    try check("pick: pressed, the day lights the hour and the column asks for it", planner.picking == DateInterval(start: day.at(12), end: day.at(13)) && column.filling == day.at(12) && row(one) != nil)
+    try shot("2-pregunta")
+    choose(one)
+    try check("pick: a click on a task puts it there for an hour, and the question moves on", planned(one) == [12, 13] && column.filling == day.at(13) && row(one) == nil && organizer.openSession == nil && grid.hoveredGap == nil)
+    try shot("3-siguiente")
+    choose(two)
+    try check("pick: past the meeting, to the next free time", planned(two) == [13, 14] && column.filling == day.at(15))
+    choose(three)
+    try check("pick: a shorter gap gives what it has", planned(three) == [15, 16] && planner.picking == DateInterval(start: day.at(16), end: day.at(16.5)))
+    try shot("4-hueco-corto")
+    try day.shell.undoAction?()
+    try check("pick: «Deshacer» takes the last one out and the task is in the list again", planned(three) == nil && spin { row(three) != nil })
+    let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: day.fixture.window.window.windowNumber, context: nil, characters: "\u{1b}",
+                               charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+    try check("pick: Esc ends it on both sides, and the date is back", day.shell.view.keyFirst(esc) && organizer.picking == nil && column.filling == nil && planner.picking == nil && !day.shell.view.keyFirst(esc))
+    try shot("5-fin")
+    organizer.startPicking(DateInterval(start: day.at(15), end: day.at(16.5))); planner.step(1)
+    try check("pick: another day is another question", organizer.picking == nil && column.filling == nil)
+}
+
+@MainActor private func runningGrows(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 10), organizer = day.organizer
+    let run = day.add("Conectar pagos", 10, 13), next = day.add("Correos", 13, 14), after = day.add("Repaso", 14.5, 15.5)
+    organizer.render(); day.planner.onStart(run)
+    try check("running: its countdown reads its end and it can be paused", day.shown(run)?.countdown == .running(until: day.at(13)) && {
+        day.planner.onPause(run); let paused = day.shown(run)?.paused == true && day.shown(run)?.countdown == .paused(left: 3 * 3600)
+        day.planner.onPause(run); return paused && day.shown(run)?.paused == false }())
+    day.setClock(12); organizer.render()
+    day.planner.onExtend(run)
+    try check("+15 min: the timer grows and the next block steps aside; the one with room stays", day.shown(run)?.countdown == .running(until: day.at(13.25))
+        && spin { day.hours(next) == [13.25, 14.25] } && day.hours(after) == [14.5, 15.5] && day.notice == "+15 min.")
+    try day.shell.undoAction?()
+    try check("+15 min: one «Deshacer» takes the minutes and the push back", spin { day.hours(next) == [13, 14] } && day.shown(run)?.countdown == .running(until: day.at(13)))
+    // Past its end, still working.
+    day.setClock(13 + 2 / 60.0); organizer.render()
+    try check("overtime: the next block leaves it a quarter of an hour, with its way back", spin { day.hours(next) == [13.25, 14.25] } && day.notice.hasPrefix("Sigues con «Conectar pagos»"))
+    try day.shell.undoAction?()
+    day.setClock(13 + 4 / 60.0); organizer.render()
+    try check("overtime: undone, it is not pushed again in the same quarter", spin { day.hours(next) == [13, 14] })
+    // A timer forgotten for hours: a block whose time passed whole is not dragged along with it.
+    day.setClock(14 + 20 / 60.0); organizer.render()
+    try check("overtime: a block whose hours passed whole stays there, and one it has not reached too", spin { day.hours(after) == [14.5, 15.5] } && day.hours(next) == [13, 14])
+    day.setClock(14 + 31 / 60.0); organizer.render()
+    try check("overtime: each quarter moves only what it reaches", spin { day.hours(after) == [14.75, 15.75] } && day.hours(next) == [13, 14])
+}
+
+/// «Unirse»: in the day and in the notch from five minutes before; only a click opens it.
+@MainActor private func joined(_ state: URL, _ folder: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 15), organizer = day.organizer, service = day.fixture.service
+    var opened: [String] = []; organizer.openURL = { opened.append($0.absoluteString) }
+    let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in }, watchesScreenCapture: false) { _ in }
+    let notch = OrganizerNotch(notch: surface, organizer: organizer, now: { Date(timeIntervalSince1970: day.fixture.clock.now / 1000) })
+    defer { notch.stop(); organizer.stop() }
+    let run = day.add("Conectar pagos", 14.5, 15.9), meeting = day.add("Reunión CutMax", 16, 16.5, foreign: true), later = day.add("Daily", 16.5, 17, foreign: true)
+    service.events[service.events.firstIndex { $0.eventID == meeting }!].notes = "Sala: <a href=\"https://us02web.zoom.us/j/123?pwd=x\">entrar</a>"
+    service.events[service.events.firstIndex { $0.eventID == later }!].meetURL = "https://meet.google.com/abc-defg-hij"
+    organizer.render(); day.planner.onStart(run)
+    try check("join: an hour before there is nothing, and the next look is five minutes before", day.shown(meeting)?.joinURL == nil && surface.view.feed.join == nil
+        && organizer.meetingWake.map { abs($0.fireDate.timeIntervalSinceNow - 55 * 60) < 5 } == true)
+    day.setClock(16 - 5 / 60.0); organizer.meetingWake?.fire()
+    try check("join: at 15:55 the day and the notch offer it, and nothing opens alone", day.shown(meeting)?.joinURL == "https://us02web.zoom.us/j/123?pwd=x"
+        && surface.view.feed.join == "Reunión CutMax" && opened.isEmpty)
+    try fixtureShot(day, folder.appendingPathComponent("unirse-dia.png"))
+    day.planner.grid.itemViews[meeting]?.join?.performClick(nil); surface.view.events.join()
+    try check("join: each click opens the link once", opened == Array(repeating: "https://us02web.zoom.us/j/123?pwd=x", count: 2))
+    day.setClock(16); organizer.render()
+    try check("join: the next look is when the second one opens", organizer.meetingWake.map { abs($0.fireDate.timeIntervalSinceNow - 25 * 60) < 5 } == true)
+    day.setClock(16 + 25 / 60.0); organizer.meetingWake?.fire()
+    surface.view.events.join(); day.planner.grid.itemViews[meeting]?.join?.performClick(nil)
+    try check("join: of two in a row, each has its own in the day and the notch offers the one about to begin", day.shown(meeting)?.joinURL != nil && day.shown(later)?.joinURL != nil
+        && surface.view.feed.join == "Daily" && opened.suffix(2) == ["https://meet.google.com/abc-defg-hij", "https://us02web.zoom.us/j/123?pwd=x"])
+    try check("overtime: «Después» in the notch never names what has already begun", surface.view.feed.nextBlock == "16:30 · Daily")
+    try fixtureShot(day, folder.appendingPathComponent("unirse-seguidas-dia.png"))
+    day.shell.refresh()
+    surface.view.state.notchWidth = 180
+    surface.update(day.shell.presentation); surface.view.state.hover(true)
+    surface.view.frame.size = NSSize(width: surface.view.state.width, height: surface.view.state.height)
+    try snapshot(surface.view, folder.appendingPathComponent("unirse-seguidas-notch.png"))
+    day.setClock(16.5); organizer.meetingWake?.fire()
+    try check("join: the first one goes when it ends", day.shown(meeting)?.joinURL == nil && day.shown(later)?.joinURL != nil)
+}

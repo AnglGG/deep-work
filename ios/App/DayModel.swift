@@ -1,0 +1,326 @@
+import DayDomain
+import Observation
+import PhoneCore
+import SwiftUI
+
+/// What the screen shows and every action on it. The rules are in PhoneCore; this only applies them and saves.
+@MainActor @Observable final class DayModel {
+    enum Tab: Hashable { case day, tasks, capture }
+    enum Sheet: Identifiable, Hashable { case capture, task(String), plan; var id: Self { self } }
+    struct Toast: Equatable { var id = UUID(); var text: String; var undo: AgendaUndo? }
+
+    private let store: AgendaStore
+    @ObservationIgnored private let connection: Connection?
+    /// What the Mac could not do. Shown until answered: what was written is in there.
+    private(set) var failures: [Connection.Failure] = []
+
+    /// Why the day may not be what the Mac has.
+    private(set) var trouble: String?
+
+    private(set) var saved: Agenda
+    /// While a finger holds a block: how the day would stay.
+    private(set) var draft: Agenda?
+    private(set) var held: String?
+    private(set) var now: Date
+    private(set) var toast: Toast?
+    var tab: Tab = .day
+    var sheet: Sheet?
+    /// The system's undo: shaking the phone, or three fingers to the left.
+    @ObservationIgnored weak var system: UndoManager?
+    /// The block being made or edited, while its panel is open.
+    var plan: BlockPlan?
+    var day: Day
+    /// Asks the hours to scroll there.
+    private(set) var target: Target?
+    struct Target: Equatable { var id = UUID(); var day: Day; var hour: Double; var animated = true }
+
+    var agenda: Agenda { draft ?? saved }
+    var today: Day { Day(now, calendar) }
+    let calendar = Place.calendar
+    @ObservationIgnored private var lastSync = Date.distantPast
+    @ObservationIgnored private var ticking: Task<Void, Never>?
+    @ObservationIgnored private var hiding: Task<Void, Never>?
+
+    init(store: AgendaStore) {
+        self.store = store; let now = Place.now
+        self.now = now; day = Day(now, Place.calendar)
+        saved = (try? store.update { $0.settle(now: now, Place.calendar) }) ?? Agenda()
+        connection = try? Connection(store: store, container: Place.cloud, folder: .applicationSupportDirectory.appendingPathComponent("Sync"), calendar: Place.calendar) { Place.now }
+        Place.listen { [weak self] in self?.reload() }
+    }
+
+    // MARK: Clock and file
+
+    func wake() {
+        let before = today; now = Place.now
+        if day == before { day = today }
+        reload(); tick()
+        if Place.shared?.bool(forKey: "avisar") == true { Place.shared?.removeObject(forKey: "avisar"); askForNotices() } else { Task { await Notices.shared.schedule(saved) } }
+        sync()
+    }
+    private func sync() {
+        Task { await synced() }
+    }
+    /// It asks the system for a moment more: what is written just before leaving the app still goes out.
+    func synced() async {
+        lastSync = .now
+        let time = UIApplication.shared.beginBackgroundTask()
+        defer { UIApplication.shared.endBackgroundTask(time) }
+        await connection?.sync()
+        failures = connection?.failures ?? []; trouble = connection?.trouble; reload()
+    }
+    func subscribe() async { await connection?.subscribe() }
+    func answer(_ failure: Connection.Failure, retry: Bool) {
+        connection?.answer(failure, retry: retry); sync()
+    }
+    private func tick() {
+        ticking?.cancel()
+        ticking = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let next = [saved.running(at: now)?.end, saved.blocks.map(\.start).filter { [now] in $0 > now }.min(), today.end(calendar)].compactMap { $0 }.min() ?? .distantFuture
+                try? await Task.sleep(for: .seconds(max(0.2, min(10, next.timeIntervalSince(Place.now) + 0.05))))
+                if Task.isCancelled { return }
+                let was = saved.running(at: now)?.id, before = today
+                withAnimation(Move.smooth) {
+                    self.now = Place.now
+                    // Midnight with the app open: who was looking at today goes on looking at today.
+                    if day == before { day = today }
+                }
+                // The Mac's notice may not come.
+                if lastSync.timeIntervalSinceNow < -60 { sync() }
+                if was != nil, saved.running(at: now) == nil { Haptic.close(); reload() }
+            }
+        }
+    }
+    private func reload() {
+        if let fresh = try? store.update({ $0.settle(now: Place.now, calendar) }), fresh != saved {
+            withAnimation(Move.smooth) { now = Place.now; saved = fresh }
+        }
+        if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }
+        let agenda = saved; Task { await BlockActivity.sync(agenda) }
+    }
+    /// Every change goes through here: disk first, then the screen, the lock screen and the notifications.
+    @discardableResult private func change(_ text: @autoclosure () -> String? = nil, undoable: Bool = true, animation: Animation?? = .none, failed: String = "No se ha podido guardar", _ body: (inout Agenda) -> Void) -> Bool {
+        now = Place.now
+        var before = saved
+        let result: Agenda
+        do { result = try store.update { $0.settle(now: now, calendar); before = $0; body(&$0) } } catch {
+            say(failed, undo: nil); return false
+        }
+        withAnimation(animation ?? Move.smooth) { saved = result; draft = nil }
+        // A change that says nothing takes the last notice with it: its «Deshacer» would not be about this.
+        if undoable, result != before { toast = nil }
+        if let text = text() { say(text, undo: undoable && result != before ? AgendaUndo(before: before, after: result) : nil) }
+        if result != before { published(result) }
+        return true
+    }
+    private func published(_ agenda: Agenda) {
+        Task { await BlockActivity.sync(agenda); await Notices.shared.schedule(agenda) }
+        Place.changed(); sync(); tick()
+    }
+
+    // MARK: Notice
+
+    func say(_ text: String, undo: AgendaUndo?) {
+        withAnimation(Move.entry) { toast = Toast(text: text, undo: undo) }
+        if let undo { system?.registerUndo(withTarget: self) { model in MainActor.assumeIsolated { model.undo(undo) } }; system?.setActionName(text) }
+        AccessibilityNotification.Announcement(text).post()
+        hiding?.cancel()
+        hiding = Task { try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 30 : 15)); if !Task.isCancelled { withAnimation(Move.smooth) { toast = nil } } }
+    }
+    func undo() {
+        guard let undo = toast?.undo else { return }
+        if system?.canUndo == true { system?.undo() } else { self.undo(undo) }
+    }
+    private func undo(_ undo: AgendaUndo) {
+        hiding?.cancel(); withAnimation(Move.smooth) { toast = nil }
+        change(undoable: false) { undo.apply(to: &$0) }
+        Haptic.settle()
+    }
+
+    // MARK: Day
+
+    func blocks(_ day: Day) -> [Block] { agenda.blocks(on: day, calendar) }
+    var gaps: [DateInterval] { gaps(day) }
+    func gaps(_ day: Day) -> [DateInterval] { held == nil ? agenda.gaps(on: day, now: now, calendar) : [] }
+    /// The next one to start, when nothing is running: it can be started ahead of its hour.
+    var next: String? { saved.running(at: now) == nil ? saved.blocks(on: today, calendar).first { [.planned, .due].contains($0.phase(at: now)) }?.id : nil }
+    func show(_ day: Day) {
+        Haptic.pick(light: true)
+        withAnimation(Move.smooth) { self.day = day }
+        target = Target(day: day, hour: opening(day), animated: day == self.day)
+        // A new block follows to that day, at the same hour or the first free one.
+        if sheet == .plan, let old = plan, old.id == nil {
+            let same = day.at(minutes: Int((old.start.hour * 60).rounded()), calendar)
+            plan?.start = gaps.contains { $0.start <= same && $0.end > same } ? same : gaps.first?.start ?? same
+            scroll(to: plan!.start)
+        }
+    }
+    func scroll(to date: Date) { target = Target(day: Day(date, calendar), hour: date.hour) }
+    /// Now, or where that day begins: never where another day was left.
+    func opening(_ day: Day) -> Double { day == today ? now.hour - 98 / 62 : min(8, blocks(day).first?.start.hour ?? 8) - 0.2 }
+
+    // MARK: Moving
+
+    func hold(_ id: String) { held = id; draft = saved; Haptic.pick() }
+    func drag(_ id: String, start: Date? = nil, end: Date? = nil) {
+        var copy = saved
+        let fits = start.map { copy.move(id, to: $0, now: now, calendar) } ?? end.map { copy.resize(id, to: $0, now: now, calendar) } ?? nil
+        if fits != nil, copy != draft { withAnimation(Move.smooth) { draft = copy } }
+    }
+    func drop(_ id: String, start: Date? = nil, end: Date? = nil) {
+        withAnimation(Move.smooth) { held = nil }
+        guard start != nil || end != nil, draft != saved else { withAnimation(Move.smooth) { draft = nil }; return }
+        move(id, start: start, end: end)
+    }
+    func cancelHold() { withAnimation(Move.smooth) { held = nil; draft = nil } }
+    /// The whole move at once: a drop, or a VoiceOver action.
+    func move(_ id: String, start: Date? = nil, end: Date? = nil) {
+        var others: Int?, pushed: String?
+        let old = saved.block(id)
+        func said() -> String {
+            guard others != nil, let new = saved.block(id) else { return "Ahí no cabe" }
+            if new.start == old?.start, new.end == old?.end { return "No se puede mover ahí" }
+            return pushed ?? (start == nil ? "Hasta las \(new.end.clock)" : "A las \(new.start.clock)")
+        }
+        change(said()) { a in
+            let before = a; defer { pushed = a.pushed(since: before, by: id, calendar) }
+            if let start { others = a.move(id, to: start, now: now, calendar) } else if let end { others = a.resize(id, to: end, now: now, calendar) }
+        }
+        Haptic.settle()
+    }
+
+    // MARK: Measuring
+
+    func start(_ id: String) { close(); change { $0.start(id, now: now, calendar) }; Haptic.settle() }
+    func togglePause() {
+        let paused = saved.running(at: now)?.openPause != nil
+        change { a in if paused { a.resume(now: now, calendar) } else { a.pause(now: now, calendar) } }
+        Haptic.pick(light: true)
+    }
+    /// What was not done is back in the list, and it is said.
+    private func left(_ block: Block) -> String {
+        let n = block.tasks.compactMap { saved.task($0) }.count { !$0.done }
+        return n == 0 ? "" : n == 1 ? ". Queda 1 tarea" : ". Quedan \(n) tareas"
+    }
+    func finish() {
+        close(); var ended: Block?
+        change(ended.map { "\($0.title), \(Spanish.duration($0.workedTime(at: now)))" + left($0) }) { ended = $0.finish(now: now, calendar) }
+        Haptic.close()
+    }
+    func extend(_ block: Block) { move(block.id, end: block.projectedEnd(at: now).addingTimeInterval(900)) }
+    func didIt(_ id: String) { close(); change("Hecho") { $0.didIt(id) }; Haptic.close() }
+    func toList(_ block: Block) { close(); change("En la lista") { $0.sendToList(block.id, due: block.tasks.isEmpty ? day : nil) } }
+    func remove(_ block: Block) { close(); change("Quitado") { $0.removeBlock(block.id) } }
+    func step(_ task: TaskEntry) { change { $0.complete(task.id, !task.done) }; Haptic.complete() }
+
+    // MARK: List
+
+    var pending: [TaskEntry] { agenda.pending(at: now) }
+    /// Late or for today.
+    var urgent: Int { pending.count { $0.due.map { $0 <= today } ?? false } }
+    func openTask(_ id: String) { Haptic.pick(light: true); sheet = .task(id) }
+    func close() { sheet = nil }
+    /// The sheet is gone, by the finger or by a button.
+    func closed() { if sheet == nil { plan = nil } }
+    func done(_ task: TaskEntry) { leave(task); change("Hecha") { $0.complete(task.id, true) } }
+    func setDue(_ task: TaskEntry, _ due: Day?) {
+        change { $0.setDue(task.id, due) }; Haptic.pick(light: true)
+        if due != nil { askForNotices() }
+    }
+    func remove(_ task: TaskEntry) { leave(task); change("Borrada") { $0.removeTask(task.id) } }
+    private func leave(_ task: TaskEntry) { if sheet == .task(task.id) { close() } }
+    func rename(_ task: TaskEntry, _ title: String) { if saved.task(task.id).map({ $0.title != title }) ?? false, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { change { $0.rename(task.id, title) } } }
+    func setPriority(_ task: TaskEntry, _ priority: Int?) { change { $0.setPriority(task.id, priority) } }
+    func remove(_ reminder: Reminder) { change(reminder.yearly ? "Quitado" : "Hecho") { $0.removeReminder(reminder.id) }; Haptic.complete() }
+
+    // MARK: A block, new or not
+
+    struct Choice: Identifiable { var task: TaskEntry, detail: String?; var id: String { task.id } }
+    /// What can go in it: what it had, what was just written and the list, with «lo primero» on top.
+    var choices: [Choice] {
+        guard let plan else { return [] }
+        let own = plan.id.flatMap { saved.block($0) }?.tasks.compactMap { saved.task($0) } ?? [], first = saved.first(now: now, calendar)
+        let rest = pending.filter { task in !own.contains { $0.id == task.id } && task.id != first?.task.id }
+        func plain(_ task: TaskEntry) -> Choice {
+            let parts = [task.project, task.due.map { Spanish.due($0, today: today, calendar) } ?? ""].filter { !$0.isEmpty }
+            return Choice(task: task, detail: parts.isEmpty ? nil : parts.joined(separator: " · "))
+        }
+        return plan.fresh.reversed().map(plain) + own.map(plain) + (first.map { f in own.contains { $0.id == f.task.id } ? [] : [Choice(task: f.task, detail: f.why)] } ?? []) + rest.map(plain)
+    }
+    /// At that hour, up to an hour long: less if something comes before.
+    func openPlan(at start: Date, tasks: [String] = []) {
+        let next = saved.blocks(on: day, calendar).map(\.start).filter { $0 > start }.min() ?? day.end(calendar)
+        plan = BlockPlan(start: start, length: max(900, min(3600, next.timeIntervalSince(start))), tasks: tasks)
+        Haptic.pick(light: true); sheet = .plan; scroll(to: start)
+    }
+    /// In the first gap from the day on screen.
+    func openPlan(for task: TaskEntry) {
+        if day < today { day = today }
+        for _ in 0..<14 { if let gap = gaps.first { return openPlan(at: gap.start, tasks: [task.id]) }; day = day.adding(1, calendar) }
+    }
+    /// What a held gap offers: «lo primero» and the next ones of the list.
+    var offers: [Choice] {
+        let first = saved.first(now: now, calendar)
+        return (first.map { [Choice(task: $0.task, detail: $0.why)] } ?? []) + pending.filter { $0.id != first?.task.id }.prefix(5).map { Choice(task: $0, detail: $0.project.isEmpty ? nil : $0.project) }
+    }
+    /// «Hoy a las 15:00».
+    private func when(_ block: Block) -> String {
+        let text = Spanish.when(Day(block.start, calendar), today: today, calendar); return text.capitalizedFirst + " a las \(block.start.clock)"
+    }
+    func place(_ task: TaskEntry, in gap: DateInterval) {
+        change(saved.blocks.last { $0.tasks == [task.id] }.map { "\(when($0)), \($0.title)" }, animation: Move.entry) { _ = $0.save(BlockPlan(start: gap.start, length: min(3600, gap.duration), tasks: [task.id]), now: now, calendar) }
+        Haptic.settle()
+    }
+    /// Straight into the first gap from today, an hour or what fits: one swipe.
+    func place(_ task: TaskEntry) {
+        for n in 0..<14 {
+            guard let gap = agenda.gaps(on: today.adding(n, calendar), now: now, calendar).first else { continue }
+            var made: String?
+            change(made.flatMap { saved.block($0) }.map { "\(when($0)), \($0.title)" }) {
+                made = $0.save(BlockPlan(start: gap.start, length: min(3600, gap.duration), tasks: [task.id]), now: now, calendar)?.id
+            }
+            return Haptic.settle()
+        }
+    }
+    func edit(_ block: Block) { plan = saved.plan(for: block); sheet = .plan }
+    func pick(_ id: String) {
+        Haptic.pick(light: true)
+        withAnimation(Move.quick) { if let i = plan?.tasks.firstIndex(of: id) { plan?.tasks.remove(at: i) } else { plan?.tasks.append(id) } }
+    }
+    func add(_ title: String) {
+        let task = TaskEntry(title: title)
+        withAnimation(Move.smooth) { plan?.fresh.append(task); plan?.tasks.append(task.id) }
+    }
+    func savePlan(starting: Bool = false) {
+        guard let plan else { return }
+        defer { if starting, let id = plan.id { start(id) } }
+        var made: (id: String, others: Int)?, pushed: String?
+        func said() -> String {
+            guard let made, let block = saved.block(made.id) else { return "Ahí no cabe" }
+            return pushed ?? "\(when(block)), \(block.title)"
+        }
+        close()
+        change(said(), animation: Move.entry) { let before = $0; made = $0.save(plan, now: now, calendar); pushed = made.flatMap { [after = $0] made in after.pushed(since: before, by: made.id, calendar) } }
+        Haptic.settle()
+    }
+
+    // MARK: Capture
+
+    func openCapture() { sheet = .capture }
+    func save(_ text: String) {
+        let what = Capturing.reader.read(text, now: now, calendar: calendar, projects: saved.projects)
+        guard what.target != .nothing else { return close() }
+        close()
+        var where_: CapturePreview?
+        guard change(where_?.saved, animation: Move.entry, failed: "No se ha podido guardar. Lo que has escrito sigue en +", { where_ = $0.capture(what, now: now, calendar) }) else { Place.shared?.set(text, forKey: "borrador"); return }
+        Haptic.settle()
+        if let day = where_?.day {
+            withAnimation(Move.smooth) { self.day = day }
+            if case .hour(let hour)? = where_?.tint { target = Target(day: day, hour: hour) }
+        }
+        if where_?.tint == .dated || where_?.tint == .remember { askForNotices() }
+    }
+    private func askForNotices() { let agenda = saved; Task { await Notices.shared.needed(agenda) } }
+}

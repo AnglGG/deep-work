@@ -1,4 +1,5 @@
 import AppKit
+import CaptureAdapter
 
 /// Ajustes › General: the connections (Todoist and Notion tokens, and «Conectar Notion» for a new database). Calendars
 /// have their own tab. Tokens are written only when Ángel presses «Guardar» next to the field he typed in; Notion is
@@ -11,7 +12,10 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         var destination: String?
         /// Why Reminders is not usable (no access yet or refused), shown under the connections; nil when it is.
         var remindersNote: String?
+        /// «Guardar también lo que tengo delante»; nil hides it.
+        var frontPermits: (any FrontPermitting)?
     }
+    private(set) var frontRows: [FrontPermitRow] = []
     var onChooseDestination: (String) -> Void = { _ in }
     let destination = NSPopUpButton(frame: .zero, pullsDown: false)
     var onSaveTodoist: (String) -> String = { _ in "" }
@@ -64,6 +68,16 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
             }
             handlers.append(handler); destination.target = handler; destination.action = #selector(SettingsHandler.clicked)
             add(destination, height: 24)
+        }
+        if let permits = values.frontPermits {
+            heading("Guardar también lo que tengo delante")
+            note("La página, el correo o el archivo va con la tarea al apuntarla con ⌥Espacio. Nunca una ventana privada.")
+            for source in permits.sources() {
+                let row = FrontPermitRow(source, permits: permits)
+                frontRows.append(row); add(row, height: FrontPermitRow.height(source))
+            }
+            NotificationCenter.default.addObserver(self, selector: #selector(refreshPermits), name: NSApplication.didBecomeActiveNotification, object: nil)
+            refreshPermits()
         }
         if let note = values.remindersNote { heading("Recordatorios"); self.note(note) }
         heading("Todoist")
@@ -128,12 +142,15 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         frame.size = NSSize(width: Self.columnWidth, height: contentHeight + 44)
         fitNotionResult()
         // Tab goes down the column as it reads; hidden or disabled controls are skipped by AppKit.
-        let order: [NSView] = (values.destinations.count > 1 ? [destination] : []) + [todoist, todoistSave] + notion.flatMap { [$0.field, $0.save] as [NSView] }
+        let order: [NSView] = (values.destinations.count > 1 ? [destination] : []) + frontRows.map(\.button) + [todoist, todoistSave] + notion.flatMap { [$0.field, $0.save] as [NSView] }
             + [notionName, notionToken, notionLink, notionCheck, notionMore, notionCreate, notionSave]
         for (index, view) in order.enumerated() { view.nextKeyView = order[(index + 1) % order.count] }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
+
+    /// On opening and on coming back from System Settings or from opening the app that was closed.
+    @objc private func refreshPermits() { for row in frontRows { Task { await row.refresh() } } }
 
     func show(_ message: String) { status.stringValue = message; status.setAccessibilityLabel(message) }
 
@@ -313,7 +330,7 @@ extension DesktopOrganizer {
         let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces,
             destinations: services.destinations.map { (Self.destinationID($0.origin), $0.label) },
             destination: services.createIn.map { Self.destinationID($0.origin) },
-            remindersNote: services.remindersStatus()))
+            remindersNote: services.remindersStatus(), frontPermits: services.frontPermits))
         view.onChooseDestination = { [weak self] in self?.chooseDestination($0) }
         view.setup = notionSetup()
         let save = services.saveToken

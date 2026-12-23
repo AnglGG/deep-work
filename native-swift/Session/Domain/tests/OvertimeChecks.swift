@@ -52,6 +52,14 @@ func overtimeChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Idle time before the target is never taken out", sessions.snapshot().active == nil && sessions.records().first?.objective == "Idle antes del objetivo" && sessions.records().first?.elapsedMs == 600000)
 
     clock.idleMs = 0
+    try sessions.start(objective: "Quince más")
+    clock.advance(600); try sessions.tick()
+    try sessions.addTime(minutes: 15)
+    let reopened = try makeSessions(storage: store, clock: clock).snapshot().active
+    try checks.expect("«+15 min» past the target is still a plain timer after reopening the app",
+                      reopened?.mode == "timer" && reopened?.overtimeFromMs == nil && reopened?.targetMs == sessions.snapshot().active?.targetMs)
+    try sessions.finish()
+
     try sessions.start(objective: "Mac dormido")
     clock.advance(600); try sessions.tick()
     try run(30)

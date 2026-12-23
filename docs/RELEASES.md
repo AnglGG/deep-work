@@ -1,6 +1,10 @@
-# Entrega continua (Sparkle + GitHub Actions)
+# Publicar una versión (Sparkle + GitHub Actions)
 
-Una sola línea de versiones, sin canales (decisión de Ángel, 21/12/2026): **cada push a `main` publica una
+**Desde el 23/12/2026 se publica a mano** (Actions › release › Run workflow). Una versión hecha en GitHub va firmada sin iCloud:
+puesta encima de la app de Ángel, el Mac dejaría de sincronizar con su iPhone. Por eso `build.sh`, cuando encuentra el perfil de
+iCloud, compila sin Sparkle ni feed. `check.yml` comprueba cada PR y cada push a `main` sin publicar nada.
+
+Una sola línea de versiones, sin canales (decisión de Ángel, 21/12/2026): **cada ejecución publica una
 actualización** para todos. Versión corta `0.2.N`, `CFBundleVersion` N y release `build-N` en GitHub.
 
 ## Piezas
@@ -30,7 +34,7 @@ y el actualizador solo arranca si coincide con `DeepWorkUpdatesBundle`.
 3. **Certificado:** exportar «Apple Development: Ángel Gallego (FYT3CY62ZP)» con su clave privada a
    `.p12` desde Acceso a Llaveros → `base64 -i cert.p12 | pbcopy` → secret `BUILD_CERTIFICATE_BASE64`;
    `P12_PASSWORD` y `KEYCHAIN_PASSWORD`. Caduca al año: renovarlo y actualizar el secret.
-4. Push del workflow a `main`: desde ahí cada push publica una actualización. Sin cron.
+4. Lanzar el workflow a mano. Sin cron.
 
 ## Coste
 

@@ -94,9 +94,9 @@ import TasksDomain
     workColumn.projects = TaskProjects(list: images, of: work.assignments(tagged + [personal]).merging([personal.id: "Personal"]) { a, _ in a },
                                        first: Set(work.settings.list.filter { $0.first == true }.map(\.name)))
     workColumn.update(items: tagged + [personal], today: Date())
-    workColumn.select(.inbox)
-    try check("The Bandeja lists CutMax, Budky and Ambos tasks before a P1 personal one",
-        Set(workColumn.listing.sections.flatMap(\.items).map(\.id).prefix(3)) == ["nb", "nc", "na"])
+    let order = workColumn.orderedIDs
+    try check("Undated: the P1 first, then CutMax, Budky and Ambos before other projects of the same priority",
+        order.first == "tp" && Set(order.dropFirst().prefix(3)) == ["nb", "nc", "na"])
     workColumn.layoutSubtreeIfNeeded(); workColumn.displayIfNeeded()
     if let bitmap = workColumn.bitmapImageRepForCachingDisplay(in: workColumn.bounds) {
         workColumn.cacheDisplay(in: workColumn.bounds, to: bitmap)
@@ -116,24 +116,22 @@ import TasksDomain
 
     // The organizer: the filter is remembered, applies to the column and dims other projects' blocks.
     let fixture = try OrganizerFixture(root.appendingPathComponent("organizer"))
-    try check("Projects fixture starts without constructing legacy hidden screens", try fixture.start()
-        && fixture.app._session == nil && fixture.app._history == nil && fixture.app._calendar == nil && fixture.app._soundPanel == nil)
+    try check("Projects fixture starts", try fixture.start())
     let organizer = fixture.organizer, column = organizer.screen.column
     organizer.catalog = ProjectCatalog(settings: ProjectSettings(list: [.init(name: "CutMax"), .init(name: "Universidad"), .init(name: "Personal")]))
     organizer.render()
-    try check("With projects the column shows «Todos los proyectos» and each task's project", !column.filterButton.isHidden
-        && column.projects.label == "Todos los proyectos" && column.projects.of[fixture.taskID("t2")] == "CutMax")
+    try check("With projects the column shows «Todo» and each task's project", !column.filterButton.isHidden
+        && column.projects.label == "Todo" && column.projects.of[fixture.taskID("t2")] == "CutMax")
     column.onFilterProjects(["CutMax"])
     let stored = try JSONDecoder().decode(OrganizerState.self, from: Data(contentsOf: fixture.directory.appendingPathComponent("organizer-state.json")))
     try check("Choosing CutMax filters the column and is remembered in organizer-state.json", organizer.projectFilter == ["CutMax"]
         && column.projects.filter == ["CutMax"] && stored.projectFilter == ["CutMax"] && organizer.projectScope == "CutMax")
     let outside = fixture.taskID("t1")
-    let prior = column.tab
     organizer.screen.planner.onOpenTask(outside)
     try check("An exact task outside the project filter is visible without changing the saved filter",
         column.rows[outside] != nil && column.projects.filter == ["CutMax"] && organizer.screen.planner.relatedTask == outside)
-    try check("Returning hides the exception and preserves the original tab and project",
-        column.onReturnFromResult() && column.rows[outside] == nil && column.tab == prior && organizer.projectFilter == ["CutMax"])
+    try check("Returning hides the exception and preserves the project",
+        column.onReturnFromResult() && column.rows[outside] == nil && organizer.projectFilter == ["CutMax"])
     let at = Date()
     let items = [PlannerItem(id: "a", kind: .block, title: "A", start: at, end: at.addingTimeInterval(1800), taskID: fixture.taskID("t2")),
                  PlannerItem(id: "b", kind: .block, title: "B", start: at, end: at.addingTimeInterval(1800), taskID: fixture.taskID("t1")),
@@ -141,8 +139,6 @@ import TasksDomain
                  PlannerItem(id: "e", kind: .event, title: "E", start: at, end: at.addingTimeInterval(1800))]
     let dimmed = organizer.dimOtherProjects(items).map(\.dimmed)
     try check("Other projects' blocks (and blocks with no task) drop to 35 %; CutMax's and events stay", dimmed == [false, true, true, false])
-    column.onGroupByProject(true)
-    try check("«Agrupar por proyecto» is remembered", organizer.state.groupByProject && column.projects.grouped)
     column.onFilterProjects([])
     try check("«Todos los proyectos» clears the filter and nothing is dimmed", organizer.projectFilter.isEmpty && organizer.dimOtherProjects(items).allSatisfy { !$0.dimmed })
 

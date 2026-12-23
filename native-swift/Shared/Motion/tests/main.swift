@@ -29,14 +29,14 @@ do {
     try expect("A huge radius clamps to a capsule", NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: 30, height: 18), radius: 40).contains(diagonal))
 
     // Springs: endpoints, near-critical overshoot and settling stay within the documented character.
-    for spring in [MotionSpring.snappy, .smooth, .leading, .trailing] {
+    for spring in [MotionSpring.snappy, .smooth] {
         let samples = spring.samples()
         let peak = (0...300).map { spring.value(at: Double($0) / 100) }.max() ?? 0
         try expect("Spring \(spring.response)/\(spring.damping) starts at 0 and ends exactly at 1", samples.first == 0 && samples.last == 1)
         try expect("Spring \(spring.response)/\(spring.damping) overshoot stays below 1 %", peak < 1.01)
         try expect("Spring \(spring.response)/\(spring.damping) settles within 0.25–0.75 s", spring.settlingDuration > 0.25 && spring.settlingDuration < 0.75)
     }
-    for spring in [MotionSpring.snappy, .smooth, .leading, .trailing, MotionSpring(response: 0.3, damping: 1)] {
+    for spring in [MotionSpring.snappy, .smooth, MotionSpring(response: 0.3, damping: 1)] {
         try expect("Spring \(spring.response)/\(spring.damping) released from rest is its step response",
             (0...60).allSatisfy { abs(spring.displacement(at: Double($0) / 100, from: 50, velocity: 0) - 50 * (1 - spring.value(at: Double($0) / 100))) < 1e-6 })
         try expect("Spring \(spring.response)/\(spring.damping) starts at its given speed",
@@ -62,29 +62,13 @@ do {
                                     EditorChip.Item("Prioridad 2", key: "2", mark: .flag(priority: 2)) { picked = 2 }])
     (chipMenu.items[1] as? EditorMenuItem)?.fire()
     try expect("A chip's menu rows carry their grey detail, ⌘ key, tick and action",
-        chipMenu.items[0].attributedTitle?.string == "Universidad\tTodoist" && chipMenu.items[0].state == .on
+        chipMenu.items[0].title == "Universidad" && chipMenu.items[0].badge?.stringValue == "Todoist" && chipMenu.items[0].state == .on
         && chipMenu.items[1].keyEquivalent == "2" && chipMenu.items[1].keyEquivalentModifierMask == .command && picked == 2)
     let chip = EditorChip("P2", mark: .flag(priority: 2), label: "Prioridad")
     chip.items = { [] }
-    try expect("A menu chip is a labelled pop-up button sized to its text", chip.accessibilityRole() == .popUpButton
+    try expect("A menu chip is the system's labelled menu button, sized to its text (\(chip.accessibilityRole()?.rawValue ?? "-"), \(chip.accessibilityLabel() ?? "-"), \(chip.accessibilityValue() ?? "-"), \(chip.intrinsicContentSize))", chip.pullsDown
         && chip.accessibilityLabel() == "Prioridad" && chip.accessibilityValue() as? String == "P2"
-        && chip.intrinsicContentSize.width > 40 && chip.intrinsicContentSize.height == EditorTokens.chipHeight)
-
-    // Two-edge indicator: leading edge arrives first, width never collapses, final frame is exact.
-    let a = CGRect(x: 0, y: 2, width: 60, height: 28), b = CGRect(x: 120, y: 2, width: 80, height: 28)
-    for (from, to) in [(a, b), (b, a)] {
-        let track = Motion.edgeTrack(from: from, to: to)
-        let forward = to.midX > from.midX
-        let leadAhead = track.dropFirst().dropLast().allSatisfy { frame in
-            let lead = forward ? (frame.maxX - from.maxX) / (to.maxX - from.maxX) : (frame.minX - from.minX) / (to.minX - from.minX)
-            let trail = forward ? (frame.minX - from.minX) / (to.minX - from.minX) : (frame.maxX - from.maxX) / (to.maxX - from.maxX)
-            return lead >= trail - 0.002
-        }
-        try expect("Indicator \(forward ? "forward" : "backward") leading edge stays ahead", leadAhead)
-        try expect("Indicator \(forward ? "forward" : "backward") stretches beyond both widths mid-flight",
-            track.map(\.width).max()! > max(from.width, to.width) + 4)
-        try expect("Indicator \(forward ? "forward" : "backward") ends at the exact target", track.first == CGRect(x: from.minX, y: to.minY, width: from.width, height: to.height) && track.last == to)
-    }
+        && chip.intrinsicContentSize.width > 40 && chip.title == "P2")
 
     // Layer geometry in a hidden, flipped hierarchy matches the view coordinates used by reveal/move.
     let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -357,12 +341,6 @@ do {
         (partialShape?.toValue as? NSValue).map { CATransform3DIsIdentity($0.caTransform3DValue) } == true)
     Motion.settle(view); view.alphaValue = 1
 
-    let highlight = CALayer(); highlight.frame = a; container.layer?.addSublayer(highlight)
-    highlight.frame = b
-    Motion.stretch(highlight, from: a, to: b, key: "selection")
-    let stretch = highlight.animation(forKey: "selection") as? CAAnimationGroup
-    try expect("Stretch animates position.x and width only", stretch?.animations?.compactMap { ($0 as? CAPropertyAnimation)?.keyPath }.sorted() == ["bounds.size.width", "position.x"])
-
     let leaving = NSTextField(labelWithString: "Empezar"); leaving.frame = NSRect(x: 10, y: 200, width: 120, height: 20)
     container.addSubview(leaving); settle()
     Motion.dissolve([leaving], in: container); leaving.isHidden = true
@@ -506,12 +484,11 @@ do {
 
     // Notifications settle without anyone calling settle: Reduce Motion turning on, and a window leaving the screen.
     Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
-    let capsule = CALayer(); capsule.frame = a; container.layer?.addSublayer(capsule)
-    Motion.stretch(capsule, from: a, to: b, key: "selection")
+    Motion.reveal(row, delay: 0.3)
     Motion.policy = MotionPolicy(reduceMotion: { true }, visible: { _ in true })
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     settle(0.02)
-    try expect("Turning on Reduce Motion settles a stretching capsule", capsule.animation(forKey: "selection") == nil)
+    try expect("Turning on Reduce Motion settles an entrance under way", row.layer?.animation(forKey: Motion.revealKey) == nil)
     Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
     Motion.reveal(row, delay: 0.3)
     NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
@@ -572,33 +549,6 @@ do {
     try expect("Dissolve never shows a control the user could not see, nor brighter than it was",
         hiddenGhosts == 0 && faintFrom.map { abs($0 - 0.5) < 0.01 } == true)
     Motion.settle(container); holder.removeFromSuperview()
-    // A capsule still stretching leaves from its drawn position and width, not from its final frame.
-    let stretched = NSView(frame: NSRect(x: 10, y: 300, width: 60, height: 24)); stretched.wantsLayer = true
-    stretched.layer?.backgroundColor = NSColor.white.cgColor; container.addSubview(stretched); settle()
-    Motion.stretchIndicator(stretched, to: NSRect(x: 200, y: 300, width: 90, height: 24), animated: true)
-    var stretching: CALayer?
-    for _ in 0..<20 where stretching.map({ abs($0.position.x - stretched.layer!.position.x) > 20 }) != true {
-        settle(0.005); stretching = stretched.layer?.presentation()
-    }
-    Motion.dissolve([stretched], in: container)
-    let stretchedGhost = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" }
-    let drawnMinX = stretching.map { $0.position.x - stretched.layer!.anchorPoint.x * $0.bounds.width } ?? -1
-    try expect("A capsule dissolving mid-stretch leaves from where it is drawn",
-        stretchedGhost.map { abs($0.frame.minX - drawnMinX) < 8 && abs($0.frame.minX - stretched.frame.minX) > 20 } == true)
-    try expect("A stretched capsule's departing image keeps its rounded ends",
-        stretchedGhost?.layer?.sublayers?.count == 2
-            && stretchedGhost?.layer?.sublayers?.allSatisfy { $0.contentsCenter.minX > 0.05 && $0.contents != nil } == true)
-    Motion.settle(container); stretched.removeFromSuperview()
-    // A quick reversal keeps the capsule's drawn speed: its edges ease out of their motion before turning back.
-    let reversing = NSView(frame: NSRect(x: 10, y: 340, width: 60, height: 24)); reversing.wantsLayer = true; container.addSubview(reversing); settle()
-    Motion.stretchIndicator(reversing, to: NSRect(x: 200, y: 340, width: 90, height: 24), animated: true); settle(0.06)
-    let drawnBeforeTurn = reversing.layer?.presentation()?.position.x ?? -1
-    Motion.stretchIndicator(reversing, to: NSRect(x: 10, y: 340, width: 60, height: 24), animated: true)
-    let back = (reversing.layer?.animation(forKey: "selection") as? CAAnimationGroup)?.animations?
-        .compactMap { $0 as? CAKeyframeAnimation }.first { $0.keyPath == "position.x" }?.values?.compactMap { ($0 as? NSNumber)?.doubleValue } ?? []
-    try expect("A reversed capsule carries its drawn speed into the turn and still ends on the target",
-        back.count > 2 && back[1] > back[0] && back.last == 10 && back[0] > 10 && abs(back[0] - Double(drawnBeforeTurn)) < 1)
-    Motion.settle(container); reversing.removeFromSuperview()
     // Core Image compositing someone else turned on stays on when the entrance blur is removed.
     let foreign = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 20)); foreign.wantsLayer = true
     foreign.layerUsesCoreImageFilters = true; container.addSubview(foreign)
@@ -669,32 +619,6 @@ do {
         try expect("The busiest choreography blur renders within a 60 Hz frame on the GPU", controls < 16.7 && tab < 16.7)
     }
 
-    // Theme change (TemaTransicion): a native Core Animation crossfade of the content (200 ms, Reduce Motion 150 ms);
-    // hidden windows change at once.
-    do {
-        let savedPolicy = Motion.policy
-        defer { Motion.policy = savedPolicy }
-        let content = Flipped(frame: NSRect(x: 0, y: 0, width: 400, height: 300)); content.wantsLayer = true
-        let window = NSWindow(contentRect: content.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = content
-        let transition = ThemeTransition()
-        Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in false })
-        transition.crossfade(content)
-        try expect("Theme change in a hidden window: at once, nothing animated", content.layer?.animation(forKey: kCATransition) == nil)
-        Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
-        transition.crossfade(content)
-        let fade = content.layer?.animation(forKey: kCATransition) as? CATransition
-        try expect("Theme change crossfades the content natively in 200 ms, with no image of the window",
-                   fade?.type == .fade && fade?.duration == 0.2 && content.subviews.isEmpty)
-        Motion.settle(content)
-        Motion.policy = MotionPolicy(reduceMotion: { true }, visible: { _ in true })
-        transition.crossfade(content)
-        try expect("Reduce Motion: a 150 ms crossfade", (content.layer?.animation(forKey: kCATransition) as? CATransition)?.duration == 0.15)
-        Motion.settle(content)
-        try expect("Settling ends the crossfade", content.layer?.animation(forKey: kCATransition) == nil)
-        window.close()
-    }
-
     // Control feedback: every clickable control answers hover and press the same way.
     do {
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 120), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -760,7 +684,7 @@ do {
         still.press(true)
         try expect("A control that opts out of the scale only changes its fill", still.pressed && lone.layer?.animation(forKey: ControlFeedback.pressKey) == nil && !plain.pressed)
         still.press(false)
-        try expect("Every clickable control takes the pointing hand", feedback.cursor === NSCursor.pointingHand && still.cursor === NSCursor.pointingHand)
+        try expect("A clickable control keeps the arrow, as the system's", feedback.cursor == nil && still.cursor == nil)
         try expect("AppKit reaches the feedback with the selectors it sends to a tracking area's owner",
             ["mouseEntered:", "mouseExited:", "mouseMoved:", "cursorUpdate:"].allSatisfy { feedback.responds(to: NSSelectorFromString($0)) })
         try expect("The feedback keeps the cursor while the pointer moves over its control",
@@ -788,7 +712,7 @@ do {
         let send = NSButton(frame: NSRect(x: 60, y: 5, width: 30, height: 30)); row.addSubview(send)
         let sendFeedback = ControlFeedback(send)
         try expect("A control inside a region answers for itself, not the region behind it",
-            sendFeedback.cursor === NSCursor.pointingHand && Pointer.cursor(in: window, at: point(75, 20)) === NSCursor.pointingHand)
+            sendFeedback.cursor == nil && Pointer.cursor(in: window, at: point(75, 20)) === NSCursor.arrow)
         send.isEnabled = false
         try expect("A disabled control gives the arrow", Pointer.cursor(in: window, at: point(75, 20)) === NSCursor.arrow)
         window.close()

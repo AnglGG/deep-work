@@ -16,7 +16,7 @@ public struct ShellNotchState {
     /// The notice also shows over a running or paused session (a distraction alert).
     public var noticeOverSession = false
     /// The open notch has tabs (Bloque, Tareas) and, on a screen with a physical notch, opens on hover
-    /// even with no session. Off, it holds Pausar, Descanso and Terminar only. Set by composition.
+    /// even with no session. Off, it holds Pausar and Terminar only. Set by composition.
     public var tabsEnabled = false
     public var tab: ShellNotchTab = .tasks
     /// The «Despierto» tab exists (composition offers keep-awake). Set from the feed.
@@ -47,7 +47,7 @@ public struct ShellNotchState {
     public var shownTab: ShellNotchTab { tabs.contains(tab) ? tab : (sessionActive ? .block : .tasks) }
     /// Each side of the physical notch holds one half of the notice (text left, its fold button right).
     public static let nudgeWing: Double = 150
-    /// A running or paused session: the task on the left wing, the clock and its ring (or the break) on the right.
+    /// A running or paused session: the task on the left wing, the clock and its ring on the right.
     public static let sessionWing: Double = 130
     /// Compact open notch: 420 pt of content between 16 pt margins, room for Bloque's three buttons (wider only when the
     /// collapsed session is).

@@ -11,6 +11,29 @@ import TasksUI
     private var byID: [String: Int] = [:]
     private enum SourceKey: Hashable { case todoist(String), notion(String), reminders(String) }
     private var bySource: [SourceKey: [Int]]?
+    /// What every render needs of these items and only changes with them: worked out once per snapshot.
+    private var known = Known()
+    private struct Known {
+        var deadlines: Set<String>?, work: [TaskItem]?, memos: (day: Date, list: [TaskMemo])?, projects: (catalog: ProjectCatalog, of: [String: String])?
+    }
+    /// The deliveries («Entrega»): marks of their day, never work of the list.
+    var deadlines: Set<String> {
+        if let known = known.deadlines { return known }
+        let value = Set(items.filter(OrganizerDeadlines.isDeadline).map(\.id)); known.deadlines = value; return value
+    }
+    var work: [TaskItem] {
+        if let known = known.work { return known }
+        let deadlines = deadlines, value = items.filter { !deadlines.contains($0.id) }; known.work = value; return value
+    }
+    func memos(_ now: Date, _ calendar: Calendar) -> [TaskMemo] {
+        let day = calendar.startOfDay(for: now)
+        if let known = known.memos, known.day == day { return known.list }
+        let value = TaskMemo.upcoming(items, deliveries: deadlines, today: now, calendar: calendar); known.memos = (day, value); return value
+    }
+    func projects(_ catalog: ProjectCatalog) -> [String: String] {
+        if let known = known.projects, known.catalog == catalog { return known.of }
+        let value = catalog.assignments(items); known.projects = (catalog, value); return value
+    }
 
     // Build only for day lists. Duplicates retain their order for workspace and completion matching.
     func candidates(for ref: GestorDay.TaskRef) -> [TaskItem] {
@@ -44,7 +67,7 @@ import TasksUI
 
     /// Appends `work` after every earlier operation; resolves after the snapshot is published.
     @discardableResult
-    func run<T>(_ work: @escaping (TaskSyncEngine) async -> T) async -> T {
+    func run<T>(settling unit: String? = nil, _ work: @escaping (TaskSyncEngine) async -> T) async -> T {
         let previous = tail, engine = self.engine, needsLoad = !loaded
         loaded = true
         let operation = Task { () -> (T, String?) in
@@ -55,6 +78,7 @@ import TasksUI
         tail = Task { _ = await operation.value }
         let (result, error) = await operation.value
         if needsLoad { loadError = error }
+        if let unit { awaited.removeAll { $0.id == unit } }
         publish()
         return result
     }
@@ -68,12 +92,43 @@ import TasksUI
     nonisolated private static func perform<T>(_ engine: TaskSyncEngine, _ work: (TaskSyncEngine) async -> T) async -> T { await work(engine) }
 
     private func publish() {
-        items = engine.store.items; units = engine.store.units
-        bySource = nil
-        byID.removeAll(keepingCapacity: true)
-        for i in items.indices where byID[items[i].id] == nil { byID[items[i].id] = i }
+        items = Self.showing(engine.store.items, engine.store.units.filter { $0.status.isPending } + awaited); units = engine.store.units
+        index()
         sourceErrors = engine.sourceErrors; persistError = engine.persistError
         onChange()
+    }
+    private func index() {
+        bySource = nil; known = Known()
+        byID.removeAll(keepingCapacity: true)
+        for i in items.indices where byID[items[i].id] == nil { byID[items[i].id] = i }
+    }
+
+    /// Units confirmed here whose origin has not answered yet.
+    private var awaited: [TaskWriteUnit] = []
+    /// `items` with what is on its way already in them: a date, a title or a new task shows in the next frame, not when Todoist
+    /// or Notion answer, and stays while there is no connection (its row says «Pendiente de guardar»). If
+    /// the origin refuses, the snapshot that follows is the truth again and the row says why.
+    /// Completing keeps its own cue (the circle fills at once and the row leaves when it is done).
+    static func showing(_ items: [TaskItem], _ units: [TaskWriteUnit]) -> [TaskItem] {
+        guard !units.isEmpty else { return items }
+        var items = items
+        for write in units.flatMap(\.writes) where write.state == .pending && write.undo == nil {
+            if case let .create(title, due, origin, parent, _, _) = write.change {
+                guard !items.contains(where: { $0.id == write.taskID }) else { continue }
+                var item = TaskItem(id: write.taskID, origin: origin, originID: "", title: title, due: due, version: "")
+                item.parentID = parent; items.append(item); continue
+            }
+            guard let index = items.firstIndex(where: { $0.id == write.taskID }) else { continue }
+            switch write.change {
+            case let .setDue(due): items[index].due = due
+            case let .setTitle(title): items[index].title = title
+            case let .setPriority(priority): items[index].priority = priority
+            case let .setEstimate(minutes): items[index].estimateMinutes = minutes
+            case .delete: items.remove(at: index)
+            default: break
+            }
+        }
+        return items
     }
 
     func refresh(now: Date) async {
@@ -83,7 +138,9 @@ import TasksUI
     }
 
     func confirm(_ unit: TaskWriteUnit) async -> TaskWriteUnit? {
-        await run { engine in await engine.confirm(units: [unit]).first }
+        awaited.append(unit)
+        items = Self.showing(items, [unit]); index(); onChange()
+        return await run(settling: unit.id) { engine in await engine.confirm(units: [unit]).first }
     }
 
     func undo(unitID: String) async -> TaskWriteUnit? { await run { engine in await engine.undo(unitID: unitID) } }
@@ -108,5 +165,12 @@ import TasksUI
             }
         }
         return states
+    }
+}
+
+extension DesktopOrganizer {
+    /// «Que no se te olvide»: near birthdays, deliveries and deadlines, at the end of the column.
+    func columnMemos(_ now: Date) -> [TaskMemo] {
+        tasks.memos(now, calendar)
     }
 }

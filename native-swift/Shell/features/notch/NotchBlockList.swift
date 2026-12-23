@@ -197,11 +197,6 @@ final class NotchBlockRows: NSView {
     override func mouseExited(with event: NSEvent) { hoveredID = nil }
     /// The switchable row under `point` (rows' coordinates) is highlighted.
     func hover(at point: NSPoint) { hoveredID = switchableID(at: point) }
-    override func resetCursorRects() {
-        for index in entries.indices where entries[index].switchable {
-            addCursorRect(NSRect(x: Self.titleLeft - 4, y: rowTop(index), width: bounds.width - Self.titleLeft + 4, height: rowHeight(index)), cursor: .pointingHand)
-        }
-    }
     var overflowRect: NSRect { titleRect(entries.count) }
     /// The key two titles share when they read the same: case and spacing aside.
     static func sameTitleKey(_ title: String) -> String {

@@ -7,7 +7,7 @@ public protocol PointerCursor: NSView {
     func pointerCursor(at point: NSPoint) -> NSCursor?
 }
 
-/// The cursor under the pointer: the pointing hand over what can be clicked, the I-beam where one writes.
+/// The cursor under the pointer: the arrow, a control's own, or the I-beam where one writes.
 public enum Pointer {
     /// What the views under `point` (window coordinates) want: the nearest `PointerCursor` that answers, else the arrow.
     public static func cursor(in window: NSWindow, at point: NSPoint) -> NSCursor {
@@ -53,7 +53,7 @@ public final class ControlFeedback: NSObject {
     public var amount: CGFloat { enabled ? eased : 0 }
     public private(set) var hovering = false
     public private(set) var pressed = false
-    /// The cursor over the control: the pointing hand, as everything that can be clicked; nil keeps the arrow.
+    /// The cursor over the control; nil keeps the arrow, as every control of the system.
     public var cursor: NSCursor?
     /// Whether a press shrinks the control (about 3 pt in all, never below 0.96).
     public var scales: Bool
@@ -63,7 +63,7 @@ public final class ControlFeedback: NSObject {
     private var enabled: Bool { (view as? NSControl)?.isEnabled ?? true }
 
     /// `tracks` false for a view that follows the pointer itself (a row with its own rules) and calls `hover(_:)`.
-    public init(_ view: NSView, cursor: NSCursor? = .pointingHand, scales: Bool = true, tracks: Bool = true) {
+    public init(_ view: NSView, cursor: NSCursor? = nil, scales: Bool = true, tracks: Bool = true) {
         self.view = view; self.cursor = cursor; self.scales = scales
         super.init()
         if tracks { view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self)) }

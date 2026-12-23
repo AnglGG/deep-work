@@ -64,7 +64,10 @@ public final class TodoistSource: TaskSource {
         switch write.change {
         case .complete: type = "item_close"
         case .uncomplete: type = "item_uncomplete"
-        case let .setDue(due): args["due"] = Self.due(due)
+        case let .setDue(due):
+            // A bare date would erase the repetition («every day»), and undoing would not bring it back.
+            if write.current?.repeats != nil { throw TaskSourceError.rejected(status: 0, message: "se repite: cambia su fecha en Todoist") }
+            args["due"] = Self.due(due)
         case let .setTitle(title): args["content"] = title
         case let .setEstimate(minutes): args["duration"] = minutes.map { ["amount": $0, "unit": "minute"] } ?? NSNull()
         case let .setPriority(value): args["priority"] = 5 - value
@@ -74,9 +77,10 @@ public final class TodoistSource: TaskSource {
             if add { labels.append(label) }
             args["labels"] = labels
         case .setStatus: throw TaskSourceError.rejected(status: 0, message: "status is a Notion property")
-        case let .create(title, due, _, _, place):
+        case let .create(title, due, _, _, place, link):
             type = "item_add"
             args["content"] = title
+            if let link { args["description"] = link }
             if let due { args["due"] = Self.due(due) }
             if let parent = write.parentOriginID { args["parent_id"] = parent }
             else if let place = place?.split(separator: "/").map(String.init), let project = place.first {
@@ -87,6 +91,7 @@ public final class TodoistSource: TaskSource {
         case let .restore(copy):
             // A new task with the deleted one's fields; comments and the old id do not come back.
             type = "item_add"; args = ["content": copy.title, "priority": 5 - copy.priority, "labels": copy.labels]
+            if let notes = copy.notes { args["description"] = notes }
             if let due = copy.due { args["due"] = Self.due(due) }
             if let minutes = copy.estimateMinutes { args["duration"] = ["amount": minutes, "unit": "minute"] }
             if let deadline = copy.deadline { args["deadline"] = ["date": deadline] }
@@ -155,6 +160,7 @@ public final class TodoistSource: TaskSource {
                         estimateMinutes: amount.map { duration?["unit"] as? String == "day" ? $0 * 1440 : $0 },
                         parentOriginID: object["parent_id"] as? String, completed: object["checked"] as? Bool ?? false,
                         version: object["updated_at"] as? String ?? "", url: "https://app.todoist.com/app/task/\(id)")
+        if let due = object["due"] as? [String: Any], due["is_recurring"] as? Bool == true { task.repeats = due["string"] as? String ?? "sí" }
         task.completedAt = task.completed ? object["completed_at"] as? String : nil
         task.notes = (object["description"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         task.deadline = ((object["deadline"] as? [String: Any])?["date"] as? String).map { String($0.prefix(10)) }

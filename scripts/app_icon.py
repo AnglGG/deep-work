@@ -8,8 +8,8 @@ import hashlib
 from pathlib import Path
 import subprocess
 
-# Approved drawing (16/11/2026): white body, dark tunnel, lime core — commit 7f8fdcb.
-APPROVED_ICON_SOURCE = '8a958290a015b7916e81a783d21d21c4861b66ee1ccf24a8d5d457dbf4bb56af'
+# Approved drawing (22/12/2026): black body, the day in three blocks, the middle one lit.
+APPROVED_ICON_SOURCE = '7ec2c5abead6ae7e92d03777e91dc7d6ba1cc6d918ab6d8ce6ac6a08d60005c1'
 ICON_SOURCE_KEY = 'DeepWorkIconSource'
 
 

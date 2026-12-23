@@ -1,9 +1,8 @@
 import AppKit
 
-/// The ⌘K / ⌥Space panel, as the editors' card: the title, a project chip (with its logo) and a priority chip, and
-/// «Guardar ↵». Only the title is typed; the project is picked from its menu (⇥ moves through them) and stays for
-/// the next task; the priority (⌘1–4) is per task. «/» searches, «bloque …» and «… cada día 8:00» still make a
-/// block or a routine, shown as rows. Colours follow the effective appearance.
+/// The ⌘K / ⌥Space panel: one field. What is understood in it (a day, an hour, a birthday, «#project») lights up as it is
+/// typed, and the line under it says where it will go before saving. The project is also picked from its chip (⇥ moves
+/// through them) and stays for the next one; the priority (⌘1–4) is per task. «/» searches the open tasks.
 public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var context: CaptureContext {
         didSet {
@@ -16,8 +15,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var rows: [CaptureRow] { didSet { index = CaptureIndex(rows); refresh() } }
 
     public var onCreateTask: (CaptureTask) -> Void = { _ in }
-    public var onCreateRoutine: (RoutineDraft) -> Void = { _ in }
     public var onCreateBlock: (CaptureBlock) -> Void = { _ in }
+    public var onCreateBirthday: (CaptureBirthday) -> Void = { _ in }
     public var onOpenResult: (CaptureRow) -> Void = { _ in }
     public var onDismiss: () -> Void = {}
     /// Project logos by project name (read by the coordinator; never bundled).
@@ -27,6 +26,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var chosenProject: CaptureProject? { didSet { refresh() } }
     /// 1…3, nil for none; cleared after each task.
     public var chosenPriority: Int? { didSet { refresh() } }
+    /// What was in front when the panel opened: it goes with the task or the block unless it is taken off (✕ or ⌘L).
+    public var link: CaptureLink? { didSet { if link != oldValue { refresh() } } }
     public var onHeightChange: (CGFloat) -> Void = { _ in }
     public private(set) var preferredHeight: CGFloat = 0
 
@@ -36,33 +37,32 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     }
 
     let field = CaptureField()
-    let chipsView = CaptureChipsView()
+    let outcomeView = CaptureOutcomeView()
     let projectChip = EditorChip(noProject, label: "Proyecto")
     let priorityChip = EditorChip("Prioridad", mark: .flag(priority: 4), label: "Prioridad")
-    lazy var saveButton = EditorSaveButton("Guardar", shortcut: "↵") { [weak self] in self?.save() }
-    let resultsLabel = CaptureLabel("Tareas", font: CaptureStyle.detailFont)
+    lazy var saveButton = SystemButton("Guardar") { [weak self] in self?.save() }.prominent()
+    lazy var linkChip = CaptureLinkChip { [weak self] in self?.removeLink() }
     let footer = CaptureLabel("", font: CaptureStyle.detailFont)
     private(set) var lines: [CaptureLine] = []
     private(set) var selection: Int?
     private(set) var rowViews: [CaptureRowView] = []
-    private(set) var parse: CaptureParse?
-    /// The task ⏎ or «Guardar» creates now; nil while there is nothing to save.
-    private(set) var task: CaptureTask?
+    private(set) var parse: CaptureParse
     private var divider: CGFloat?
     private var index: CaptureIndex
-    var style: CaptureStyle { CaptureStyle(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+    var style: CaptureStyle { CaptureStyle() }
 
-    static let inset: CGFloat = 20, fieldTop: CGFloat = 18, fieldHeight: CGFloat = 30, footerHeight: CGFloat = 16
-    static let listPadding: CGFloat = 6, sectionHeight: CGFloat = 24
+    static let inset: CGFloat = 26, fieldTop: CGFloat = 24, fieldHeight: CGFloat = 36, footerHeight: CGFloat = 16
+    static let listPadding: CGFloat = 6
     static let noProject = "Sin proyecto"
 
-    public init(width: CGFloat = 640, context: CaptureContext, rows: [CaptureRow] = []) {
+    public init(width: CGFloat = 600, context: CaptureContext, rows: [CaptureRow] = []) {
         self.context = context; self.rows = rows; index = CaptureIndex(rows)
+        parse = CaptureParser.parse("", context: context)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 200))
         field.delegate = self
-        field.setAccessibilityLabel("Título de la tarea, o / para buscar")
-        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Nueva tarea")
-        for view in [field, chipsView, projectChip, priorityChip, saveButton, resultsLabel, footer] as [NSView] { addSubview(view) }
+        field.setAccessibilityLabel("Qué hay que hacer, o / para buscar")
+        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Apuntar")
+        for view in [field, outcomeView, projectChip, priorityChip, linkChip, saveButton, footer] as [NSView] { addSubview(view) }
         projectChip.items = { [weak self] in self?.projectItems() ?? [] }
         priorityChip.items = { [weak self] in self?.priorityItems() ?? [] }
         refresh()
@@ -72,8 +72,12 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     public func focusField() { window?.makeFirstResponder(field) }
 
-    /// Clears the title and the priority; the project stays.
-    public func reset() { field.stringValue = ""; chosenPriority = nil }
+    /// Clears the title, the priority and the link; the project stays.
+    public func reset() { field.stringValue = ""; link = nil; chosenPriority = nil }
+    private func removeLink() {
+        link = nil
+        if field.currentEditor() == nil { focusField() }
+    }
 
     // MARK: Keyboard
 
@@ -94,9 +98,10 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// ⌘1–⌘3 set the priority, ⌘4 clears it.
+    /// ⌘1–⌘3 set the priority, ⌘4 clears it; ⌘L takes the link off.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if showsLink, flags == .command, event.charactersIgnoringModifiers?.lowercased() == "l" { removeLink(); return true }
         guard showsControls, flags == .command, let key = event.charactersIgnoringModifiers, let value = Int(key), (1...4).contains(value) else {
             return super.performKeyEquivalent(with: event)
         }
@@ -112,46 +117,41 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         select(selectable[max(0, min(selectable.count - 1, position + step))])
     }
 
-    /// ⏎: a «#» suggestion completes; otherwise the task is saved, or the selected row (search, routine, block) runs.
-    func confirm() {
-        if let selection, case .pickProject = lines[selection].action { perform(lines[selection]); return }
-        if task != nil { save(); return }
-        if let selection { perform(lines[selection]) }
-    }
+    /// ⏎: the selected row (a «#» suggestion, a result) or what the text says.
+    func confirm() { if let selection { perform(lines[selection]) } else { save() } }
 
     func save() {
-        guard let task else { return }
-        onCreateTask(task)
+        switch parse.intent {
+        case var .createTask(task): task.priority = chosenPriority; task.link = link; onCreateTask(task)
+        case var .createBlock(block): block.link = link; onCreateBlock(block)
+        case let .createBirthday(birthday): onCreateBirthday(birthday)
+        case .none, .search: return
+        }
         reset(); onDismiss()
     }
 
     func perform(_ line: CaptureLine) {
         switch line.action {
-        case let .createTask(task): onCreateTask(task)
-        case let .createRoutine(draft): onCreateRoutine(draft)
-        case let .createBlock(block): onCreateBlock(block)
-        case let .open(row): onOpenResult(row)
-        case let .pickProject(project): complete(project); return
-        case .problem: return
+        case let .pickProject(project): complete(project)
+        case let .open(row): onOpenResult(row); reset(); onDismiss()
+        case .nothing: break
         }
-        reset(); onDismiss()
     }
 
     // MARK: Project and priority
 
-    /// Whether the chips show: while writing a task (or before writing anything), not for routines, blocks or search.
-    var showsControls: Bool {
-        guard !lines.contains(where: { if case .pickProject = $0.action { true } else { false } }) else { return false }
-        switch parse?.intent {
-        case .createTask?, nil: return true
-        case .none?: return parse?.problem == nil || parse?.problem == "Falta el título de la tarea"
-        default: return false
-        }
-    }
+    /// Whether the chips show: not while picking a «#» nor searching.
+    var showsControls: Bool { if case .search = parse.intent { false } else { lines.isEmpty && !field.stringValue.hasPrefix("/") } }
+    private var canSave: Bool { switch parse.intent { case .none, .search: false; default: true } }
+    /// Only tasks have a project and a priority.
+    private var isTask: Bool { switch parse.intent { case .createBlock, .createBirthday: false; default: true } }
+
+    /// A birthday has nowhere to keep it.
+    private var showsLink: Bool { if case .createBirthday = parse.intent { false } else { showsControls && link != nil } }
 
     /// A project picked from the menu or with ⇥; a typed «#tag» gives way to it.
     func choose(_ project: CaptureProject?) {
-        if typedProject != nil, let hash = Self.tagRange(field.stringValue) {
+        if parse.project != nil, let hash = Self.tagRange(field.stringValue) {
             field.stringValue = String(field.stringValue[..<hash.lowerBound]).trimmingCharacters(in: .whitespaces)
                 + String(field.stringValue[hash.upperBound...])
         }
@@ -167,12 +167,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         choose(all[(current + step + all.count) % all.count])
     }
 
-    /// The «#…» the parser recognised, which wins over the menu.
-    var typedProject: CaptureProject? {
-        guard let parse, let project = parse.details.lazy.compactMap({ if case let .project(p) = $0 { p } else { nil } }).first else { return nil }
-        return project
-    }
-    var effectiveProject: CaptureProject? { typedProject ?? chosenProject }
+    /// The «#…» in the text wins over the chip.
+    var effectiveProject: CaptureProject? { parse.project ?? chosenProject }
 
     /// Where a project's tasks are saved, in one word («Todoist», «Notion»).
     func destinationName(_ project: CaptureProject?) -> String {
@@ -229,23 +225,9 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     // MARK: Content and layout
 
     func refresh() {
-        let text = field.stringValue
-        var parse = CaptureParser.parse(text, context: context)
-        task = nil
-        if case let .createTask(parsed) = parse.intent {
-            // The title is what was typed: no dates or durations are read out of it; only a recognised «#tag» leaves.
-            var title = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if parsed.project != nil, let tag = Self.tagRange(title) { title.removeSubrange(tag); title = title.trimmingCharacters(in: .whitespaces) }
-            let project = parsed.project ?? chosenProject
-            let made = CaptureTask(title: title, project: project, destination: project?.destination ?? context.defaultDestination, priority: chosenPriority)
-            parse.intent = .createTask(made)
-            task = title.isEmpty ? nil : made
-        }
-        self.parse = parse
-        lines = CapturePresentation.lines(text: text, parse: parse, index: index, projects: context.projects)
-        if case .createTask = parse.intent, !lines.contains(where: { if case .pickProject = $0.action { true } else { false } }) { lines = [] }
-        let isTask: Bool = { if case .createTask = parse.intent { true } else { false } }()
-        chipsView.chips = isTask ? [] : CapturePresentation.chips(parse.details.filter { switch $0 { case .project, .search: false; default: true } }, context: context)
+        parse = CaptureParser.parse(field.stringValue, context: context, project: chosenProject)
+        lines = CapturePresentation.lines(text: field.stringValue, parse: parse, index: index, projects: context.projects)
+        outcomeView.outcome = CapturePresentation.outcome(parse, context: context)
         while rowViews.count < lines.count {
             let position = rowViews.count
             let row = CaptureRowView(line: lines[position]) { [weak self] in
@@ -265,9 +247,31 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         projectChip.setAccessibilityLabel("Proyecto, se guarda en \(destinationName(project))")
         priorityChip.title = chosenPriority.map { "P\($0)" } ?? "Prioridad"
         priorityChip.mark = .flag(priority: chosenPriority ?? 4)
-        saveButton.isEnabled = task != nil
-        footer.text = showsControls ? "⇥ proyecto · ⌘1–4 prioridad · / busca · esc cerrar" : "↑↓ elegir · ↵ confirmar · esc cerrar"
+        projectChip.isEnabled = isTask; priorityChip.isEnabled = isTask
+        saveButton.isEnabled = canSave
+        linkChip.link = link
+        footer.text = showsControls ? "⇥ proyecto · ⌘1–4 prioridad · " + (showsLink ? "⌘L quita el enlace" : "/ busca") + " · esc cerrar" : "↑↓ elegir · ↵ confirmar · esc cerrar"
         layoutContent()
+        light()
+    }
+
+    /// Lights up what was understood, in place: only colours change, never the text, its selection or its undo.
+    private func light() {
+        let style = self.style, tint = style.tint(outcomeView.outcome.tint == .none ? .day : outcomeView.outcome.tint)
+        let base: [NSAttributedString.Key: Any] = [.font: CaptureStyle.fieldFont, .foregroundColor: style.foreground]
+        func paint(_ text: NSMutableAttributedString) {
+            let all = NSRange(location: 0, length: text.length)
+            text.addAttributes(base, range: all)
+            for range in parse.understood where NSMaxRange(range) <= text.length { text.addAttribute(.foregroundColor, value: tint, range: range) }
+        }
+        guard let editor = field.currentEditor() as? NSTextView, let storage = editor.textStorage else {
+            let text = NSMutableAttributedString(string: field.stringValue); paint(text); field.attributedStringValue = text
+            return
+        }
+        // An accent half typed («´») belongs to the input method until it is finished.
+        guard !editor.hasMarkedText() else { return }
+        storage.beginEditing(); paint(storage); storage.endEditing()
+        editor.typingAttributes = base
     }
 
     override public func layout() { super.layout(); layoutContent() }
@@ -280,52 +284,49 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         field.placeholderAttributedString = NSAttributedString(string: "¿Qué hay que hacer?",
                                                                attributes: [.font: CaptureStyle.fieldFont, .foregroundColor: style.faint])
         for row in rowViews { row.style = style }
-        for label in [resultsLabel, footer] { label.style = style }
-        chipsView.style = style; needsDisplay = true
+        footer.style = style; outcomeView.style = style; needsDisplay = true
     }
 
     private func layoutContent() {
         applyStyle()
         let width = bounds.width, inset = Self.inset
-        field.frame = NSRect(x: inset + 4, y: Self.fieldTop, width: width - 2 * inset - 8, height: Self.fieldHeight)
+        field.frame = NSRect(x: inset + 2, y: Self.fieldTop, width: width - 2 * inset - 4, height: Self.fieldHeight)
         var y = Self.fieldTop + Self.fieldHeight
         let controls = showsControls
-        for view in [projectChip, priorityChip, saveButton] as [NSView] { view.isHidden = !controls }
+        for view in [outcomeView, projectChip, priorityChip, saveButton] as [NSView] { view.isHidden = !controls }
+        linkChip.isHidden = !showsLink
         if controls {
-            y += 14
+            outcomeView.frame = NSRect(x: inset + 4, y: y + 8, width: width - 2 * inset - 8, height: 20)
+            y += 8 + 20 + 20
             let height = EditorTokens.chipHeight, save = saveButton.intrinsicContentSize.width
             saveButton.frame = NSRect(x: width - inset - save, y: y, width: save, height: EditorTokens.buttonHeight)
-            let room = saveButton.frame.minX - inset - EditorTokens.gap
+            // A long project gives way before the link disappears: what goes with the task is always in sight.
+            let room = saveButton.frame.minX - inset - EditorTokens.gap - (showsLink ? CaptureLinkChip.least + EditorTokens.chipGap : 0)
             let priority = min(priorityChip.intrinsicContentSize.width, room / 2)
             let project = min(projectChip.intrinsicContentSize.width, room - priority - EditorTokens.chipGap)
             projectChip.frame = NSRect(x: inset, y: y, width: project, height: height)
             priorityChip.frame = NSRect(x: projectChip.frame.maxX + EditorTokens.chipGap, y: y, width: priority, height: height)
+            // In the room left on the same line: it arrives a moment later and moves nothing.
+            let x = priorityChip.frame.maxX + EditorTokens.chipGap
+            linkChip.frame = NSRect(x: x, y: y, width: max(CaptureLinkChip.least, min(linkChip.intrinsicContentSize.width, saveButton.frame.minX - EditorTokens.gap - x)), height: height)
             y += height
         }
-        chipsView.isHidden = chipsView.chips.isEmpty
-        if !chipsView.isHidden { chipsView.frame = NSRect(x: inset - 16, y: y + 6, width: width - 2 * inset + 32, height: CaptureChipsView.height); y += 6 + CaptureChipsView.height - 6 }
         divider = nil
         if !lines.isEmpty {
             y += 10; divider = y; y += 1 + Self.listPadding
-            resultsLabel.isHidden = true
-            for (offset, line) in lines.enumerated() {
-                if line.firstResult && offset > 0 {
-                    resultsLabel.isHidden = false
-                    resultsLabel.frame = NSRect(x: 18, y: y, width: width - 36, height: Self.sectionHeight); y += Self.sectionHeight
-                }
-                rowViews[offset].frame = NSRect(x: 0, y: y, width: width, height: CaptureRowView.height); y += CaptureRowView.height
-            }
+            for row in rowViews.prefix(lines.count) { row.frame = NSRect(x: 0, y: y, width: width, height: CaptureRowView.height); y += CaptureRowView.height }
         }
-        if !lines.contains(where: { $0.firstResult }) || lines.first?.firstResult == true { resultsLabel.isHidden = true }
         footer.frame = NSRect(x: inset + 4, y: y + 12, width: width - 2 * inset - 8, height: Self.footerHeight)
-        y += 12 + Self.footerHeight + 14
+        y += 12 + Self.footerHeight + 16
         if y != preferredHeight { preferredHeight = y; onHeightChange(y) }
         needsDisplay = true
     }
 
+    /// Not on the panel's glass: it draws its own card (the checks' renders).
+    var floats = true { didSet { needsDisplay = true } }
     override public func draw(_ dirtyRect: NSRect) {
         let style = self.style
-        EditorTokens.drawCard(bounds)
+        if floats { EditorTokens.drawCard(bounds) }
         if let divider { style.line.setFill(); NSRect(x: 0, y: divider, width: bounds.width, height: 1).fill() }
     }
 }

@@ -146,6 +146,7 @@ def install(candidate, dry_run=False):
     staged = INSTALLED.with_name('.Deep Work.app.new')
     if staged.exists(): shutil.rmtree(staged)
     run('ditto', str(candidate), str(staged))
+    os.utime(staged)  # ditto keeps the build folder's old date, and the Dock keeps the old icon of an app whose date is the same.
     backup = None
     if INSTALLED.exists():
         swap(staged, INSTALLED)  # staged now holds the previous install

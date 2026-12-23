@@ -107,12 +107,24 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
     let placedArgs = transport.requests[placedFrom...].flatMap(\.commands).first { $0["type"] as? String == "item_add" }?["args"] as? [String: Any]
     try checks.check("A create with a place goes to that project and section, not the default one",
                      placedArgs?["project_id"] as? String == "p9" && placedArgs?["section_id"] as? String == "s2")
+    let linked = TaskWrite(.create(title: "Con enlace", due: nil, origin: .todoist, parent: nil, link: "https://a.es/b?x=1&y=2")), linkedFrom = transport.requests.count
+    _ = await tasks.confirm(units: [TaskWriteUnit(title: "Crear", writes: [linked])])
+    let linkedArgs = transport.requests[linkedFrom...].flatMap(\.commands).first { $0["type"] as? String == "item_add" }?["args"] as? [String: Any]
+    try checks.check("The link goes in Todoist's description, whole, and is there to open", linkedArgs?["description"] as? String == "https://a.es/b?x=1&y=2" && tasks.store.item(id: linked.taskID)?.link == "https://a.es/b?x=1&y=2")
     let created = tasks.store.item(id: create.taskID)!
     let labelled = await tasks.confirm(units: [TaskWriteUnit(title: "Esperando", writes: [TaskWrite(.setLabel(TaskLabels.waiting, add: true), taskID: created.id)])])
     try checks.check("Label change sends the full label list", labelled[0].status == .applied && server.items[created.originID]!["labels"] as? [String] == ["esperando"])
     let prioritized = await tasks.confirm(units: [TaskWriteUnit(title: "Prioridad", writes: [TaskWrite(.setPriority(1), taskID: created.id)])])
     try checks.check("Priority 1 is Todoist's 4 and reads back as 1", prioritized[0].status == .applied
                      && server.items[created.originID]!["priority"] as? Int == 4 && tasks.store.item(id: created.id)?.priority == 1)
+    // A bare date would erase «every day» in Todoist, and no undo brings it back: it is refused before it leaves.
+    server.items["rec"] = ["id": "rec", "content": "Regar", "project_id": "p1", "priority": 1, "labels": [String](), "checked": false, "updated_at": "u1",
+                           "due": ["date": "2026-11-08", "is_recurring": true, "string": "every day"]]
+    server.changed = ["rec"]; await tasks.refresh()
+    let repeating = tasks.store.items.first { $0.originID == "rec" }!, sentBefore = transport.requests.flatMap(\.commands).count
+    let moved = await tasks.confirm(units: [TaskWriteUnit(title: "Fecha", writes: [TaskWrite(.setDue(TaskDue(date: "2026-11-09")), taskID: repeating.id)])])
+    try checks.check("The date of a repeating Todoist task is never overwritten", repeating.repeats == "every day" && moved[0].status == .failed
+                     && transport.requests.flatMap(\.commands).count == sentBefore)
     server.commandStatus = ["error_code": 22, "error": "Item not found", "http_code": 404]
     let rejected = await tasks.confirm(units: [TaskWriteUnit(title: "Hecho", writes: [TaskWrite(.complete, taskID: created.id)])])
     try checks.check("Command error in sync_status is a per-item rejection", rejected[0].status == .failed)

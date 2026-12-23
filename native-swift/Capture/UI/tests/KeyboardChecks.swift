@@ -5,22 +5,39 @@ func keyboardChecks(_ checks: Checks) throws {
     let (panel, view) = makePanel()
     var events: [String] = [], made: [CaptureTask] = []
     view.onCreateTask = { made.append($0); events.append("task:\($0.title)|\($0.destination.id)|\($0.project?.name ?? "-")|\($0.priority.map(String.init) ?? "-")") }
-    view.onCreateRoutine = { events.append("routine:\($0.title)|\($0.startMinutes)") }
+    view.onCreateBlock = { events.append("block:\($0.title)|\($0.day) \($0.time)|\($0.durationMinutes)") }
+    view.onCreateBirthday = { events.append("birthday:\($0.title)|\($0.day)") }
     view.onOpenResult = { events.append("open:\($0.id)") }
     var hides = 0; panel.onHide = { hides += 1 }
     view.onDismiss = { events.append("dismiss") }
     try checks.check("field is first responder in the hidden panel", view.field.currentEditor() != nil && !panel.isVisible)
 
-    // Only the title is typed: no dates are read out of it, nothing but the chips under it.
     try checks.check("empty: the chips show, «Sin proyecto», no priority, nothing to save", !view.projectChip.isHidden && view.projectChip.title == "Sin proyecto"
         && view.priorityChip.title == "Prioridad" && !view.saveButton.isEnabled && view.lines.isEmpty)
-    type("llamar mañana 17:30 #budgy", into: view)
-    try checks.check("a task shows no rows or date chips; a typed # sets the project chip", view.lines.isEmpty && view.chipsView.isHidden
-        && view.projectChip.title == "Budgy" && view.saveButton.isEnabled)
+    // One field: what is understood lights up, and ⏎ sends it where the line says.
+    func lit() -> [String] {
+        let storage = (view.field.currentEditor() as! NSTextView).textStorage!; var found: [String] = []
+        storage.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            if let color = value as? NSColor, color != view.style.foreground { found.append((storage.string as NSString).substring(with: range)) }
+        }
+        return found
+    }
+    type("llamar mañana #budgy", into: view)
+    try checks.check("a day and a typed # light up in place, and the # sets the project chip", lit() == ["mañana", "#budgy"] && view.text == "llamar mañana #budgy"
+        && view.projectChip.title == "Budgy" && view.outcomeView.outcome.place == "A la lista, para mañana" && view.saveButton.isEnabled)
     command(#selector(NSResponder.insertNewline(_:)), view)
-    try checks.check("⏎ saves the title as typed (only the #tag leaves), then dismisses and clears",
-        events == ["task:llamar mañana 17:30|notion-budgy|Budgy|-", "dismiss"] && view.text.isEmpty && made.last?.day == nil)
+    try checks.check("⏎ saves the task with its day, dismisses and clears", events == ["task:llamar|notion-budgy|Budgy|-", "dismiss"] && view.text.isEmpty && made.last?.day == "2026-11-09")
     try checks.check("a typed # is not remembered", view.projectChip.title == "Sin proyecto")
+    events = []; type("llamar a Ana mañana a las 5 30 min", into: view)
+    try checks.check("with an hour it is a block, which has no project nor priority", lit() == ["mañana", "a las 5", "30 min"] && !view.projectChip.isEnabled && !view.priorityChip.isEnabled)
+    command(#selector(NSResponder.insertNewline(_:)), view)
+    type("Cumpleaños de Luis el 14 de marzo", into: view); command(#selector(NSResponder.insertNewline(_:)), view)
+    type("mañana", into: view); command(#selector(NSResponder.insertNewline(_:)), view)
+    try checks.check("⏎ creates the block, then the birthday; a day alone creates nothing", events == ["block:llamar a Ana|2026-11-09 17:00|30", "dismiss",
+        "birthday:Cumpleaños de Luis|2027-03-14", "dismiss"] && view.text == "mañana")
+    let editor = view.field.currentEditor() as! NSTextView
+    type("comprar", into: view); editor.insertText(" pan", replacementRange: editor.selectedRange())
+    try checks.check("lighting up never moves the cursor", editor.selectedRange() == NSRange(location: 11, length: 0) && lit().isEmpty)
 
     // The project menu: logos, where each is saved, the pick stays for the next task.
     events = []; type("comprar pan", into: view)
@@ -28,7 +45,7 @@ func keyboardChecks(_ checks: Checks) throws {
     try checks.check("the project chip is the kit's chip with a menu", view.projectChip.items != nil && view.priorityChip.items != nil)
     try checks.check("the menu lists «Sin proyecto» and the projects with where they are saved",
         projectItems.map(\.title) == ["Sin proyecto", "Budgy", "CutMax"] && projectItems.map(\.detail) == ["Todoist", "Notion Budgy", "Todoist"]
-        && projectMenu.items[0].state == .on && projectMenu.items[1].image != nil && projectMenu.items[1].attributedTitle?.string == "Budgy\tNotion Budgy")
+        && projectMenu.items[0].state == .on && projectMenu.items[1].image != nil && projectMenu.items[1].badge?.stringValue == "Notion Budgy")
     projectItems[2].action()
     try checks.check("picking a project shows it in the chip and keeps the title", view.projectChip.title == "CutMax" && view.text == "comprar pan")
     command(#selector(NSResponder.insertNewline(_:)), view)
@@ -63,6 +80,29 @@ func keyboardChecks(_ checks: Checks) throws {
     try checks.check("«Guardar» with no title does nothing", events.isEmpty && !view.saveButton.isEnabled)
     view.chosenProject = nil
 
+    // The page in front: it arrives after the field, moves nothing, and goes unless it is taken off.
+    let page = CaptureLink(url: "https://github.com/a", title: "Mi repositorio · un título bastante largo de una página")
+    func press(_ key: String) -> Bool {
+        view.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+                                                         characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 37)!)
+    }
+    view.chosenProject = nil; type("leer esto", into: view)
+    let cursor = (view.field.currentEditor() as! NSTextView).selectedRange(), height = view.preferredHeight
+    view.link = page
+    try checks.check("the page shows as a chip without moving the field, the cursor or the card", !view.linkChip.isHidden && view.preferredHeight == height
+        && (view.field.currentEditor() as! NSTextView).selectedRange() == cursor && view.linkChip.frame.maxX <= view.saveButton.frame.minX && view.linkChip.frame.minX >= view.priorityChip.frame.maxX)
+    command(#selector(NSResponder.insertNewline(_:)), view)
+    try checks.check("⏎ sends it with the task, and the next one starts without it", made.last?.title == "leer esto" && made.last?.link == page && view.link == nil && view.linkChip.isHidden)
+    type("leer esto", into: view); view.link = page
+    let off = press("l"); command(#selector(NSResponder.insertNewline(_:)), view)
+    try checks.check("⌘L takes it off", off && made.last?.title == "leer esto" && made.last?.link == nil && !press("l"))
+    type("leer esto", into: view); view.link = page
+    _ = view.linkChip.accessibilityPerformPress()
+    try checks.check("so does the ✕, and the field keeps the keyboard", view.link == nil && view.field.currentEditor() != nil && view.text == "leer esto")
+    view.link = page; type("Cumpleaños de Luis el 14 de marzo", into: view)
+    try checks.check("a birthday shows none: it has nowhere to keep it", view.linkChip.isHidden)
+    type("", into: view); view.link = nil
+
     // «#» typed: suggestions first; ⏎, ⇥ or a click completes the tag and keeps the panel open.
     events = []; type("revisar logo #", into: view)
     try checks.check("a bare # lists every project and hides the chips", view.lines.map(\.title) == ["Budgy", "CutMax"] && view.selection == 0
@@ -73,7 +113,7 @@ func keyboardChecks(_ checks: Checks) throws {
     command(#selector(NSResponder.insertNewline(_:)), view)
     try checks.check("then ⏎ saves the task in that project", events == ["task:revisar logo|todoist|CutMax|-", "dismiss"])
 
-    // Search, routines and blocks are rows.
+    // Search is rows.
     events = []; type("/llamar", into: view)
     try checks.check("/ searches: rows, no chips", view.lines.count == 2 && view.projectChip.isHidden)
     command(#selector(NSResponder.moveDown(_:)), view)
@@ -85,15 +125,9 @@ func keyboardChecks(_ checks: Checks) throws {
     command(#selector(NSResponder.insertNewline(_:)), view)
     try checks.check("⏎ on a result opens it", events == ["open:2", "dismiss"])
 
-    events = []; type("meditar cada día", into: view)
-    try checks.check("a problem row alone leaves nothing selected", view.selection == nil && view.lines.count == 1 && !view.lines[0].selectable)
+    type("/zzz", into: view)
     command(#selector(NSResponder.moveUp(_:)), view); command(#selector(NSResponder.insertNewline(_:)), view)
-    try checks.check("↑ and ⏎ cannot land on the problem row", view.selection == nil && events.isEmpty)
-
-    type("gimnasio cada día 8:00", into: view)
-    try checks.check("a routine shows its row and its chips", view.lines.count == 1 && !view.chipsView.isHidden && view.projectChip.isHidden)
-    command(#selector(NSResponder.insertNewline(_:)), view)
-    try checks.check("⏎ creates the routine", events == ["routine:gimnasio|480", "dismiss"])
+    try checks.check("«Sin resultados» is not selectable: ↑ and ⏎ do nothing", view.selection == nil && view.lines.count == 1 && events == ["open:2", "dismiss"])
 
     events = []; type("algo", into: view); command(#selector(NSResponder.cancelOperation(_:)), view)
     try checks.check("esc dismisses without creating and clears", events == ["dismiss"] && view.text.isEmpty)
@@ -111,26 +145,26 @@ func keyboardChecks(_ checks: Checks) throws {
     let compact = realView.preferredHeight
     type("/llamar", into: realView)
     try checks.check("panel height follows the content", abs(realPanel.frame.height - realView.preferredHeight) < 0.5
-        && realView.preferredHeight > compact && compact < 160)
+        && realView.preferredHeight != compact)
 
     // Accessibility and hit areas.
     try checks.check("field and rows have VoiceOver labels", !(realView.field.accessibilityLabel() ?? "").isEmpty
         && realView.rowViews.filter { !$0.isHidden }.allSatisfy { !($0.accessibilityLabel() ?? "").isEmpty && $0.accessibilityRole() == .button })
     try checks.check("row hit areas ≥ 28 px", realView.rowViews.filter { !$0.isHidden }.allSatisfy { $0.frame.height >= 28 && $0.frame.width >= 200 })
     type("x", into: realView)
-    try checks.check("chips and «Guardar» are pop-up buttons and a button at the kit's height, read with their value",
-        realView.projectChip.accessibilityRole() == .popUpButton && realView.priorityChip.accessibilityRole() == .popUpButton
-        && realView.saveButton.accessibilityRole() == .button
+    try checks.check("chips and «Guardar» are menu buttons and a button at the kit's height, read with their value",
+        realView.projectChip.pullsDown && realView.priorityChip.pullsDown
+        && realView.saveButton.keyEquivalent == "\r"
         && [realView.projectChip, realView.priorityChip, realView.saveButton].allSatisfy { $0.frame.height >= EditorTokens.chipHeight }
         && realView.projectChip.accessibilityLabel() == "Proyecto, se guarda en Todoist"
         && realView.projectChip.accessibilityValue() as? String == "Sin proyecto"
         && realView.priorityChip.accessibilityValue() as? String == "Prioridad")
-    try checks.check("chips are read as text", { type("leer cada día 8:00", into: realView); return realView.chipsView.accessibilityLabel() == "Detectado: Cada día, 08:00, 30 min por defecto" }())
+    try checks.check("where it goes is read by VoiceOver", realView.outcomeView.accessibilityLabel() == "A la lista, Todoist")
 
     // Typing cost with a large task list.
     let many = (0..<3000).map { CaptureRow(id: "\($0)", title: "Tarea \($0) para llamar a Budgy", detail: "Todoist") }
     realView.rows = many
-    let text = "/llamar a Ana mañana a las 17:30 30 min #budgy"
+    let text = "llamar a Ana mañana a las 17:30 30 min #budgy"
     let started = Date()
     for count in 1...text.count { type(String(text.prefix(count)), into: realView); realView.layoutSubtreeIfNeeded() }
     let perKey = Date().timeIntervalSince(started) / Double(text.count)

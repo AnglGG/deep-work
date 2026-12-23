@@ -11,7 +11,7 @@ extension HistoryCommands {
             targetMs: b-a, elapsedMs: work.elapsedMs, checkpointAt: nil,
             segments: [SessionSegment(start: SessionTime.stamp(a), end: SessionTime.stamp(b), elapsedMs: work.elapsedMs)],
             since: nil, startedAt: SessionTime.stamp(a), phase: "finished", audioPaused: true,
-            endedAt: SessionTime.stamp(b), result: nil, quality: nil, interruptions: nil, segmentBoundary: nil, calendarSync: nil)
+            endedAt: SessionTime.stamp(b), result: nil, quality: nil, interruptions: nil, segmentBoundary: nil, calendarSync: work.calendar)
         if let existing = owner.saved.first(where: { $0.id == work.id }) {
             guard existing.source == "manual", existing.objective == record.objective, existing.kind == record.kind,
                   existing.startedAt == record.startedAt, existing.endedAt == record.endedAt,

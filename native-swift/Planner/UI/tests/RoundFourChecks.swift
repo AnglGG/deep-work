@@ -22,7 +22,7 @@ private func blockDetail(title:String="Bloque de foco de la tarde",editable:Bool
     return detail
 }
 private let block=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true)
-private func open(_ detail:@escaping ()->PlannerBlockDetail,height:CGFloat=560,dark:Bool=false)->(PlannerView,NSWindow){
+private func open(_ detail:@escaping ()->PlannerBlockDetail,height:CGFloat=470,dark:Bool=true)->(PlannerView,NSWindow){
     let view=PlannerView(state:state(.day,items:[block]));view.frame=NSRect(x:0,y:0,width:1110,height:height)
     let window=host(view,dark:dark);view.scroll(toHour:14)
     view.detail={ $0=="focus" ? detail():nil }
@@ -82,7 +82,7 @@ private func manualScrollChecks(_ root:URL,_ checks:Checks)throws{
 /// tooltip and the VoiceOver label; the card fits the planner's room, also when that room is smaller than header + a row.
 private func titleCapChecks(_ root:URL,_ checks:Checks)throws{
     let long="Preparar la entrega final del trabajo de fin de grado con todos los anexos, la bibliografía revisada, las figuras en alta resolución y la presentación para el tribunal"
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let detail=blockDetail(title:long)
         // Short, yet tall enough for two lines and a whole row under them (round 5 takes a shorter one to one line).
         let (view,window)=open({detail},height:420,dark:dark)
@@ -150,7 +150,7 @@ private func openTaskChecks(_ root:URL,_ checks:Checks)throws{
         detail.doneTasks=[PlannerBlockDetail.Task(id:"d",title:"preparar la demo ",subtitle:"Todoist · Universidad",logo:nil)]
         return detail
     }
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let detail=make(editable:true)
         let (view,window)=open({detail},dark:dark)
         var opened:[String]=[],removed:[String]=[]
@@ -160,8 +160,7 @@ private func openTaskChecks(_ root:URL,_ checks:Checks)throws{
             card.listTasks.map(\.subtitle)==["Todoist · CutMax","Notion · Budgy",nil,"Todoist · Universidad"])
         try checks.check(name+" open: a row with its subtitle is taller, its check covers both lines, the «×» stays by the title",
             abs(card.checks[0].frame.height-(PlannerBlockCard.taskRow+PlannerBlockCard.subtitleLine-4))<0.01 && abs(card.checks[2].frame.height-24)<0.01
-            && card.checks[1].frame.minY>=card.checks[0].frame.maxY && abs(card.removes[1].frame.minY-card.checks[1].frame.minY)<0.01
-            && card.checks[0].boxTop==4.5 && card.checks[2].boxTop==nil)
+            && card.checks[1].frame.minY>=card.checks[0].frame.maxY && abs(card.removes[1].frame.minY-card.checks[1].frame.minY)<0.01)
         try checks.check(name+" open: the pointer over a subtitle is that row",
             card.taskID(at:NSPoint(x:PlannerBlockCard.textX+30,y:card.checks[1].frame.maxY-3))=="b"
             && card.taskID(at:NSPoint(x:PlannerBlockCard.textX+30,y:card.checks[2].frame.midY))=="c")

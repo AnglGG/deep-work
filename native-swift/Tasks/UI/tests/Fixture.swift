@@ -7,7 +7,8 @@ final class Checks {
     func check(_ name: String, _ result: @autoclosure () throws -> Bool) throws {
         fputs(name + "\n", stderr)
         let value = try result(); values.append(["name": name, "passed": value])
-        if !value { throw NSError(domain: name, code: 1) }
+        // CHECKS_KEEP_GOING lists every failure of a run instead of stopping at the first one.
+        if !value { if ProcessInfo.processInfo.environment["CHECKS_KEEP_GOING"] == nil { throw NSError(domain: name, code: 1) }; fputs("✗ " + name + "\n", stderr) }
     }
 }
 

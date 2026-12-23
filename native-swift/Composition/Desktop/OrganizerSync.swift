@@ -1,0 +1,671 @@
+import Foundation
+import CalendarDomain
+import PlannerUI
+import RoutinesDomain
+import Sessions
+import SyncDomain
+import TasksDomain
+
+/// The organizer as the iPhone and Claude see it (docs …/SYNC.md): it draws the photo from what the window shows and turns
+/// their orders into the organizer's own actions, with the same writes, ledger and rules. It is the only executor: Claude's
+/// requests (`OrganizerAssistant`) come through `orders()`. Towards other devices it is off unless the app is
+/// signed for iCloud (`DesktopProduction`).
+extension DesktopOrganizer {
+    /// `transports` by name («icloud», «local»). What it must remember goes in `Organizer/sync/`.
+    func startSync(_ transports: [String: SyncTransport]) throws {
+        stopSync()
+        let sync = try OrganizerSync(self, transports: transports)
+        sync.desk.onLate = { [weak self] order, reason in self?.assistant.refusedLate(order, reason) }
+        self.sync = sync
+        if !transports.isEmpty { sync.start() }
+    }
+    /// The executor for orders of this Mac, made the first time it is needed; alone, it looks at nothing and publishes nothing.
+    func orders() throws -> OrganizerSync {
+        if sync == nil { try startSync([:]) }
+        return sync!
+    }
+    func stopSync() { sync?.stop(); sync = nil }
+}
+
+@MainActor final class OrganizerSync: SyncHost {
+    /// What the calendar cannot say about a block: the id a client gave it, and removed blocks as they were, to bring one
+    /// back whole (its notes, colour and guests never leave the Mac).
+    struct Memory: Codable, Equatable {
+        struct Name: Codable, Equatable { var id: String, start: Date }
+        struct Kept: Codable, Equatable { var event: CalendarEvent, tasks: [BlockTask]?, at: Date }
+        var names: [String: Name] = [:]
+        var kept: [String: Kept] = [:]
+    }
+    static let days = 14
+    /// Marks of what a client created, in the event's private url: they find it again if the app died right after.
+    static let blockURL = "deepwork://block/"
+    /// How long an order waits for Google's answer before it is given as done (Google's queue goes on, and a refusal
+    /// is then said late, taking the rest of its order back).
+    var patience: TimeInterval = 10
+    /// The phone was slower than this to reach the Mac: the hours it says are recorded apart.
+    static let slack: TimeInterval = 120
+
+    private unowned let organizer: DesktopOrganizer
+    private(set) var desk: SyncDesk!
+    private var memory = Memory(), store: SyncFile, blocks: [SyncBlock]?, allDay: [SyncReminder] = []
+    private let local: [FolderSyncTransport]
+    private var pending = false, timer: Timer?, stopped = false
+    /// Google's answers still to come, by order.
+    @MainActor private final class Answer { var error: Error?, came = false, given = false }
+    private var answers: [String: [Answer]] = [:], refusals: [String: String] = [:]
+
+    init(_ organizer: DesktopOrganizer, transports: [String: SyncTransport]) throws {
+        self.organizer = organizer; local = transports.values.compactMap { $0 as? FolderSyncTransport }
+        let folder = organizer.services.directory.appendingPathComponent("sync", isDirectory: true)
+        store = SyncFile(folder.appendingPathComponent("blocks.json"))
+        if let data = try store.load() { memory = try SyncCoding.decode(Memory.self, data) }
+        desk = try SyncDesk(transports: transports, store: SyncFile(folder.appendingPathComponent("log.json")), host: self, now: organizer.now)
+    }
+
+    // MARK: When
+
+    func start() {
+        // Pushes are only a hint, so it also looks by itself.
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in Task { @MainActor in self?.changed() } }
+        timer?.tolerance = 15
+        // An order of this Mac is seen at once.
+        for folder in local { folder.watch { [weak self] in MainActor.assumeIsolated { self?.changed() } } }
+        changed()
+    }
+    func stop() { stopped = true; timer?.invalidate(); timer = nil }
+    /// After every render of the organizer, a push or a new local order. Several in a row are one pass.
+    func changed() {
+        guard timer != nil, !pending, !stopped else { return }
+        pending = true
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard let self, !stopped else { return }
+            pending = false
+            await desk.sync()
+        }
+    }
+
+    // MARK: The photo
+
+    private var now: Date { organizer.now() }
+    private var calendar: Calendar { organizer.calendar }
+    private var range: DateInterval {
+        let start = calendar.startOfDay(for: now)
+        return DateInterval(start: start, end: calendar.date(byAdding: .day, value: Self.days, to: start)!)
+    }
+    var unready: String? {
+        guard organizer.stateLoaded, organizer.tasks.refreshedAt != nil else { return "Deep Work está arrancando en el Mac" }
+        let status = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status
+        return blocks == nil && ["loading", "error"].contains(status) ? "El Mac está leyendo Google Calendar" : nil
+    }
+
+    func picture() -> SyncPicture {
+        let now = now, range = range
+        let status = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status
+        // Without an answer from Google the last blocks stay: an empty day would be a lie.
+        if blocks == nil || !["loading", "error"].contains(status) {
+            let reading = organizer.read(range)
+            blocks = drawn(reading, now: now); allDay = Self.allDay(reading, calendar)
+        }
+        let blocks = blocks ?? [], items = organizer.tasks.items, ids = Set(items.map(\.id))
+        let inBlocks = Set(blocks.flatMap { $0.tasks.map(\.id) }), planned = organizer.columnContext(now: now).planned
+        let open = organizer.workTasks.filter { !$0.completed && $0.repeats != TaskRepeat.yearly && !($0.parentID.map(ids.contains) ?? false) }
+        let today = DateInterval(start: range.start, end: calendar.date(byAdding: .day, value: 1, to: range.start)!)
+        let done = items.compactMap { item -> SyncDone? in
+            guard item.completed, let at = organizer.state.tasksDone[item.id] ?? item.completedAt.flatMap(OriginTime.instant), today.contains(at) else { return nil }
+            return SyncDone(id: item.id, title: item.title, project: project(item), at: at, due: Self.due(item.due), priority: item.priority)
+        }
+        return SyncPicture(days: SyncSpan(start: range.start, end: range.end),
+            tasks: open.map { task($0, later: planned.contains($0.id) && !inBlocks.contains($0.id)) }, blocks: blocks, work: work(),
+            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) })
+    }
+
+    private func project(_ item: TaskItem) -> String { organizer.catalog.project(item) ?? item.project }
+    private static func due(_ due: TaskDue?) -> SyncDue? { due.map { SyncDue(day: $0.date, time: $0.time) } }
+    private static func due(_ due: SyncDue?) -> TaskDue? { due.map { TaskDue(date: $0.day, time: $0.time) } }
+    private func task(_ item: TaskItem, later: Bool = false) -> SyncTask {
+        SyncTask(id: item.id, title: item.title, project: project(item), due: Self.due(item.due), priority: item.priority, done: item.completed, later: later,
+                 // A file is of this Mac: on the phone it opens nothing.
+                 link: item.link.flatMap(TaskLink.clean).flatMap { $0.lowercased().hasPrefix("file:") ? nil : $0 })
+    }
+
+    private func drawn(_ full: OrganizerReading, now: Date) -> [SyncBlock] {
+        var reading = full
+        // Old sessions say nothing about these days.
+        reading.records = full.records.filter { record in
+            record.endedAt == nil || PlannedEvents.event(record).flatMap { CalendarDates.parse($0.end) }.map { $0 > range.start } ?? false
+                || record.endedAt.flatMap(CalendarDates.parse).map { $0 > range.start } ?? true
+        }
+        let events = Dictionary(reading.events.map { ($0.eventID, $0) }, uniquingKeysWith: { a, _ in a })
+        let keys = Dictionary(reading.events.map { ($0.planKey, $0.eventID) }, uniquingKeysWith: { a, _ in a })
+        var worked: [String: (seconds: Double, until: Date?)] = [:]
+        for record in reading.records {
+            guard let plan = PlannedEvents.event(record) else { continue }
+            let id = keys[plan.planKey] ?? plan.eventID, own = Self.closed(record)
+            worked[id, default: (0, nil)].seconds += own.seconds
+            worked[id]!.until = [worked[id]!.until, own.until].compactMap { $0 }.max()
+        }
+        return OrganizerPlan.items(reading, now: now).compactMap { item -> SyncBlock? in
+            // Work with no block of the calendar: it is drawn, and stays where it was.
+            guard let event = events[item.id] else {
+                guard item.kind == .session, item.end > item.start, item.end <= now.addingTimeInterval(-1) else { return nil }
+                return SyncBlock(id: item.id, title: item.title, span: SyncSpan(start: item.start, end: item.end), movable: false,
+                                 worked: item.realMinutes * 60, workedUntil: item.end, finished: true)
+            }
+            let own = item.kind == .block, real = worked[item.id], linked = OrganizerPlan.taskID(url: event.url)
+            let list = organizer.state.blockTasks[item.id].flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+            let entries = own ? list.compactMap { entry -> SyncBlockTask? in
+                organizer.tasks.item(id: entry.taskID).map { SyncBlockTask(id: $0.id, title: $0.title, done: DesktopOrganizer.effectiveOutcome(entry, $0) == .complete) }
+            } : []
+            let name = linked.flatMap { organizer.tasks.item(id: $0) }.map(project) ?? ""
+            // «Lo hice» leaves no session of its own: hours worked in a block already over close it too.
+            let finished = own && !item.active && (item.finished || (item.end <= now && (real?.seconds ?? 0) > 0))
+            return SyncBlock(id: clientID(event), title: DesktopOrganizer.blockName(event, organizer.tasks), project: name, span: SyncSpan(start: item.start, end: item.end),
+                own: own, movable: own && event.ownedEditable, worked: Int(real?.seconds ?? 0), workedUntil: finished ? real?.until : nil, finished: finished, tasks: entries,
+                meet: CalendarMeeting.link(event)?.absoluteString)
+        }.sorted { ($0.span.start, $0.id) < ($1.span.start, $1.id) }
+    }
+    /// Seconds in the stretches of a session that have ended, and when the last one did.
+    private static func closed(_ record: SessionRecord) -> (seconds: Double, until: Date?) {
+        guard let segments = record.segments, !segments.isEmpty else { return (record.elapsedMs / 1000, record.endedAt.flatMap(CalendarDates.parse)) }
+        let ended = segments.filter { $0.removed != true && $0.end != nil }
+        return (ended.reduce(0) { $0 + $1.elapsedMs / 1000 }, ended.compactMap { $0.end.flatMap(CalendarDates.parse) }.max())
+    }
+
+    func work() -> SyncWork? {
+        guard let open = organizer.openSession else { return nil }
+        let last = open.segments?.last, since = open.phase == "running" ? last.flatMap { $0.end == nil ? CalendarDates.parse($0.start) : nil } ?? open.since.map { Date(timeIntervalSince1970: $0 / 1000) } : nil
+        let target = open.overtimeFromMs ?? (open.mode == "timer" ? open.targetMs : nil)
+        let block = organizer.sessionBlock(open).map { id in memory.names[id]?.id ?? organizer.knownEvents.first { $0.eventID == id }.map(clientID) ?? id } ?? Self.sessionID(open)
+        // Hours of the same block written down apart (worked on the iPhone with this Mac asleep) are of this session too.
+        let before = PlannedEvents.event(open).map { plan in Int(worked(plan)) } ?? 0
+        return SyncWork(block: block, title: open.objective, since: since, done: before + Int(Self.closed(open).seconds), target: target.map { before + Int($0 / 1000) })
+    }
+
+    private func memo(_ memo: TaskMemo) -> SyncReminder {
+        let item = organizer.tasks.item(id: memo.id)
+        return SyncReminder(id: memo.id, title: memo.title, due: SyncDue(day: memo.day, time: item?.due?.date == memo.day ? item?.due?.time : nil), yearly: item?.repeats == TaskRepeat.yearly)
+    }
+    private static func allDay(_ reading: OrganizerReading, _ calendar: Calendar) -> [SyncReminder] {
+        reading.events.filter { $0.allDay && !$0.cancelled && !$0.declined && !$0.isSegment && reading.kinds[$0.eventID] != "hidden" }.compactMap { event in
+            guard let start = CalendarDates.parse(event.start) else { return nil }
+            return SyncReminder(id: "event:" + event.eventID, title: event.title, due: SyncDue(day: RoutineDays.key(start, calendar)), yearly: event.recurrence.contains { $0.contains("FREQ=YEARLY") })
+        }.sorted { ($0.due.day, $0.id) < ($1.due.day, $1.id) }
+    }
+    /// A session without a block still has a name to pause and end it by.
+    private static func sessionID(_ record: SessionRecord) -> String { "session:" + record.id }
+
+    // MARK: Looking things up
+
+    /// The id clients know a block by: the one they gave it, or the calendar's.
+    private func clientID(_ event: CalendarEvent) -> String { memory.names[event.eventID]?.id ?? Self.marked(event) ?? event.eventID }
+    private static func marked(_ event: CalendarEvent) -> String? {
+        if event.url.hasPrefix(blockURL) { return String(event.url.dropFirst(blockURL.count)) }
+        // «deepwork://task/<task>/<block>»: a block made here carries eight letters; a client's, its whole id.
+        guard event.url.hasPrefix(OrganizerPlan.taskURL) else { return nil }
+        let parts = event.url.dropFirst(OrganizerPlan.taskURL.count).split(separator: "/")
+        return parts.count == 2 && parts[1].count > 8 ? String(parts[1]) : nil
+    }
+    /// A day outside the photo as it is now. Google may need a moment to bring one never seen.
+    func picture(of span: SyncSpan) -> SyncPicture {
+        let day = DateInterval(start: span.start, end: span.end)
+        var picture = SyncPicture(days: span, tasks: organizer.tasks.items.filter { !$0.completed }.map { task($0) }, work: work())
+        picture.blocks = drawn(organizer.read(day), now: now).filter { $0.span.end > span.start && $0.span.start < span.end }
+        return picture
+    }
+    func unready(for ops: [SyncOp]) -> String? {
+        for op in ops {
+            let span: SyncSpan
+            switch op {
+            case let .createBlock(_, _, new, _): span = new
+            case let .changeBlock(_, from, _): span = from
+            case let .editBlock(_, at, _, _): span = SyncSpan(start: at, end: at)
+            case let .removeBlock(_, _, old, _): span = old
+            default: continue
+            }
+            let day = organizer.visibleRange(mode: .day, anchor: span.start)
+            switch organizer.runtime.calendar.events(in: CalendarRange(start: day.start, end: day.end)).status {
+            case "loading": return "El Mac está leyendo ese día de Google Calendar"
+            case "error": return "Google Calendar no responde"
+            default: continue
+            }
+        }
+        return nil
+    }
+    private func event(_ id: String, near day: Date? = nil) -> CalendarEvent? {
+        func find(_ events: [CalendarEvent]) -> CalendarEvent? { events.first { !$0.allDay && ($0.eventID == id || clientID($0) == id) } }
+        if let found = find(organizer.read(range).events) { return found }
+        guard let day = day ?? memory.names.values.first(where: { $0.id == id })?.start ?? organizer.knownEvents.first(where: { clientID($0) == id }).flatMap({ CalendarDates.parse($0.start) }) else { return nil }
+        return find(organizer.read(organizer.visibleRange(mode: .day, anchor: day)).events)
+    }
+    func task(_ id: String) -> SyncTask? { organizer.tasks.item(id: id).map { task($0) } }
+    func block(_ id: String, near: Date?) -> SyncBlock? {
+        guard let event = event(id, near: near), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
+        let own = OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event))
+        return SyncBlock(id: id, title: DesktopOrganizer.blockName(event, organizer.tasks), span: SyncSpan(start: start, end: end), own: own, movable: own && event.ownedEditable)
+    }
+
+    // MARK: Doing them
+
+    func perform(_ step: SyncStep) async -> SyncResult {
+        let result: SyncResult
+        switch step.op {
+        case let .createTask(id, title, due, detail):
+            var place: String?, destination = organizer.services.createIn
+            if let name = detail?.project {
+                guard let project = organizer.captureTargets().projects.first(where: { OrganizerDeadlines.folded($0.name) == OrganizerDeadlines.folded(name) }) else { return .refused("No hay un proyecto «\(name)»") }
+                destination = organizer.destination(id: project.destination.id) ?? destination; place = project.place
+            }
+            guard let destination else { return .refused("Conecta Todoist, Notion o Recordatorios en el Mac") }
+            var made = await create(id, title, due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id)
+            let more = [detail?.minutes.map { TaskChange.setEstimate($0) }, detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }].compactMap { $0 }
+            if made == .done, !more.isEmpty { made = await confirm(step.id + "/detail", title, more.map { TaskWrite($0, taskID: id) }, destination.label) }
+            result = made
+        case let .completeTask(id, done): result = await complete(id, done)
+        case let .setDue(id, _, to):
+            guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
+            // Back to a day already past is a refusal for a new write, not for the undo of one.
+            if let undone = step.undoes, let unit = await organizer.tasks.undo(unitID: undone) {
+                if unit.status == .undone { result = .done; break }
+                if unit.status == .undoing { result = .later("\(OrganizerText.source(item)) no responde"); break }
+            }
+            result = await confirm(step.id, item.title, [TaskWrite(.setDue(Self.due(to)), taskID: id)], OrganizerText.source(item))
+        case let .setTitle(id, _, to): result = await edit(id, .setTitle(to), step)
+        case let .setPriority(id, _, _, to): result = await edit(id, .setPriority(to), step)
+        case let .deleteTask(id, _, _): result = await delete(id, step)
+        case let .createBlock(id, title, span, tasks): result = create(id, title, span, tasks, step)
+        case let .changeBlock(id, from, to): result = change(id, from, to, step)
+        case let .editBlock(id, at, from, to): result = edit(id, at, from, to, step)
+        case let .removeBlock(id, _, span, _): result = remove(id, span, step)
+        case let .startWork(id, at): result = startWork(id, at, step)
+        case let .pauseWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: false)
+        case let .finishWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: true)
+        case let .logWork(id, title, span): result = record(title, span.start, span.end, event(id, near: span.start), step.id)
+        case .unlogWork:
+            for record in organizer.runtime.sessions.records() where step.undoes.map({ record.id.hasPrefix($0 + "@") }) ?? logged(record, step.op) { _ = try? organizer.runtime.history.delete(id: record.id) }
+            result = .done
+        case let .addReminder(reminder): result = await keep(reminder, step)
+        case let .removeReminder(reminder): result = organizer.tasks.item(id: reminder.id) == nil ? .done : await delete(reminder.id, step)
+        }
+        // Drawn before answering: the photo that says «done» has it.
+        organizer.render()
+        return result
+    }
+
+    /// Hours written down by an order for that block and inside those: the iPhone's «Deshacer» of «Lo hice» says which, not by which order.
+    private func logged(_ record: SessionRecord, _ op: SyncOp) -> Bool {
+        guard case let .unlogWork(id, _, span) = op, let event = event(id, near: span.start), ordered(record, of: event), let start = CalendarDates.parse(record.startedAt), let end = record.endedAt.flatMap(CalendarDates.parse) else { return false }
+        return start >= span.start.addingTimeInterval(-1) && end <= span.end.addingTimeInterval(1)
+    }
+
+    /// Written down by an order for that block, not measured here nor by hand.
+    private func ordered(_ record: SessionRecord, of event: CalendarEvent) -> Bool {
+        guard record.source == "manual", record.id.contains("/"), record.id.contains("@"), let plan = PlannedEvents.event(record) else { return false }
+        return plan.planKey == event.planKey || plan.eventID == event.eventID
+    }
+
+    // MARK: Tasks
+
+    private func create(_ id: String, _ title: String, _ due: SyncDue?, _ destination: OrganizerDestination, _ place: String?, _ link: String?, _ step: String) async -> SyncResult {
+        guard organizer.tasks.item(id: id) == nil else { return .done }
+        var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link))
+        // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
+        write.taskID = id; write.operationID = id
+        // Deleted from here before: it comes back whole, with what the client never saw of it.
+        let units = organizer.tasks.units, before = units.last { unit in unit.id != step && unit.writes.contains { $0.taskID == id && $0.change == .delete && $0.state == .applied && $0.undo != .undone } }
+        if let before, let unit = await organizer.tasks.undo(unitID: before.id) {
+            if unit.status == .undone { return .done }
+            if unit.status == .undoing { return .later("\(destination.label) no responde") }
+        }
+        // That id is spent: the origin would only repeat what it answered then.
+        if units.contains(where: { unit in unit.id != step && unit.writes.contains { $0.operationID == id } }) { write.operationID = step }
+        return await confirm(step, title, [write], destination.label)
+    }
+    /// The same write goes through the task engine once, whatever times it is asked: the ledger knows it by `id`.
+    private func confirm(_ id: String, _ title: String, _ writes: [TaskWrite], _ source: String) async -> SyncResult {
+        let stored = await organizer.tasks.confirm(TaskWriteUnit(id: id, title: title, writes: writes))
+        guard let stored else { return .later("\(source) no responde") }
+        switch stored.status {
+        case .applied: return .done
+        case .pending, .partial, .waiting, .uncertain: return .later("\(source) no responde")
+        case .conflict: return .conflict("La tarea cambió en \(source)")
+        case .expired: return .refused("Esa hora ya había pasado")
+        default: return .refused(DesktopOrganizer.refusal(stored, source: source) ?? "\(source) no aceptó el cambio")
+        }
+    }
+    private func edit(_ id: String, _ change: TaskChange, _ step: SyncStep) async -> SyncResult {
+        guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
+        return await confirm(step.id, item.title, [TaskWrite(change, taskID: id)], OrganizerText.source(item))
+    }
+    private func complete(_ id: String, _ done: Bool) async -> SyncResult {
+        guard let item = organizer.tasks.item(id: id) else { return done ? .done : .refused("La tarea ya no existe") }
+        guard item.completed != done else { return .done }
+        let source = OrganizerText.source(item), change: TaskChange = done ? .complete : .uncomplete
+        // Asked for before and still on its way: the engine sends it by itself.
+        func queued() -> Bool { organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == id && $0.change == change } } }
+        if queued() { return .later("\(source) no responde") }
+        let refusal = await withCheckedContinuation { (answer: CheckedContinuation<String?, Never>) in
+            organizer.complete(id, settled: { reason, _ in answer.resume(returning: reason) }, offer: false)
+        }
+        if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
+        if queued() { return .later("\(source) no responde") }
+        return refusal.map(SyncResult.refused) ?? .done
+    }
+    /// The undo of a creation. In the origin it is a discard; edited since, the usual delete.
+    private func delete(_ id: String, _ step: SyncStep) async -> SyncResult {
+        let title = organizer.tasks.item(id: id)?.title ?? "", source = organizer.tasks.item(id: id).map(OrganizerText.source) ?? ""
+        for block in organizer.state.blockTasks.keys { organizer.state.blockTasks[block]?.removeAll { $0.taskID == id } }
+        organizer.state.blockTasks = organizer.state.blockTasks.filter { !$0.value.isEmpty }; organizer.saveState()
+        if let undone = step.undoes, let unit = await organizer.tasks.undo(unitID: undone) {
+            if unit.status == .undone || organizer.tasks.item(id: id) == nil { return .done }
+            if unit.status == .undoing { return .later("\(source) no responde") }
+        }
+        return await confirm(step.id, title, [TaskWrite(.delete, taskID: id)], source)
+    }
+
+    // MARK: Blocks
+
+    /// Starts a write and leaves its answer for `finish`; `write` returns false when it already wrote.
+    private func google(_ step: SyncStep, _ write: (@escaping (Error?) -> Void) throws -> Bool) -> SyncResult {
+        let answer = Answer(), order = step.order
+        do {
+            let queued = try write({ [weak self] error in
+                answer.error = error; answer.came = true
+                guard let self, answer.given else { return }
+                if let error { refusals[order] = refusals[order] ?? Self.words(error) }
+                // Taken back only once Google has said everything: a change still on its way could land on top.
+                guard !onItsWay(order) else { return }
+                answers[order] = nil
+                guard let reason = refusals.removeValue(forKey: order) else { return }
+                try? desk.refuse(order, reason: reason)
+                Task { await self.desk.sync() }
+            })
+            if !queued { answer.came = true }
+        } catch { return .refused(Self.words(error)) }
+        answers[order, default: []].append(answer)
+        // The calendar keeps one undo, now of this change: ⌘Z on the Mac must not take back what was done elsewhere.
+        organizer.liveUndo = nil; organizer.shell?.notify("")
+        return .done
+    }
+    /// Google answers a whole order at once: every write is already on its way.
+    func finish(_ order: String) async -> SyncResult {
+        let list = answers[order] ?? [], limit = Date().addingTimeInterval(patience)
+        while list.contains(where: { !$0.came }), Date() < limit { try? await Task.sleep(nanoseconds: 10_000_000) }
+        answers[order] = list.filter { !$0.came }
+        if answers[order]!.isEmpty { answers[order] = nil }
+        if let error = list.lazy.compactMap(\.error).first { return .refused(Self.words(error)) }
+        list.forEach { $0.given = true }
+        return .done
+    }
+    /// Given as done, and Google has not said so yet.
+    func onItsWay(_ order: String) -> Bool { answers[order]?.contains { !$0.came } ?? false }
+    private static func words(_ error: Error) -> String { error.localizedDescription }
+    /// nil: blocks can be written.
+    private var calendarOff: SyncResult? {
+        switch organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status {
+        case "ready", "signin": organizer.runtime.calendar.settings.destination.isEmpty ? .refused("Elige un calendario en los Ajustes del Mac") : nil
+        case "off": .refused("Conecta Google Calendar en el Mac")
+        default: .later("Google Calendar no responde")
+        }
+    }
+    private func remember(_ edit: (inout Memory) -> Void) {
+        edit(&memory)
+        let old = now.addingTimeInterval(-60 * 86400)
+        memory.names = memory.names.filter { $0.value.start > old }; memory.kept = memory.kept.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
+        // Lost, the marks in the events still name them.
+        try? store.save(SyncCoding.encode(memory))
+    }
+
+    private func create(_ id: String, _ title: String, _ span: SyncSpan, _ list: [SyncBlockTask], _ step: SyncStep) -> SyncResult {
+        if let off = calendarOff { return off }
+        // The app died after creating it and before writing it down.
+        if let made = event(id, near: span.start) { remember { $0.names[made.eventID] = .init(id: id, start: span.start) }; return .done }
+        let kept = memory.kept[id], runtime = organizer.runtime
+        var fields = kept?.event ?? CalendarEvent(calendarID: runtime.calendar.settings.destination, title: title, start: "", end: "")
+        fields.eventID = ""; fields.externalID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false; fields.recurrence = []
+        fields.start = CalendarDates.text(span.start); fields.end = CalendarDates.text(span.end)
+        fields.url = list.first.map { OrganizerPlan.taskURL + $0.id + "/" + id } ?? Self.blockURL + id
+        let kind = kept.map { runtime.calendar.workKind($0.event) }.flatMap { ["deep", "shallow"].contains($0) ? $0 : nil } ?? "deep"
+        var made: String?
+        func note(_ event: CalendarEvent) {
+            made = event.eventID
+            remember { $0.names[event.eventID] = .init(id: id, start: span.start); $0.kept[id] = nil }
+            organizer.keepShown(event)
+            if !list.isEmpty {
+                organizer.state.blockTasks[event.eventID] = list.map { entry in kept?.tasks?.first { $0.taskID == entry.id } ?? BlockTask(taskID: entry.id, minutes: 0) }
+                organizer.noteBlockDay(event.eventID, start: span.start); organizer.saveState()
+            }
+            organizer.render()
+        }
+        return google(step) { answered in
+            guard let shown = try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
+                if error != nil, let made { self?.drop(made) }
+                answered(error); self?.organizer.render()
+            }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
+            note(shown); return true
+        }
+    }
+    /// Google refused it: nothing of it stays.
+    private func drop(_ eventID: String) {
+        organizer.googleCache.removeAll { $0.eventID == eventID }
+        organizer.state.blockTasks[eventID] = nil; organizer.state.blockDays[eventID] = nil; organizer.saveState()
+        remember { $0.names[eventID] = nil }
+    }
+
+    private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
+        guard let event = event(id, near: from.start) else { return .refused("El bloque ya no existe") }
+        let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: from.start)), runtime = organizer.runtime
+        guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
+        var fields = event; fields.start = CalendarDates.text(to.start); fields.end = CalendarDates.text(to.end)
+        let day = organizer.state.blockDays[event.eventID]
+        func noted(_ new: String?) { organizer.state.blockDays[event.eventID] = new; organizer.saveState() }
+        // Google holds what was worked: only the plan its session keeps moves, as in the window.
+        if reading.worked[event.eventID] != nil { return organizer.replanSessions(from: event, to: fields) == nil ? .refused("Este bloque no se puede mover") : .done }
+        var replanned: (() -> Void)?
+        return google(step) { answered in
+            let queued = try runtime.calendar.updateInBackground(event, to: fields, done: { error in
+                if error != nil { replanned?(); noted(day) }
+                answered(error)
+            })
+            if !queued { try runtime.calendar.update(event, to: fields, scope: .this) }
+            replanned = organizer.replanSessions(from: event, to: fields)
+            remember { $0.names[event.eventID]?.start = to.start }
+            if day != nil { noted(RoutineDays.key(to.start, calendar)) }
+            organizer.render()
+            return queued
+        }
+    }
+
+    /// Its name goes to Google; its tasks are kept here, and in the event's url while it has only one.
+    private func edit(_ id: String, _ at: Date, _ from: SyncBlockText, _ to: SyncBlockText, _ step: SyncStep) -> SyncResult {
+        guard let event = event(id, near: at) else { return .refused("El bloque ya no existe") }
+        let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: at)), runtime = organizer.runtime, key = event.eventID
+        let worked = reading.worked[key] != nil, linked = OrganizerPlan.taskID(url: event.url), old = organizer.state.blockTasks[key], day = organizer.state.blockDays[key]
+        let now = old.flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+        let list = to.merged(into: now.map { SyncBlockTask(id: $0.taskID, title: "") }, from: from).map { entry in now.first { $0.taskID == entry.id } ?? BlockTask(taskID: entry.id, minutes: 0) }
+        var fields = event
+        if from.title != to.title { fields.title = to.title }
+        if let linked, !list.contains(where: { $0.taskID == linked }), !worked || list.isEmpty { fields.url = list.first.map { OrganizerPlan.taskURL + $0.taskID + "/" + id } ?? Self.blockURL + id }
+        func keep(_ tasks: [BlockTask]?, _ day: String?) {
+            organizer.state.blockTasks[key] = tasks; organizer.state.blockDays[key] = day; organizer.saveState()
+        }
+        func note() { keep(list.isEmpty ? nil : list, day); if !list.isEmpty { organizer.noteBlockDay(key, start: at); organizer.saveState() }; organizer.render() }
+        guard fields != event else { note(); return .done }
+        guard !worked else { return .refused("Ya guarda tiempo trabajado: su nombre se cambia en el Historial del Mac") }
+        guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
+        return google(step) { answered in
+            let queued = try runtime.calendar.updateInBackground(event, to: fields, done: { error in
+                if error != nil { keep(old, day) }
+                answered(error)
+            })
+            if !queued { try runtime.calendar.update(event, to: fields, scope: .this) }
+            note()
+            return queued
+        }
+    }
+
+    private func remove(_ id: String, _ span: SyncSpan, _ step: SyncStep) -> SyncResult {
+        guard let event = event(id, near: span.start) else { return .done }
+        let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: span.start)), runtime = organizer.runtime
+        guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
+        guard reading.worked[event.eventID] == nil else { return .refused("Ya guarda tiempo trabajado: quítalo desde el Historial del Mac") }
+        let tasks = organizer.state.blockTasks[event.eventID], day = organizer.state.blockDays[event.eventID]
+        remember { $0.kept[id] = .init(event: event, tasks: tasks, at: now) }
+        let restore = { [weak self] in
+            guard let self else { return }
+            organizer.state.blockTasks[event.eventID] = tasks; organizer.state.blockDays[event.eventID] = day; organizer.saveState()
+        }
+        let result = google(step) { answered in
+            let queued = try runtime.calendar.removeInBackground(event, done: { error in
+                if error != nil { restore() }
+                answered(error)
+            })
+            if !queued { try runtime.calendar.remove(event, scope: .this) }
+            organizer.googleCache.removeAll { $0.eventID == event.eventID }
+            organizer.state.blockTasks[event.eventID] = nil; organizer.state.blockDays[event.eventID] = nil; organizer.saveState()
+            organizer.render()
+            return queued
+        }
+        // Its session ends with it, its time kept, as in the window.
+        if result == .done, let open = organizer.openSession, organizer.sessionBlock(open) == event.eventID { try? runtime.commands.finish() }
+        return result
+    }
+
+    // MARK: Work
+
+    private func startWork(_ id: String, _ at: Date, _ step: SyncStep) -> SyncResult {
+        guard !step.ended else { return .done }
+        let sessions = organizer.runtime
+        if let open = organizer.openSession, open.phase == "paused", work()?.block == id {
+            let from = min(at, now), until = step.until ?? now, left = work()?.remaining(at: now), late = now.timeIntervalSince(from) > Self.slack
+            if late { _ = record(open.objective, from, until, event(id), step.id) }
+            do {
+                try sessions.commands.resume()
+                // What it did before this arrived is already part of what it had left.
+                if late, let left { try? sessions.commands.retarget(endAtMs: now.addingTimeInterval(max(60, left - until.timeIntervalSince(from))).timeIntervalSince1970 * 1000, objective: nil) }
+                return .done
+            } catch { return .refused(Self.words(error)) }
+        }
+        // Goes on with the very session it paused or ended: the one of an undo, or one without a block.
+        if step.undoes != nil || id.hasPrefix("session:") {
+            do {
+                if organizer.openSession == nil {
+                    let block = event(id)
+                    guard let past = sessions.sessions.records().first(where: { Self.sessionID($0) == id }) ?? block.flatMap(organizer.finishedRecord) else { return .refused("Esa sesión ya no está") }
+                    try sessions.commands.undoFinish(recordID: past.id)
+                }
+                if organizer.openSession?.phase == "paused" { try sessions.commands.resume() }
+                return .done
+            } catch { return .refused(Self.words(error)) }
+        }
+        guard var event = event(id), var end = CalendarDates.parse(event.end) else { return .refused("El bloque ya no existe") }
+        guard OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) else { return .refused("Es un evento, no un bloque de trabajo") }
+        let commands = organizer.runtime.commands, title = DesktopOrganizer.blockName(event, organizer.tasks), from = min(at, now)
+        // The pauses this Mac slept through, one of them perhaps still going on, pushed it back: it has left what was planned and not worked.
+        let start = CalendarDates.parse(event.start) ?? from, before = worked(event), stretch = step.until.map { max(0, $0.timeIntervalSince(from)) } ?? 0
+        let left = end.timeIntervalSince(start) - before - stretch, stop = before > 0 || step.until != nil ? (step.until == nil ? from : now).addingTimeInterval(left) : end
+        // It arrived when the block was already over: its hours count, and there is nothing left to start.
+        if max(end, stop) <= now { return max(end, stop) > from ? record(title, from, step.until ?? max(end, stop), event, step.id) : .done }
+        if stop.timeIntervalSince(end) > Self.slack {
+            let longer = change(id, SyncSpan(start: start, end: end), SyncSpan(start: start, end: stop), step)
+            guard longer == .done, let moved = self.event(id), let new = CalendarDates.parse(moved.end), new > now else { return longer == .done ? .refused("«\(title)» ya había terminado") : longer }
+            event = moved; end = new
+        }
+        if now.timeIntervalSince(from) > Self.slack { _ = record(title, from, step.until ?? now, event, step.id) }
+        do {
+            if let past = organizer.finishedRecord(for: event) {
+                guard OrganizerPlan.resumable(past, end: end, now: now) else { return .refused("«\(title)» ya está terminado") }
+                try commands.undoFinish(recordID: past.id); try commands.resume()
+            } else { organizer.startBlock(event, focus: nil) }
+        } catch { return .refused(Self.words(error)) }
+        guard let open = organizer.openSession, open.phase == "running", organizer.sessionBlock(open) == event.eventID else { return .refused("No se pudo empezar «\(title)» en el Mac") }
+        return .done
+    }
+
+    /// Seconds the ledger has in a block.
+    private func worked(_ event: CalendarEvent) -> TimeInterval {
+        organizer.runtime.sessions.records().reduce(0) { sum, record in
+            guard let plan = PlannedEvents.event(record), plan.planKey == event.planKey || plan.eventID == event.eventID else { return sum }
+            return sum + Self.closed(record).seconds
+        }
+    }
+
+    /// Pause or end. The Mac's session stops now; the hours the client counted and the Mac did not (it was off, or never
+    /// knew it started) are recorded too, and what the Mac counted past the end is taken away.
+    private func stopWork(_ id: String, _ title: String, _ since: Date?, _ at: Date, _ step: SyncStep, end: Bool) -> SyncResult {
+        let runtime = organizer.runtime, event = event(id, near: since)
+        // The client's clock ahead of this one: the same length, up to now.
+        let ahead = max(0, at.timeIntervalSince(now)), until = at.addingTimeInterval(-ahead), from = since?.addingTimeInterval(-ahead)
+        let late = now.timeIntervalSince(until) > Self.slack
+        if let open = organizer.openSession, organizer.sessionBlock(open).map({ $0 == event?.eventID ?? id }) ?? false || Self.sessionID(open) == id {
+            do {
+                if end { try runtime.commands.finish() } else if open.phase == "running" { try runtime.commands.pause() }
+                if late, end { trim(open.id, until) }
+                // Only a session that has ended can be cut: it ends, and is paused again where the iPhone paused it.
+                else if late, open.phase == "running", counted(open, past: until) { try runtime.commands.finish(); trim(open.id, until); try runtime.commands.undoFinish(recordID: open.id) }
+            } catch { return .refused(Self.words(error)) }
+        } else if late, organizer.openSession == nil, let event, let past = organizer.finishedRecord(for: event), counted(past, past: until) {
+            // Without news of the iPhone it reached its end by itself: the same.
+            trim(past.id, until)
+            if !end { try? runtime.commands.undoFinish(recordID: past.id) }
+        }
+        guard let from, until > from else { return .done }
+        // Its start came alone, and what followed was written down as worked until this was known.
+        if late, let event { for past in runtime.sessions.records() where counted(past, past: until) && ordered(past, of: event) && CalendarDates.parse(past.startedAt).map({ $0 >= from.addingTimeInterval(-1) }) == true {
+            if CalendarDates.parse(past.startedAt).map({ until.timeIntervalSince($0) < 60 }) == true { _ = try? runtime.history.delete(id: past.id) } else { trim(past.id, until) }
+        } }
+        return record(title, from, until, event, step.id)
+    }
+    /// Its last stretch was already going on then: what follows is of more.
+    private func counted(_ record: SessionRecord, past until: Date) -> Bool {
+        guard let last = record.segments?.last(where: { $0.removed != true }), let start = CalendarDates.parse(last.start) else { return false }
+        return start <= until && (last.end.flatMap(CalendarDates.parse) ?? now) > until
+    }
+    private func trim(_ id: String, _ until: Date) {
+        guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), let index = record.segments?.lastIndex(where: { $0.removed != true }),
+              let segment = record.segments?[index], let start = CalendarDates.parse(segment.start), let end = segment.end.flatMap(CalendarDates.parse),
+              end.timeIntervalSince(until) > Self.slack, until.timeIntervalSince(start) >= 60 else { return }
+        _ = try? organizer.runtime.history.editSegment(id: id, index: index, expected: record, start: segment.start, end: CalendarDates.text(until), objective: record.objective)
+    }
+
+    /// Records the minutes of `start…end` that no session has, linked to their block. Asked again, there is nothing left to record.
+    private func record(_ title: String, _ start: Date, _ end: Date, _ event: CalendarEvent?, _ id: String) -> SyncResult {
+        let runtime = organizer.runtime, end = min(end, now)
+        let all = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
+        let taken = all.flatMap { record -> [DateInterval] in
+            guard let begun = CalendarDates.parse(record.startedAt) else { return [] }
+            let stop = record.phase == "running" ? now : record.endedAt.flatMap(CalendarDates.parse) ?? begun
+            return OrganizerPlan.worked(record, start: begun, end: max(begun, stop), now: now)
+        }.sorted { $0.start < $1.start }
+        var parts: [DateInterval] = [], cursor = Date(timeIntervalSince1970: start.timeIntervalSince1970.rounded(.up))
+        func add(_ until: Date) {
+            let until = Date(timeIntervalSince1970: until.timeIntervalSince1970.rounded(.down))
+            if until.timeIntervalSince(cursor) >= 60 { parts.append(DateInterval(start: cursor, end: until)) }
+        }
+        for span in taken where span.end > cursor && span.start < end {
+            add(span.start); cursor = Date(timeIntervalSince1970: max(cursor, span.end).timeIntervalSince1970.rounded(.up))
+        }
+        add(end)
+        let name = String((title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Deep work" : title).prefix(180))
+        var receipts: [HistoryReceipt] = []
+        do {
+            for part in parts {
+                let own = id + "@\(Int(part.start.timeIntervalSince1970))"
+                receipts.append(try runtime.history.register(ManualWork(id: own, start: CalendarDates.text(part.start), end: CalendarDates.text(part.end), kind: "deep", objective: name, elapsedMs: part.duration * 1000)))
+                if let event { try? runtime.calendar.associate(sessionID: own, with: event, expectedPlanKey: nil) }
+            }
+        } catch {
+            for receipt in receipts.reversed() { _ = try? runtime.history.undo(receipt) }
+            return .refused(Self.words(error))
+        }
+        return .done
+    }
+
+    // MARK: Reminders
+
+    /// «Que no se te olvide» lives in the «Deep Work» list of Apple Reminders, as the birthdays noted in the window.
+    private func keep(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
+        guard organizer.services.destinations.contains(where: { $0.origin == .reminders }) else { return .refused("Da a Deep Work acceso a Recordatorios en el Mac") }
+        return await create(reminder.id, reminder.title, reminder.due, DesktopOrganizer.remindersDestination, reminder.yearly ? TaskRepeat.yearly : nil, nil, step.id)
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "SyncDomain",
+  "owner": "sync",
+  "state": "the phone's durable order queue, the Mac's log of applied orders, and the photo both agree on; shared with the iPhone app",
+  "dependencies": [],
+  "frameworks": [
+    "Foundation"
+  ],
+  "kind": "rules",
+  "tests": {
+    "group": "swift-sync-domain",
+    "harness": "native-swift/Sync/Domain/tests"
+  }
+}

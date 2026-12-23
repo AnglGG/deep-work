@@ -2,7 +2,7 @@ import AppKit
 @testable import AppShell
 
 func notchMotionChecks(_ root: URL, _ checks: Checks) throws {
-    let status = ShellPresentation(phase:"running",clock:"25:00",objective:"Notch fixture",worked:"1 min",mode:"timer",today:"")
+    let status = ShellPresentation(phase:"running",clock:"25:00",objective:"Notch fixture",worked:"1 min",mode:"timer")
     let view = ShellNotchView(state:ShellNotchState(notchWidth:180,notchHeight:32,presentation:status)) { _ in }
     let panel = NSPanel(contentRect:NSRect(x:100,y:700,width:236,height:32),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     panel.isReleasedWhenClosed = false; panel.contentView = view
@@ -16,7 +16,7 @@ func notchMotionChecks(_ root: URL, _ checks: Checks) throws {
     let enter = NSEvent.enterExitEvent(with:.mouseEntered,location:.zero,modifierFlags:[],timestamp:0,windowNumber:panel.windowNumber,context:nil,eventNumber:1,trackingNumber:0,userData:nil)!
     let start = ProcessInfo.processInfo.systemUptime
     view.mouseEntered(with:enter)
-    RunLoop.current.run(until:Date().addingTimeInterval(NotchTransition.spring.settlingDuration + 0.05))
+    if let animation { finish(animation) }
     let report: [String:Any] = ["handlerMs":handlerMs,"elapsedMs":(ProcessInfo.processInfo.systemUptime-start)*1000,
         "configuredDuration":animation!.duration,"stillAnimating":animation!.isAnimating,"frame":NSStringFromRect(panel.frame),
         "visible":panel.isVisible,"active":NSApp.isActive,"scope":"real hover event, production NSAnimation, hidden panel; no compositor claim"]

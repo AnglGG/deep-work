@@ -5,7 +5,7 @@ import AppKit
 /// refresh says nothing); the picker's «Hecha» carries the row's full name; closing the picker brings the card back with
 /// the focus where the result is (Cancelar: «+ Añadir tarea»; Añadir: the first added row); tasks planned in another
 /// block show only while searching, under «En otros bloques»; and the card's list always ends on a whole row.
-/// The scene is the organizer's: one day, no toolbar, legend, risk notice or usage strip, the block on the day shown.
+/// The scene is the organizer's: one day, the block on the day shown.
 func roundSixChecks(_ root:URL,_ checks:Checks)throws{
     let folder=root.appendingPathComponent("ronda6",isDirectory:true)
     try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -20,10 +20,8 @@ func roundSixChecks(_ root:URL,_ checks:Checks)throws{
 /// The block of the scene: this afternoon, on the Monday the planner shows.
 let sceneBlock=PlannerItem(id:"focus",kind:.block,title:"Bloque de la tarde",start:at(15),end:at(17),depth:.deep,editable:true)
 /// The planner as the organizer composes it (OrganizerScreen, DesktopOrganizer): day mode, the range in the window bar
-/// (no toolbar), no legend, no risk notice, no usage strip, no review.
-func scenePlanner(height:CGFloat=640,dark:Bool=false,items:[PlannerItem]=[sceneBlock])->(PlannerView,NSWindow){
+func scenePlanner(height:CGFloat=640,dark:Bool=true,items:[PlannerItem]=[sceneBlock])->(PlannerView,NSWindow){
     let view=PlannerView(state:PlannerState(mode:.day,anchor:at(0),now:now,items:items,calendar:utc))
-    view.showsToolbar=false;view.showsLegend=false
     view.frame=NSRect(x:0,y:0,width:1110,height:height)
     let window=host(view,dark:dark);view.scroll(toHour:14)
     return (view,window)
@@ -47,9 +45,8 @@ private func sceneChecks(_ checks:Checks)throws{
     view.detail={ $0=="focus" ? sceneDetail(tasks:[]):nil }
     view.showDetail("focus")
     let day=utc.component(.day,from:view.state.anchor),blockDay=utc.component(.day,from:sceneBlock.start)
-    try checks.check("r6 scene: the organizer's planner (day, no toolbar, legend, risk or usage strip) and the card's day is the grid's",
-        view.state.mode == .day && !view.showsToolbar && !view.showsLegend && view.state.risk==nil && !view.state.showsUsageStrip
-        && !view.offersDayReview && day==9 && blockDay==9 && view.card?.detail.when.hasPrefix("Lunes, 9 de noviembre")==true
+    try checks.check("r6 scene: the organizer's planner (day) and the card's day is the grid's",
+        view.state.mode == .day && day==9 && blockDay==9 && view.card?.detail.when.hasPrefix("Lunes, 9 de noviembre")==true
         && utc.isDate(view.state.now,inSameDayAs:sceneBlock.start) && view.state.now<sceneBlock.start)
     window.close()
 }
@@ -139,7 +136,7 @@ private func closeFocusChecks(_ checks:Checks)throws{
 /// Tasks in another block are left out until the search has text; then the matches follow the others under «En otros
 /// bloques», each with where it is planned as its subtitle and in its name.
 private func elsewhereChecks(_ folder:URL,_ checks:Checks)throws{
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark)
         view.showTaskPicker("focus",choices:free+planned){_ in}
         let picker=view.taskPicker!
@@ -178,7 +175,7 @@ private func wholeRowChecks(_ folder:URL,_ checks:Checks)throws{
     let long="Preparar la entrega final del trabajo de fin de grado con todos los anexos, la bibliografía revisada y la presentación"
     let tasks=(0..<8).map{PlannerBlockTask(id:"t\($0)",title:"Tarea \($0+1) del bloque")}
     let value=sceneDetail(title:long,tasks:tasks)
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         var height:CGFloat=520,cuts=0,shot=false
         while height>=150{
             let (view,window)=scenePlanner(height:height,dark:dark)

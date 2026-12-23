@@ -88,7 +88,7 @@ public final class ShellNotchView: NSView {
         }
         if feed.blockTasks.count <= ShellNotchFeed.blockTaskLimit { blockExpanded = false }
         if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock || old.undo != feed.undo
-            || old.moreBlockTasks != feed.moreBlockTasks || old.activeTaskID != feed.activeTaskID { needsLayout = true; needsDisplay = true }
+            || old.moreBlockTasks != feed.moreBlockTasks || old.activeTaskID != feed.activeTaskID || old.join != feed.join { needsLayout = true; needsDisplay = true }
         fitContent()
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))
@@ -189,7 +189,7 @@ public final class ShellNotchView: NSView {
             // Left wing: the notice. Right wing: its fold button (see layoutControls).
             drawText(state.notice ?? "", rect: noticeTextRect, size: 12)
         } else if !state.isOpen && p.phase != "finished" && p.phase != "ready" {
-            // Left wing: the task. Right wing: the clock and its ring, or the break's countdown.
+            // Left wing: the task. Right wing: the clock and its ring.
             let wing = ShellNotchState.sessionWing, y = (bounds.height - 16) / 2
             if flashing {
                 let check = NSRect(x: 14, y: (bounds.height - 14) / 2, width: 14, height: 14)
@@ -200,21 +200,17 @@ public final class ShellNotchView: NSView {
                 NotchText.draw(blockTitleText, in: NSRect(x: 14, y: y, width: wing - 22, height: 18), size: 12, weight: .semibold,
                                alpha: p.phase == "paused" ? 0.75 : 1, color: Theme.white)
             }
-            if let rest = p.rest {
-                drawText(rest, rect: NSRect(x: bounds.width - wing + 6, y: y, width: wing - 20, height: 18), size: 12, secondary: true, right: true, monospaced: true)
+            // The clock left over and, in the same 12 pt box, the ring of time worked (a pause mark when paused).
+            let mark = NSRect(x: bounds.width - 14 - 12, y: (bounds.height - 12) / 2, width: 12, height: 12)
+            if p.phase == "paused" {
+                Theme.warnText.setFill()
+                NSBezierPath(roundedRect: NSRect(x: mark.minX + 2, y: mark.minY + 1, width: 2.8, height: 10), xRadius: 0.8, yRadius: 0.8).fill()
+                NSBezierPath(roundedRect: NSRect(x: mark.minX + 7, y: mark.minY + 1, width: 2.8, height: 10), xRadius: 0.8, yRadius: 0.8).fill()
             } else {
-                // The clock left over and, in the same 12 pt box, the ring of time worked (a pause mark when paused).
-                let mark = NSRect(x: bounds.width - 14 - 12, y: (bounds.height - 12) / 2, width: 12, height: 12)
-                if p.phase == "paused" {
-                    Theme.warnText.setFill()
-                    NSBezierPath(roundedRect: NSRect(x: mark.minX + 2, y: mark.minY + 1, width: 2.8, height: 10), xRadius: 0.8, yRadius: 0.8).fill()
-                    NSBezierPath(roundedRect: NSRect(x: mark.minX + 7, y: mark.minY + 1, width: 2.8, height: 10), xRadius: 0.8, yRadius: 0.8).fill()
-                } else {
-                    Self.drawRing(in: mark, fraction: CGFloat(p.fraction ?? 0))
-                }
-                NotchText.draw(p.clock, in: NSRect(x: bounds.width - wing + 6, y: (bounds.height - 17) / 2, width: mark.minX - 8 - (bounds.width - wing + 6), height: 17),
-                               size: 13, weight: .semibold, alpha: p.phase == "paused" ? 0.8 : 1, alignment: .right, monospaced: true, color: Theme.white)
+                Self.drawRing(in: mark, fraction: CGFloat(p.fraction ?? 0), color: feed.sky.last ?? Theme.white)
             }
+            NotchText.draw(p.clock, in: NSRect(x: bounds.width - wing + 6, y: (bounds.height - 17) / 2, width: mark.minX - 8 - (bounds.width - wing + 6), height: 17),
+                           size: 13, weight: .semibold, alpha: p.phase == "paused" ? 0.8 : 1, alignment: .right, monospaced: true, color: Theme.white)
         } else if !state.isOpen {
             guard p.phase == "finished" else { return }
             let width = state.clockWidth
@@ -232,8 +228,8 @@ public final class ShellNotchView: NSView {
             drawText(p.phase == "paused" ? "en pausa" : p.mode == "stopwatch" ? "llevas" : "quedan",
                 rect: NSRect(x: 22, y: top + 52, width: 78, height: 15), size: 8.5, secondary: true, centered: true)
             drawText(p.objective, rect: NSRect(x: 118, y: top + 4, width: bounds.width - 140, height: 19), size: 13)
-            drawText(p.rest.map { "Descanso · " + $0 } ?? (p.progress.isEmpty ? "Llevas " + p.worked : p.progress),
-                rect: NSRect(x: 118, y: top + 28, width: bounds.width - 140, height: 17), size: 11, secondary: true, monospaced: p.rest == nil)
+            drawText(p.progress.isEmpty ? "Llevas " + p.worked : p.progress,
+                rect: NSRect(x: 118, y: top + 28, width: bounds.width - 140, height: 17), size: 11, secondary: true, monospaced: true)
         }
     }
     func flashDone() {

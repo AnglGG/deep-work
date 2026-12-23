@@ -12,12 +12,12 @@ func contrast(_ a: NSColor, _ b: NSColor) -> CGFloat {
 }
 
 func styleChecks(_ checks: Checks) throws {
-    for dark in [false, true] {
-        let s = CaptureStyle(dark: dark), name = dark ? "dark" : "light"
-        try checks.check("\(name): text ≥ 4.5:1 on panel, chips and selection", [contrast(s.foreground, s.background), contrast(s.muted, s.background),
-            contrast(s.foreground, s.soft), contrast(s.muted, s.soft)].allSatisfy { $0 >= 4.5 })
-        try checks.check("\(name): selection border ≥ 3:1 on panel and fill", contrast(s.selection, s.background) >= 3 && contrast(s.selection, s.soft) >= 3 * 0.9)
-    }
+    let s = CaptureStyle()
+    try checks.check("text ≥ 4.5:1 on panel, chips and selection", [contrast(s.foreground, s.background), contrast(s.muted, s.background),
+        contrast(s.foreground, s.soft), contrast(s.muted, s.soft)].allSatisfy { $0 >= 4.5 })
+    try checks.check("what lights up ≥ 4.5:1 on the card at any hour", contrast(s.tint(.day), s.background) >= 4.5
+        && stride(from: 8.0, through: 24, by: 0.5).allSatisfy { contrast(s.tint(.hour($0)), s.background) >= 4.5 })
+    try checks.check("selection border ≥ 3:1 on panel and fill", contrast(s.selection, s.background) >= 3 && contrast(s.selection, s.soft) >= 3 * 0.9)
     // Colours live only in CaptureStyle.swift.
     let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }

@@ -1,5 +1,5 @@
 # Continuous delivery for Deep Work (model: pingdotgg/t3code release.yml + release-desktop.yml).
-# Every push to main publishes an update for everyone (one release line, no channels). Everything is in scripts/ci_release.sh.
+# Publishing is by hand (workflow_dispatch) since 23/12/2026: a build made here is signed without iCloud. check.yml covers every push and PR.
 # Secrets (repository → Settings → Secrets and variables → Actions):
 #   BUILD_CERTIFICATE_BASE64  Apple Development .p12 (FYT3CY62ZP), base64
 #   P12_PASSWORD              its export password
@@ -9,12 +9,10 @@
 name: release
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       full_check:
-        description: Run every impact-selected check group (30-40 min)
+        description: Run every check group
         type: boolean
         default: false
       skip_check:
@@ -83,8 +81,8 @@ jobs:
         with:
           name: verification-${{ github.run_number }}
           path: |
-            verification/runtime/*/summary.json
-            verification/runtime/*/*/*.log
+            build/checks/*/*.json
+            build/checks/*/log.txt
           retention-days: 7
           if-no-files-found: ignore
 

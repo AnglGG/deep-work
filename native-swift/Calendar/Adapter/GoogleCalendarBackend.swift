@@ -34,9 +34,13 @@ final class GoogleCalendarBackend: CalendarBackend {
     var syncTokens: [String: String] = [:]
     var listSyncToken: String?
     /// Raw Google items (masters, standalone events, exception overrides including cancelled) keyed by calendarID -> eventID.
-    var rawByCalendar: [String: [String: GoogleRawRecord]] = [:]
+    var rawByCalendar: [String: GoogleRawMap] = [:] { didSet { expanded = [:] } }
     /// Selective `events.instances` cache for exotic RRULE masters that cannot be expanded locally.
-    private var exoticInstances: [String: [String: (range: CalendarRange, events: [CalendarEvent])]] = [:]
+    private var exoticInstances: [String: [String: (range: CalendarRange, events: [CalendarEvent])]] = [:] { didSet { expanded = [:] } }
+    /// The ranges already expanded from the two above, emptied whenever they or the versions change: a redraw asks for the same days
+    /// again, and expanding every series of a real calendar each time took 70 ms for two weeks.
+    private struct Expansion: Hashable { var calendarID: String, start: Date, end: Date, timeZone: String }
+    private var expanded: [Expansion: [CalendarEvent]] = [:]
     private var exoticLoading: Set<String> = []
 
     /// Versions of the events held in `windows`; mirrored under `stateLock` so background workers never call `main.sync`.
@@ -44,14 +48,19 @@ final class GoogleCalendarBackend: CalendarBackend {
         didSet {
             guard etags != oldValue else { return }
             stateLock.withLock { sharedEtags = etags }
+            expanded = [:] // The versions of the expanded occurrences left with the old copy: the next read puts them back.
             if !restoring { persist() }
         }
     }
+    /// What a write sends as the version it replaces.
+    var versions: [String: String] { stateLock.withLock { sharedEtags } }
     var pendingInserts: [String: String] = [:]
     var defaultReminders: [String: Int] { get { stateLock.withLock { reminderDefaults } } set { stateLock.withLock { reminderDefaults = newValue } } }
     var seriesRules: [String: [String]] { get { stateLock.withLock { rulesBySeries } } set { stateLock.withLock { rulesBySeries = newValue } } }
     private var reminderDefaults: [String: Int] = [:], rulesBySeries: [String: [String]] = [:]
     private var sharedEtags: [String: String] = [:], sharedChainTags: [String: String] = [:]
+    /// By event, the versions this app has replaced one after the other with its own changes; the last is the one Google has.
+    private var ownTags: [String: [String]] = [:]
     private var eventGeneration: [String: Int] = [:]
     private var appliedEventGeneration: [String: Int] = [:]
     private let stateLock = NSLock()
@@ -398,12 +407,17 @@ final class GoogleCalendarBackend: CalendarBackend {
         return try calendarIDs.flatMap { id -> [CalendarEvent] in
             // Fast path 1: SyncToken mode -> expand locally for ANY range (even +300d!) in < 2 ms, 0 HTTP!
             if let raw = rawByCalendar[id] {
+                let key = Expansion(calendarID: id, start: start, end: end, timeZone: TimeZone.current.identifier)
+                if let known = expanded[key] { return applyLocalPendingOverlay(known, calendarID: id).filter { overlaps($0, start, end) } }
                 let requestedRange = CalendarRange(start: start, end: end)
-                let exotic = exoticEventsFor(calendarID: id, raw: raw, range: requestedRange)
+                let exotic = exoticEventsFor(calendarID: id, masters: raw.index.exotic, range: requestedRange)
                 let materialized = GoogleCalendarRecurrence.materialize(raw: raw, exotic: exotic, rangeStart: start, rangeEnd: end)
                 // Keep etags for locally materialized instances accessible for immediate edits.
-                for (eid, tag) in materialized.etags where etags[eid] == nil {
-                    stateLock.withLock { sharedEtags[eid] = tag }
+                stateLock.withLock { for (eid, tag) in materialized.etags where etags[eid] == nil { sharedEtags[eid] = tag } }
+                // A series still waiting for Google's own occurrences is asked for again by the next read.
+                if exoticCovered(calendarID: id, masters: raw.index.exotic, range: requestedRange) {
+                    if expanded.count >= 12 { expanded = [:] }
+                    expanded[key] = materialized.events
                 }
                 let overlaid = applyLocalPendingOverlay(materialized.events, calendarID: id)
                 return overlaid.filter { overlaps($0, start, end) }
@@ -433,7 +447,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             let result = try fetchOrDelta(calendarID: id, range: wide, syncToken: syncTokens[id], existingRaw: rawByCalendar[id])
             applyFetchResult(id, result, range: wide, checked: clock())
             if let raw = rawByCalendar[id] {
-                let exotic = exoticEventsFor(calendarID: id, raw: raw, range: CalendarRange(start: start, end: end))
+                let exotic = exoticEventsFor(calendarID: id, masters: raw.index.exotic, range: CalendarRange(start: start, end: end))
                 let materialized = GoogleCalendarRecurrence.materialize(raw: raw, exotic: exotic, rangeStart: start, rangeEnd: end)
                 return applyLocalPendingOverlay(materialized.events, calendarID: id).filter { overlaps($0, start, end) }
             }
@@ -457,9 +471,9 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// Returns cached selective `events.instances` for any exotic RRULE masters in `calendarID`,
     /// triggering a background fetch if `range` is not yet covered.
-    private func exoticEventsFor(calendarID: String, raw: [String: GoogleRawRecord], range: CalendarRange) -> [String: [CalendarEvent]] {
+    private func exoticEventsFor(calendarID: String, masters: [String], range: CalendarRange) -> [String: [CalendarEvent]] {
         var result: [String: [CalendarEvent]] = [:]
-        for (masterID, rec) in raw where rec.isMaster && !GoogleCalendarRecurrence.canExpandLocally(rec.event.recurrence) {
+        for masterID in masters {
             if let cached = exoticInstances[calendarID]?[masterID] {
                 result[masterID] = cached.events
                 if cached.range.start <= range.start && cached.range.end >= range.end { continue }
@@ -477,16 +491,22 @@ final class GoogleCalendarBackend: CalendarBackend {
                     let fetched = try self.fetchInstances(calendarID: calendarID, seriesID: masterID, range: fetchRange)
                     return {
                         self.exoticInstances[calendarID, default: [:]][masterID] = (fetchRange, fetched.events)
-                        for (eid, tag) in fetched.etags { self.etags[eid] = tag }
+                        self.etags.merge(fetched.etags) { $1 }
                     }
                 }, finally: { self.exoticLoading.remove(key) })
             } else if let fetched = try? fetchInstances(calendarID: calendarID, seriesID: masterID, range: fetchRange) {
                 exoticInstances[calendarID, default: [:]][masterID] = (fetchRange, fetched.events)
-                for (eid, tag) in fetched.etags { etags[eid] = tag }
+                etags.merge(fetched.etags) { $1 }
                 result[masterID] = fetched.events
             }
         }
         return result
+    }
+
+    private func exoticCovered(calendarID: String, masters: [String], range: CalendarRange) -> Bool {
+        masters.allSatisfy { masterID in
+            exoticInstances[calendarID]?[masterID].map { $0.range.start <= range.start && $0.range.end >= range.end } ?? false
+        }
     }
 
     func overlaps(_ event: CalendarEvent, _ start: Date, _ end: Date) -> Bool {
@@ -498,7 +518,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     private struct FetchResult {
         var syncToken: String?
-        var raw: [String: GoogleRawRecord]?
+        var raw: GoogleRawMap?
         var exotic: [String: (range: CalendarRange, events: [CalendarEvent])] = [:]
         var events: [CalendarEvent]
         var etags: [String: String]
@@ -507,7 +527,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// Runs incremental `syncToken` delta if available (handling 410 Gone with clean full resync),
     /// or initial `singleEvents=false` sync (upgrading to `syncToken` mode whenever Google supplies `nextSyncToken`).
-    private func fetchOrDelta(calendarID: String, range: CalendarRange, syncToken: String?, existingRaw: [String: GoogleRawRecord]?) throws -> FetchResult {
+    private func fetchOrDelta(calendarID: String, range: CalendarRange, syncToken: String?, existingRaw: GoogleRawMap?) throws -> FetchResult {
         if let syncToken, var raw = existingRaw {
             do {
                 var items: [[String: Any]] = [], page: String?, nextToken: String?
@@ -529,7 +549,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                     if rec.isDeletedRoot {
                         raw[rec.event.eventID] = nil
                         // Also drop any cached overrides of a deleted master
-                        raw = raw.filter { $0.value.event.seriesID != rec.event.eventID }
+                        raw.removeOverrides(of: rec.event.eventID)
                     } else {
                         raw[rec.event.eventID] = rec
                         if rec.isMaster {
@@ -566,13 +586,13 @@ final class GoogleCalendarBackend: CalendarBackend {
 
         // Real Google Calendar API v3 returns nextSyncToken -> enter incremental syncToken mode!
         if let nextToken {
-            var raw: [String: GoogleRawRecord] = [:]
+            var records: [String: GoogleRawRecord] = [:]
             var exotic: [String: (range: CalendarRange, events: [CalendarEvent])] = [:]
             var allEtags: [String: String] = [:]
             for item in rawItems {
                 guard let rec = rawRecord(item, calendarID: calendarID) else { continue }
                 if rec.isDeletedRoot { continue }
-                raw[rec.event.eventID] = rec
+                records[rec.event.eventID] = rec
                 if let tag = rec.etag { allEtags[rec.event.eventID] = tag }
                 if rec.isMaster {
                     seriesRules[rec.event.eventID] = rec.event.recurrence
@@ -583,6 +603,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                     }
                 }
             }
+            let raw = GoogleRawMap(records)
             let mat = GoogleCalendarRecurrence.materialize(raw: raw, exotic: exotic.mapValues(\.events), rangeStart: range.start, rangeEnd: range.end)
             allEtags.merge(mat.etags) { $1 }
             return FetchResult(syncToken: nextToken, raw: raw, exotic: exotic, events: mat.events, etags: allEtags, changed: true)
@@ -638,9 +659,12 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     func publish(_ id: String, _ window: Window, _ versions: [String: String]) {
-        windows[id]?.events.forEach { etags[$0.eventID] = nil }
+        // One change of `etags`, not one per event: each compares and copies them all.
+        var tags = etags
+        windows[id]?.events.forEach { tags[$0.eventID] = nil }
         var window = window; window.events.removeAll { deleting[$0.eventID] != nil }
-        windows[id] = window; etags.merge(versions) { $1 }; loadedOnce.insert(id)
+        tags.merge(versions) { $1 }
+        windows[id] = window; etags = tags; loadedOnce.insert(id)
         for (eventID, var pending) in pendingWrites where pending.shown.calendarID == id {
             pending.settled = window.events.first { $0.eventID == eventID }; pending.settledTag = versions[eventID]
             pendingWrites[eventID] = pending; store(pending.shown, etag: etags[eventID])
@@ -658,7 +682,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// Parallel incremental sync across all cached calendars; zero `DispatchQueue.main.sync` calls!
     private func pollParallel(calendarIDs: [String], windows currentWindows: [String: Window],
-                              tokens currentTokens: [String: String], rawMaps currentRaw: [String: [String: GoogleRawRecord]]) {
+                              tokens currentTokens: [String: String], rawMaps currentRaw: [String: GoogleRawMap]) {
         let group = DispatchGroup()
         let resultsLock = NSLock()
         var updates: [(id: String, result: FetchResult, range: CalendarRange, checked: Date)] = []
@@ -853,6 +877,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         var pending = pendingWrites[id] ?? PendingWrite(chainTag: nil, settled: nil, settledTag: nil, shown: shown, generation: gen)
         pending.count += 1; pending.shown = shown; pending.generation = gen
         pendingWrites[id] = pending
+        // The queue tries again by itself. Kept, the same block made again after removing it took the id of the removed one, that Google never frees.
+        if let key = plan.insertKey, durableOutbox { pendingInserts[key] = nil }
         store(shown, etag: nil)
 
         let op = GoogleOutboxOp(opID: UUID().uuidString, kind: .create, calendarID: value.calendarID, eventID: id,
@@ -932,9 +958,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         // Optimistically remove matching occurrences immediately
         if scope == .all {
             windows[occurrence.calendarID]?.events.removeAll { $0.seriesID == occurrence.seriesID }
-            rawByCalendar[occurrence.calendarID] = rawByCalendar[occurrence.calendarID]?.filter {
-                $0.key != occurrence.seriesID && $0.value.event.seriesID != occurrence.seriesID
-            }
+            rawByCalendar[occurrence.calendarID]?.removeOverrides(of: occurrence.seriesID)
+            rawByCalendar[occurrence.calendarID]?[occurrence.seriesID] = nil
         } else if let cutStart = CalendarDates.parse(occurrence.originalStart.isEmpty ? occurrence.start : occurrence.originalStart) {
             windows[occurrence.calendarID]?.events.removeAll { ev in
                 ev.seriesID == occurrence.seriesID
@@ -958,6 +983,9 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     private func enqueueOutboxOp(_ op: GoogleOutboxOp, delay: TimeInterval,
                                  callback: @escaping (Result<CalendarEvent?, Error>) -> Void) {
+        // Over the version of an answer that has just come: it goes to disk with it.
+        var op = op
+        stateLock.withLock { if let own = ownTags[op.eventID], op.expectedEtag.map(own.contains) ?? true { op.expectedEtag = own.last } }
         let outcome = outbox.enqueue(op)
         switch outcome {
         case .queued(let stored):
@@ -1021,9 +1049,10 @@ final class GoogleCalendarBackend: CalendarBackend {
             let execResult = executeOutboxOp(op)
             switch execResult {
             case .done(let event, let newTag, let rawUpdated, let refreshCalIDs):
-                outbox.completeInFlight(op.opID)
+                outbox.completeInFlight(op.opID, tag: newTag)
                 if let newTag {
                     stateLock.withLock {
+                        ownTags[op.eventID] = ((ownTags[op.eventID] ?? op.expectedEtag.map { [$0] } ?? []) + [newTag]).suffix(20)
                         sharedEtags[op.eventID] = newTag
                         sharedChainTags[op.eventID] = newTag
                     }
@@ -1082,8 +1111,11 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// Runs purely on `writes` background queue — NEVER touches main-thread properties or calls `main.sync`.
     private func executeOutboxOp(_ op: GoogleOutboxOp) -> OpExecResult {
+        // The version this change was made over; if that one was already replaced by an earlier change of here, its own. Never just the last one
+        // seen: Google's could be there by now, and it would be written over.
         let currentTag: String? = stateLock.withLock {
-            sharedChainTags[op.eventID] ?? sharedEtags[op.eventID] ?? op.expectedEtag
+            guard let own = ownTags[op.eventID], let seen = op.expectedEtag else { return ownTags[op.eventID]?.last ?? op.expectedEtag ?? sharedChainTags[op.eventID] ?? sharedEtags[op.eventID] }
+            return own.contains(seen) ? own.last : seen
         }
         do {
             switch op.kind {
@@ -1109,7 +1141,12 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let bodyDict = self.body(op.event, replacing: expected, rule: startsSeries ? op.event.recurrence : nil)
                 let q = self.query(op.event, replacing: expected)
                 let path = "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))"
-                var json = try writeRaw("PATCH", path, bodyDict, etag: currentTag, query: q)
+                var json: [String: Any]
+                do { json = try writeRaw("PATCH", path, bodyDict, etag: currentTag, query: q) } catch CalendarFailure.conflict(let text) {
+                    // Sent before and its answer lost: the version that changed is this one's own.
+                    guard op.attempts > 0, !startsSeries, case let there = try existing(path), let now = snapshot(there, calendarID: op.calendarID), Self.same(now, op.event) else { throw CalendarFailure.conflict(text) }
+                    json = there
+                }
                 if moves {
                     json = try writeRaw("POST", "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))/move",
                                         nil, etag: nil, query: ["destination": op.event.calendarID])
@@ -1128,7 +1165,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
             case .delete:
                 let path = "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))"
-                _ = try writeRaw("DELETE", path, nil, etag: currentTag)
+                do { _ = try writeRaw("DELETE", path, nil, etag: currentTag) } catch HTTPError.gone {} // Already so: an answer that got lost, or removed there.
                 return .done(event: nil, newTag: nil, rawUpdated: [(op.calendarID, nil)], refreshCalIDs: [])
 
             case .saveSeries:
@@ -1150,6 +1187,8 @@ final class GoogleCalendarBackend: CalendarBackend {
             return .transientRetry(retryAfter: retryAfter, error: HTTPError.rateLimited(retryAfter: retryAfter))
         } catch HTTPError.serverUnavailable(let retryAfter) {
             return .transientRetry(retryAfter: retryAfter, error: HTTPError.serverUnavailable(retryAfter: retryAfter))
+        } catch HTTPError.gone {
+            return .permanentFailure(CalendarFailure.conflict("El evento ya no existe en Google."))
         } catch let failure as CalendarFailure {
             if case .unavailable = failure { return .transientRetry(retryAfter: nil, error: failure) }
             // Signed out (the access was revoked or is missing): the change waits on disk until Ángel reconnects,
@@ -1159,6 +1198,12 @@ final class GoogleCalendarBackend: CalendarBackend {
         } catch {
             return .permanentFailure(error)
         }
+    }
+
+    /// Google has what this change asked for.
+    private static func same(_ there: CalendarEvent, _ asked: CalendarEvent) -> Bool {
+        there.title == asked.title && CalendarDates.parse(there.start) == CalendarDates.parse(asked.start) && CalendarDates.parse(there.end) == CalendarDates.parse(asked.end)
+            && there.notes == asked.notes && there.url == asked.url && there.colorID == asked.colorID && there.location == asked.location
     }
 
     private func finishOutboxOpSuccess(_ op: GoogleOutboxOp, event: CalendarEvent?, newTag: String?,
@@ -1189,7 +1234,8 @@ final class GoogleCalendarBackend: CalendarBackend {
             }
         case .delete:
             deleting.removeValue(forKey: op.eventID)
-            if pendingWrites[op.eventID] == nil { etags[op.eventID] = nil }
+            // A move folded into its removal never gets an answer of its own: kept, the block came back to the screen.
+            pendingWrites[op.eventID] = nil; etags[op.eventID] = nil
         case .saveSeries, .deleteSeries:
             seriesRules[op.expected?.seriesID ?? op.event.seriesID] = nil
         }
@@ -1215,10 +1261,12 @@ final class GoogleCalendarBackend: CalendarBackend {
                 settle(op.eventID, pending, calendarID: op.expected?.calendarID ?? op.calendarID)
             }
         case .delete:
-            let removed = deleting.removeValue(forKey: op.eventID)
-            if let back = pendingWrites[op.eventID]?.shown ?? removed, pendingWrites[op.eventID] != nil || etags[op.eventID] != nil {
-                store(back, etag: etags[op.eventID])
-            }
+            // Back as Google has it: a move folded into the removal did not happen either.
+            let removed = deleting.removeValue(forKey: op.eventID), pending = pendingWrites.removeValue(forKey: op.eventID)
+            if let back = pending?.settled ?? removed, pending != nil || etags[op.eventID] != nil { store(back, etag: pending?.settledTag ?? etags[op.eventID]) }
+            // It had already gone from the copy the days are drawn from, and Google only tells what changes from now on: everything is read again.
+            syncTokens[op.calendarID] = nil
+            refreshCalendarInBackground(op.calendarID)
         case .saveSeries, .deleteSeries:
             // Re-sync the calendar cleanly in background to restore server state.
             refreshCalendarInBackground(op.calendarID)
@@ -1577,6 +1625,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         case 409, 412: throw CalendarFailure.conflict("Conflicto: el evento cambió en Google; no se ha sobrescrito.")
         case 403 where (response.json["error"] as? [String: Any])?["status"] as? String == "PERMISSION_DENIED": throw CalendarFailure.permission
         case 410: throw HTTPError.gone
+        case 404 where method == "DELETE": throw HTTPError.gone
         case 404: throw CalendarFailure.conflict("El evento ya no existe en Google.")
         case 429: throw HTTPError.rateLimited(retryAfter: response.retryAfter)
         case 500...599, 403: throw HTTPError.serverUnavailable(retryAfter: response.retryAfter)

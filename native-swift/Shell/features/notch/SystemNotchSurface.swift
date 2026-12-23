@@ -32,7 +32,7 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
         watchesScreenCapture: Bool = true, action: @escaping (ShellAction) -> Void) {
         self.preferences = preferences; self.screen = screen; self.present = present; self.makeWindow = makeWindow; self.reduceMotion = reduceMotion
-        let status = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: "")
+        let status = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer")
         view = ShellNotchView(state: ShellNotchState(presentation: status), action: action)
         view.geometryChanged = { [weak self] in self?.layout(); self?.releaseKeyboardIfFolded() }
         view.keyboardFolded = { [weak self] in self?.releaseKeyboardIfFolded() }

@@ -1,4 +1,3 @@
 #!/bin/zsh
-set -euo pipefail
-project_dir="${0:A:h:h}"
-exec python3 "$project_dir/verification/check.py" "$@"
+# Lo que tu cambio puede romper; --all para todo; --base REF para comparar con otra referencia.
+exec python3 "${0:A:h}/verify.py" --affected "$@"

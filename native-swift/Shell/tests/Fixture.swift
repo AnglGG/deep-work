@@ -1,7 +1,6 @@
 import AppKit
 import Sessions
 import Infrastructure
-import Contracts
 @testable import AppShell
 
 final class Clock: SessionClock { var now = 1792872000000.0 }
@@ -15,25 +14,14 @@ final class FailingSessions: SessionStorage {
         try store.save(archive)
     }
 }
-final class FailingAppearance: AppearanceSettingsStorage {
-    let port: any AppearanceSettingsStorage
-    var fails = false
-    init(_ port: any AppearanceSettingsStorage) { self.port = port }
-    func load() throws -> [String: StoredValue] { try port.load() }
-    func apply(_ patch: SettingsPatch) throws {
-        if fails { throw CocoaError(.fileWriteNoPermission) }; try port.apply(patch)
-    }
-}
 final class Pulse: ShellPulseSource {
     var callback: (() -> Void)?
     var starts = 0, stops = 0
     func start(_ pulse: @escaping () -> Void) { callback = pulse; starts += 1 }
     func stop() { callback = nil; stops += 1 }
 }
-final class Surface: ShellSoundSurface {
+final class Surface: ShellStatusSurface {
     var values: [ShellPresentation] = []
-    var sound = ShellSoundPresentation()
-    func updateSound(_ value: ShellSoundPresentation) { sound = value }
     var stopped = false
     func update(_ value: ShellPresentation) { values.append(value) }
     func stop() { stopped = true }
@@ -42,7 +30,8 @@ final class Checks {
     var values: [[String: Any]] = []
     func expect(_ name: String, _ value: @autoclosure () throws -> Bool) throws {
         let passed = try value(); values.append(["name": name, "passed": passed])
-        if !passed { throw NSError(domain: name, code: 1) }
+        // CHECKS_KEEP_GOING lists every failure of a run instead of stopping at the first one.
+        if !passed { if ProcessInfo.processInfo.environment["CHECKS_KEEP_GOING"] == nil { throw NSError(domain: name, code: 1) }; fputs("✗ " + name + "\n", stderr) }
     }
 }
 func seed(_ directory: URL, appearance: String = "system") throws {
@@ -67,6 +56,10 @@ func snapshot(_ view: NSView, _ url: URL) throws {
     try rep.representation(using: .png, properties: [:])!.write(to: url)
 }
 
-func makeShellAppearanceStorage(directory: URL) -> any ShellAppearanceStorage {
-    CompatibleDocument.open(directory: directory).appearanceSettings()
+/// Waits for the animation (at most three seconds) and leaves it on its last frame. A busy Mac can drop that frame, and
+/// with the display asleep AppKit never advances it: the checks depend on neither.
+func finish(_ animation: NotchTransition) {
+    let limit = Date().addingTimeInterval(CGDisplayIsAsleep(CGMainDisplayID()) != 0 ? 0 : 3)
+    while animation.isAnimating && Date() < limit { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+    animation.currentProgress = 1; animation.stop()
 }

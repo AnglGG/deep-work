@@ -4,10 +4,9 @@ import Foundation
 /// so a launch paints them at once while the backend runs an incremental sync in the background
 /// (stale-while-revalidate). One file per app (0600), tied to the connected account.
 final class GoogleCalendarCache {
-    struct Snapshot: Codable {
+    struct Snapshot {
         struct Calendar: Codable { var option: CalendarOption, role: String }
         struct Window: Codable { var start: Date, end: Date, events: [CalendarEvent], checked: Date }
-        var version = 2
         var account: String
         var calendars: [Calendar]?
         var windows: [String: Window]
@@ -16,9 +15,16 @@ final class GoogleCalendarCache {
         /// Incremental sync state (v2): persisted so warm launches run a tiny delta instead of a 155-day refetch + N+1.
         var syncTokens: [String: String] = [:]
         var listSyncToken: String? = nil
-        var rawByCalendar: [String: [String: GoogleRawRecord]] = [:]
+        var rawByCalendar: [String: GoogleRawMap] = [:]
         var seriesRules: [String: [String]] = [:]
     }
+    /// The file without its raw records, which stay as text (`GoogleRawMap`).
+    private struct Head: Codable {
+        var version = 2
+        var account: String, calendars: [Snapshot.Calendar]?, windows: [String: Snapshot.Window], etags: [String: String], reminders: [String: Int]
+        var syncTokens: [String: String], listSyncToken: String?, seriesRules: [String: [String]]
+    }
+    private static let raw = "rawByCalendar"
     let file: URL
     private let queue = DispatchQueue(label: "deep-work.google-calendar-cache", qos: .utility)
     private var pending: DispatchWorkItem?
@@ -44,13 +50,46 @@ final class GoogleCalendarCache {
     /// The saved snapshot of `account`; anything else (another account, an older format, a damaged file) is deleted.
     func load(account: String) -> Snapshot? {
         autoreleasepool {
-            guard let data = try? Data(contentsOf: file) else { return nil }
-            guard !account.isEmpty, let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
-                  snapshot.version == 2, snapshot.account == account else { clear(); return nil }
+            // Mapped: the records are read from the file itself. A save puts a new file in its place and this one stays whole
+            // until nobody reads it.
+            guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { return nil }
+            guard !account.isEmpty, let parts = JSONParts.members(data), let head = Self.head(data, parts), head.version == 2, head.account == account else { clear(); return nil }
+            var raw: [String: GoogleRawMap] = [:]
+            if let place = parts.first(where: { $0.name == Self.raw })?.value {
+                guard let calendars = JSONParts.members(data, at: place.lowerBound) else { clear(); return nil }
+                for (id, records) in calendars {
+                    guard let places = JSONParts.members(data, at: records.lowerBound) else { clear(); return nil }
+                    raw[id] = GoogleRawMap(text: data, places: Dictionary(places.map { ($0.name, $0.value) }, uniquingKeysWith: { $1 }))
+                }
+            }
             let digest = Fingerprint(data)
             queue.async { [self] in writtenHash = digest }
-            return snapshot
+            return Snapshot(account: head.account, calendars: head.calendars, windows: head.windows, etags: head.etags, reminders: head.reminders,
+                            syncTokens: head.syncTokens, listSyncToken: head.listSyncToken, rawByCalendar: raw, seriesRules: head.seriesRules)
         }
+    }
+    private static func head(_ data: Data, _ parts: [(name: String, value: Range<Int>)]) -> Head? {
+        var text = Data("{".utf8)
+        for part in parts where part.name != raw {
+            if text.count > 1 { text.append(UInt8(ascii: ",")) }
+            guard let name = try? JSONEncoder().encode(part.name) else { return nil }
+            text.append(name); text.append(UInt8(ascii: ":")); text.append(data[part.value])
+        }
+        text.append(UInt8(ascii: "}"))
+        return try? JSONDecoder().decode(Head.self, from: text)
+    }
+    private static func text(_ snapshot: Snapshot) throws -> Data {
+        var text = try JSONEncoder().encode(Head(account: snapshot.account, calendars: snapshot.calendars, windows: snapshot.windows, etags: snapshot.etags,
+            reminders: snapshot.reminders, syncTokens: snapshot.syncTokens, listSyncToken: snapshot.listSyncToken, seriesRules: snapshot.seriesRules))
+        text.removeLast()
+        text.append(Data(",\"\(raw)\":{".utf8))
+        for (index, calendar) in snapshot.rawByCalendar.sorted(by: { $0.key < $1.key }).enumerated() {
+            if index > 0 { text.append(UInt8(ascii: ",")) }
+            text.append(try JSONEncoder().encode(calendar.key)); text.append(UInt8(ascii: ":"))
+            try calendar.value.write(into: &text)
+        }
+        text.append(Data("}}".utf8))
+        return text
     }
     /// Writes `snapshot` half a second after the last change, off the main thread.
     func save(_ snapshot: @escaping () -> Snapshot?) {
@@ -71,7 +110,7 @@ final class GoogleCalendarCache {
 
     private func write(_ snapshot: Snapshot) {
         autoreleasepool {
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            guard let data = try? Self.text(snapshot) else { return }
             let digest = Fingerprint(data)
             guard digest != writtenHash else { return }
             let manager = FileManager.default

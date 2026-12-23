@@ -1,93 +1,105 @@
 import Foundation
 
-/// Reads the Spanish ⌘K field. Dates resolve in `context.calendar`'s time zone.
+/// Reads the one field of ⌥Space and ⌘K, in Spanish. Dates resolve in `context.calendar`'s time zone.
 ///
-/// Rules for the ambiguous cases:
+/// Where it goes: with an hour, a calendar block; with a day, a task with its date; a birthday with its day, a yearly
+/// reminder; with neither, a task. What is not clear is not guessed: it stays written in the title.
 /// - One weekday is a date («el viernes»: the next one, a week later if today is Friday; «este viernes» can be today).
-///   Two or more weekdays, or «los/cada/todos los» before one, make a routine.
-/// - «mañana» after «la», «esta» or «de» is the morning, not tomorrow, and stays in the title.
-/// - A bare hour needs «a las» («a las 5»); with a colon («8:00») it does not. «de la tarde/noche» adds 12 h.
+///   With its number both must agree («el viernes 25»). Two dates, or two hours, are not read.
+/// - A date that belongs to a name is not one: «la reunión del lunes», «llamar a Domingo», «Viernes Santo», «calle 2 de
+///   mayo», «1/2 kilo», «24/7», anything between quotes, a year already gone.
+/// - «mañana» after «la», «esta» or «de» is the morning, not tomorrow.
+/// - A bare hour needs «a las» («a las 5»); with a colon («8:00») it does not. Said with «a las» and nothing else, 1 to 7
+///   are in the afternoon («a las 5» = 17:00, «a las 05:00» = 5:00). «invitar a las 5 personas» is not an hour.
 /// - A time without a date is today if it has not passed yet, otherwise tomorrow. «medianoche» or «12 de la noche»
 ///   ends the named day (today by default), so it is 00:00 of the following day.
+/// - A repetition («cada día», «los lunes y miércoles») has nowhere to be kept: it stays as text.
 /// - «#nombre» matches a project ignoring case, accents, spaces and hyphens, or by a unique prefix of 3+ letters.
 ///   An unknown or ambiguous one stays in the title.
-/// - «/texto» or «buscar texto» only searches.
+/// - «/texto» only searches.
 public enum CaptureParser {
-    public static func parse(_ input: String, context: CaptureContext) -> CaptureParse {
-        let text = input.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return CaptureParse(intent: .none, details: [], problem: nil, title: "") }
-        let folded = fold(text)
-        for prefix in ["/", "buscar "] where folded.hasPrefix(prefix) {
-            let query = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
-            return CaptureParse(intent: query.isEmpty ? .none : .search(query), details: [.search], problem: nil, title: query)
+    /// `project`: the one chosen in the panel, used when the text names none.
+    public static func parse(_ raw: String, context: CaptureContext, project chosen: CaptureProject? = nil) -> CaptureParse {
+        let input = CaptureInput(raw)
+        if input.text.isEmpty { return CaptureParse(intent: .none) }
+        if input.text.hasPrefix("/") {
+            let query = String(input.text.dropFirst()).trimmingCharacters(in: .whitespaces)
+            return CaptureParse(intent: query.isEmpty ? .none : .search(query))
         }
-        if folded == "bloque" || folded.hasPrefix("bloque ") {
-            return parseBlock(String(text.dropFirst(6)).trimmingCharacters(in: .whitespaces), context: context)
-        }
+        var scan = CaptureScan(input.text), project: CaptureProject?
+        if let (range, found) = scan.matches(Patterns.project).lazy.compactMap({ match in
+            Self.project(scan.group(match, 1)!, context.projects).map { (match.range, $0) } }).first { project = found; scan.consume(range) }
+        let owner = project ?? chosen, destination = owner?.destination ?? context.defaultDestination
+        let when = When(scan, context: context, destination: destination)
+        scan = when.scan
 
-        var scan = CaptureScan(text)
-        var details: [(Int, CaptureDetail)] = []
+        var title = scan.remainder
+        func result(_ intent: CaptureIntent, _ notice: String?) -> CaptureParse {
+            CaptureParse(intent: intent, project: project, understood: scan.understood.map(input.original), notice: notice)
+        }
+        guard !title.isEmpty else { return result(.none, "Falta el título") }
+        func key(_ day: Date) -> String { RoutineDays.key(day, context.calendar) }
+        if let minutes = when.minutes {
+            let day = Self.day(when.day, minutes: minutes, midnight: when.midnight, context: context)
+            return result(.createBlock(CaptureBlock(title: title, day: key(day), time: clock(minutes), durationMinutes: when.duration ?? 60)),
+                          project == nil ? when.notice : "Un bloque no lleva proyecto")
+        }
+        if when.birthday, context.birthdays, let day = when.day {
+            if fold(title).hasSuffix(" es") { title = String(title.dropLast(3)) }
+            return result(.createBirthday(CaptureBirthday(title: title, day: key(day))), nil)
+        }
+        let birthdayNotice = !when.birthday ? nil : when.day == nil ? "Di qué día es y te lo recordaré cada año" : "Sin acceso a Recordatorios no se repetirá cada año"
+        return result(.createTask(CaptureTask(title: title, project: owner, destination: destination, day: when.day.map(key), durationMinutes: when.duration)),
+                      when.notice ?? birthdayNotice)
+    }
+
+    /// The day, hour and duration of a text, with `scan` holding only what is really used: what turns out to be
+    /// ambiguous, or its destination cannot keep, is not taken and `notice` says so.
+    private struct When {
+        var scan: CaptureScan
+        var day: Date?, minutes: Int?, duration: Int?, midnight = false, birthday = false, notice: String?
+
+        init(_ start: CaptureScan, context: CaptureContext, destination: CaptureDestination) {
+            scan = start
+            let stays = "se queda en el título", calendar = context.calendar, today = calendar.startOfDay(for: context.now)
+            birthday = Patterns.birthday.firstMatch(in: start.folded as String, range: NSRange(location: 0, length: start.folded.length)) != nil
+            guard birthday || !CaptureParser.repeats(start) else { notice = "Las repeticiones no se guardan: " + stays; return }
+            switch CaptureParser.date(scan, today: today, calendar: calendar, birthday: birthday) {
+            case let .found(range, value):
+                scan.consume(range)
+                guard case .none = CaptureParser.date(scan, today: today, calendar: calendar, birthday: birthday, second: true) else {
+                    scan = start; notice = "Hay más de una fecha: " + stays; return
+                }
+                day = value
+            case let .unclear(reason): notice = reason + ": " + stays; return
+            case .none: break
+            }
+            if let (range, from, span) = CaptureParser.range(scan) { minutes = from; duration = span; scan.consume(range) }
+            else if let (ranges, value, isMidnight) = CaptureParser.time(scan) { minutes = value; midnight = isMidnight; ranges.forEach { scan.consume($0) } }
+            if minutes != nil, CaptureParser.time(scan) != nil {
+                scan = start; day = nil; minutes = nil; duration = nil; midnight = false
+                notice = "Hay más de una hora: " + stays; return
+            }
+            // A task's date stays written when its origin has nowhere to keep it.
+            if day != nil, minutes == nil, !(birthday && context.birthdays), !destination.keepsDates {
+                scan = start; day = nil; notice = "\(destination.label) no guarda fechas: " + stays
+            }
+            if duration == nil, minutes != nil || destination.keepsDurations, let (range, value) = CaptureParser.duration(scan, timed: minutes != nil) {
+                duration = value; scan.consume(range)
+            }
+        }
+    }
+
+    private static func clock(_ minutes: Int) -> String { String(format: "%02d:%02d", minutes / 60, minutes % 60) }
+
+    /// The day an hour falls on: the named one, else today if it has not passed, else tomorrow; «medianoche» ends its day.
+    static func day(_ named: Date?, minutes: Int, midnight: Bool, context: CaptureContext) -> Date {
         let calendar = context.calendar, today = calendar.startOfDay(for: context.now)
-
-        var project: CaptureProject?
-        for match in scan.matches(Patterns.project) {
-            let name = scan.group(match, 1)!
-            if let found = Self.project(name, context.projects) {
-                if project == nil { project = found; scan.consume(match.range); details.append((match.range.location, .project(found))) }
-            } else {
-                details.append((match.range.location, .unknownProject(scan.original.substring(with: match.range(at: 1)))))
-            }
-        }
-
-        var recurrence: RoutineRecurrence?
-        if let (range, value) = Self.recurrence(scan) {
-            recurrence = value; scan.consume(range); details.append((range.location, .recurrence(value)))
-        }
-
-        var day: Date?
-        if let (range, value) = Self.date(scan, today: today, calendar: calendar) {
-            day = value; scan.consume(range); details.append((range.location, .day(RoutineDays.key(value, calendar))))
-        }
-
-        var minutes: Int?, midnight = false
-        if let (range, value, isMidnight) = Self.time(scan) {
-            minutes = value; midnight = isMidnight; scan.consume(range)
-            details.append((range.location, .time(String(format: "%02d:%02d", value / 60, value % 60))))
-        }
-
-        var duration: Int?
-        if let (range, value) = Self.duration(scan) {
-            duration = value; scan.consume(range); details.append((range.location, .duration(value, assumed: false)))
-        }
-
-        let title = scan.remainder
-        var ordered = details.sorted { $0.0 < $1.0 }.map(\.1)
-        if let recurrence {
-            ordered.removeAll { if case .project = $0 { return true }; return false }
-            guard !title.isEmpty else { return CaptureParse(intent: .none, details: ordered, problem: "Falta el nombre de la rutina", title: title) }
-            guard let minutes else {
-                return CaptureParse(intent: .none, details: ordered, problem: "Falta la hora de la rutina, por ejemplo 8:00", title: title)
-            }
-            if duration == nil { ordered.append(.duration(30, assumed: true)) }
-            let draft = RoutineDraft(title: title, recurrence: recurrence, startMinutes: minutes, durationMinutes: duration ?? 30,
-                                     firstDay: RoutineDays.key(day ?? today, calendar))
-            return CaptureParse(intent: .createRoutine(draft), details: ordered, problem: nil, title: title)
-        }
-        guard !title.isEmpty else { return CaptureParse(intent: .none, details: ordered, problem: "Falta el título de la tarea", title: title) }
-        if midnight {
-            // «a medianoche» ends the named day (today by default): it is 00:00 of the next one.
-            day = calendar.date(byAdding: .day, value: 1, to: day ?? today)!
-            ordered.removeAll { if case .day = $0 { return true }; return false }
-            ordered.insert(.day(RoutineDays.key(day!, calendar)), at: 0)
-        } else if let minutes, day == nil {
-            let now = calendar.component(.hour, from: context.now) * 60 + calendar.component(.minute, from: context.now)
-            day = minutes < now ? calendar.date(byAdding: .day, value: 1, to: today)! : today
-            ordered.insert(.day(RoutineDays.key(day!, calendar)), at: 0)
-        }
-        let task = CaptureTask(title: title, project: project, destination: project?.destination ?? context.defaultDestination,
-                               day: day.map { RoutineDays.key($0, calendar) },
-                               time: minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }, durationMinutes: duration)
-        return CaptureParse(intent: .createTask(task), details: ordered, problem: nil, title: title)
+        let next = { (date: Date) in calendar.date(byAdding: .day, value: 1, to: date)! }
+        if midnight { return next(named ?? today) }
+        if let named { return named }
+        let now = calendar.component(.hour, from: context.now) * 60 + calendar.component(.minute, from: context.now)
+        return minutes < now ? next(today) : today
     }
 
     /// The projects a «#texto» being typed at the end of `input` may become, best first (all of them for a bare «#»);
@@ -115,153 +127,205 @@ public enum CaptureParser {
         return wanted.count >= 3 && prefixed.count == 1 ? prefixed[0] : nil
     }
 
-    static func recurrence(_ scan: CaptureScan) -> (NSRange, RoutineRecurrence)? {
-        if let match = scan.matches(Patterns.daily).first { return (match.range, .daily) }
-        if let match = scan.matches(Patterns.everyDays).first {
-            let n = Patterns.number(scan.group(match, 1)!)
-            if n >= 1 && n <= 365 { return (match.range, n == 1 ? .daily : .everyDays(n)) }
-        }
-        if let match = scan.matches(Patterns.workweek).first { return (match.range, .weekdays([1, 2, 3, 4, 5])) }
-        if let match = scan.matches(Patterns.weekend).first { return (match.range, .weekdays([6, 7])) }
-        for match in scan.matches(Patterns.weekdayList) {
+    /// «cada día», «entre semana», «los viernes», «lunes y miércoles».
+    static func repeats(_ scan: CaptureScan) -> Bool {
+        !scan.matches(Patterns.repetition).isEmpty || scan.matches(Patterns.weekdayList).contains { match in
             let list = scan.group(match, 2)!
-            let days = Patterns.weekday.matches(in: list, range: NSRange(location: 0, length: (list as NSString).length))
-                .map { Patterns.isoWeekday((list as NSString).substring(with: $0.range)) }
-            if scan.group(match, 1) != nil || Set(days).count >= 2 { return (match.range, .weekdays(Set(days))) }
+            return scan.group(match, 1) != nil || Patterns.weekday.numberOfMatches(in: list, range: NSRange(location: 0, length: (list as NSString).length)) > 1
         }
-        return nil
     }
 
-    static func date(_ scan: CaptureScan, today: Date, calendar: Calendar) -> (NSRange, Date)? {
+    enum DateReading {
+        case none
+        case found(NSRange, Date)
+        /// It names a day that does not exist or does not agree: nothing is read, and it says why.
+        case unclear(String)
+    }
+
+    /// Words before a date that make it part of a name or a reference («la reunión del lunes», «calle 2 de mayo»).
+    static let referring: Set<String> = ["de", "del", "a", "al", "con", "por", "y", "o", "e", "u", "ni", "sin", "hasta", "los", "las", "san", "don", "dona",
+                                         "calle", "plaza", "avenida", "paseo", "metro", "parque", "una", "toda", "media", "cada", "buena"]
+    /// Words before «3/4» that make it a part or a score.
+    static let counting: Set<String> = ["parte", "pagina", "paginas", "capitulo", "ejercicio", "apartado", "fase", "tema", "nota", "punto", "version", "unos", "unas"]
+
+    /// `second`: looks for another date after one was read, also behind «o» («el lunes o el martes»).
+    static func date(_ scan: CaptureScan, today: Date, calendar: Calendar, birthday: Bool, second: Bool = false) -> DateReading {
         func add(_ days: Int) -> Date { calendar.date(byAdding: .day, value: days, to: today)! }
-        if let match = scan.matches(Patterns.dayAfterTomorrow).first { return (match.range, add(2)) }
-        if let match = scan.matches(Patterns.tomorrow).first { return (match.range, add(1)) }
-        if let match = scan.matches(Patterns.today).first { return (match.range, today) }
-        if let match = scan.matches(Patterns.singleWeekday).first {
-            let target = Patterns.isoWeekday(scan.group(match, 2)!), current = RoutineDays.isoWeekday(today, calendar)
-            var offset = (target - current + 7) % 7
+        func matches(_ regex: NSRegularExpression) -> [NSTextCheckingResult] {
+            scan.matches(regex).filter { match in
+                let word = scan.word(before: match.range)
+                return !referring.contains(word) || second && ["o", "u", "y", "e"].contains(word)
+            }
+        }
+        func exact(_ year: Int, _ month: Int, _ day: Int) -> Date? {
+            guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)),
+                  calendar.component(.day, from: date) == day, calendar.component(.month, from: date) == month else { return nil }
+            return calendar.startOfDay(for: date)
+        }
+        /// The day asked for, or its next one without a year (29 February waits for its leap year). A birthday's year is
+        /// the one of birth. nil: it does not exist, or it is past.
+        func resolve(_ day: Int, _ month: Int, _ yearText: String?) -> Date? {
+            var year = yearText.flatMap { Int($0) }
+            if let short = year, short < 100 { year = 2000 + short }
+            if let year, !birthday { return exact(year, month, day).flatMap { $0 < today ? nil : $0 } }
+            let current = calendar.component(.year, from: today)
+            return (current...current + 8).lazy.compactMap { exact($0, month, day) }.first { $0 >= today }
+        }
+        if let match = matches(Patterns.dayAfterTomorrow).first { return .found(match.range, add(2)) }
+        if let match = matches(Patterns.inDays).first {
+            let n = Patterns.number(scan.group(match, 1)!)
+            if n > 0 { return .found(match.range, add(scan.group(match, 2)!.hasPrefix("s") ? n * 7 : n)) }
+        }
+        let weekdayNow = RoutineDays.isoWeekday(today, calendar)
+        if let match = matches(Patterns.weekdayNextWeek).first {
+            return .found(match.range, add(7 - weekdayNow + Patterns.isoWeekday(scan.group(match, 1)!)))
+        }
+        // «el viernes 25», «el viernes 25 de diciembre», «viernes 25/12»: the weekday and the day must agree.
+        for match in matches(Patterns.weekdayDate) {
+            let weekday = Patterns.isoWeekday(scan.group(match, 1)!), day = Int(scan.group(match, 2)!)!
+            let month = scan.group(match, 3).flatMap { Patterns.months[$0] } ?? scan.group(match, 4).flatMap { Int($0) }
+            // «el viernes 3 llamadas»: a count, not the day.
+            if month == nil, scan.startsNoun(after: match.range) { continue }
+            let date: Date?
+            if let month { date = resolve(day, month, scan.group(match, 5)) }
+            else {
+                date = (0...2).lazy.compactMap { ahead -> Date? in
+                    let first = calendar.date(byAdding: .month, value: ahead, to: calendar.date(from: calendar.dateComponents([.year, .month], from: today))!)!
+                    let c = calendar.dateComponents([.year, .month], from: first)
+                    return exact(c.year!, c.month!, day)
+                }.first { $0 >= today }
+            }
+            guard let date, RoutineDays.isoWeekday(date, calendar) == weekday else {
+                let name = ["", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][weekday]
+                return .unclear("El \(day) no cae en \(name)")
+            }
+            return .found(match.range, date)
+        }
+        if let match = matches(Patterns.tomorrow).first { return .found(match.range, add(1)) }
+        if let match = matches(Patterns.today).first { return .found(match.range, today) }
+        if let match = matches(Patterns.singleWeekday).first {
+            let target = Patterns.isoWeekday(scan.group(match, 2)!)
+            var offset = (target - weekdayNow + 7) % 7
             if offset == 0 && scan.group(match, 1) != "este " { offset = 7 }
-            return (match.range, add(offset))
+            return .found(match.range, add(offset))
         }
-        for (regex, named) in [(Patterns.numericDate, false), (Patterns.namedDate, true)] {
-            for match in scan.matches(regex) {
-                let dayNumber = Int(scan.group(match, 1)!)!
-                let month = named ? Patterns.months[scan.group(match, 2)!]! : Int(scan.group(match, 2)!)!
-                var year = scan.group(match, 3).flatMap { Int($0) }
-                if let short = year, short < 100 { year = 2000 + short }
-                func resolve(_ year: Int) -> Date? {
-                    guard let date = calendar.date(from: DateComponents(year: year, month: month, day: dayNumber)),
-                          calendar.component(.day, from: date) == dayNumber, calendar.component(.month, from: date) == month else { return nil }
-                    return calendar.startOfDay(for: date)
+        for match in matches(Patterns.numericDate) {
+            let day = Int(scan.group(match, 1)!)!, month = Int(scan.group(match, 2)!)!, said = scan.folded.substring(with: match.range)
+            // «1/2 kilo», «3/4», «24/7», «parte 2/3»: a fraction or a score unless «el» or «para» says it is a day.
+            if said.first?.isNumber == true, scan.group(match, 3) == nil,
+               (month <= 4 && day < month) || said == "24/7" || counting.contains(scan.word(before: match.range)) { continue }
+            if (1...12).contains(month), let date = resolve(day, month, scan.group(match, 3)) { return .found(match.range, date) }
+        }
+        for match in matches(Patterns.namedDate) {
+            if let date = resolve(Int(scan.group(match, 1)!)!, Patterns.months[scan.group(match, 2)!]!, scan.group(match, 3)) { return .found(match.range, date) }
+        }
+        for match in matches(Patterns.dayOfMonth) {
+            let day = Int(scan.group(match, 1)!)!, c = calendar.dateComponents([.year, .month], from: today)
+            for ahead in 0...2 {
+                let month = c.month! + ahead
+                if let date = exact(c.year! + (month - 1) / 12, (month - 1) % 12 + 1, day), date >= today { return .found(match.range, date) }
+            }
+        }
+        return .none
+    }
+
+    /// The hour as said: with its part of the day, or the afternoon for a bare 1…7 («a las 5»). `spoken` false keeps it.
+    static func hour(_ hour: Int, part: String?, spoken: Bool) -> Int {
+        switch part {
+        case "tarde": return hour < 12 ? hour + 12 : hour
+        case "noche": return hour == 12 ? 0 : (6...11).contains(hour) ? hour + 12 : hour
+        case "madrugada", "a": return hour == 12 ? 0 : hour
+        case "p": return hour < 12 ? hour + 12 : hour
+        case "manana": return hour
+        default: return spoken && (1...7).contains(hour) ? hour + 12 : hour
+        }
+    }
+
+    /// The ranges that say the time, its minutes after midnight and whether it was said as midnight.
+    static func time(_ scan: CaptureScan) -> ([NSRange], Int, Bool)? {
+        let loose = scan.matches(Patterns.dayPart).first
+        func reading(_ match: NSTextCheckingResult, _ hour: Int, _ minute: Int, part: String?, spoken: Bool) -> ([NSRange], Int, Bool)? {
+            guard hour < 24, minute < 60 else { return nil }
+            // «mañana por la tarde a las 5»: the part of the day said apart.
+            var ranges = [match.range], part = part
+            if part == nil, let loose, hour <= 12 { part = scan.group(loose, 1); ranges.append(loose.range) }
+            let h = Self.hour(hour, part: part, spoken: spoken)
+            return (ranges, h * 60 + minute, h == 0 && minute == 0 && (part == "noche" || (part == "madrugada" && hour == 12)))
+        }
+        for match in scan.matches(Patterns.clock) {
+            let digits = scan.group(match, 2)!, said = scan.group(match, 1) != nil, part = scan.group(match, 4) ?? scan.group(match, 5)
+            // «Juan 3:16», «vídeo 9:16», «a escala 1:50»: a verse, a format or a ratio.
+            if !said, part == nil, digits.count == 1, Int(digits)! < 6 || scan.folded.substring(with: match.range) == "9:16" { continue }
+            if let value = reading(match, Int(digits)!, Int(scan.group(match, 3)!)!, part: part, spoken: said && digits.count == 1) { return value }
+        }
+        for match in scan.matches(Patterns.hour) {
+            let digits = scan.group(match, 2)!, number = Patterns.number(digits), singular = scan.group(match, 1)!.hasSuffix("la")
+            guard singular == (number == 1), !scan.startsNoun(after: match.range) else { continue }
+            // «a las 17 horas» is an hour; «a las 3 horas» is a wait.
+            if scan.group(match, 4) == "horas", number < 13 { continue }
+            let part = scan.group(match, 7) ?? scan.group(match, 8)
+            guard let (ranges, base, isMidnight) = reading(match, number, scan.group(match, 3).flatMap { Int($0) } ?? 0, part: part,
+                                                          spoken: !digits.hasPrefix("0")) else { continue }
+            var value = base, midnight = isMidnight
+            if let sign = scan.group(match, 5), let word = scan.group(match, 6) {
+                let extra = ["media": 30, "cuarto": 15][word] ?? Patterns.number(word)
+                value = (value + (sign == "menos" ? -extra : extra) + 1440) % 1440
+                midnight = false
+            }
+            return (ranges, value, midnight)
+        }
+        if let match = scan.matches(Patterns.midnight).first { return ([match.range], 0, true) }
+        if let match = scan.matches(Patterns.noon).first { return ([match.range], 12 * 60, false) }
+        return nil
+    }
+
+    /// «10:00-11:30», «de las 4 a las 6 de la tarde»: when it starts and how long it lasts.
+    static func range(_ scan: CaptureScan) -> (NSRange, Int, Int)? {
+        for match in scan.matches(Patterns.clockRange) {
+            let v = (1...4).map { Int(scan.group(match, $0)!)! }
+            guard v[0] < 24, v[1] < 60, v[2] < 24 || (v[2] == 24 && v[3] == 0), v[3] < 60 else { continue }
+            let start = v[0] * 60 + v[1], end = v[2] * 60 + v[3], span = end > start ? end - start : 1440 - start + end
+            if (5...720).contains(span) { return (match.range, start, span) }
+        }
+        for match in scan.matches(Patterns.hourRange) {
+            let from = Int(scan.group(match, 1)!)!, to = Int(scan.group(match, 3)!)!, part = scan.group(match, 5)
+            let m1 = scan.group(match, 2).flatMap { Int($0) } ?? 0, m2 = scan.group(match, 4).flatMap { Int($0) } ?? 0
+            guard from < 24, to < 24, m1 < 60, m2 < 60, !scan.startsNoun(after: match.range) else { continue }
+            for h1 in [hour(from, part: part, spoken: true), from] {
+                for h2 in part == nil ? [hour(to, part: nil, spoken: true), to, to + 12] : [hour(to, part: part, spoken: true)] where h2 < 24 {
+                    let start = h1 * 60 + m1, end = h2 * 60 + m2, span = end > start ? end - start : 1440 - start + end
+                    // Over midnight only when the evening says so («de las 22 a las 2»).
+                    if (5...720).contains(span), end > start || h1 >= 18 { return (match.range, start, span) }
                 }
-                let currentYear = calendar.component(.year, from: today)
-                if let year { if let date = resolve(year) { return (match.range, date) }; continue }
-                if let date = resolve(currentYear) { return (match.range, date < today ? (resolve(currentYear + 1) ?? date) : date) }
             }
         }
         return nil
     }
 
-    /// Minutes after midnight and whether it was said as midnight.
-    static func time(_ scan: CaptureScan) -> (NSRange, Int, Bool)? {
-        for (regex, clock) in [(Patterns.clock, true), (Patterns.hour, false)] {
-            for match in scan.matches(regex) {
-                var hour = Int(scan.group(match, 1)!)!
-                var minute = clock ? Int(scan.group(match, 2)!)! : 0
-                if !clock, let fraction = scan.group(match, 2) { minute = fraction == "media" ? 30 : 15 }
-                let part = scan.group(match, 3)
-                if part == "tarde" || part == "noche" { if hour < 12 { hour += 12 } else if hour == 12 && part == "noche" { hour = 0 } }
-                guard hour < 24, minute < 60 else { continue }
-                return (match.range, hour * 60 + minute, hour == 0 && minute == 0 && part == "noche")
-            }
-        }
-        if let match = scan.matches(Patterns.midnight).first { return (match.range, 0, true) }
-        if let match = scan.matches(Patterns.noon).first { return (match.range, 12 * 60, false) }
-        return nil
-    }
-
-    static func duration(_ scan: CaptureScan) -> (NSRange, Int)? {
+    /// `timed`: there is an hour, so «de 30 min» is how long the block lasts; without it «vídeo de 10 min» is its name.
+    static func duration(_ scan: CaptureScan, timed: Bool) -> (NSRange, Int)? {
         func number(_ text: String) -> Double { text == "una" ? 1 : Double(text.replacingOccurrences(of: ",", with: ".")) ?? 0 }
-        var found: (NSRange, Int)?
-        if let match = scan.matches(Patterns.hoursMinutes).first {
-            found = (match.range, Int(number(scan.group(match, 1)!)) * 60 + Int(number(scan.group(match, 2)!)))
-        } else if let match = scan.matches(Patterns.hoursAndHalf).first {
-            found = (match.range, Int(number(scan.group(match, 1)!)) * 60 + 30)
-        } else if let match = scan.matches(Patterns.hours).first {
-            found = (match.range, Int((number(scan.group(match, 1)!) * 60).rounded()))
-        } else if let match = scan.matches(Patterns.minutes).first {
-            found = (match.range, Int(scan.group(match, 1)!)!)
-        } else if let match = scan.matches(Patterns.halfHour).first {
-            found = (match.range, 30)
-        }
-        guard let found, (1...1440).contains(found.1) else { return nil }
-        return found
-    }
-
-    /// Parses «bloque <título> [día] [HH:mm-HH:mm | hora] [duración] [todo el día]».
-    private static func parseBlock(_ body: String, context: CaptureContext) -> CaptureParse {
-        let calendar = context.calendar, today = calendar.startOfDay(for: context.now)
-        if body.isEmpty {
-            return CaptureParse(intent: .none, details: [.block], problem: "Falta el título del bloque", title: "")
-        }
-        var scan = CaptureScan(body)
-        var details: [(Int, CaptureDetail)] = [(-1, .block)]
-
-        var allDay = false
-        if let match = scan.matches(Patterns.allDay).first {
-            allDay = true; scan.consume(match.range); details.append((match.range.location, .allDay))
-        }
-
-        var day: Date?
-        if let (range, value) = Self.date(scan, today: today, calendar: calendar) {
-            day = value; scan.consume(range); details.append((range.location, .day(RoutineDays.key(value, calendar))))
-        }
-
-        var minutes: Int?, duration: Int?, midnight = false
-        if !allDay, let match = scan.matches(Patterns.clockRange).first {
-            let h1 = Int(scan.group(match, 1)!) ?? 0, m1 = Int(scan.group(match, 2)!) ?? 0
-            let h2 = Int(scan.group(match, 3)!) ?? 0, m2 = Int(scan.group(match, 4)!) ?? 0
-            if h1 < 24 && m1 < 60 && h2 <= 24 && m2 < 60 && (h2 < 24 || m2 == 0) {
-                let startMin = h1 * 60 + m1, endMin = h2 * 60 + m2
-                let span = endMin > startMin ? endMin - startMin : (24 * 60 - startMin + endMin)
-                if (5...720).contains(span) {
-                    minutes = startMin; duration = span; scan.consume(match.range)
-                    details.append((match.range.location, .time(String(format: "%02d:%02d", h1, m1))))
-                    details.append((match.range.location + 1, .duration(span, assumed: false)))
+        let kinds: [(NSRegularExpression, (NSTextCheckingResult) -> Int)] = [
+            (Patterns.hoursMinutes, { Int(number(scan.group($0, 1)!)) * 60 + Int(number(scan.group($0, 2)!)) }),
+            (Patterns.hoursAndHalf, { Int(number(scan.group($0, 1)!)) * 60 + 30 }),
+            (Patterns.hours, { Int((number(scan.group($0, 1)!) * 60).rounded()) }),
+            (Patterns.minutes, { Int(scan.group($0, 1)!)! }),
+            (Patterns.halfHour, { _ in 30 }),
+        ]
+        for (regex, value) in kinds {
+            for match in scan.matches(regex) {
+                let minutes = value(match), before = scan.word(before: match.range)
+                guard (1...720).contains(minutes) else { continue }
+                // «llamar en 10 min», «hace 2 horas», «las 24 horas de Le Mans»: when, not how long.
+                if ["en", "hace", "cada", "los", "las", "unos", "unas", "a", "al", "tras", "dentro", "menos", "primeros", "ultimos"].contains(before) { continue }
+                if before == "de" {
+                    guard timed, let of = scan.previousWord(before: match.range) else { continue }
+                    return (NSUnionRange(of, match.range), minutes)
                 }
+                return (match.range, minutes)
             }
         }
-        if !allDay, minutes == nil, let (range, value, isMidnight) = Self.time(scan) {
-            minutes = value; midnight = isMidnight; scan.consume(range)
-            details.append((range.location, .time(String(format: "%02d:%02d", value / 60, value % 60))))
-        }
-        if !allDay, duration == nil, let (range, value) = Self.duration(scan) {
-            duration = value; scan.consume(range); details.append((range.location, .duration(value, assumed: false)))
-        }
-
-        let title = scan.remainder
-        var ordered = details.sorted { $0.0 < $1.0 }.map(\.1)
-        guard !title.isEmpty else {
-            return CaptureParse(intent: .none, details: ordered, problem: "Falta el título del bloque", title: "")
-        }
-        if midnight {
-            day = calendar.date(byAdding: .day, value: 1, to: day ?? today)!
-            ordered.removeAll { if case .day = $0 { return true }; return false }
-            ordered.insert(.day(RoutineDays.key(day!, calendar)), at: 1)
-        } else if let minutes, day == nil {
-            let nowMin = calendar.component(.hour, from: context.now) * 60 + calendar.component(.minute, from: context.now)
-            day = minutes < nowMin ? calendar.date(byAdding: .day, value: 1, to: today)! : today
-            ordered.insert(.day(RoutineDays.key(day!, calendar)), at: 1)
-        }
-        if !allDay && duration == nil { ordered.append(.duration(60, assumed: true)) }
-        let block = CaptureBlock(
-            title: title,
-            day: day.map { RoutineDays.key($0, calendar) },
-            time: allDay ? nil : minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) },
-            durationMinutes: allDay ? 24 * 60 : (duration ?? 60),
-            allDay: allDay
-        )
-        return CaptureParse(intent: .createBlock(block), details: ordered, problem: nil, title: title)
+        return nil
     }
 }
 
@@ -277,24 +341,38 @@ enum Patterns {
     static let project = NSRegularExpression("(?<![\\p{L}\\p{N}])#([\\p{L}\\p{N}_-]+)")
     /// A «#» being typed: the last word of the text, without a space after it.
     static let typingProject = NSRegularExpression("(?<![\\p{L}\\p{N}#])#([\\p{L}\\p{N}_-]*)$")
-    static let daily = NSRegularExpression(start + "(?:cada dia|todos los dias|a diario|diariamente)" + end)
-    static let everyDays = NSRegularExpression(start + "cada (\\d{1,3}|dos|tres|cuatro|cinco|seis|siete) dias" + end)
-    static let workweek = NSRegularExpression(start + "(?:entre semana|de lunes a viernes|(?:los )?dias laborables)" + end)
-    static let weekend = NSRegularExpression(start + "(?:los |cada |todos los )?fines? de semana" + end)
+    static let repetition = NSRegularExpression(start + "(?:cada dia|todos los dias|a diario|diariamente|cada (?:\\d{1,3}|dos|tres|cuatro|cinco|seis|siete) dias"
+        + "|cada (?:semana|mes|ano)|todas las semanas|todos los (?:meses|anos)|entre semana|de lunes a viernes|(?:los )?dias laborables|(?:los |cada |todos los )?fines? de semana)" + end)
     static let weekdayList = NSRegularExpression(start + "(todos los |los |cada )?((?:\(days))(?:\\s*(?:,|y)\\s*(?:el |los )?(?:\(days)))*)" + end)
     static let weekday = NSRegularExpression(days)
 
     static let dayAfterTomorrow = NSRegularExpression(start + "(?:para |desde )?pasado manana" + end)
-    static let tomorrow = NSRegularExpression("(?<!\\bla |\\besta |\\bde )" + start + "(?:para |desde )?manana" + end)
-    static let today = NSRegularExpression(start + "(?:para |desde )?hoy" + end)
-    static let singleWeekday = NSRegularExpression(start + "(?:para |desde )?(el proximo |este |el |proximo )?(lunes|martes|miercoles|jueves|viernes|sabado|domingo)(?: que viene)?" + end)
+    static let tomorrow = NSRegularExpression("(?<!\\bla |\\besta |\\bde )" + start + "(?:para |desde )?manana(?: mismo)?" + end)
+    static let today = NSRegularExpression(start + "(?:para |desde )?hoy(?: mismo)?" + end)
+    static let inDays = NSRegularExpression(start + "dentro de (\\d{1,2}|una?|dos|tres|cuatro|cinco|seis|siete|diez|quince) (dias?|semanas?)" + end)
+    static let dayName = "lunes|martes|miercoles|jueves|viernes|sabado|domingo"
+    /// Feasts and days gone: «Viernes Santo», «Domingo de Ramos», «el lunes pasado».
+    static let notFeast = "(?!\\s+(?:santo|de ramos|de resurreccion|de pascua|negro|pasad[oa]))"
+    static let singleWeekday = NSRegularExpression(start + "(?:para |desde )?(el proximo |este |el |proximo )?(\(dayName))(?: que viene)?" + end + notFeast)
+    static let weekdayNextWeek = NSRegularExpression(start + "(?:para |desde )?(?:el )?(\(dayName)) de la (?:semana que viene|proxima semana|semana proxima)" + end)
+    static let weekdayDate = NSRegularExpression(start + "(?:para |desde )?(?:el proximo |este |el )?(\(dayName)),? (?:dia )?(\\d{1,2})"
+        + "(?:(?: de (\(monthPattern))|/(\\d{1,2}))(?:(?: de |/)(\\d{4}|\\d{2}))?)?" + end + "(?![:/.]\\d)(?!\\s*(?:h|horas?|mins?|minutos?)" + end + ")")
     static let numericDate = NSRegularExpression(start + "(?:para |desde )?(?:el )?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?" + end + "(?!/)")
-    static let namedDate = NSRegularExpression(start + "(?:para |desde )?(?:el )?(\\d{1,2}) de (\(monthPattern))(?: de (\\d{4}))?" + end)
+    static let namedDate = NSRegularExpression(start + "(?:para |desde )?(?:el )?(?:dia )?(\\d{1,2}) de (\(monthPattern))(?: (?:de|del) (\\d{4}))?" + end)
+    static let dayOfMonth = NSRegularExpression(start + "(?:para |desde )?el dia (\\d{1,2})" + end + "(?![:/.]\\d)(?! de )")
+    /// «Cumpleaños de Luis …», «el cumple de Ana …», «Marta cumple 30 años …»; not «preparar el cumpleaños de Luis».
+    static let birthday = NSRegularExpression("^(?:el )?cumple(?:anos)? del? \\S|^\\S+(?: \\S+)? cumple(?: \\d{1,3})? anos" + end)
 
-    static let clockRange = NSRegularExpression(start + "(?:de |a las )?(\\d{1,2}):(\\d{2})\\s*(?:-|–|a)\\s*(\\d{1,2}):(\\d{2})" + end)
-    static let allDay = NSRegularExpression(start + "todo el dia" + end)
-    static let clock = NSRegularExpression(start + "(?:a las |a la |sobre las |sobre la )?(\\d{1,2}):(\\d{2})(?!\\d)(?:\\s*h" + end + ")?(?:\\s+de la (manana|tarde|noche))?" + end)
-    static let hour = NSRegularExpression(start + "(?:a las|a la|sobre las|sobre la) (\\d{1,2})(?![\\d:/])(?:\\s*y\\s*(media|cuarto))?(?:\\s+de la (manana|tarde|noche)|\\s+en punto)?" + end)
+    static let said = "a las|a la|sobre las|sobre la|a eso de las|a eso de la"
+    static let part = "(?:\\s+de la (manana|tarde|noche|madrugada)|\\s*([ap])\\.?m\\.?)?"
+    static let dayPart = NSRegularExpression(start + "por la (manana|tarde|noche)" + end)
+    static let clockRange = NSRegularExpression(start + "(?:de |desde )?(?:a )?(?:las )?(\\d{1,2}):(\\d{2})\\s*(?:-|–|a|hasta)\\s*(?:las )?(\\d{1,2}):(\\d{2})" + end)
+    static let hourRange = NSRegularExpression(start + "(?:de|desde) las? (\\d{1,2})(?::(\\d{2}))? (?:a|hasta) las? (\\d{1,2})(?::(\\d{2}))?(?![\\d:/])(?: de la (manana|tarde|noche))?" + end)
+    static let clock = NSRegularExpression(start + "(?:(\(said)) )?(\\d{1,2}):(\\d{2})(?!\\d)(?:\\s*h" + end + ")?" + part + end)
+    static let numbers = ["una": 1, "un": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+                          "once": 11, "doce": 12, "quince": 15, "veinte": 20, "veinticinco": 25]
+    static let hour = NSRegularExpression(start + "(\(said)) (\\d{1,2}|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?![\\d:/])(?:\\.(\\d{2})(?!\\d))?"
+        + "(?:\\s*(h|horas)" + end + ")?(?:\\s+(y|menos)\\s+(media|cuarto|(?:cinco|diez|veinte|veinticinco|\\d{1,2})(?=\\s*$|\\s*,|\\s+de la )))?(?:\\s+en punto)?" + part + end)
     static let midnight = NSRegularExpression(start + "(?:a )?(?:la )?medianoche" + end)
     static let noon = NSRegularExpression(start + "(?:a |al )?mediodia" + end)
 
@@ -305,7 +383,7 @@ enum Patterns {
     static let halfHour = NSRegularExpression(start + "(?:durante )?media hora" + end)
 
     static func number(_ text: String) -> Int {
-        ["dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7][text] ?? Int(text) ?? 0
+        numbers[text] ?? Int(text) ?? 0
     }
 
     static func isoWeekday(_ name: String) -> Int {

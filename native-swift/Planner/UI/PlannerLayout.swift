@@ -1,18 +1,23 @@
 import AppKit
 
-/// Texts of the calendar, as the approved design writes them (Calendar.dc.html).
+/// Texts of the calendar, as the approved design writes them (`2026-12-21-cielo/prototipos/Cielo.dc.html`).
 enum PlannerText {
-    static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-    /// A done block, a routine.
-    static let quietTitleFont = NSFont.systemFont(ofSize: 12, weight: .medium)
-    static let subFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-    static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-    /// The red focus line and pill: the sub line's size, a little heavier so the warning reads.
-    static let focusFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-    /// CSS line heights: title 12 × 1.25, sub 11 × 1.3.
-    static let titleLine: CGFloat = 15, subLine: CGFloat = 14.3
-    /// A task's title in its band inside a block; the task in focus a little heavier.
-    static let bandFont = NSFont.systemFont(ofSize: 11, weight: .regular), bandActiveFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    static let titleFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
+    static let subFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    /// Titles of the week's narrow columns, and of a block too low for the full size.
+    static let narrowFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    /// A box of under 22 pt (half an hour in a small window).
+    static let lowFont = NSFont.systemFont(ofSize: 12, weight: .semibold), lowSubFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    static let lowLine: CGFloat = 15
+    /// «Lo hice», the running block's pills and other small actions on a block.
+    static let actionFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    /// The running block's countdown: large, or level with its title where there is no room for it.
+    static let countdownFont = NSFont.monospacedDigitSystemFont(ofSize: 34, weight: .light)
+    /// Line heights: title 15/20, sub 13/17, the week's titles 13/17.
+    static let titleLine: CGFloat = 20, subLine: CGFloat = 17, narrowLine: CGFloat = 17
+    /// A task's title in its row inside a block; the task in focus a little heavier.
+    static let bandFont = NSFont.systemFont(ofSize: 14, weight: .regular), bandActiveFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
     static let separator = " · "
 
     /// «15 min», «2 h», «1 h 40», «1 h 05».
@@ -28,8 +33,7 @@ enum PlannerText {
     }
     static func range(_ item: PlannerItem, _ calendar: Calendar) -> String { clock(item.start, calendar) + " – " + clock(item.end, calendar) }
 
-    /// Plan against real of a block that has happened: «40 de 30 min», «10 de 60 min», «1 h 40 de 2 h». The iPhone is
-    /// not on the card: its own lane on the strip shows it at its hours.
+    /// Plan against real of a block that has happened: «40 de 30 min», «10 de 60 min», «1 h 40 de 2 h».
     static func figure(_ item: PlannerItem, now: Date) -> String? {
         guard item.kind == .block || item.kind == .session else { return nil }
         if item.kind == .session { return duration(item.realMinutes) }
@@ -38,24 +42,6 @@ enum PlannerText {
         let plan = minutes(item.start, item.end), work = item.realMinutes
         let value = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
         return value
-    }
-    /// A distraction use's length: «31 s», «1 min 32 s», «1 min», «1 h 05».
-    static func seconds(_ value: Int) -> String {
-        if value < 60 { return "\(max(0, value)) s" }
-        if value < 3600 { return "\(value / 60) min" + (value % 60 > 0 ? " \(value % 60) s" : "") }
-        return duration(value / 60)
-    }
-    /// The focus uses of a deep item without task rows (those tell it per row): what its card draws in red.
-    static func focusUses(_ item: PlannerItem) -> [PlannerUse] {
-        item.depth == .deep && item.parts.isEmpty ? item.distractionUses : []
-    }
-    /// «3 min 37 s»: the listed uses together.
-    static func focusTime(_ item: PlannerItem) -> String { seconds(focusUses(item).reduce(0) { $0 + $1.seconds }) }
-    /// «3 distracciones en foco · 3 min 37 s ›» (the chevron: a click opens the block's uses); nil without any.
-    static func focus(_ item: PlannerItem) -> String? {
-        let uses = focusUses(item)
-        guard !uses.isEmpty else { return nil }
-        return "\(uses.count) " + (uses.count == 1 ? "distracción" : "distracciones") + " en foco" + separator + focusTime(item) + " ›"
     }
     /// The second line of an item. `explicit` is false for the bare time range, which a short item hides.
     static func sub(_ item: PlannerItem, now: Date, calendar: Calendar) -> (text: String, explicit: Bool) {
@@ -68,36 +54,18 @@ enum PlannerText {
             if let origin = item.project ?? item.source { return (origin + separator + duration(minutes(item.start, item.end)), true) }
         // The grey outline already tells a Google event: the line keeps just its hours.
         case .event: return (range(item, calendar), true)
-        case .routine: if let streak = item.streak { return ("racha \(streak)", true) }
         case .session: break
         }
         return (range(item, calendar), false)
     }
-    /// «TikTok 12 min · Xcode 30 min · Safari 8 min»: the distraction first, then the longest apps, up to three.
-    static func apps(_ item: PlannerItem, limit: Int = 3) -> [(text: String, distraction: Bool)] {
-        let shown = (item.apps.filter(\.distraction) + item.apps.filter { !$0.distraction }).filter { $0.minutes > 0 }.prefix(limit)
-        return shown.map { ($0.name + " " + duration($0.minutes), $0.distraction) }
-    }
-    /// The help tag's breakdown: «Distracción: 25 de 60 min en TikTok/Instagram» and every app with its device.
     /// «Pausa 10:30 – 10:45 · 15 min», one line per pause of a block (its help tag).
     static func pauses(_ item: PlannerItem, _ calendar: Calendar) -> String? {
         item.pauses.isEmpty ? nil : item.pauses.map {
             "Pausa " + clock($0.start, calendar) + " – " + clock($0.end, calendar) + separator + duration(Int(($0.duration / 60).rounded()))
         }.joined(separator: "\n")
     }
-    static func breakdown(_ item: PlannerItem) -> String? {
-        let lines = item.apps.filter { $0.minutes > 0 }.map {
-            $0.name + separator + duration($0.minutes) + ($0.iPhone ? separator + "iPhone" : "") + ($0.distraction ? separator + "distracción" : "")
-        }
-        let head = item.distractionSummary.map { "Distracción: " + $0 }
-        return lines.isEmpty && head == nil ? nil : ([head].compactMap { $0 } + lines).joined(separator: "\n")
-    }
     /// «Llamada con Budgy · 25 min»: work with no planned block is told by its fill, not by a prefix.
     static func unplanned(_ item: PlannerItem) -> String { item.title + separator + duration(item.realMinutes) }
-    /// Second line of a tall unplanned session: «13:05 – 13:50 · 45 min».
-    static func unplannedSub(_ item: PlannerItem, _ calendar: Calendar) -> String {
-        range(item, calendar) + separator + duration(item.realMinutes)
-    }
     /// One line with the whole label, as the help tag shows it.
     static func full(_ item: PlannerItem, now: Date, calendar: Calendar) -> String {
         item.kind == .session ? unplanned(item) : item.title + separator + sub(item, now: now, calendar: calendar).text
@@ -108,7 +76,6 @@ enum PlannerText {
         case .block: return (item.active ? "Bloque en curso, " : item.done ? "Bloque hecho, " : "Bloque ") + depth
         case .session: return "Sesión sin planificar, " + depth
         case .event: return "Evento de Google"
-        case .routine: return item.done ? "Rutina hecha" : "Rutina pendiente"
         }
     }
     /// A finished block's state for VoiceOver: «Terminado» and, while ↻ is offered, «Se puede reanudar» (with or
@@ -131,33 +98,13 @@ enum PlannerText {
     /// «Ahora: «Conectar pagos»», always, even when the task's title is the block's own (it is said twice then: once
     /// as the block, once as what is being done).
     static func activeTask(_ item: PlannerItem) -> String? { activeTaskTitle(item).map { "Ahora: «" + $0 + "»" } }
-    /// The one line of a short running box (15–30 min) whose task list does not fit: the active task is named, the
-    /// rest counted. «Título · Ahora: tarea +N» while the block's title keeps 36 px (or all it needs); otherwise
-    /// «Ahora: tarea +N», and «tarea +N» in a very narrow box. When the title itself is the active task, the title is
-    /// not repeated: «Ahora: título +N». Nil when the block has no active task.
-    static func compactActive(_ item: PlannerItem, width: CGFloat, titleFont: NSFont = titleFont) -> PlannerCompactLine? {
-        guard let task = activeTaskTitle(item) else { return nil }
-        let ownTitle = !item.parts.contains { $0.active && !$0.done }
-        let hidden = ownTitle ? item.parts.count : item.parts.count - 1
-        let prefix = "Ahora: ", more = hidden > 0 ? "+\(hidden)" : nil
-        let gap = PlannerCompactLine.gap
-        let prefixWidth = self.width(prefix, subFont), moreWidth = more.map { gap + self.width($0, subFont) } ?? 0
-        let taskWidth = self.width(task, bandActiveFont), taskMinimum = min(taskWidth, 40)
-        if !ownTitle {
-            let titleWidth = self.width(item.title, titleFont), titleMinimum = min(titleWidth, 36)
-            if titleMinimum + gap + prefixWidth + taskMinimum + moreWidth <= width {
-                let titleRoom = max(titleMinimum, min(titleWidth, width - gap - prefixWidth - taskWidth - moreWidth))
-                let taskRoom = width - titleRoom - gap - prefixWidth - moreWidth
-                return PlannerCompactLine(title: compactTitle(item.title, width: titleRoom, font: titleFont), titleRoom: titleRoom,
-                                          prefix: prefix, task: ellipsized(task, width: taskRoom, font: bandActiveFont), more: more)
-            }
-        }
-        if prefixWidth + taskMinimum + moreWidth <= width {
-            return PlannerCompactLine(prefix: prefix, task: ellipsized(task, width: width - prefixWidth - moreWidth, font: bandActiveFont), more: more)
-        }
-        let room = width - moreWidth
-        return room >= min(taskWidth, 24) ? PlannerCompactLine(task: ellipsized(task, width: room, font: bandActiveFont), more: more)
-            : PlannerCompactLine(task: compactTitle(task, width: width, font: bandActiveFont))
+    /// «Ahora: tarea +N», the active task of a running block whose list does not fit: the title rules, so nil when there is
+    /// no room left for a few letters of the task, and when the title itself is the task.
+    static func activeLine(_ item: PlannerItem, width room: CGFloat, font: NSFont) -> String? {
+        guard item.active, let task = item.parts.first(where: { $0.active && !$0.done })?.title else { return nil }
+        let prefix = "Ahora: ", more = item.parts.count > 1 ? " +\(item.parts.count - 1)" : ""
+        let left = room - width(prefix, font) - width(more, font)
+        return left >= min(width(task, font), 40) ? prefix + ellipsized(task, width: left, font: font) + more : nil
     }
     /// Full VoiceOver label: kind, whole title, hours, a finished block's state (and its freed hours), a running block's
     /// active task and the same figure the block draws.
@@ -167,11 +114,23 @@ enum PlannerText {
         let head: [String?] = [kindName(item), "«" + item.title + "»", hours] + finishedState(item)
             + [freedState(item, calendar), activeTask(item)]
         let tail: [String?] = [item.subtitle ?? figure(item, now: now), pauses(item, calendar),
-                               item.distractionSummary.map { "distracción " + $0 }, item.syncLabel, origin.isEmpty ? nil : origin]
+                               item.manual ? "apuntado a mano" : nil, item.clash ? "choca con otra cita" : nil, item.syncLabel, origin.isEmpty ? nil : origin]
         return (head + tail).compactMap { $0 }.joined(separator: ", ")
     }
 
-    static func width(_ text: String, _ font: NSFont) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
+    /// Asked for the same few titles and hours dozens of times on each layout: each is measured once.
+    static func width(_ text: String, _ font: NSFont) -> CGFloat {
+        let key = Measured(text: text, font: ObjectIdentifier(font))
+        if let known = measured[key] { return known }
+        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        if measured.count >= 2048 { measured.removeAll(keepingCapacity: true); fonts = [:] }
+        measured[key] = width; fonts[key.font] = font
+        return width
+    }
+    private struct Measured: Hashable { var text: String, font: ObjectIdentifier }
+    nonisolated(unsafe) private static var measured: [Measured: CGFloat] = [:]
+    /// Kept while their widths are, so an identifier never names another font.
+    nonisolated(unsafe) private static var fonts: [ObjectIdentifier: NSFont] = [:]
     /// One line with «…» when it does not fit (CSS `text-overflow: ellipsis`).
     static func compactTitle(_ title: String, width room: CGFloat, font: NSFont) -> String {
         let visible = ellipsized(title, width: room, font: font)
@@ -237,7 +196,7 @@ enum PlannerText {
 struct PlannerPlacement: Equatable {
     static func == (a: Self, b: Self) -> Bool {
         a.item == b.item && a.day == b.day && a.lane == b.lane && a.lanes == b.lanes && a.cascaded == b.cascaded && a.frame == b.frame
-            && a.fills == b.fills && a.distractions == b.distractions && a.uncovered == b.uncovered
+            && a.fills == b.fills && a.topHour == b.topHour && a.scale == b.scale && a.uncovered == b.uncovered
             && a.pauses.map(\.rect) == b.pauses.map(\.rect) && a.pauses.map(\.minutes) == b.pauses.map(\.minutes)
     }
     let item: PlannerItem, day: Int, lane: Int, lanes: Int
@@ -245,28 +204,34 @@ struct PlannerPlacement: Equatable {
     let cascaded: Bool
     /// The planned box (outline); for an unplanned session, its fill.
     let frame: NSRect
-    /// What really happened (session minus iPhone, a done routine): fills drawn under the boxes.
+    /// What really happened (the session minus its pauses): fills drawn under the boxes.
     let fills: [NSRect]
-    /// Distraction in a deep block: highlighted over the fills.
-    var distractions: [NSRect] = []
     /// A block's pauses, each with its length: left unfilled, named «Pausa · N min» when there is room.
     var pauses: [(rect: NSRect, minutes: Int)] = []
     /// Cascaded and covered by a later lane: width of the strip left uncovered, where its label goes.
     var uncovered: CGFloat? = nil
+    /// The hour at the box's top and the points an hour takes: the colour of any point inside it.
+    var topHour: Double = 0, scale: CGFloat = 60
     /// Less than 36 px: one row, the title cut with «…».
     var short: Bool { frame.height < 36 }
-    /// Everything this placement paints in the grid and its overlay: box, fills, distraction and the hover shadow.
-    var reach: NSRect { (fills + distractions).reduce(frame) { $0.union($1) }.insetBy(dx: -12, dy: -12) }
 }
 
 struct PlannerGeometry {
-    static let hourHeight: CGFloat = 60, gutter: CGFloat = 48, snapMinutes = 15, minimumLaneWidth: CGFloat = 64
-    /// The grid's padding above the first hour line and below the last one.
-    static let topPadding: CGFloat = 12, bottomPadding: CGFloat = 14
+    static let snapMinutes = 15, minimumLaneWidth: CGFloat = 64
+    /// 8:00–24:00 fills the viewport, as the prototype; under this hour height the day scrolls instead.
+    static let minimumHourHeight: CGFloat = 44, shownHours: CGFloat = 16, dayStart = 8
+    /// The day's own width at most: a wider window leaves it centred.
+    static let dayWidth: CGFloat = 960
+    /// The grid's padding above the first hour line and below the last one (half an hour label's height, and a hair).
+    static let topPadding: CGFloat = 12, bottomPadding: CGFloat = 12
+    /// The hour height that shows 8:00–24:00 in `viewport`, never under the minimum.
+    static func hourHeight(viewport: CGFloat) -> CGFloat { max(minimumHourHeight, (viewport - topPadding - bottomPadding) / shownHours) }
+    let hourHeight: CGFloat
+    /// The hours' room at the left of the columns, the margin at their right and the air between days.
+    let gutter: CGFloat, trailing: CGFloat, gap: CGFloat
     /// The whole day, 0:00 to 24:00 (Calendario24h); the grid scrolls vertically.
     static let firstHour = 0, lastHour = 24
-    /// Minimum box heights: routines keep room for their check.
-    static let minimumHeight: CGFloat = 18, routineMinimumHeight: CGFloat = 26
+    static let minimumHeight: CGFloat = 18
     let days: [Date], calendar: Calendar, width: CGFloat
     let firstHour: Int, lastHour: Int
     /// The state's now: the quarter mark nearest to it stands for this very minute (`atNow`).
@@ -274,37 +239,30 @@ struct PlannerGeometry {
     /// Each day's end (the next midnight), and whether its wall clock runs evenly from 0:00 for 24 hours (no time
     /// change inside): such a day reads hours off the elapsed seconds instead of asking the calendar every time.
     private let ends: [Date], even: [Bool]
-    var height: CGFloat { Self.topPadding + CGFloat(lastHour - firstHour) * Self.hourHeight + Self.bottomPadding }
-    var columnWidth: CGFloat { max(1, (width - Self.gutter) / CGFloat(days.count)) }
-    /// The activity strip's lane: full in a wide column (the day view), slimmer in 3 days, none in the week's narrow
-    /// columns. It is reserved in today's and past columns whether or not anything was used yet, so the blocks never
-    /// shift when the first stretch of use arrives; a coming day has nothing to show and keeps its whole width.
-    let showsActivity: Bool
-    /// Per visible day: whether its column reserves the strip (today or earlier).
-    let stripDays: [Bool]
-    static let activityWidth: CGFloat = 112, slimActivityWidth: CGFloat = 72, activityGap: CGFloat = 8
-    var activityWidth: CGFloat {
-        guard showsActivity else { return 0 }
-        return columnWidth >= 400 ? Self.activityWidth : columnWidth >= 240 ? Self.slimActivityWidth : 0
-    }
-    /// The strip's width in `day`'s column (0 on a coming day).
-    func activityWidth(_ day: Int) -> CGFloat { stripDays.indices.contains(day) && stripDays[day] ? activityWidth : 0 }
-    /// The strip's place in `day`: from the column's left padding, as wide as `activityWidth`.
-    func activityX(_ day: Int) -> CGFloat { columnX(day) + 1 + 4 }
-    /// The strip's two lanes share its width: the Mac's first, then `laneGap` and the iPhone's `phoneLaneWidth`
-    /// (84 + 4 + 24 in the day view, 44 + 4 + 24 in 3 days), so the blocks keep their place.
-    static let phoneLaneWidth: CGFloat = 24, laneGap: CGFloat = 4
-    var macLaneWidth: CGFloat { max(0, activityWidth - Self.laneGap - Self.phoneLaneWidth) }
-    /// x of a lane in `day`.
-    func laneX(_ day: Int, iPhone: Bool) -> CGFloat { activityX(day) + (iPhone ? macLaneWidth + Self.laneGap : 0) }
+    var height: CGFloat { Self.topPadding + CGFloat(lastHour - firstHour) * hourHeight + Self.bottomPadding }
+    /// A day's stride: its boxes' width and the gap to the next day.
+    var columnWidth: CGFloat { max(1, (width - gutter - trailing + gap) / CGFloat(days.count)) }
+    /// Where the last day ends.
+    var right: CGFloat { columnX(days.count) - gap }
+    /// Where the hours end (their labels are right-aligned there).
+    var labelRight: CGFloat { gutter - (days.count == 7 ? 6 : 20) }
 
-    init(state: PlannerState, width: CGFloat) {
-        calendar = state.calendar; self.width = width; now = state.now
-        showsActivity = state.mode != .week && state.showsUsageStrip
+    static func margins(_ mode: PlannerMode, width: CGFloat) -> (gutter: CGFloat, trailing: CGFloat, gap: CGFloat) {
+        let roomy = width >= 760
+        switch mode {
+        case .day:
+            let lead: CGFloat = roomy ? 28 : 0, tail: CGFloat = roomy ? 44 : 0, inner = min(dayWidth, max(0, width - lead - tail))
+            let left = lead + (max(0, width - lead - tail) - inner) / 2
+            return (left + 68, width - left - inner + (roomy ? 32 : 12), 0)
+        case .threeDays: return (roomy ? 84 : 60, roomy ? 32 : 12, roomy ? 12 : 6)
+        case .week: return (roomy ? 48 : 52, roomy ? 48 : 8, roomy ? 12 : 4)
+        }
+    }
+    init(state: PlannerState, width: CGFloat, hourHeight: CGFloat = 60) {
+        calendar = state.calendar; self.width = width; now = state.now; self.hourHeight = hourHeight
+        (gutter, trailing, gap) = Self.margins(state.mode, width: width)
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
-        let today = state.calendar.startOfDay(for: state.now)
-        stripDays = days.map { $0 <= today }
         firstHour = Self.firstHour; lastHour = Self.lastHour
         let calendar = state.calendar
         ends = days.map { calendar.date(byAdding: .day, value: 1, to: $0)! }
@@ -313,17 +271,19 @@ struct PlannerGeometry {
                 && calendar.timeZone.secondsFromGMT(for: start) == calendar.timeZone.secondsFromGMT(for: end.addingTimeInterval(-1))
         }
     }
-    /// Where a day opens (Calendario24h): with today visible, the whole hour 4 h before now (12:40 → 8:00; before
-    /// 4:00, 0:00); otherwise the first visible block's hour, or 8:00.
-    static func openingHour(_ state: PlannerState) -> Double {
+    /// Where a day opens. `fits` (8:00–24:00 is all in view): 8:00, or earlier when it is earlier now or a block starts
+    /// before. In a lower window: with today visible, the whole hour 4 h before now (12:40 → 8:00; before 4:00, 0:00);
+    /// otherwise the first visible block's hour, or 8:00.
+    static func openingHour(_ state: PlannerState, fits: Bool = false) -> Double {
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         if days.contains(state.calendar.startOfDay(for: state.now)) {
-            return Double(max(0, state.calendar.component(.hour, from: state.now) - 4))
+            let hour = state.calendar.component(.hour, from: state.now)
+            return Double(fits ? min(dayStart, hour) : max(0, hour - 4))
         }
-        let starts = visible(state.items, mode: state.mode).filter { item in
+        let starts = state.items.filter { item in
             item.kind != .session && days.contains(state.calendar.startOfDay(for: item.start))
         }.map { state.calendar.component(.hour, from: $0.start) }
-        return Double(starts.min() ?? 8)
+        return Double(fits ? min(dayStart, starts.min() ?? dayStart) : starts.min() ?? dayStart)
     }
     static func firstDay(mode: PlannerMode, anchor: Date, calendar: Calendar) -> Date {
         mode == .week ? (calendar.dateInterval(of: .weekOfYear, for: anchor)?.start ?? calendar.startOfDay(for: anchor)) : calendar.startOfDay(for: anchor)
@@ -332,9 +292,9 @@ struct PlannerGeometry {
         let first = firstDay(mode: mode, anchor: anchor, calendar: calendar)
         return (0..<mode.days).map { calendar.date(byAdding: .day, value: $0, to: first)! }
     }
-    func columnX(_ day: Int) -> CGFloat { Self.gutter + CGFloat(day) * columnWidth }
+    func columnX(_ day: Int) -> CGFloat { gutter + CGFloat(day) * columnWidth }
     /// y of an hour line (`firstHour` sits `topPadding` below the top).
-    func y(hour: Double) -> CGFloat { Self.topPadding + CGFloat(hour - Double(firstHour)) * Self.hourHeight }
+    func y(hour: Double) -> CGFloat { Self.topPadding + CGFloat(hour - Double(firstHour)) * hourHeight }
     /// Lines are wall-clock hours, so y follows the local clock (DST days have 23 or 25 elapsed hours);
     /// outside the day it continues by elapsed time.
     func y(_ date: Date, day: Int) -> CGFloat {
@@ -358,11 +318,12 @@ struct PlannerGeometry {
         return calendar.date(bySettingHour: value / 60, minute: value % 60, second: 0, of: days[day], matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
             ?? days[day].addingTimeInterval(TimeInterval(value * 60))
     }
-    func dayIndex(_ date: Date) -> Int? { days.firstIndex(of: calendar.startOfDay(for: date)) }
+    /// The days on screen are midnights in order: the last one that has begun, if `date` is still in it.
+    func dayIndex(_ date: Date) -> Int? { days.lastIndex { $0 <= date }.flatMap { ($0 + 1 < days.count ? days[$0 + 1] : dayEnd($0)) > date ? $0 : nil } }
     /// Day column and snapped time under a point, nil over the hour gutter.
     func time(at point: NSPoint) -> (day: Int, date: Date)? {
-        guard point.x >= Self.gutter, !days.isEmpty else { return nil }
-        let day = min(days.count - 1, max(0, Int((point.x - Self.gutter) / columnWidth)))
+        guard point.x >= gutter, !days.isEmpty else { return nil }
+        let day = min(days.count - 1, max(0, Int((point.x - gutter) / columnWidth)))
         return (day, snap(day: day, y: point.y))
     }
     /// Where a task dropped at `point` lands: the nearer of the two targets around it, the now line (this minute,
@@ -381,14 +342,14 @@ struct PlannerGeometry {
         return (today, minute)
     }
     static let dropTie: CGFloat = 0.01
-    /// The minute under `y` in `day`, unsnapped: what a click on the activity strip points at.
+    /// The minute under `y` in `day`, unsnapped: what a double click points at.
     func instant(day: Int, y: CGFloat) -> Date {
-        let hours = Double(min(max(Self.topPadding, y), height - Self.bottomPadding) - Self.topPadding) / Double(Self.hourHeight) + Double(firstHour)
+        let hours = Double(min(max(Self.topPadding, y), height - Self.bottomPadding) - Self.topPadding) / Double(hourHeight) + Double(firstHour)
         return date(day: day, minutes: Int((hours * 60).rounded(.down)))
     }
     func snap(day: Int, y: CGFloat, rule: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> Date {
         let step = Double(Self.snapMinutes)
-        let hours = Double(min(max(Self.topPadding, y), height - Self.bottomPadding) - Self.topPadding) / Double(Self.hourHeight) + Double(firstHour)
+        let hours = Double(min(max(Self.topPadding, y), height - Self.bottomPadding) - Self.topPadding) / Double(hourHeight) + Double(firstHour)
         return date(day: day, minutes: Int((hours * 60 / step).rounded(rule) * step))
     }
     func dayEnd(_ day: Int) -> Date { ends[day] }
@@ -401,9 +362,6 @@ struct PlannerGeometry {
         return (floor ? offset >= 0 && offset < step : abs(offset) < step / 2) ? minute : date
     }
 
-    static func visible(_ items: [PlannerItem], mode: PlannerMode) -> [PlannerItem] {
-        items.filter { mode != .week || $0.kind != .routine }
-    }
     /// Side-by-side columns for boxes that overlap (also through their minimum height).
     static func lanes(_ spans: [(id: String, start: Date, end: Date)]) -> [String: (lane: Int, count: Int)] {
         var output: [String: (Int, Int)] = [:], cluster: [(String, Int)] = [], ends: [Date] = [], clusterEnd = Date.distantPast
@@ -416,35 +374,49 @@ struct PlannerGeometry {
         }
         finish(); return output
     }
-    /// Box of `start…end` in a column strip: 1 px below the line, 2 px shorter (CSS `top: y+1; height: y(e)−y(s)−2`).
+    /// The hour at `y` in `day` (its colour), whatever day it is.
+    func hour(y: CGFloat) -> Double { Double((y - Self.topPadding) / hourHeight) + Double(firstHour) }
+    /// Box of `start…end` in a column: 1.5 px below its hour and 3 px shorter, so two in a row keep a clean cut.
     func box(_ start: Date, _ end: Date, day: Int, x: CGFloat, width: CGFloat, minimum: CGFloat) -> NSRect {
         let top = y(max(start, days[day]), day: day), bottom = y(min(end, dayEnd(day)), day: day)
-        return NSRect(x: x, y: top + 1, width: width, height: max(bottom - top - 2, minimum))
+        return NSRect(x: x, y: top + 1.5, width: width, height: max(bottom - top - 3, minimum))
     }
-    /// Real fill of `start…end`: 1 px below the line, 1 px shorter, at least 3 px.
+    /// Real fill of `start…end`, inset as a box; at least 3 px.
     func fill(_ start: Date, _ end: Date, day: Int, x: CGFloat, width: CGFloat) -> NSRect? {
         let from = max(start, days[day]), to = min(end, dayEnd(day))
         guard to > from else { return nil }
         let top = y(from, day: day), bottom = y(to, day: day)
-        return NSRect(x: x, y: top + 1, width: width, height: max(bottom - top - 1, 3))
+        return NSRect(x: x, y: top + 1.5, width: width, height: max(bottom - top - 3, 3))
     }
-    /// Where the boxes of `day` go across its column: the column's padding box starts after its 1 px left border; items
-    /// keep 4 px on each side, and a wide column (the day view) leaves 16 px on the right so the blocks breathe inside
-    /// the calendar card. The activity strip, when shown, comes first. A new block's draft takes the same span.
-    func itemSpan(_ day: Int) -> (x: CGFloat, width: CGFloat) {
-        let right: CGFloat = columnWidth >= 400 ? 16 : 4
-        let activity = activityWidth(day) > 0 ? activityWidth(day) + Self.activityGap : 0
-        return (columnX(day) + 1 + 4 + activity, columnWidth - 1 - 4 - right - activity)
+    /// Where the boxes of `day` go across its column: all of it but the gap to the next day. A draft takes the same span.
+    func itemSpan(_ day: Int) -> (x: CGFloat, width: CGFloat) { (columnX(day), max(1, columnWidth - gap)) }
+    /// The worked stretches between `start` and `end` without `gaps`, each cut clean: the one after a pause starts at
+    /// least 3 px under the one before.
+    func stretches(_ session: DateInterval, without gaps: [DateInterval], day: Int, x: CGFloat, width: CGFloat) -> [NSRect] {
+        var result: [NSRect] = [], cursor = session.start
+        func add(_ from: Date, _ to: Date) {
+            guard var rect = fill(from, to, day: day, x: x, width: width) else { return }
+            if let last = result.last, rect.minY < last.maxY + 3 {
+                let bottom = max(rect.maxY, last.maxY + 6); rect = NSRect(x: x, y: last.maxY + 3, width: width, height: bottom - last.maxY - 3)
+            }
+            result.append(rect)
+        }
+        for gap in gaps.sorted(by: { $0.start < $1.start }) where gap.end > cursor && gap.start < session.end {
+            if gap.start > cursor { add(cursor, gap.start) }
+            cursor = max(cursor, gap.end)
+        }
+        if session.end > cursor { add(cursor, session.end) }
+        return result
     }
-    func placements(_ items: [PlannerItem], mode: PlannerMode) -> [PlannerPlacement] {
+    func placements(_ items: [PlannerItem]) -> [PlannerPlacement] {
         var byDay: [Int: [(PlannerItem, Date, Date)]] = [:]
-        for item in Self.visible(items, mode: mode) {
+        for item in items {
             guard let day = dayIndex(item.start) else { continue }
             // Lanes follow the drawn box, minimum height included; a block finished early takes a lane only up to its
             // session's end (`occupiedEnd`), so a new block in its freed hours keeps the whole width instead of a column
             // beside it (it is drawn over the finished block's empty outline).
-            let minimum = (item.kind == .routine ? Self.routineMinimumHeight : Self.minimumHeight) + 2
-            let end = min(dayEnd(day), max(item.occupiedEnd, item.start.addingTimeInterval(TimeInterval(minimum / Self.hourHeight * 3600))))
+            let minimum = Self.minimumHeight + 2
+            let end = min(dayEnd(day), max(item.occupiedEnd, item.start.addingTimeInterval(TimeInterval(minimum / hourHeight * 3600))))
             byDay[day, default: []].append((item, max(days[day], item.start), end))
         }
         var result: [PlannerPlacement] = []
@@ -465,43 +437,20 @@ struct PlannerGeometry {
                 case .block:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                     if let session = item.session {
-                        // Real work is the session minus the iPhone time and its pauses, left unfilled (the strip's
-                        // iPhone lane shows the phone; a pause names itself).
-                        var cursor = session.start
-                        for gap in (item.iPhone + item.pauses).sorted(by: { $0.start < $1.start }) where gap.end > cursor && gap.start < session.end {
-                            if gap.start > cursor, let rect = fill(cursor, gap.start, day: day, x: x, width: width) { fills.append(rect) }
-                            cursor = max(cursor, gap.end)
-                        }
+                        // Real work is the session minus its pauses, each left as a clean cut.
+                        fills = stretches(session, without: item.pauses, day: day, x: x, width: width)
                         // Drawn inside the block's outline only (a long pause never reaches the next block); its
                         // minutes stay whole.
                         pauses = item.pauses.compactMap { pause in
                             fill(pause.start, pause.end, day: day, x: x, width: width).map { $0.intersection(frame) }
                                 .flatMap { $0.height >= 1 ? ($0, Int((pause.duration / 60).rounded())) : nil }
                         }
-                        if session.end > cursor, let rect = fill(cursor, session.end, day: day, x: x, width: width) { fills.append(rect) }
                     }
-                case .routine:
-                    frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.routineMinimumHeight)
-                    if item.done, let rect = fill(item.start, item.end, day: day, x: x, width: width) { fills.append(rect) }
                 case .event:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
-                var distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
-                if item.kind == .block, !item.parts.isEmpty {
-                    // With tasks, the bands carry the real time and the distraction inside the box; only an overrun
-                    // past its outline is still drawn on the grid.
-                    func outside(_ rects: [NSRect]) -> [NSRect] {
-                        rects.flatMap { rect -> [NSRect] in
-                            var parts: [NSRect] = []
-                            if rect.minY < frame.minY { parts.append(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.maxY, frame.minY) - rect.minY)) }
-                            if rect.maxY > frame.maxY { let top = max(rect.minY, frame.maxY); parts.append(NSRect(x: rect.minX, y: top, width: rect.width, height: rect.maxY - top)) }
-                            return parts.filter { $0.height >= 1 }
-                        }
-                    }
-                    fills = outside(fills); distractions = outside(distractions)
-                }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
-                    distractions: distractions, pauses: pauses))
+                    pauses: pauses, topHour: hour(y: frame.minY - 1.5), scale: hourHeight))
             }
         }
         // A block finished early whose freed hours now hold another item (a new block made there): its outline stops
@@ -517,7 +466,8 @@ struct PlannerGeometry {
             guard let next else { continue }
             let frame = box(own.item.start, next, day: own.day, x: own.frame.minX, width: own.frame.width, minimum: Self.minimumHeight)
             result[index] = PlannerPlacement(item: own.item, day: own.day, lane: own.lane, lanes: own.lanes, cascaded: own.cascaded,
-                frame: frame, fills: own.fills, distractions: own.distractions, pauses: own.pauses.map { ($0.rect.intersection(frame), $0.minutes) })
+                frame: frame, fills: own.fills, pauses: own.pauses.map { ($0.rect.intersection(frame), $0.minutes) },
+                topHour: own.topHour, scale: own.scale)
         }
         for index in result.indices where result[index].cascaded {
             let own = result[index]
@@ -530,34 +480,15 @@ struct PlannerGeometry {
     }
 }
 
-/// The one line `PlannerText.compactActive` lays out: the block's title (nil when dropped or when it is the task),
-/// «Ahora: » muted, the active task semibold, and «+N» muted for the tasks it leaves out.
-struct PlannerCompactLine: Equatable {
-    static let gap: CGFloat = 6
-    var title: String?
-    var titleRoom: CGFloat
-    var prefix: String
-    var task: String
-    var more: String?
-    init(title: String? = nil, titleRoom: CGFloat = 0, prefix: String = "", task: String, more: String? = nil) {
-        self.title = title; self.titleRoom = titleRoom; self.prefix = prefix; self.task = task; self.more = more
-    }
-    /// The line as read: «Bloque · Ahora: Conectar pagos +4».
-    var text: String {
-        [title, prefix + task + (more.map { " " + $0 } ?? "")].compactMap { $0 }.joined(separator: PlannerText.separator)
-    }
-}
-
 /// A block's tasks as rows of one compact height, stacked from the top of the block's list area in task order (no
 /// fillers: a row's height never tells its minutes, its bar does), «+N tareas» for those that do not fit (the active
 /// task always keeps a row, `shown`), and the draft of a new task as one more row at the end of the list. While a task is typed the rows tighten (`compact`)
 /// before any of them gives way to «+N».
 struct PlannerBands {
-    /// A row: its text line and, under it, a 3 px progress bar. `minimum` is kept for callers that ask whether a
-    /// box has room for one row. `compactRow`/`compactGap`: the tighter rows while a draft joins the list.
-    static let row: CGFloat = 22, minimum: CGFloat = row, gap: CGFloat = 2, moreLine: CGFloat = 14, bar: CGFloat = 3
-    /// A tight row keeps 3 px before the next one, so its bar stays at least 4 px clear of the next title's letters.
-    static let compactRow: CGFloat = 17, compactGap: CGFloat = 3
+    /// A row: its 17 pt check and its title. `minimum` is kept for callers that ask whether a box has room for one row.
+    /// `compactRow`/`compactGap`: tighter rows, before any task gives way to «+N».
+    static let row: CGFloat = 25, minimum: CGFloat = row, gap: CGFloat = 0, moreLine: CGFloat = 17
+    static let compactRow: CGFloat = 17, compactGap: CGFloat = 0
     var bands: [(part: PlannerBlockPart, rect: NSRect)] = []
     var more = 0
     var moreRect: NSRect?
@@ -615,37 +546,4 @@ struct PlannerBands {
     }
     /// The help tag of a row: «✓ Práctica 4 de Redes».
     static func help(_ part: PlannerBlockPart) -> String { (part.done ? "✓ " : "") + part.title }
-}
-
-extension PlannerGeometry {
-    /// Each stretch of activity with its rect in its lane of the strip (none when the strip is not shown). A Mac stretch
-    /// is tall enough for its name (a 10-minute stretch is shorter than a line of text); an iPhone one keeps its real
-    /// height, and a glance shorter than `phoneMinimum` becomes a bead of that height centred on its moment.
-    func activityRects(_ activity: [PlannerActivity]) -> [(activity: PlannerActivity, rect: NSRect)] {
-        guard activityWidth > 0 else { return [] }
-        return activity.flatMap { entry in
-            let width = entry.iPhone ? Self.phoneLaneWidth : macLaneWidth
-            return days.indices.filter { activityWidth($0) > 0 }.compactMap { day in
-                fill(entry.start, entry.end, day: day, x: laneX(day, iPhone: entry.iPhone), width: width).map { rect in
-                    guard entry.iPhone else { return (entry, NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(rect.height, 18))) }
-                    guard rect.height < Self.phoneMinimum else { return (entry, rect) }
-                    let mid = (y(max(entry.start, days[day]), day: day) + y(min(entry.end, dayEnd(day)), day: day)) / 2
-                    return (entry, NSRect(x: rect.minX, y: mid - Self.phoneMinimum / 2, width: rect.width, height: Self.phoneMinimum)) } }
-        }
-    }
-    static let phoneMinimum: CGFloat = 10
-}
-
-extension PlannerText {
-    /// The help tag of a stretch: «13:04 – 13:41 · 37 min» and then its apps, «T3 Code 28 min · WhatsApp 4 min (distracción)».
-    /// An iPhone stretch says so first and counts only the minutes used, not the short pauses it joins:
-    /// «iPhone · 17:40 – 17:52 · 12 min».
-    static func activity(_ entry: PlannerActivity, _ calendar: Calendar) -> String {
-        let head = (entry.iPhone ? "iPhone" + separator : "") + clock(entry.start, calendar) + " – " + clock(entry.end, calendar)
-            + separator + duration(entry.iPhone ? entry.usedMinutes : entry.minutes)
-        let apps = entry.apps.map { app in
-            app.name + " " + duration(app.minutes) + (app.distraction ? " (distracción)" : "") + (app.iPhone && !entry.iPhone ? " · iPhone" : "")
-        }
-        return head + "\n" + apps.joined(separator: separator)
-    }
 }

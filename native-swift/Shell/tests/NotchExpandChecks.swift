@@ -9,7 +9,7 @@ private final class ExpandPreferencesFixture: ShellNotchPreferences { var notchE
 /// the notch on purpose (`SystemNotchSurface.focusControls`): Tab walks, Space presses, Esc folds and gives the keyboard
 /// back. Frames go to the run directory as notch-expand-*.png.
 func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block; state.hover(true)
@@ -87,7 +87,7 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
         // The organizer confirms them (a mark waits for its own task's answer, not for any change of the list).
         try checks.expect("\(count) tasks: every circle waits for its own answer", ids.allSatisfy { view.blockPending[$0] == true })
         view.feed = feed(count, done: Set(ids)); resize()
-        try checks.expect("\(count) tasks: the checklist showing them done releases nothing (round 6)", ids.allSatisfy { view.blockPending[$0] == true })
+        try checks.expect("\(count) tasks: the checklist showing them done releases nothing", ids.allSatisfy { view.blockPending[$0] == true })
         for id in ids { view.settle(taskID: id, done: true) }
         resize()
         try checks.expect("\(count) tasks: each answer releases its own mark", view.blockPending.isEmpty)

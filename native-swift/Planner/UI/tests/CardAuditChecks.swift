@@ -21,8 +21,8 @@ private func twelveTasks(editable:Bool=true)->PlannerBlockDetail{
     return detail
 }
 private let focusBlock=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true)
-private func cardView(_ detail:@escaping ()->PlannerBlockDetail,dark:Bool=false)->(PlannerView,NSWindow){
-    let view=PlannerView(state:state(.day,items:[focusBlock]));view.frame=NSRect(x:0,y:0,width:1110,height:600)
+private func cardView(_ detail:@escaping ()->PlannerBlockDetail,dark:Bool=true)->(PlannerView,NSWindow){
+    let view=PlannerView(state:state(.day,items:[focusBlock]));view.frame=NSRect(x:0,y:0,width:1110,height:430)
     let window=host(view,dark:dark);view.scroll(toHour:14)
     view.detail={ $0=="focus" ? detail():nil }
     view.showDetail("focus")

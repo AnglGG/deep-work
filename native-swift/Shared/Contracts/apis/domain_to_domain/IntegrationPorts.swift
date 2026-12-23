@@ -21,16 +21,3 @@ public struct CalendarSessionIntent: Sendable {
 public protocol CalendarSessionSync {
     func reconcile(_ intents: [CalendarSessionIntent]) throws
 }
-public enum SessionSoundIntent: Sendable { case prepare, play, pause, finish }
-public protocol SessionSoundOutput { func handle(_ intent: SessionSoundIntent) throws }
-public struct ShellSessionStatus: Sendable {
-    public let phase: String
-    public let clock: String
-    public let objective: String
-    public init(phase: String, clock: String, objective: String) {
-        self.phase = phase
-        self.clock = clock
-        self.objective = objective
-    }
-}
-public protocol ShellSessionOutput { func update(_ status: ShellSessionStatus) }

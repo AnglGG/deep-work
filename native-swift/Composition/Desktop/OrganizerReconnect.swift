@@ -2,9 +2,12 @@ import AppKit
 import MotionSystem
 
 /// Reconectar: the popover under «Reconectar Google» — why Google cut access, since when the events are not
-/// updated, «Reconectar» (the OAuth flow in the browser) and «Ahora no». 300 px, arrow centred on the pill.
+/// updated, «Reconectar» (the OAuth flow in the browser) and «Ahora no». 300 px.
 final class OrganizerReconnect: NSView {
-    static let width: CGFloat = 300, shadow: CGFloat = 24
+    static let width: CGFloat = 300
+    /// Room for its own margin while it draws its ground; none in the system's popover.
+    var floats = true { didSet { needsLayout = true; needsDisplay = true } }
+    var margin: CGFloat { floats ? 24 : 0 }
     /// «ayer a las 23:10»; nil when there was no good read in this run.
     var since: String? { didSet { needsLayout = true; needsDisplay = true } }
     let reconnect = OrganizerButton("Reconectar", kind: .primary)
@@ -16,7 +19,7 @@ final class OrganizerReconnect: NSView {
             + (since.map { " desde " + $0 + "." } ?? ".")
     }
     override var isFlipped: Bool { true }
-    var box: NSRect { NSRect(x: Self.shadow, y: Self.shadow, width: Self.width, height: bounds.height - 2 * Self.shadow) }
+    var box: NSRect { NSRect(x: margin, y: margin, width: Self.width, height: bounds.height - 2 * margin) }
     static let bodyFont = OrganizerStyle.font(12), footFont = OrganizerStyle.font(11), titleFont = OrganizerStyle.font(13, .semibold)
     private var textWidth: CGFloat { Self.width - 32 }
     private func paragraph(_ text: String, _ font: NSFont, lineHeight: CGFloat) -> (NSAttributedString, CGFloat) {
@@ -29,7 +32,7 @@ final class OrganizerReconnect: NSView {
     var height: CGFloat {
         let title = OrganizerStyle.lineHeight(Self.titleFont), body = paragraph(body, Self.bodyFont, lineHeight: 18).1
         let foot = paragraph(Self.foot, Self.footFont, lineHeight: 15).1
-        return 14 + title + 10 + body + 10 + reconnect.visualSize.height + 10 + foot + 14 + 2 * Self.shadow
+        return 14 + title + 10 + body + 10 + reconnect.intrinsicContentSize.height + 10 + foot + 14 + 2 * margin
     }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -43,16 +46,13 @@ final class OrganizerReconnect: NSView {
     override func layout() {
         super.layout()
         let top = box.minY + 14 + OrganizerStyle.lineHeight(Self.titleFont) + 10 + paragraph(body, Self.bodyFont, lineHeight: 18).1 + 10
-        let primary = reconnect.visualSize, plain = later.visualSize
+        let primary = reconnect.intrinsicContentSize, plain = later.intrinsicContentSize
         reconnect.frame = NSRect(x: box.minX + 16, y: top, width: primary.width, height: primary.height)
         later.frame = NSRect(x: reconnect.frame.maxX + 8, y: top + (primary.height - plain.height) / 2, width: plain.width, height: plain.height)
     }
     override func draw(_ dirtyRect: NSRect) {
         let box = self.box
-        let arrow = NSBezierPath()
-        arrow.move(to: NSPoint(x: box.midX - 8, y: box.minY + 1)); arrow.line(to: NSPoint(x: box.midX, y: box.minY - 7)); arrow.line(to: NSPoint(x: box.midX + 8, y: box.minY + 1)); arrow.close()
-        let shape = NSBezierPath(continuousRect: box, radius: 10); shape.append(arrow)
-        Theme.drawPopover(shape)
+        if floats { Theme.drawPopover(NSBezierPath(continuousRect: box, radius: 16)) }
         var y = box.minY + 14
         OrganizerStyle.draw(Self.title, in: NSRect(x: box.minX + 16, y: y, width: textWidth, height: OrganizerStyle.lineHeight(Self.titleFont)), font: Self.titleFont, color: Theme.text, x: box.minX + 16)
         y += OrganizerStyle.lineHeight(Self.titleFont) + 10

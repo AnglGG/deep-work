@@ -3,8 +3,8 @@ import AppKit
 
 /// The open notch with tabs (Bloque, Tareas), the resting panel over a physical notch and «Hecha».
 func notchTabChecks(_ root: URL, _ checks: Checks) throws {
-    let running = ShellPresentation(phase: "running", clock: "42:10", objective: "Conectar pagos con Stripe", worked: "18 min", mode: "timer", today: "Hoy 2 h 10")
-    let ready = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: "Hoy 2 h 10")
+    var running = ShellPresentation(phase: "running", clock: "42:10", objective: "Conectar pagos con Stripe", worked: "18 min", mode: "timer")
+    let ready = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer")
     var state = ShellNotchState(notchWidth: 180, notchHeight: 32, presentation: ready)
     try checks.expect("Without tabs, no session shows nothing over the notch", !state.resting && !state.present)
     state.tabsEnabled = true
@@ -19,6 +19,7 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     state.editing = false; state.hover(false)
     var bare = state; bare.notchWidth = 0
     try checks.expect("A screen without a physical notch never rests a panel", !bare.resting && !bare.present)
+    running.fraction = 0.45
     state.update(running)
     try checks.expect("A session adds Bloque and starts on it", state.tabs == [.block, .tasks] && state.shownTab == .block && !state.resting)
 
@@ -38,14 +39,28 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
         ShellNotchTask(id: "d", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green),
         ShellNotchTask(id: "e", title: "Escribir el changelog", detail: "Budgy · Todoist", done: true, tint: green)]
     feed.canCreate = true
+    feed.sky = [NSColor(srgbRed: 1, green: 0.85, blue: 0.45, alpha: 1), NSColor(srgbRed: 1, green: 0.55, blue: 0.4, alpha: 1)]
     view.feed = feed
     resize()
+    try snapshot(view, root.appendingPathComponent("notch-tab-folded.png"))
     view.state.hover(true); resize()
     try checks.expect("Opening on Bloque shows Pausar and Terminar (no Descanso) and tells composition", opened.last == .block
-        && view.buttons["toggle"]?.isHidden == false && view.buttons["finish"]?.isHidden == false && view.buttons["rest"]?.isHidden == true
+        && view.buttons["toggle"]?.isHidden == false && view.buttons["finish"]?.isHidden == false
         && view.tabButtons.count == 2)
     try snapshot(view, root.appendingPathComponent("notch-tab-block.png"))
+    var joined = 0
+    view.events.join = { joined += 1 }
+    view.feed.join = "Reunión semanal con el equipo de CutMax"; resize()
+    let join = view.buttons["join"]!, others = ["toggle", "extend", "finish", "more"].compactMap { view.buttons[$0] }.filter { !$0.isHidden }
+    try checks.expect("«Unirse» on Bloque covers no control, tab nor the status", !join.isHidden && others.count >= 2
+        && (others.map(\.frame) + view.tabButtons.values.map(\.frame) + [view.blockStatusRect]).allSatisfy { !$0.intersects(join.frame) })
+    join.performClick(nil)
+    try checks.expect("«Unirse» asks once, on a click", joined == 1)
+    try snapshot(view, root.appendingPathComponent("notch-tab-join.png"))
     view.tabButtons[.tasks]!.performClick(nil); resize()
+    try checks.expect("«Unirse» is on Tareas too", !join.isHidden && join.frame.maxX < view.sessionSummaryLeft)
+    view.feed.join = nil; resize()
+    try checks.expect("Without a meeting there is no «Unirse»", join.isHidden)
     let tasks = view.tasksView!
     try checks.expect("Tareas: a click on its tab shows the list, hides the session buttons and tells composition",
         view.state.shownTab == .tasks && opened.last == .tasks && !tasks.isHidden && view.buttons["toggle"]?.isHidden == true)

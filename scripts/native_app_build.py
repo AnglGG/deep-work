@@ -1,5 +1,6 @@
-"""Package only the real Swift composition; legacy UI is never shipped in this bundle."""
+"""Packages and signs the app: the Swift modules DesktopComposition needs, the power watcher and the icon."""
 import argparse
+import datetime
 import os
 from pathlib import Path
 import platform
@@ -7,94 +8,89 @@ import plistlib
 import re
 import shutil
 import subprocess
-from swift_targets import build
-from swift_registry import load, ordered
+import tempfile
+from swift_targets import TARGET, build_modules, load, ordered
 from app_icon import ICON_SOURCE_KEY, ensure_icon, icon_source_hash
 import release_info
 import sparkle
 
 
-def package(project, app, identity, log=None, modules=None):
+# Kept outside the checkouts: `scripts/cloud_profile.py` leaves it here and it lasts a year.
+PROFILE = Path.home() / '.config/deep-work/DeepWork.provisionprofile'
+TEAM, BUNDLE_ID = 'P8S62G64UF', 'local.angel.deepwork'
+
+
+def cloud_entitlements(project, profile):
+    """What to sign with, checked against the profile: with something it does not allow, macOS kills the app on opening."""
+    allowed = plistlib.loads(subprocess.check_output(['security', 'cms', '-D', '-i', str(profile)], stderr=subprocess.DEVNULL))
+    wanted = {'com.apple.application-identifier': f'{TEAM}.{BUNDLE_ID}', 'com.apple.developer.team-identifier': TEAM,
+              **plistlib.loads((project / 'native-entry/Cloud.entitlements').read_bytes())}
+    if allowed['ExpirationDate'] < datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(days=30):
+        raise RuntimeError(f'the iCloud profile expires on {allowed["ExpirationDate"]:%d/%m/%Y}: run scripts/cloud_profile.py')
+    for key, value in wanted.items():
+        granted = allowed['Entitlements'].get(key)
+        granted = granted if isinstance(granted, list) else [granted]
+        if '*' not in granted and any(one not in granted for one in (value if isinstance(value, list) else [value])):
+            raise RuntimeError(f'the iCloud profile does not allow {key}: run scripts/cloud_profile.py')
+    return wanted
+
+
+def package(project, app, identity, log=None, profile=None):
     project, app = Path(project), Path(app)
-    output = Path(modules) if modules else app.parent / (app.stem.replace(' ', '-') + '-modules')
-    if modules is None: build(project, output, log, module='DesktopComposition')
+    names = ordered(load(project), ['DesktopComposition'])
+    output = build_modules(project, ['DesktopComposition'], release=True, log=log)
     contents = app / 'Contents'
     for name in ('MacOS', 'Frameworks', 'Resources'):
         (contents / name).mkdir(parents=True, exist_ok=True)
-    registry = load(project)
-    names = ordered(registry, ['DesktopComposition'])
-    command = ['xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
-               '-I', str(output), '-L', str(output)] + ['-l' + name for name in names]
-    command += sparkle.compile_flags() + ['-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks']
-    command += sorted(str(path) for path in (project / 'native-entry').glob('*.swift'))
-    command += ['-o', str(contents / 'MacOS/DeepWork')]
-    subprocess.run(command, check=True, stdout=log, stderr=log)
-    for name in names:
-        target = contents / 'Frameworks' / ('lib' + name + '.dylib')
-        shutil.copy2(output / target.name, target)
-        subprocess.run(['codesign', '--force', '--sign', identity, str(target)], check=True, stdout=log, stderr=log)
-    # A module retired from the registry leaves no library behind in an existing bundle.
+    # Only a published build updates itself: those are signed without iCloud, and one over Ángel's own app would cut its sync.
+    updates = profile is None and bool(release_info.public_key(project))
+    subprocess.run(['xcrun', 'swiftc', '-O', '-target', TARGET, '-I', str(output), '-L', str(output), *('-l' + name for name in names),
+                    *(['-D', 'UPDATES', *sparkle.compile_flags()] if updates else []), '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
+                    *sorted(str(path) for path in (project / 'native-entry').glob('*.swift')), '-o', str(contents / 'MacOS/DeepWork')], check=True, stdout=log, stderr=log)
     shipped = {'lib' + name + '.dylib' for name in names}
-    sparkle.embed(app, identity, log)
-    for stale in (contents / 'Frameworks').glob('lib*.dylib'):
-        if stale.name not in shipped: stale.unlink()
+    # A bundle reused from an older build keeps nothing that is no longer part of the app.
+    for stale in (contents / 'Frameworks').iterdir():
+        if stale.name not in shipped: shutil.rmtree(stale) if stale.is_dir() and not stale.is_symlink() else stale.unlink()
+    if updates: sparkle.embed(app, identity, log)
     resources = contents / 'Resources'
-    if (resources / 'web').exists(): shutil.rmtree(resources / 'web')
-    shutil.copytree(project / 'music', resources / 'music', dirs_exist_ok=True)
-    media_remote(project, resources, identity, log)
+    for stale in resources.iterdir():
+        if stale.name != 'AppIcon.icns': shutil.rmtree(stale) if stale.is_dir() else stale.unlink()
+    for name in sorted(shipped):
+        shutil.copy2(output / name, contents / 'Frameworks' / name)
+        subprocess.run(['codesign', '--force', '--sign', identity, str(contents / 'Frameworks' / name)], check=True, stdout=log, stderr=log)
     power_watcher(project, contents / 'MacOS', identity, log)
     icon = ensure_icon(project, log)
     shutil.copy2(icon, resources / icon.name)
+    cloud = cloud_entitlements(project, profile) if profile else None
+    version = release_info.info(project)
+    if not updates: version = {key: version[key] for key in ('CFBundleVersion', 'CFBundleShortVersionString')}
     (contents / 'Info.plist').write_bytes(plistlib.dumps({
+        **({'DeepWorkCloudContainer': cloud['com.apple.developer.icloud-container-identifiers'][0]} if cloud else {}),
         'CFBundleExecutable': 'DeepWork', 'CFBundleIdentifier': 'local.angel.deepwork',
         'CFBundleName': 'Deep Work', 'CFBundleDisplayName': 'Deep Work', 'CFBundleIconFile': 'AppIcon',
-        'CFBundlePackageType': 'APPL', **release_info.info(project),
-        'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True,
+        'CFBundlePackageType': 'APPL', **version,
+        'LSMinimumSystemVersion': '27.0', 'NSHighResolutionCapable': True,
         'NSSupportsAutomaticTermination': False, ICON_SOURCE_KEY: icon_source_hash(project),
+        'NSAppleEventsUsageDescription': 'Deep Work guarda con la tarea la página, el correo o el archivo que tienes delante al apuntarla.',
         'NSCalendarsFullAccessUsageDescription': 'Deep Work guarda las sesiones en el calendario que elijas y elimina su evento cuando borras una sesión.',
         'NSRemindersFullAccessUsageDescription': 'Deep Work muestra las tareas de tu lista «Deep Work» de Recordatorios y las marca como hechas cuando las completas.',
         'NSRemindersUsageDescription': 'Deep Work muestra las tareas de tu lista «Deep Work» de Recordatorios y las marca como hechas cuando las completas.'}))
-    subprocess.run(['codesign', '--force', '--sign', identity, str(app)], check=True, stdout=log, stderr=log)
+    embedded = contents / 'embedded.provisionprofile'
+    embedded.unlink(missing_ok=True)
+    with tempfile.NamedTemporaryFile(suffix='.plist') as entitlements:
+        if cloud:
+            shutil.copyfile(profile, embedded)
+            entitlements.write(plistlib.dumps(cloud)); entitlements.flush()
+        subprocess.run(['codesign', '--force', '--sign', identity, *(['--entitlements', entitlements.name] if cloud else []), str(app)],
+                       check=True, stdout=log, stderr=log)
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True, stdout=log, stderr=log)
     return app
-
-
-def media_remote(project, resources, identity, log=None):
-    """Builds the vendored mediaremote-adapter framework (no CMake on this Mac) next to its Perl launcher."""
-    source = project / 'vendor/mediaremote-adapter'
-    target = resources / 'MediaRemoteAdapter'
-    framework = target / 'MediaRemoteAdapter.framework'
-    version = framework / 'Versions/A'
-    inputs = [p for p in source.rglob('*') if p.is_file()]
-    binary = version / 'MediaRemoteAdapter'
-    if binary.exists() and all(p.stat().st_mtime <= binary.stat().st_mtime for p in inputs):
-        shutil.copy2(source / 'bin/mediaremote-adapter.pl', target / 'mediaremote-adapter.pl')
-        return framework
-    if target.exists(): shutil.rmtree(target)
-    (version / 'Resources').mkdir(parents=True)
-    sources = sorted(str(p) for folder in ('src/adapter', 'src/utility') for p in (source / folder).glob('*.m'))
-    sources.append(str(source / 'src/private/MediaRemote.m'))
-    subprocess.run(['xcrun', 'clang', '-arch', platform.machine(), '-mmacosx-version-min=14.0', '-dynamiclib', '-fobjc-arc',
-                    '-fvisibility=default', '-O2', '-I', str(source / 'include'), '-I', str(source / 'src')] + sources
-                   + ['-framework', 'Foundation', '-framework', 'AppKit', '-framework', 'UniformTypeIdentifiers',
-                      '-install_name', '@rpath/MediaRemoteAdapter.framework/Versions/A/MediaRemoteAdapter', '-o', str(binary)],
-                   check=True, stdout=log, stderr=log)
-    (version / 'Resources/Info.plist').write_bytes(plistlib.dumps({
-        'CFBundleExecutable': 'MediaRemoteAdapter', 'CFBundleIdentifier': 'local.angel.deepwork.mediaremote-adapter',
-        'CFBundleName': 'MediaRemoteAdapter', 'CFBundlePackageType': 'FMWK', 'CFBundleVersion': '1',
-        'CFBundleShortVersionString': '1.0'}))
-    (framework / 'Versions/Current').symlink_to('A')
-    (framework / 'MediaRemoteAdapter').symlink_to('Versions/Current/MediaRemoteAdapter')
-    (framework / 'Resources').symlink_to('Versions/Current/Resources')
-    subprocess.run(['codesign', '--force', '--sign', identity, str(framework)], check=True, stdout=log, stderr=log)
-    shutil.copy2(source / 'bin/mediaremote-adapter.pl', target / 'mediaremote-adapter.pl')
-    return framework
 
 
 def power_watcher(project, macos, identity, log=None):
     """The lid-closed dead-man lock watcher: plain C, no frameworks on its lock path (smallest footprint)."""
     target = macos / 'deepwork-power-watcher'
-    subprocess.run(['xcrun', 'clang', '-arch', platform.machine(), '-mmacosx-version-min=14.0', '-O2', '-Wall', '-Werror',
+    subprocess.run(['xcrun', 'clang', '-arch', platform.machine(), '-mmacosx-version-min=27.0', '-O2', '-Wall', '-Werror',
                     str(project / 'native-swift/Power/Adapter/watcher/power-watcher.c'), '-o', str(target)],
                    check=True, stdout=log, stderr=log)
     subprocess.run(['codesign', '--force', '--options', 'runtime', '--sign', identity, str(target)], check=True, stdout=log, stderr=log)
@@ -116,4 +112,5 @@ if __name__ == '__main__':
     parser.add_argument('app', type=Path)
     args = parser.parse_args()
     package(Path(__file__).resolve().parents[1], args.app,
-            os.environ.get('DEEPWORK_SIGN_IDENTITY') or development_identity())
+            os.environ.get('DEEPWORK_SIGN_IDENTITY') or development_identity(),
+            profile=PROFILE if PROFILE.exists() else None)

@@ -7,11 +7,11 @@ import AppKit
 /// with «title · borrada · Deshacer» in its footer, and the collapsed shapes. Storyboard frames (dark only: the notch
 /// is always black) go to the run directory as notch-fit-*.png.
 func notchFitChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
-    running.progress = "27:50 de 60:00"; running.progressMinutes = "27 / 60 min"; running.fraction = 27.8 / 60; running.planned = "60 min"; running.deepMinutes = 130
-    var paused = ShellPresentation(phase: "paused", clock: "32:10", objective: running.objective, worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
-    paused.progress = running.progress; paused.progressMinutes = running.progressMinutes; paused.fraction = running.fraction; paused.planned = running.planned
-    let ready = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: "Hoy 2 h 10")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min";
+    var paused = ShellPresentation(phase: "paused", clock: "32:10", objective: running.objective, worked: "27 min", mode: "timer")
+    paused.progress = running.progress; paused.fraction = running.fraction; paused.planned = running.planned
+    let ready = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer")
 
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block; state.hover(true)
@@ -103,7 +103,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         Set(row.map(\.frame.minY)).count == 1 && row.allSatisfy { $0.frame.height == 32 && !$0.isHidden } && pause.frame.width == 112 && extend.frame.width == 104
             && extend.frame.minX == pause.frame.maxX + 8 && finish.frame.maxX == view.contentLeft + view.contentWidth && finish.frame.minX > extend.frame.maxX + 8
             && pause.caption == "Pausar" && extend.caption == "15 min" && extend.image != nil && extend.toolTip == "Alargar el bloque 15 minutos"
-            && finish.caption == "Terminar bloque" && view.buttons["rest"]!.isHidden)
+            && finish.caption == "Terminar bloque")
     extend.performClick(nil)
     try checks.expect("«15 min» asks composition once and is no session command", extended == 1 && actions.isEmpty)
     view.events.extend = nil; resize()
@@ -125,7 +125,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Bloque paused: «En pausa» once, in the header where «En curso» was, «restantes» stays (\(pausedText.filter { $0.lowercased().contains("pausa") || $0.contains("curso") }))",
         occurrences("en pausa", in: view) == 1 && occurrences("en curso", in: view) == 0 && pausedText.contains("En pausa") && occurrences("restantes", in: view) == 1)
     try checks.expect("Paused, «15 min» keeps its place and «Iniciar descanso» stays hidden",
-        !extend.isHidden && extend.frame.minX == pause.frame.maxX + 8 && extend.frame.width == 104 && view.buttons["rest"]!.isHidden)
+        !extend.isHidden && extend.frame.minX == pause.frame.maxX + 8 && extend.frame.width == 104)
     try snapshot(view, root.appendingPathComponent("notch-fit-block-paused.png"))
     var noTask = feed; noTask.blockTask = nil; view.feed = noTask; resize()
     try checks.expect("Bloque without a task: the objective is the title and the length the context",
@@ -159,7 +159,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("A second click before the organizer answers writes nothing more", completed == ["a"] && circles[0].done)
     circles[2].performClick(nil)
     try checks.expect("A done task's circle reopens it (composition's complete), drawn open at once", completed == ["a", "c"] && !circles[2].done)
-    // The marks are shared with Tareas until answered (round 6): the organizer answers both presses (the origin kept their
+    // The marks are shared with Tareas until answered: the organizer answers both presses (the origin kept their
     // states), so they are released.
     view.settle(taskID: "a", done: false); view.settle(taskID: "c", done: true)
     try checks.expect("The organizer's answers release both presses", view.blockPending.isEmpty && view.blockSettled.isEmpty)
@@ -199,23 +199,15 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     // Its «Deshacer» is Tareas' undo pill (the same factory, type and style), not the plain grey answer of other notices.
     let tasksUndo = NotchTasksView().undoButton
     guard let wingUndo = notice.buttons["noticeUndo"] as? NotchButton else { try checks.expect("The discard notice has an undo pill", false); return }
-    /// The pill's own paint (rendered alone, so the backdrop under it does not count): its fill near the right end.
-    func pillFill(_ button: NotchButton) -> [CGFloat] {
-        let rep = button.bitmapImageRepForCachingDisplay(in: button.bounds)!; button.cacheDisplay(in: button.bounds, to: rep)
-        let scale = CGFloat(rep.pixelsHigh) / button.bounds.height
-        let color = rep.colorAt(x: Int((button.bounds.maxX - 5) * scale), y: Int(button.bounds.midY * scale))?.usingColorSpace(.sRGB)
-        return color.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
-    }
     let tasksHost = ShellNotchView(state: view.state) { _ in }
     tasksHost.state.tab = .tasks; tasksHost.feed = { var f = feed; f.undo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook"); return f }()
     tasksHost.frame.size = NSSize(width: tasksHost.state.width, height: tasksHost.state.height); tasksHost.layoutSubtreeIfNeeded(); tasksHost.layout()
     let tasksPill = tasksHost.tasksView!.undoButton
-    let (wingFill, tasksFill) = (pillFill(wingUndo), pillFill(tasksPill))
-    try checks.expect("«Bloque descartado»'s «Deshacer» is the Tareas undo pill: NotchButton, pill, prominent, ↶, same caption and fill (\(wingFill.map { String(format: "%.2f", $0) }) vs \(tasksFill.map { String(format: "%.2f", $0) }))",
+    try checks.expect("«Bloque descartado»'s «Deshacer» is the Tareas undo pill: NotchButton, pill, prominent, ↶, same caption and bezel",
         type(of: wingUndo) == type(of: tasksUndo) && wingUndo.pill && tasksUndo.pill && wingUndo.prominent && tasksUndo.prominent
             && !wingUndo.destructive && wingUndo.accent == nil && wingUndo.caption == tasksUndo.caption && wingUndo.caption == "Deshacer"
             && wingUndo.image?.accessibilityDescription == tasksUndo.image?.accessibilityDescription && wingUndo.pillWidth == tasksUndo.pillWidth
-            && wingFill.count == 4 && zip(wingFill, tasksFill).allSatisfy { abs($0 - $1) < 0.02 } && wingFill[3] > 0.1)
+            && wingUndo.bezelStyle == tasksPill.bezelStyle && wingUndo.controlSize == tasksPill.controlSize)
     try checks.expect("…it sits in the right wing, inside the notch's height, and the grey «Más tarde»-style answer is hidden",
         !wingUndo.isHidden && notice.buttons["snooze"]!.isHidden && wingUndo.frame.minX >= notice.bounds.width - ShellNotchState.nudgeWing
             && wingUndo.frame.maxX <= notice.bounds.width - 12 && wingUndo.frame.minY >= 2 && wingUndo.frame.maxY <= notice.state.notchHeight - 2

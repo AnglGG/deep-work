@@ -81,4 +81,4 @@ tareas abiertas y el estado de cada origen; después `tasks` ya la incluye.
 ## Pruebas
 
 `python3 -m unittest discover -s integrations/t3/tests -t integrations/t3`. Forman parte del grupo `unit` de
-`scripts/check.sh`. Las operaciones de la app se prueban en `native-swift/Composition/Desktop/tests/FocusControlChecks.swift`.
+`scripts/check.sh` y `verify.sh unit`. Las operaciones de la app se prueban en `native-swift/Composition/Desktop/tests/FocusControlChecks.swift`.

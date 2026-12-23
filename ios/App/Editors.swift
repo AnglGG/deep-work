@@ -1,0 +1,126 @@
+import PhoneCore
+import SwiftUI
+
+/// A task: everything about it is changed here, and kept as it changes.
+struct TaskSheet: View {
+    @Environment(DayModel.self) private var model
+    var task: TaskEntry
+    @State private var title = ""
+    @State private var selection: TextSelection?
+    @FocusState private var naming: Bool
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Button { model.done(task) } label: { Check(on: task.done).font(.title2) }.buttonStyle(.borderless).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
+                        TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.headline).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
+                        .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); model.rename(task, title) } }
+                    }
+                    if let link = task.link, let name = task.linkName { Link(destination: link) { Label(name, systemImage: "safari") }.accessibilityIdentifier("ficha-abrir") }
+                } footer: { if !task.project.isEmpty { Text(task.project) } }
+                Section {
+                    Toggle(isOn: Binding { task.due != nil } set: { model.setDue(task, $0 ? model.today : nil) }.animation()) {
+                        Label { VStack(alignment: .leading) { Text("Fecha"); if let due = task.due { Text(Spanish.when(due, today: model.today, model.calendar)).font(.footnote).foregroundStyle(.tint).accessibilityIdentifier("tarea-fecha") } } } icon: { Image(systemName: "calendar") }
+                    }.tint(.green).accessibilityIdentifier("con-fecha")
+                    if let due = task.due {
+                        DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { model.setDue(task, Day($0, model.calendar)) }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange)
+                    }
+                    Picker(selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() } label: { Label("Prioridad", systemImage: "exclamationmark") }.accessibilityIdentifier("prioridad")
+                }
+                Section { Button("Poner hora", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }.accessibilityIdentifier("ficha-Poner hora") }
+                Section { Button("Borrar tarea", role: .destructive) { model.remove(task) }.tint(.red).accessibilityIdentifier("ficha-Borrar") }
+            }
+            .navigationTitle("Tarea").toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Listo", systemImage: "checkmark") { model.close() }.accessibilityIdentifier("listo") }
+            }
+        }
+        // It opens to go on writing; the next tap puts the cursor where it falls.
+        .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.endIndex) } } }
+        .onAppear { title = task.title }.onDisappear { model.rename(task, title) }
+        // A change from the Mac does not step on what is being written; and what is written is kept if the app is left.
+        .onChange(of: task.title) { if !naming { title = task.title } }
+        .onChange(of: phase) { if phase != .active { model.rename(task, title) } }
+    }
+}
+
+/// «¿Qué haces a las 13:00?»: a block, new or not, with as many tasks as it takes. The day behind shows where it falls.
+struct BlockSheet: View {
+    @Environment(DayModel.self) private var model
+    @State private var fresh = ""
+    @FocusState private var writing: Bool
+
+    var body: some View {
+        if let plan = model.plan {
+            let block = plan.id.flatMap { model.saved.block($0) }, phase = block?.phase(at: model.now), measured = block?.work != nil
+            NavigationStack {
+                List {
+                    if !measured {
+                        Section {
+                            // Read from the model, never from the plan this was drawn with: typing fast, letters were lost.
+                            TextField(model.saved.name(for: model.saved.tasks(of: plan)), text: Binding { model.plan?.title ?? "" } set: { model.plan?.title = $0 }).accessibilityIdentifier("plan-nombre").accessibilityLabel("Nombre")
+                            HStack {
+                                DatePicker("Empieza", selection: Binding { model.plan?.start ?? plan.start } set: { model.plan?.start = $0 }, in: model.day.start(model.calendar)...model.day.end(model.calendar).addingTimeInterval(-900), displayedComponents: .hourAndMinute).labelsHidden().fixedSize().accessibilityIdentifier("plan-empieza")
+                                Stepper(value: Binding { model.plan?.length ?? plan.length } set: { model.plan?.length = $0 }, in: 900...max(900, model.day.end(model.calendar).timeIntervalSince(plan.start)), step: 900) {
+                                    Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).frame(maxWidth: .infinity, alignment: .trailing).accessibilityIdentifier("plan-dura")
+                                }.accessibilityLabel("Dura")
+                            }
+                        }
+                    }
+                    // Like the controls in Settings: what is in, and what can go in.
+                    let choices = model.choices, inside = choices.filter { plan.tasks.contains($0.id) }, live = phase == .running || phase == .paused
+                    if !inside.isEmpty { Section("En este bloque") { ForEach(inside) { row($0, on: true, live: live) } } }
+                    Section("Añadir") {
+                        Label { TextField("Tarea nueva", text: $fresh).focused($writing).submitLabel(.done).onSubmit { add(); writing = true }.accessibilityIdentifier("plan-nueva") } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(.secondary) }
+                        ForEach(choices.filter { !plan.tasks.contains($0.id) && !$0.task.done }) { row($0, on: false, live: live) }
+                    }
+                    if let block, !live { Section { Button("Quitar del día", role: .destructive) { model.remove(block) }.tint(.red).accessibilityIdentifier("ficha-Quitar") } }
+                }
+                .navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { model.close() }.accessibilityIdentifier("cancelar") }
+                    ToolbarItem(placement: .confirmationAction) { Button(plan.id == nil ? "Poner" : "Guardar", systemImage: "checkmark") { add(); model.savePlan() }.accessibilityIdentifier("plan-guardar") }
+                    if let block, let phase { actions(block, phase) }
+                }
+            }
+            .presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        }
+    }
+    @ToolbarContentBuilder private func actions(_ block: Block, _ phase: Phase) -> some ToolbarContent {
+        if phase == .running || phase == .paused {
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button("+15 min") { model.close(); model.extend(block) }.accessibilityIdentifier("ficha-+15 min")
+                Button(phase == .paused ? "Seguir" : "Pausar") { model.close(); model.togglePause() }.accessibilityIdentifier("ficha-pausar")
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) { Button("Terminar") { model.finish() }.accessibilityIdentifier("ficha-Terminar") }
+        } else {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            if phase == .missed { ToolbarItem(placement: .bottomBar) { Button("Lo hice") { model.didIt(block.id) }.accessibilityIdentifier("ficha-Lo hice") } }
+            else { ToolbarItem(placement: .bottomBar) { Button("Empezar") { add(); model.savePlan(starting: true) }.accessibilityIdentifier("ficha-Empezar") } }
+        }
+    }
+    private func row(_ choice: DayModel.Choice, on: Bool, live: Bool) -> some View {
+        let task = choice.task, completes = on && live && model.saved.task(task.id) != nil
+        return Button { if completes { model.step(task) } else { model.pick(task.id) } } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(task.title).strikethrough(task.done).foregroundStyle(task.done ? .secondary : .primary)
+                    if let detail = choice.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                }
+            } icon: {
+                if completes { Check(on: task.done) } else { Image(systemName: on ? "minus.circle.fill" : "plus.circle.fill").symbolRenderingMode(.multicolor) }
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+        }.buttonStyle(.plain)
+            .swipeActions { if completes { Button("Quitar", systemImage: "minus.circle") { model.pick(task.id) }.tint(.gray) } }
+            .accessibilityElement(children: .ignore).accessibilityLabel((completes ? (task.done ? "Desmarcar " : "Completar ") : on ? "Quitar " : "Añadir ") + [task.title, choice.detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityIdentifier("elegir-\(task.id)")
+    }
+    private func add() {
+        let text = fresh.trimmingCharacters(in: .whitespacesAndNewlines); fresh = ""
+        if !text.isEmpty { model.add(text) }
+    }
+}

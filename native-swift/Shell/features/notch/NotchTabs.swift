@@ -37,6 +37,7 @@ extension ShellNotchView {
     }
     func layoutTabs() {
         let open = state.isOpen && state.tabsEnabled
+        layoutJoin(open: open)
         guard open || !tabButtons.isEmpty else { return }
         let tabs = state.tabs, shown = state.shownTab
         for tab in ShellNotchTab.allCases {
@@ -80,6 +81,18 @@ extension ShellNotchView {
         }
         tasksView?.switchTitle = state.sessionActive && events.switchTask != nil ? feed.switchTitle : nil
         tasksView?.activeID = state.sessionActive ? feed.activeTaskID : nil
+    }
+    /// «Unirse · Reunión», in the empty middle of the tab bar: the same place on every tab, away from Pausar and Terminar.
+    private func layoutJoin(open: Bool) {
+        guard let button = buttons["join"] as? NotchButton else { return }
+        button.isHidden = !open || feed.join == nil
+        guard open, let title = feed.join else { return }
+        let end = !state.sessionActive ? contentLeft + contentWidth : (state.shownTab == .block ? blockStatusRect.minX - 14 : sessionSummaryLeft) - 12
+        button.caption = "Unirse"
+        let room = end - tabBarLeftEnd - 12 - button.pillWidth
+        if room > 50 { button.caption = NotchText.fitted("Unirse · " + title, width: room + NotchText.width("Unirse", size: 12, weight: .semibold), size: 12, weight: .semibold) }
+        button.setAccessibilityLabel("Unirse a «\(title)»"); button.toolTip = "Unirse a «\(title)»"
+        button.frame = NSRect(x: end - button.pillWidth, y: tabFrame(0).midY - 12, width: button.pillWidth, height: 24)
     }
     /// The cup fills while «Mantener despierto» is on, so it is seen from any tab.
     func keepAwakeIcon(_ button: NSButton) {

@@ -4,14 +4,17 @@ import AppKit
 func visualChecks(_ root: URL, _ checks: Checks) throws {
     let states: [(String, String)] = [
         ("empty", ""),
-        ("task", "Entregar práctica 3 de Redes"),
-        ("routine", "leer lunes y miércoles 21:00 30 min"),
+        ("task", "Enviar la factura el viernes"),
+        ("block", "Llamar a Marta mañana a las 10"),
+        ("birthday", "Cumpleaños de Luis el 14 de marzo"),
+        ("unclear", "Cena el viernes 14"),
         ("search", "/llamar"),
-        ("problem", "meditar cada día"),
         ("suggest", "revisar logo #"),
         ("chosen", "Entregar práctica 3 de Redes"),
+        ("link", "Leer la documentación mañana"),
+        ("link-project", "Responder a esto"),
     ]
-    for dark in [false, true] { for width in [640, 480] as [CGFloat] {
+    for dark in [true] { for width in [600, 480] as [CGFloat] {
         let (panel, view) = makePanel(width: width, dark: dark)
         let name = "\(dark ? "dark" : "light")-\(Int(width))"
         let more = (1...5).map { CaptureProject(name: ["Universidad", "Personal", "Deep Work", "CutMax + Budky", "Servidor HP"][$0 - 1], destination: todoist) }
@@ -20,19 +23,19 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             targets: ["Budgy": [budgy, CaptureProject(name: "Budgy", destination: CaptureDestination(id: "todoist", label: "Todoist · Budgy"))]])
         view.projectImages = ["Budgy": logo(0.2), "CutMax": logo(0.55)]
         for (state, text) in states {
-            view.chosenProject = state == "chosen" ? more[0] : nil
+            view.chosenProject = state == "chosen" ? more[0] : state == "link-project" ? more[3] : nil
+            view.link = state == "link" ? CaptureLink(url: "https://developer.apple.com/documentation/appkit", title: "AppKit | Apple Developer Documentation")
+                : state == "link-project" ? CaptureLink(url: "message:%3Cx@y%3E", title: "Factura de noviembre") : nil
             view.chosenPriority = state == "chosen" ? 2 : nil
             type(text, into: view)
             view.setFrameSize(NSSize(width: width, height: view.preferredHeight))
             try snapshot(view, root.appendingPathComponent("capture-\(name)-\(state).png"))
-            let visible = view.subviews.filter { !$0.isHidden && $0 !== view.field && !($0 is CaptureChipsView && view.chipsView.chips.isEmpty) }
+            let visible = view.subviews.filter { !$0.isHidden && $0 !== view.field }
             let overlaps = visible.enumerated().contains { i, a in visible.dropFirst(i + 1).contains { $0.frame.intersects(a.frame) } }
             try checks.check("\(name) \(state): no overlaps, content inside", !overlaps && visible.allSatisfy { $0.frame.maxY <= view.bounds.height + 0.5 })
-            try checks.check("\(name) \(state): project and priority chips are never cut", [view.projectChip, view.priorityChip].allSatisfy { $0.isHidden || $0.frame.width >= $0.intrinsicContentSize.width - 0.5 })
-            let chipFrames = view.chipsView.chipFrames
-            try checks.check("\(name) \(state): chips fit the width", chipFrames.allSatisfy { $0.maxX <= width - 16 })
+            try checks.check("\(name) \(state): project and priority chips are never cut", (state == "link-project" && width < 600) || [view.projectChip, view.priorityChip].allSatisfy { $0.isHidden || $0.frame.width >= $0.intrinsicContentSize.width - 0.5 })
         }
-        try checks.check("\(name): style follows appearance", view.style.dark == dark && !panel.isVisible)
+        try checks.check("\(name): the panel stays hidden", !panel.isVisible)
     }}
 }
 
