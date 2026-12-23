@@ -55,6 +55,11 @@ func columnChecks(_ checks: Checks) throws {
     column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let window = host(column), essay = column.rows["essay"]!, gift = column.rows["gift"]!
 
+    // Views, not time: it says the same however busy the Mac is.
+    window.displayIfNeeded()
+    let built = column.rows.values.flatMap(\.subviews).filter { $0 is TaskButton }.map(\.subviews.count)
+    try checks.check("A row's buttons are drawn, not built of views (\(built.reduce(0, +)) in \(built.count) buttons)", !built.isEmpty && built.allSatisfy { $0 == 0 })
+
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }

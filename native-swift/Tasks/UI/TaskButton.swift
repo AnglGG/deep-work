@@ -30,6 +30,13 @@ final class TaskButton: SpokenButton {
     override var title: String { didSet { if title != oldValue { changed() } } }
     var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
 
+    /// Drawn in one go. With the system's own cell AppKit builds views inside every button, and there are two or more in each row:
+    /// opening the app waited 20 ms for them. A cell that draws its title, even as the system does, keeps it to one picture.
+    override class var cellClass: AnyClass? { get { OnePicture.self } set {} }
+    private final class OnePicture: NSButtonCell {
+        override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in view: NSView) -> NSRect { super.drawTitle(title, withFrame: frame, in: view) }
+    }
+
     /// Several properties at once: the system's button is set up for all of them together, and only if one changed.
     func changes(_ body: () -> Void) {
         held = true; body(); held = false
