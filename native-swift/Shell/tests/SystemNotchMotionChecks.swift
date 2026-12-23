@@ -78,6 +78,16 @@ func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
         try checks.expect("The notch asks for whole points, centred and up to the edge: \(asked) → \(whole)", panel.frame == whole && whole.maxY == 956 && whole.midX == 735 && whole.width >= width && whole.width < width+2)
     } }
     panel.setFrame(sent,display:false)
+    // The display goes off half way: AppKit leaves the spring there, saying it still moves.
+    view.mouseExited(with:event(.mouseExited)); let stuck = surface.transition!
+    surface.update(running)
+    try checks.expect("A spring on its way is left alone", surface.transition === stuck && stuck.isAnimating)
+    stuck.began -= stuck.duration + NotchTransition.grace; surface.update(running)
+    try checks.expect("One stuck half way is over in its time: the notch is where it was going (\(panel.frame) of \(stuck.destination))",
+        surface.transition == nil && !stuck.isAnimating && panel.frame == stuck.destination && panel.alphaValue == 1)
+    view.mouseEntered(with:event(.mouseEntered)); let alone = surface.transition!
+    alone.stop(); alone.currentProgress = 0.4; RunLoop.current.run(until:Date().addingTimeInterval(alone.duration + NotchTransition.grace + 0.3))
+    try checks.expect("And with no pulse to look at it, as in a paused block (\(panel.frame) of \(alone.destination))", surface.transition == nil && panel.frame == alone.destination)
     view.mouseExited(with:event(.mouseExited)); let closing = surface.transition
     view.mouseEntered(with:event(.mouseEntered))
     if let live = surface.transition { finish(live) }

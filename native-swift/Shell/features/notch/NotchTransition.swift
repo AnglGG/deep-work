@@ -10,6 +10,10 @@ final class NotchTransition: NSAnimation {
     let destination: NSRect
     let startAlpha: CGFloat
     let endAlpha: CGFloat
+    /// AppKit stops advancing it while the display is off, and it still says it is moving.
+    var began = ProcessInfo.processInfo.systemUptime
+    static let grace = 0.5
+    var overdue: Bool { ProcessInfo.processInfo.systemUptime - began > duration + Self.grace }
     init(panel: NSPanel, destination: NSRect, alpha: CGFloat, phaseChange: Bool = false) {
         self.phaseChange = phaseChange
         self.panel = panel; origin = panel.frame; self.destination = destination
