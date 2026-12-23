@@ -310,8 +310,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try pushedAlone("se mueve antes de saberse", { [[.changeBlock(id: "detrasse mueve antes de saberse", from: span(15, 16), to: span(18, 19))], [$0]] }) { $0 == [18] && $1 == [16] }
     // The hour he asks for is the one the Mac had given it: that one is his. The other cannot come back on top of it.
     try pushedAlone("a la misma hora", { [[.changeBlock(id: "detrasa la misma hora", from: span(15, 16), to: span(15.75, 16.75))], [$0]] }) { $0 == [15.75] && $1 == [16.75] }
-    // Begun on the Mac where it was left: it stays, and nothing comes back on top of it.
-    try pushedAlone("empezado en el Mac", { [[$0]] }, here: { behind, _ in stand(at: 15.8); try fixture.runtime.commands.finish(); organizer.render(); organizer.startBlock(behind.eventID); stand(at: 15.9) }) { $0 == [15.75] && $1 == [16.75] }
+    // Begun on the Mac where it was left, its hour is the one he began at: it stays, and nothing comes back on top of it.
+    try pushedAlone("empezado en el Mac", { [[$0]] }, here: { behind, _ in stand(at: 15.8); try fixture.runtime.commands.finish(); organizer.render(); organizer.startBlock(behind.eventID); stand(at: 15.9) }) { $0 == [15.8] && $1 == [16.75] }
     // Moved by hand since: it stays, the other comes back.
     try pushedAlone("movido a mano", { [[$0]] }, here: { _, last in organizer.changeBlock(last.eventID, start: hour(19), end: hour(20)); spin(timeout: 0.1) { false } }) { $0 == [15] && $1 == [19] }
     // Something else is there by now: they stay.
