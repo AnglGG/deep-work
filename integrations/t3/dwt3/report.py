@@ -53,7 +53,7 @@ def canonical(name, known):
 
 def resolve(name, root, known):
     """A T3 project → Deep Work's project: by title (``canonical``), else by a folder of its path named like a
-    project or alias (deepest first: «…/CutMax/Marketing/api» → CutMax). None when nothing matches."""
+    project or alias (deepest first: «…/Tienda/Marketing/api» → Tienda). None when nothing matches."""
     names = {project["name"] for project in known}
     hit = canonical(name, known) if name else None
     if hit in names:

@@ -20,7 +20,7 @@ private func span(_ a: Double, _ b: Double, day: Int = 0) -> DateInterval { Date
 private let lookToday = look(0)
 
 private let university = TaskOrigin.notion(workspace: "personal", database: "uni")
-private let budgy = TaskOrigin.notion(workspace: "budgy", database: "budgy")
+private let bazar = TaskOrigin.notion(workspace: "bazar", database: "bazar")
 
 private func task(_ id: String, _ title: String, _ origin: TaskOrigin = .todoist, project: String, due: String? = nil, time: String? = nil,
                   minutes: Int? = nil, labels: [String] = [], parent: String? = nil, done: Bool = false, postponed: Int = 0) -> TaskItem {
@@ -33,20 +33,20 @@ private func task(_ id: String, _ title: String, _ origin: TaskOrigin = .todoist
 
 private let todayTasks: [TaskItem] = [
     task("seguro", "Llamar al seguro", project: "Personal", due: "2025-11-06", minutes: 15),
-    task("p3", "Práctica 3 · Bases de datos", university, project: "Universidad", due: "2025-11-08", time: "12:30", minutes: 60),
-    task("p3-er", "Diagrama entidad-relación", university, project: "Universidad", parent: "p3", done: true),
-    task("p3-3fn", "Normalizar hasta 3FN", university, project: "Universidad", parent: "p3"),
-    task("p3-sql", "Consultas SQL", university, project: "Universidad", parent: "p3"),
+    task("p3", "Práctica 3 · Obra de teatro", university, project: "Universidad", due: "2025-11-08", time: "12:30", minutes: 60),
+    task("p3-uno", "Escribir la primera parte", university, project: "Universidad", parent: "p3", done: true),
+    task("p3-dos", "Elegir ropa y música", university, project: "Universidad", parent: "p3"),
+    task("p3-tres", "Ensayar final", university, project: "Universidad", parent: "p3"),
     task("diseno", "Diseño del organizador", project: "Deep Work", due: "2025-11-08", time: "15:30", minutes: 90),
-    task("p4", "Práctica 4 · Bases de datos", university, project: "Universidad", due: "2025-11-08", minutes: 120),
-    task("pr", "Revisar PR de marketing-hub", project: "CutMax", due: "2025-11-08", time: "17:30", minutes: 30),
+    task("p4", "Práctica 4 · Obra de teatro", university, project: "Universidad", due: "2025-11-08", minutes: 120),
+    task("pr", "Revisar PR de pasarela-pago", project: "Tienda", due: "2025-11-08", time: "17:30", minutes: 30),
     task("cuota", "Pagar la cuota del gimnasio", project: "Personal", due: "2025-11-08", minutes: 5),
-    task("sync", "Sincronización de cuentas", budgy, project: "Budgy", due: "2025-11-08", minutes: 120, done: true),
-    task("correos", "Correos de CutMax", project: "CutMax", due: "2025-11-08", minutes: 30, done: true),
+    task("sync", "Sincronización de cuentas", bazar, project: "Bazar", due: "2025-11-08", minutes: 120, done: true),
+    task("correos", "Correos de Tienda", project: "Tienda", due: "2025-11-08", minutes: 30, done: true),
 ]
 private let inboxTasks: [TaskItem] = [
-    task("presentacion", "Preparar presentación de Budgy", project: "Budgy", minutes: 60, postponed: 4),
-    task("resumen", "Resumen del tema 5 · Redes", university, project: "Universidad", minutes: 45),
+    task("presentacion", "Preparar presentación de Bazar", project: "Bazar", minutes: 60, postponed: 4),
+    task("resumen", "Resumen del tema 5 · Danza", university, project: "Universidad", minutes: 45),
     task("luz", "Mirar la factura de la luz", university, project: "Personal", minutes: 10),
     task("gestoria", "Respuesta de la gestoría", project: "Personal", labels: [TaskLabels.waiting]),
     task("rust", "Aprender Rust", university, project: "Personal", labels: [TaskLabels.someday]),
@@ -69,25 +69,25 @@ private func block(_ id: String, _ title: String, _ a: Double, _ b: Double, day:
 /// Today until 12:40 as Main draws it (the morning done, Práctica 3 under way).
 private func morning() -> [PlannerItem] {
     // As the composition draws it: the block is titled by its task, so only the other task of its list is a row.
-    var running = block("b-p3", "Práctica 3 · Bases de datos", 12.5, 13.5, session: span(12.5, 12.67), real: 10, active: true,
-                        sub: "Normalizar hasta 3FN")
-    running.parts = [PlannerBlockPart(id: "p3-3fn", title: "Normalizar hasta 3FN", active: true)]
+    var running = block("b-p3", "Práctica 3 · Obra de teatro", 12.5, 13.5, session: span(12.5, 12.67), real: 10, active: true,
+                        sub: "Elegir ropa y música")
+    running.parts = [PlannerBlockPart(id: "p3-dos", title: "Elegir ropa y música", active: true)]
     return [block("b-sync", "Sincronización de cuentas", 9.25, 11.25, session: span(9.33, 11.25), real: 115, done: true),
-     block("b-correos", "Correos de CutMax", 11.5, 12, depth: .shallow, session: span(11.5, 12.17), real: 40, done: true),
+     block("b-correos", "Correos de Tienda", 11.5, 12, depth: .shallow, session: span(11.5, 12.17), real: 40, done: true),
      running,
      event("comida", "Comida", 14, 15)]
 }
 private func mainDays() -> [PlannerItem] {
     morning() + [
         block("b-diseno", "Diseño del organizador", 15.5, 17, sub: "Deep Work"),
-        block("b-pr", "PR de marketing-hub", 17.5, 18, depth: .shallow, sub: ""),
+        block("b-pr", "PR de pasarela-pago", 17.5, 18, depth: .shallow, sub: ""),
         event("futbol", "Fútbol", 19, 20),
-        block("b-cap4", "Capítulo 4 · Sistemas Operativos", 10, 11.5, day: 1, sub: "Notion"),
+        block("b-cap4", "Capítulo 4 · Historia de la Moda", 10, 11.5, day: 1, sub: "Notion"),
         event("familia", "Comida familiar", 14, 16, day: 1),
-        event("redes", "Clase · Redes", 9, 10, day: 2),
-        block("b-gastos", "Revisión de gastos", 10.5, 12.5, day: 2, sub: "Budgy"),
+        event("danza", "Clase · Danza", 9, 10, day: 2),
+        block("b-gastos", "Revisión de gastos", 10.5, 12.5, day: 2, sub: "Bazar"),
         block("b-gestoria", "Llamar a la gestoría", 13, 13.5, day: 2, depth: .shallow, sub: ""),
-        event("cutmax", "Reunión CutMax", 16, 17, day: 2),
+        event("tienda", "Reunión Tienda", 16, 17, day: 2),
     ]
 }
 /// The organizer screen of one mockup, hosted in a hidden window (never ordered front).
@@ -129,7 +129,7 @@ private func mainDays() -> [PlannerItem] {
     do {
         var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
         // Deadline flags (Todoist `deadline`): never at risk now, today and on Monday.
-        state.deadlineFlags = [PlannerDeadlineFlag(day: lookToday, title: "Práctica 4 · Bases de datos", source: "Todoist"),
+        state.deadlineFlags = [PlannerDeadlineFlag(day: lookToday, title: "Práctica 4 · Obra de teatro", source: "Todoist"),
                            PlannerDeadlineFlag(day: look(0, day: 2), title: "Revisión de gastos", source: "Todoist")]
         let view = LookScreen(state)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
@@ -146,8 +146,8 @@ private func mainDays() -> [PlannerItem] {
     // Calendario24h: one day from 0:00 to 24:00; it opens with 8:00 on top (12:40 − 4 h) and scrolls down to a 23:00–23:59 block.
     do {
         let items = mainDays().filter { $0.start < look(0, day: 1) } + [
-            block("b-redes", "Leer el tema 6 · Redes", 21.5, 22.5, sub: "Universidad · 1 h"),
-            event("b-backup", "Copia de seguridad", 23, 23 + 59 / 60.0, sub: "Servidor HP · 23:00 – 23:59"),
+            block("b-danza", "Leer el tema 6 · Danza", 21.5, 22.5, sub: "Universidad · 1 h"),
+            event("b-backup", "Copia de seguridad", 23, 23 + 59 / 60.0, sub: "Reformas · 23:00 – 23:59"),
         ]
         let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: items, calendar: lookCalendar))
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
@@ -245,7 +245,7 @@ private func mainDays() -> [PlannerItem] {
                   sections.first?.title == "En curso" && sections[0].items.map(\.id) == ["p3"] && sections.last?.title == "Hecho · 2"
                     && sections.contains { $0.title == "Sin fecha" && $0.items.allSatisfy { $0.due == nil } })
         try check("look bandeja\(dark ? "-oscuro" : ""): the running block lists its other task inside it (the one it is titled by is its title)",
-                  view.planner.state.items.first { $0.id == "b-p3" }?.parts.map(\.id) == ["p3-3fn"])
+                  view.planner.state.items.first { $0.id == "b-p3" }?.parts.map(\.id) == ["p3-dos"])
     }
 }
 
@@ -255,7 +255,7 @@ private func mainDays() -> [PlannerItem] {
 @MainActor private func fixtureLogo(_ name: String) -> NSImage {
     NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
         switch name {
-        case "Budgy":
+        case "Bazar":
             NSGradient(colors: [NSColor(srgbRed: 0.35, green: 0.85, blue: 1, alpha: 1), NSColor(srgbRed: 0.2, green: 0.4, blue: 1, alpha: 1),
                                 NSColor(srgbRed: 0.75, green: 0.35, blue: 1, alpha: 1)])!.draw(in: NSBezierPath(ovalIn: rect), angle: -60)
             NSColor.white.setStroke()
@@ -281,7 +281,7 @@ private func mainDays() -> [PlannerItem] {
     }
 }
 
-/// Ángel's eight projects as `organizer.json` lists them; image logos are written to `root/logos` for the run.
+/// Eight projects as `organizer.json` lists them; image logos are written to `root/logos` for the run.
 @MainActor private func fixtureProjectSettings(_ root: URL) throws -> ProjectSettings {
     let folder = root.appendingPathComponent("logos")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -293,9 +293,9 @@ private func mainDays() -> [PlannerItem] {
         return url.path
     }
     return ProjectSettings(list: [
-        .init(name: "Budgy", logo: try file("Budgy")), .init(name: "CutMax", logo: try file("CutMax")),
+        .init(name: "Bazar", logo: try file("Bazar")), .init(name: "Tienda", logo: try file("Tienda")),
         .init(name: "Deep Work", logo: try file("Deep Work")), .init(name: "Organizador", icon: "calendar-days"),
-        .init(name: "Personal", icon: "fingerprint"), .init(name: "Servidor HP", icon: "server"),
+        .init(name: "Personal", icon: "fingerprint"), .init(name: "Reformas", icon: "server"),
         .init(name: "T3 Code", logo: try file("T3 Code")), .init(name: "Universidad", logo: try file("Universidad")),
     ], lists: ["todoist/Inbox": "Personal"])
 }
@@ -303,7 +303,7 @@ private func mainDays() -> [PlannerItem] {
 @MainActor private func projectLooks(_ root: URL, now: Date, _ check: (String, Bool) throws -> Void) throws {
     let settings = try fixtureProjectSettings(root)
     let list = ProjectLogos.projects(settings)
-    let today = todayTasks + [task("resenas", "Responder reseñas de la App Store", project: "Budgy", due: "2025-11-08", minutes: 20)]
+    let today = todayTasks + [task("resenas", "Responder reseñas de la App Store", project: "Bazar", due: "2025-11-08", minutes: 20)]
     let items = today + inboxTasks
     let of = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.project) })
     func column(_ view: LookScreen, filter: Set<String> = []) {
@@ -311,9 +311,9 @@ private func mainDays() -> [PlannerItem] {
         view.column.update(items: items, today: lookToday,
                            context: running)
     }
-    /// The calendar's blocks of other projects at 35 % while filtered («Revisión de gastos» is Budgy's).
+    /// The calendar's blocks of other projects at 35 % while filtered («Revisión de gastos» is Bazar's).
     func days(_ filter: Set<String>) -> [PlannerItem] {
-        let projects = ["b-diseno": "Deep Work", "b-pr": "CutMax", "b-cap4": "Universidad", "b-gastos": "Budgy", "b-gestoria": "Personal"]
+        let projects = ["b-diseno": "Deep Work", "b-pr": "Tienda", "b-cap4": "Universidad", "b-gastos": "Bazar", "b-gestoria": "Personal"]
         return mainDays().map { item in
             guard !filter.isEmpty, item.kind == .block else { return item }
             var item = item; item.dimmed = !(projects[item.id].map(filter.contains) ?? false); return item
@@ -329,31 +329,31 @@ private func mainDays() -> [PlannerItem] {
             try check("look proyectos-a\(suffix): «Todo», every task", view.column.filterButton.title == "Todo"
                       && !view.column.filterButton.isHidden)
         }
-        // B · Budgy y Universidad.
+        // B · Bazar y Universidad.
         do {
-            let filter: Set<String> = ["Budgy", "Universidad"]
+            let filter: Set<String> = ["Bazar", "Universidad"]
             let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days(filter), calendar: lookCalendar), dark: dark)
             column(view, filter: filter)
             try view.render(root.appendingPathComponent("proyectos-b\(suffix).png"))
-            try check("look proyectos-b\(suffix): the foot names the two projects", view.column.filterButton.title == "Budgy y Universidad")
+            try check("look proyectos-b\(suffix): the foot names the two projects", view.column.filterButton.title == "Bazar y Universidad")
         }
-        // C · solo Budgy: the calendar keeps the other blocks at 35 %.
+        // C · solo Bazar: the calendar keeps the other blocks at 35 %.
         do {
-            let filter: Set<String> = ["Budgy"]
+            let filter: Set<String> = ["Bazar"]
             let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days(filter), calendar: lookCalendar)
             let view = LookScreen(state, dark: dark)
             column(view, filter: filter)
             try view.render(root.appendingPathComponent("proyectos-c\(suffix).png"))
-            try check("look proyectos-c\(suffix): other projects' blocks at 35 %, Budgy's whole", state.items.filter { $0.kind == .block }.allSatisfy { $0.dimmed == ($0.id != "b-gastos") })
+            try check("look proyectos-c\(suffix): other projects' blocks at 35 %, Bazar's whole", state.items.filter { $0.kind == .block }.allSatisfy { $0.dimmed == ($0.id != "b-gastos") })
         }
-        // Ajustes · Proyectos, Budgy chosen; «Compras» has no project.
+        // Ajustes · Proyectos, Bazar chosen; «Compras» has no project.
         do {
-            let catalog = ProjectCatalog(settings: settings, notionNames: ["budgy/budgy": "Budgy tasks", "personal/uni": "Universidad"])
+            let catalog = ProjectCatalog(settings: settings, notionNames: ["bazar/bazar": "Bazar tasks", "personal/uni": "Universidad"])
             let shopping = (1...4).map { task("compra\($0)", "Compra \($0)", project: "Compras", minutes: 5) }
-            let budgyTodoist = task("budgy-t", "Subir la build", project: "Budgy", minutes: 30)
+            let bazarTodoist = task("bazar-t", "Subir la build", project: "Bazar", minutes: 30)
             let panel = OrganizerSettingsPanel(calendars: NSView(), general: OrganizerSettingsView(
                 values: .init(notionWorkspaces: [])),
-                projects: ProjectSettingsView(catalog: catalog, items: items + shopping + [budgyTodoist]), tab: .projects)
+                projects: ProjectSettingsView(catalog: catalog, items: items + shopping + [bazarTodoist]), tab: .projects)
             let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
             let window = NSWindow(contentRect: panel.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.appearance = appearance
@@ -364,8 +364,8 @@ private func mainDays() -> [PlannerItem] {
             let url = root.appendingPathComponent("ajustes-proyectos\(suffix).png")
             try bitmap.representation(using: .png, properties: [:])!.write(to: url)
             let view = panel.projects
-            try check("look ajustes-proyectos\(suffix): Budgy chosen with Notion and Todoist, «Compras» without project",
-                      view.selected == "Budgy" && view.mine.map(\.key) == ["notion/budgy/budgy", "todoist/Budgy"]
+            try check("look ajustes-proyectos\(suffix): Bazar chosen with Notion and Todoist, «Compras» without project",
+                      view.selected == "Bazar" && view.mine.map(\.key) == ["notion/bazar/bazar", "todoist/Bazar"]
                       && view.loose.map(\.key) == ["todoist/Compras"] && view.chooseButtons.count == 1 && !window.isVisible)
         }
     }

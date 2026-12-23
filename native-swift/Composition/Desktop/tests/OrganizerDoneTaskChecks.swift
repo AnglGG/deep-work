@@ -12,7 +12,7 @@ import TasksDomain
     let fixture = try OrganizerFixture(root)
     try check("Done-tasks fixture starts", try fixture.start())
     let organizer = fixture.organizer, planner = organizer.screen.planner, shell = fixture.app.shell!, service = fixture.service
-    var block = fixture.event("Sistema de ideación", fixture.at(9), fixture.at(11)); block.notes = "Capítulo 3"
+    var block = fixture.event("Ordenar el almacén", fixture.at(9), fixture.at(11)); block.notes = "Capítulo 3"
     service.events.append(block); organizer.render()
     let t1 = fixture.taskID("t1"), t2 = fixture.taskID("t2"), t3 = fixture.taskID("t3")
     func notes() -> String { service.events.first { $0.eventID == block.eventID }?.notes ?? "" }

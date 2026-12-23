@@ -35,7 +35,7 @@ extension DesktopOrganizer {
 
     /// The project strip and «#»: Ángel's projects (Ajustes · Proyectos, in his order) and then the origins' own lists
     /// that belong to none, each with every list its open tasks live in (most tasks first): a Todoist project, or a
-    /// Notion board with the task's own product value («Budky»). A project with no open task of a connected origin
+    /// Notion board with the task's own product value («Estudio»). A project with no open task of a connected origin
     /// is left out, because there is nowhere known to write it.
     func captureTargets() -> (projects: [CaptureProject], targets: [String: [CaptureProject]]) {
         var counts: [String: [CaptureProject: Int]] = [:], order: [String] = []

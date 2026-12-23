@@ -13,12 +13,12 @@ struct ProjectSettings: Codable, Equatable {
         var logo: String?
         /// A lucide name drawn in violet («fingerprint», «calendar-days», «server») when there is no image.
         var icon: String?
-        /// Other names a task's own product may carry («Budky» for Budgy, «Ambos»): a Notion task whose product
+        /// Other names a task's own product may carry («Estudio» for Bazar, «Ambos»): a Notion task whose product
         /// property says one of them belongs here, whatever its board.
         var aliases: [String]?
-        /// Projects whose logos share this one's square, side by side (CutMax + Budky), when it has no image or icon.
+        /// Projects whose logos share this one's square, side by side (Tienda + Estudio), when it has no image or icon.
         var combines: [String]?
-        /// Listed first in the column (CutMax, Budky): before other tasks of the same day and time.
+        /// Listed first in the column (Tienda, Estudio): before other tasks of the same day and time.
         var first: Bool?
         init(name: String, logo: String? = nil, icon: String? = nil, aliases: [String]? = nil, combines: [String]? = nil, first: Bool? = nil) {
             self.name = name; self.logo = logo; self.icon = icon; self.aliases = aliases; self.combines = combines; self.first = first
@@ -35,13 +35,13 @@ struct ProjectSettings: Codable, Equatable {
     }
 }
 
-/// Which project each list and task belongs to. A list is a Todoist project («todoist/Budgy»; sections after « / »
-/// belong to it) or a Notion database («notion/budgy/<id>»). Automatic: a Notion database goes to the project named
-/// like its workspace or database («Budgy tasks» → Budgy); a Todoist project to the project with the same name,
+/// Which project each list and task belongs to. A list is a Todoist project («todoist/Bazar»; sections after « / »
+/// belong to it) or a Notion database («notion/bazar/<id>»). Automatic: a Notion database goes to the project named
+/// like its workspace or database («Bazar tasks» → Bazar); a Todoist project to the project with the same name,
 /// ignoring case and accents. A hand-made assignment wins.
 struct ProjectCatalog: Equatable {
     var settings = ProjectSettings()
-    /// "workspace/databaseID" → the database's name in `organizer.json` («Budgy tasks»).
+    /// "workspace/databaseID" → the database's name in `organizer.json` («Bazar tasks»).
     var notionNames: [String: String] = [:]
 
     enum How: Equatable { case automatic, sameName, chosen }
@@ -59,7 +59,7 @@ struct ProjectCatalog: Equatable {
     static func normalized(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES")).trimmingCharacters(in: .whitespaces)
     }
-    /// «Notion · Budgy tasks», «Todoist · Bandeja de entrada».
+    /// «Notion · Bazar tasks», «Todoist · Bandeja de entrada».
     func listName(_ key: String) -> String {
         let parts = key.split(separator: "/", maxSplits: 2).map(String.init)
         if parts.first == "todoist" { let name = parts.count > 1 ? parts[1] : ""; return "Todoist · " + (name == "Inbox" ? "Bandeja de entrada" : name) }
@@ -89,7 +89,7 @@ struct ProjectCatalog: Equatable {
         }
         return automatic(key)
     }
-    /// The project a Notion task names itself (its product property: «Budky», «Cutmax», «Ambos»), by name or
+    /// The project a Notion task names itself (its product property: «Estudio», «Tienda», «Ambos»), by name or
     /// alias; nil when it names none, and for Todoist, whose `project` is the list.
     func ownProject(_ item: TaskItem) -> String? {
         guard case .notion = item.origin, !item.project.isEmpty else { return nil }
@@ -235,7 +235,7 @@ enum OrganizerSettingsTab: Equatable, CaseIterable { case calendars, general, pr
 extension DesktopOrganizer {
     /// The remembered filter, keeping only projects that still exist (empty: every project).
     var projectFilter: Set<String> { Set(state.projectFilter).intersection(catalog.settings.list.map(\.name)) }
-    /// «Budgy y Universidad» while the column is filtered; nil otherwise.
+    /// «Bazar y Universidad» while the column is filtered; nil otherwise.
     var projectScope: String? { projectFilter.isEmpty ? nil : columnProjects().label }
 
     func columnProjects() -> TaskProjects {

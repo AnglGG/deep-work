@@ -75,11 +75,11 @@ import TasksDomain
     try Data("{}".utf8).write(to: file)
     organizer.services.savedProjects = { if case let .loaded(saved) = OrganizerConfiguration.load(file) { (saved.catalog, file) } else { (ProjectCatalog(), file) } }
     organizer.projectsFile = file
-    organizer.changeProjects(ProjectSettings(list: [ProjectSettings.Project(name: "Budgy")]))
+    organizer.changeProjects(ProjectSettings(list: [ProjectSettings.Project(name: "Bazar")]))
     locked.open()
     try check("…and it all goes out when the origins are known, in order and nothing taken back", spin { second.source.items["t2"]?.title == "dos" && second.source.items["t1"]?.completed == true && !organizer.refreshing }
         && !second.source.writes.contains { $0.originID == "t4" } && organizer.screen.column.states[title] == nil && spin { notes != nil })
-    try check("The projects changed meanwhile stay", organizer.catalog.settings.list.map(\.name) == ["Budgy"])
+    try check("The projects changed meanwhile stay", organizer.catalog.settings.list.map(\.name) == ["Bazar"])
 
     // One origin read and empty, another that never could be: only the second is named.
     let half = try OrganizerFixture(root.appendingPathComponent("first-frame-half"), tasks: [])

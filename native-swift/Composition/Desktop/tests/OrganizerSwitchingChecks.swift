@@ -4,13 +4,13 @@ import AppKit
 import TasksDomain
 import CalendarDomain
 
-/// Changing the planner's range with a real-sized load: 130 sessions, 210 tasks and 80 blocks. Before 09/11/2026 «Semana» took 1.9–3.3 s on the main thread.
+/// Changing the planner's range with a large load, without holding the main thread.
 @MainActor func organizerSwitchingChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let directory = root.appendingPathComponent("load")
     try seedSessions(directory.appendingPathComponent("state"), count: 130)
     let base = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: Clock().now / 1000))
     let tasks = (0..<210).map { i in
-        TaskItem(origin: .todoist, originID: "t\(i)", title: "Tarea \(i)", project: ["Universidad", "CutMax", "Personal"][i % 3],
+        TaskItem(origin: .todoist, originID: "t\(i)", title: "Tarea \(i)", project: ["Universidad", "Tienda", "Personal"][i % 3],
                  due: i % 5 == 0 ? nil : TaskDue(date: OrganizerFixture.day(base, i % 9 - 3)), estimateMinutes: [15, 30, 60][i % 3], version: "v1")
     }
     let fixture = try OrganizerFixture(directory, tasks: tasks)
@@ -45,14 +45,14 @@ import CalendarDomain
             _ = spin(timeout: 0.05) { false }
         }
         slowest = max(slowest, best)
-        try check("\(name) answers within 250 ms with a real-sized load (best of 3: \(Int(best * 1000)) ms)", inTime(best, under: 0.25))
+        try check("\(name) answers within 250 ms with a large load (best of 3: \(Int(best * 1000)) ms)", inTime(best, under: 0.25))
     }
     planner.select(.week); _ = spin(timeout: 0.05) { false }
     try plannerDragChecks(fixture, base: base, check)
     try check("Switching fixture never presents or activates", !fixture.window.window.isVisible && !NSApp.isActive && slowest > 0)
 }
 
-/// Dragging a block's edge, moving it and drawing a new one on the same real-sized week. Before 09/11/2026 every mouse
+/// Dragging a block's edge, moving it and drawing a new one on the same large week. Before 09/11/2026 every mouse
 /// event laid out and redrew the whole grid (≈8 ms each, ≈950 ms for 120 events), and a drop rendered the planner
 /// two or three times (110–145 ms) before the write's result showed.
 @MainActor func plannerDragChecks(_ fixture: OrganizerFixture, base: Date, _ check: (String, Bool) throws -> Void) throws {
@@ -87,17 +87,17 @@ import CalendarDomain
     let saved = fixture.service.events.first { $0.eventID == id }.flatMap { CalendarDates.parse($0.end) }
     try check("Resizing a block's end by an hour and a half writes the new end",
         saved == oldEnd.addingTimeInterval(5400) && todayBlock(id)?.item.end == oldEnd.addingTimeInterval(5400))
-    try check("120 resize events draw within 150 ms with a real-sized week (took \(Int(resize.frames * 1000)) ms)", inTime(resize.frames, under: 0.15))
+    try check("120 resize events draw within 150 ms with a large week (took \(Int(resize.frames * 1000)) ms)", inTime(resize.frames, under: 0.15))
     try check("Dropping a resized block shows it within 100 ms (took \(Int(resize.drop * 1000)) ms)", inTime(resize.drop, under: 0.1))
     guard let moved = todayBlock(id) else { return try check("Resized block stays on the planner", false) }
     let oldStart = moved.item.start, grab = NSPoint(x: moved.frame.minX + 4, y: moved.frame.midY)
     try check("The move grabs the resized block (\(grid.placement(at: grab)?.item.title ?? "nothing"))", grid.placement(at: grab)?.item.id == id)
     let move = drag(from: grab, dy: -hour)
     try check("Moving a block up an hour writes the new start", todayBlock(id)?.item.start == oldStart.addingTimeInterval(-3600))
-    try check("120 move events draw within 150 ms with a real-sized week (took \(Int(move.frames * 1000)) ms)", inTime(move.frames, under: 0.15))
+    try check("120 move events draw within 150 ms with a large week (took \(Int(move.frames * 1000)) ms)", inTime(move.frames, under: 0.15))
     let column = grid.geometry.columnX(grid.geometry.dayIndex(base)!) + 20
     let create = drag(from: NSPoint(x: column, y: grid.geometry.y(hour: 5.1)), dy: hour * 1.5)
     try check("Drawing a new block opens its title draft", grid.draft != nil)
-    try check("120 create events draw within 150 ms with a real-sized week (took \(Int(create.frames * 1000)) ms)", inTime(create.frames, under: 0.15))
+    try check("120 create events draw within 150 ms with a large week (took \(Int(create.frames * 1000)) ms)", inTime(create.frames, under: 0.15))
     grid.cancel()
 }

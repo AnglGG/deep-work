@@ -9,7 +9,7 @@ func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
     var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Europe/Madrid")!
     let now = ISO8601DateFormatter().date(from: "2026-11-16T10:00:00Z")!
     let items = [
-        TaskItem(id: "late", origin: .todoist, originID: "1", title: "Atrasada", project: "Budgy", due: TaskDue(date: "2026-11-14"), version: "v"),
+        TaskItem(id: "late", origin: .todoist, originID: "1", title: "Atrasada", project: "Bazar", due: TaskDue(date: "2026-11-14"), version: "v"),
         TaskItem(id: "timed", origin: .todoist, originID: "2", title: "Con hora", due: TaskDue(date: "2026-11-16", time: "09:00"), estimateMinutes: 45, version: "v"),
         TaskItem(id: "open", origin: .todoist, originID: "3", title: "Sin hora", project: "Deep Work", due: TaskDue(date: "2026-11-16"), version: "v"),
         TaskItem(id: "done", origin: .todoist, originID: "4", title: "Hecha", due: TaskDue(date: "2026-11-16"), completed: true, version: "v"),
@@ -21,8 +21,8 @@ func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
     try check("Notch tasks: the column's order (overdue, then by time), then done; subtasks and later days out",
               listed.tasks.map(\.id) == ["late", "timed", "open", "done"] && listed.done == 1 && listed.total == 4 && listed.more == 0)
     try check("Notch tasks: detail says project, origin and «atrasada», never an estimate; a project gets a stable tint",
-              listed.tasks[0].detail.hasPrefix("Budgy · ") && listed.tasks[0].detail.hasSuffix("atrasada") && listed.tasks[1].detail == "Todoist"
-              && listed.tasks[0].tint != nil && listed.tasks[1].tint == nil && OrganizerNotch.tint("Budgy") == OrganizerNotch.tint("Budgy"))
+              listed.tasks[0].detail.hasPrefix("Bazar · ") && listed.tasks[0].detail.hasSuffix("atrasada") && listed.tasks[1].detail == "Todoist"
+              && listed.tasks[0].tint != nil && listed.tasks[1].tint == nil && OrganizerNotch.tint("Bazar") == OrganizerNotch.tint("Bazar"))
     let extra = (0..<14).map { TaskItem(id: "p\($0)", origin: .todoist, originID: "p\($0)", title: "Objetivo", priority: 1, version: "v") }
     let capped = OrganizerNotch.tasks(items + extra, now: now, calendar: calendar, active: "p13", project: { _ in nil })
     try check("The list's order (dated first, then the undated P1s), the count covers every loaded task and the active one fits",

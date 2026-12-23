@@ -12,7 +12,7 @@ private final class SwitchPreferences: ShellNotchPreferences { var notchEnabled 
 /// sincronizar»). 4: a later plain answer with the queued state confirms it (the note goes); a newer press keeps waiting.
 /// 5: a done row's details at 0.5. Frames go to the run directory as notch-ronda8-*.png.
 func notchSwitchChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var completed: [String] = [], switched: [String] = [], announced: [String] = []
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 520), styleMask: .borderless, backing: .buffered, defer: false)
@@ -21,10 +21,10 @@ func notchSwitchChecks(_ root: URL, _ checks: Checks) throws {
     NotchAnnouncer.heard = { announced.append($0) }
     defer { NotchKeyboard.keyOverride = nil; NotchAnnouncer.heard = nil }
     let green = NSColor(srgbRed: 0.37, green: 0.84, blue: 0.63, alpha: 1), violet = NSColor(srgbRed: 0.61, green: 0.55, blue: 1, alpha: 1)
-    let stripe = ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist", done: false, tint: green)
-    let copy = ShellNotchTask(id: "t2", title: "Revisar el copy de precios", detail: "Budgy · Todoist", done: false, tint: green)
-    let landing = ShellNotchTask(id: "t3", title: "Maquetar la landing", detail: "CutMax · Notion", done: false, tint: violet)
-    let changelog = ShellNotchTask(id: "t6", title: "Escribir el changelog", detail: "Budgy · Todoist", done: true, tint: green)
+    let stripe = ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist", done: false, tint: green)
+    let copy = ShellNotchTask(id: "t2", title: "Revisar el copy de precios", detail: "Bazar · Todoist", done: false, tint: green)
+    let landing = ShellNotchTask(id: "t3", title: "Maquetar la landing", detail: "Tienda · Notion", done: false, tint: violet)
+    let changelog = ShellNotchTask(id: "t6", title: "Escribir el changelog", detail: "Bazar · Todoist", done: true, tint: green)
     var feed = ShellNotchFeed()
     feed.activeTaskID = "t1"; feed.blockTask = stripe.title; feed.nextBlock = "16:00 · Escribir memoria"; feed.canCreate = false
     feed.switchTitle = "Cambiar a esta tarea"
@@ -142,7 +142,7 @@ func notchSwitchChecks(_ root: URL, _ checks: Checks) throws {
     let savingTexts = drawnTexts(view)
     try checks.expect("Folded «Hechas»: the pressed row stays among the open rows, drawn done with its saving cue and «guardando…», even with the feed's optimistic «hecha»; the panel keeps its height",
         tasks.doneFolded && completed == ["t2"] && circle("t2")?.saving == true && circle("t2")?.done == true && circle("t2")?.spinner != nil
-            && savingTexts.contains("Budgy · Todoist · " + NotchTasksView.savingText)
+            && savingTexts.contains("Bazar · Todoist · " + NotchTasksView.savingText)
             && !tasks.rows.contains { if case .group = $0.row { true } else { false } } && view.state.contentHeight == restHeight)
     try snapshot(view, root.appendingPathComponent("notch-ronda8-tasks-saving-folded.png"))
     view.settle(taskID: "t2", done: true); resize()
@@ -190,7 +190,7 @@ func notchSwitchChecks(_ root: URL, _ checks: Checks) throws {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2), pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     rep.size = view.bounds.size; view.cacheDisplay(in: view.bounds, to: rep)
-    /// The brightest pixel of a row's details line («Budgy · Todoist», white at its alpha over black).
+    /// The brightest pixel of a row's details line («Bazar · Todoist», white at its alpha over black).
     func detailBrightness(_ id: String) -> CGFloat {
         let meta = view.convert(NSRect(x: 34, y: row(id).y + 25, width: 100, height: 16), from: tasks.scroll.rows)
         var brightest: CGFloat = 0

@@ -51,7 +51,7 @@ class FakeDeepWork:
     def sync(self):
         self.calls.append(("sync",))
         return {"ok": True, "sync": {"syncedAt": iso(NOW), "tasks": len(self.tasks_list), "localError": None,
-                                     "origins": [{"name": "Notion · CutMax", "status": "error", "note": "HTTP 502"},
+                                     "origins": [{"name": "Notion · Tienda", "status": "error", "note": "HTTP 502"},
                                                  {"name": "Todoist", "status": "ok"}]}}
 
     def start(self, minutes, objective="", kind="deep", task=None):
@@ -694,7 +694,7 @@ class Report(Base):
         self.app.finished("B", 30, monday + timedelta(days=1, hours=1), "API")
         self.store.patch_session("A", result={"projects": [{"project": "uni", "minutes": 40}, {"project": "T3 Code · Deep Work", "minutes": 20}], "plan": "cumplido"})
         self.store.set_close("A", "done")
-        self.store.patch_session("B", project="CutMax")
+        self.store.patch_session("B", project="Tienda")
         logs = Path(self.folder.name) / "logs"
         logs.mkdir()
         (logs / "registro-2026-11-16.json").write_text(json.dumps({"schema": "deep-work.log/1", "tasks": [
@@ -707,7 +707,7 @@ class Report(Base):
         week = report.week(self.app, self.store, date(2026, 11, 18), logs)
         self.assertEqual(week["week"], "2026-11-16")
         self.assertEqual(week["totalMinutes"], 90)
-        self.assertEqual({item["project"]: item["minutes"] for item in week["byProject"]}, {"Universidad": 40, "T3 Code": 20, "CutMax": 30})
+        self.assertEqual({item["project"]: item["minutes"] for item in week["byProject"]}, {"Universidad": 40, "T3 Code": 20, "Tienda": 30})
         self.assertEqual(week["attributionSources"], {"cierre": 1, "inicio": 1})
         self.assertEqual(week["closes"], {"done": 1, "pending": 1, "skipped": 0})
         self.assertEqual((week["plan"]["tasks"], week["plan"]["done"], week["plan"]["untouched"], week["plan"]["estimateMinutes"]), (2, 1, 1, 90))
@@ -723,7 +723,7 @@ class Report(Base):
     def test_session_across_midnight_counts_for_each_day_and_week(self):
         sunday = datetime(2026, 11, 22, 23, 30).astimezone()
         record = self.app.finished("X", 60, sunday + timedelta(hours=1))
-        self.store.patch_session("X", project="CutMax")
+        self.store.patch_session("X", project="Tienda")
         this_week = report.week(self.app, self.store, date(2026, 11, 18))
         next_week = report.week(self.app, self.store, date(2026, 11, 23))
         self.assertEqual((this_week["totalMinutes"], next_week["totalMinutes"]), (30, 30))
@@ -989,24 +989,24 @@ class Report(Base):
         self.assertEqual(caught.exception.code, "timeout")
 
     def test_t3_projects_map_to_deep_work_projects(self):
-        known = [{"name": "CutMax", "aliases": [], "combines": []}, {"name": "Budgy", "aliases": ["Budky"], "combines": []},
+        known = [{"name": "Tienda", "aliases": [], "combines": []}, {"name": "Bazar", "aliases": ["Estudio"], "combines": []},
                  {"name": "Universidad", "aliases": [], "combines": []}]
-        self.assertEqual(report.resolve("Budky · Vídeos", "/x/creator-kit", known), "Budgy")
-        self.assertEqual(report.resolve("Marketing", "/Users/a/Developer/CutMax/Marketing/marketing-api", known), "CutMax")
-        self.assertEqual(report.resolve("Blockchain", "/Users/a/Desktop/Universidad/4º Curso/Blockchain", known), "Universidad")
+        self.assertEqual(report.resolve("Estudio · Vídeos", "/x/fotos-kit", known), "Bazar")
+        self.assertEqual(report.resolve("Marketing", "/Users/a/Developer/Tienda/Marketing/marketing-api", known), "Tienda")
+        self.assertEqual(report.resolve("Fotografía", "/Users/a/Desktop/Universidad/Curso/Fotografía", known), "Universidad")
         self.assertIsNone(report.resolve("No project", "/Users/a/.t3/scratch", known))
         self.app.finished("S1", 60, NOW)
-        self.store.patch_session("S1", project="CutMax")
+        self.store.patch_session("S1", project="Tienda")
         thread = lambda name, project, root: {"threadId": name, "title": name, "project": project, "workspaceRoot": root,
                                               "runs": 3, "ownMessages": 0, "pullRequests": []}
         seen = {"available": True, "threads": [thread("a", "No project", "/Users/a/.t3/scratch"),
-                                               thread("b", "Budky · Vídeos", "/x/creator-kit")], "projects": []}
+                                               thread("b", "Estudio · Vídeos", "/x/fotos-kit")], "projects": []}
         with mock.patch.object(report, "projects", return_value=known), \
                 mock.patch.object(activity, "segments_window", return_value=seen), \
                 mock.patch.object(activity, "open_pulls", return_value=[]):
             info = report.close_info(self.app, self.store, "S1", Path(self.folder.name) / "none.sqlite", Path(self.folder.name))
         self.assertEqual(sorted((item["project"], item["minutes"]) for item in info["suggestedProjects"]),
-                         [("Budgy", 30), ("CutMax", 30)])
+                         [("Bazar", 30), ("Tienda", 30)])
         self.assertEqual(info["unmappedProjects"], ["No project"])
 
     def test_skipping_keeps_the_closing_thread(self):

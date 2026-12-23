@@ -2,9 +2,9 @@ import AppKit
 import TasksDomain
 @testable import TasksUI
 
-let projectList = ["Budgy", "CutMax", "Personal", "Universidad"].map { TaskProject(name: $0) }
-let projectOf = ["invoice": "CutMax", "mail": "CutMax", "practice": "Universidad", "essay": "Universidad", "slides": "Universidad", "meeting": "Budgy",
-                 "roadmap": "Budgy", "quote": "Budgy", "gestor": "Personal", "gym": "Personal", "gift": "Personal", "rust": "Personal"]
+let projectList = ["Bazar", "Tienda", "Personal", "Universidad"].map { TaskProject(name: $0) }
+let projectOf = ["invoice": "Tienda", "mail": "Tienda", "practice": "Universidad", "essay": "Universidad", "slides": "Universidad", "meeting": "Bazar",
+                 "roadmap": "Bazar", "quote": "Bazar", "gestor": "Personal", "gym": "Personal", "gift": "Personal", "rust": "Personal"]
 
 final class Recorder {
     var completed: [String] = [], edits: [(String, [TaskChange])] = [], starts: [String] = [], kept: [String] = []
@@ -72,7 +72,7 @@ func columnChecks(_ checks: Checks) throws {
     let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
     let headings = read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }, titles = column.listing.sections.filter { $0.kind != .parked }.compactMap(\.title)
     try checks.check("The groups' names are headings, in their place (\(headings) for \(titles))", titles.contains("Hoy") && Array(headings.prefix(titles.count)) == titles)
-    try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
+    try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Bazar", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }
     try checks.check("VoiceOver reads what the circle does, not its picture", spoken?.accessibilityLabel() == "Completar «\(essay.item.title)»"
@@ -120,7 +120,7 @@ func columnChecks(_ checks: Checks) throws {
     let menu = gift.rowMenu()
     try checks.check("The row's menu has the date and the blocks as submenus", menu.items.first { $0.title == "Fecha" }?.submenu?.items.first?.title.hasPrefix("Hoy") == true
         && menu.items.first { $0.title == "Añadir a un bloque" }?.submenu?.items.map(\.title) == ["Hoy 16:00 · Estudiar"])
-    column.keepsDates = { $0 != budgy }
+    column.keepsDates = { $0 != bazar }
     try checks.check("A board without dates says so and VoiceOver is not offered them", column.rows["roadmap"]!.dateItems().count == 1
         && column.rows["roadmap"]!.accessibilityCustomActions()?.contains { $0.name.hasPrefix("Fecha") } == false && gift.accessibilityCustomActions()?.contains { $0.name == "Fecha: Lunes" } == true)
 
@@ -163,8 +163,8 @@ func columnChecks(_ checks: Checks) throws {
     // The project filter, at the foot.
     var filters: [Set<String>] = [], adding = false; column.onFilterProjects = { filters.append($0) }
     func filter(_ title: String) { let item = column.filterMenu(adding: { adding }).items.first { $0.title == title } as! TaskMenuAction; item.runAction() }
-    filter("Budgy"); adding = true; filter("Universidad"); adding = false
-    try checks.check("The filter keeps one project; ⌘ adds another", filters == [["Budgy"], ["Budgy", "Universidad"]] && column.filterButton.title == "Budgy y Universidad"
+    filter("Bazar"); adding = true; filter("Universidad"); adding = false
+    try checks.check("The filter keeps one project; ⌘ adds another", filters == [["Bazar"], ["Bazar", "Universidad"]] && column.filterButton.title == "Bazar y Universidad"
         && Set(column.listing.sections.flatMap(ids)).isSubset(of: ["meeting", "roadmap", "practice", "essay", "slides", "quote"]))
     try checks.check("A located task shows even if the filter hides it, until Esc", column.reveal("gift") && column.listing.sections.first?.title == "Fuera del filtro · Esc para volver"
         && window.firstResponder === column.rows["gift"])

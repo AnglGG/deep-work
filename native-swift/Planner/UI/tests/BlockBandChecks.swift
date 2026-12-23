@@ -4,10 +4,10 @@ import AppKit
 /// A block's tasks as bands inside it, the compact start control (click starts, drag moves) and the drafts that add
 /// a task to a block instead of an overlapping event.
 func blockBandChecks(_ root:URL,_ checks:Checks)throws{
-    let parts=[PlannerBlockPart(id:"t1",title:"Práctica 4 de Redes: subredes, VLAN y el informe final de la práctica",active:true),
+    let parts=[PlannerBlockPart(id:"t1",title:"Práctica 4 de Danza: música, luces y el informe final de la práctica",active:true),
                PlannerBlockPart(id:"t2",title:"Revisar presupuesto",done:true),
                PlannerBlockPart(id:"t3",title:"Llamar al gestor")]
-    var focus=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true,subtitle:"Práctica 4 de Redes · Revisar presupuesto · Llamar al gestor")
+    var focus=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true,subtitle:"Práctica 4 de Danza · Revisar presupuesto · Llamar al gestor")
     focus.parts=parts
     // An hour for three tasks: the bands that fit and «+N».
     var tight=PlannerItem(id:"tight",kind:.block,title:"Correo",start:at(18),end:at(19),depth:.shallow,editable:true)

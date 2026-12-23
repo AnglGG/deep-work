@@ -106,7 +106,7 @@ import TasksDomain
 
     // «Bloque reanudado», long after: another session is under way by now, and it is not the one to end.
     let session = try UndoDay(root.appendingPathComponent("session"))
-    let running = session.fixture.event("Redes", session.fixture.at(13), session.fixture.at(15))
+    let running = session.fixture.event("Danza", session.fixture.at(13), session.fixture.at(15))
     session.fixture.service.events.append(running); session.fixture.runtime.calendar.refresh()
     try session.fixture.finishedSession(from: running, session.fixture.at(13), session.fixture.at(13, 30))
     session.organizer.render(); session.organizer.resumeBlock(running.eventID)
@@ -136,7 +136,7 @@ import TasksDomain
     try check("⌘Z does not wait for Google (\(train.notice))", train.hour == train.fixture.at(17) && train.notice == "Deshecho: Bloque movido.")
     train.undo()
     try check("…and a block moved twice goes back step by step", train.hour == train.fixture.at(16))
-    let linked = train.fixture.event("Práctica 4 de Redes", train.fixture.at(20), train.fixture.at(21), url: OrganizerPlan.blockURL(taskID: train.practice))
+    let linked = train.fixture.event("Práctica 4 de Danza", train.fixture.at(20), train.fixture.at(21), url: OrganizerPlan.blockURL(taskID: train.practice))
     train.fixture.service.events.append(linked); train.fixture.runtime.calendar.refresh(); train.organizer.render()
     let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: train.fixture.at(20))!
     train.organizer.changeBlock(linked.eventID, start: tomorrow, end: tomorrow.addingTimeInterval(3600))
@@ -168,7 +168,7 @@ import TasksDomain
     // A task's block taken to tomorrow, answered by Google with its new version: both come back, on a day not on screen.
     let day = try UndoDay(root.appendingPathComponent("tomorrow"), delay: 0.05)
     day.fixture.service.versioned = true
-    let linked = day.fixture.event("Práctica 4 de Redes", day.fixture.at(20), day.fixture.at(21), url: OrganizerPlan.blockURL(taskID: day.practice))
+    let linked = day.fixture.event("Práctica 4 de Danza", day.fixture.at(20), day.fixture.at(21), url: OrganizerPlan.blockURL(taskID: day.practice))
     day.fixture.service.events.append(linked); day.fixture.runtime.calendar.refresh(); day.organizer.render()
     let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: day.fixture.at(20))!, next = OrganizerFixture.day(day.fixture.today, 1)
     func start() -> Date? { day.fixture.service.events.first { $0.eventID == linked.eventID }.flatMap { CalendarDates.parse($0.start) } }
@@ -180,7 +180,7 @@ import TasksDomain
 
     // ⌃⌥→ twice before Google answers the first: the task goes two days with its block, and comes back a day at a time.
     let two = try UndoDay(root.appendingPathComponent("two-days"), delay: 0.2)
-    let walked = two.fixture.event("Práctica 4 de Redes", two.fixture.at(20), two.fixture.at(21), url: OrganizerPlan.blockURL(taskID: two.practice))
+    let walked = two.fixture.event("Práctica 4 de Danza", two.fixture.at(20), two.fixture.at(21), url: OrganizerPlan.blockURL(taskID: two.practice))
     two.fixture.service.events.append(walked); two.fixture.runtime.calendar.refresh(); two.organizer.render()
     func evening(_ days: Int) -> Date { Calendar.current.date(byAdding: .day, value: days, to: two.fixture.at(20))! }
     func place() -> Date? { two.fixture.service.events.first { $0.eventID == walked.eventID }.flatMap { CalendarDates.parse($0.start) } }
@@ -195,7 +195,7 @@ import TasksDomain
 
     // «+15 min» on the block under way: ⌘Z takes the minutes, not the change before.
     let more = try UndoDay(root.appendingPathComponent("more"))
-    let running = more.fixture.event("Redes", more.fixture.at(13, 30), more.fixture.at(15))
+    let running = more.fixture.event("Danza", more.fixture.at(13, 30), more.fixture.at(15))
     more.fixture.service.events.append(running); more.fixture.runtime.calendar.refresh(); more.organizer.render()
     more.organizer.startBlock(running.eventID); more.complete(more.budget, "t2")
     // Google holds what is worked on it: the plan its session keeps is what grows, with the timer.

@@ -8,7 +8,7 @@ import AppKit
 /// the row (Bloque under the title, Tareas under title and origin), the row's whole width, in the muted warning colour,
 /// until the row changes or is pressed again; the title keeps its line. Frames go to the run directory as notch-ronda6-*.png.
 func notchPendingChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block; state.hover(true)
@@ -38,9 +38,9 @@ func notchPendingChecks(_ root: URL, _ checks: Checks) throws {
     }
     let green = NSColor(srgbRed: 0.37, green: 0.84, blue: 0.63, alpha: 1), violet = NSColor(srgbRed: 0.61, green: 0.55, blue: 1, alpha: 1)
     // The scene as production builds it: the block's checklist and today's tasks share ids; «Nueva tarea» is off (Diseño B).
-    let stripe = ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist", done: false, tint: green)
-    let copy = ShellNotchTask(id: "t2", title: "Revisar el copy de precios", detail: "Budgy · Todoist", done: false, tint: green)
-    let landing = ShellNotchTask(id: "t3", title: "Maquetar la landing", detail: "CutMax · Notion", done: false, tint: violet)
+    let stripe = ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist", done: false, tint: green)
+    let copy = ShellNotchTask(id: "t2", title: "Revisar el copy de precios", detail: "Bazar · Todoist", done: false, tint: green)
+    let landing = ShellNotchTask(id: "t3", title: "Maquetar la landing", detail: "Tienda · Notion", done: false, tint: violet)
     var feed = ShellNotchFeed()
     feed.activeTaskID = "t1"; feed.blockTask = stripe.title; feed.nextBlock = "16:00 · Escribir memoria"; feed.canCreate = false
     feed.switchTitle = "Cambiar a esta tarea"
@@ -95,8 +95,8 @@ func notchPendingChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Tareas: the refusal has its own line under the details, from the title's edge to the row's end (\(line), «\(drawn)»)",
         line.minX == 34 && line.width == tasks.bounds.width - 34 && line.minY >= rowTop + 25 + 16 && line.maxY <= next
             && next - rowTop == NotchTasksView.rowHeight + NotchRefusalLine.height && NotchText.width(drawn, size: 12, weight: .regular) <= line.width
-            && texts.contains("Revisar el copy de precios") && texts.contains("Budgy · Todoist")
-            && circle("t2")?.accessibilityLabel() == "Revisar el copy de precios, Budgy · Todoist. " + reason)
+            && texts.contains("Revisar el copy de precios") && texts.contains("Bazar · Todoist")
+            && circle("t2")?.accessibilityLabel() == "Revisar el copy de precios, Bazar · Todoist. " + reason)
     let refusedTasksHeight = view.state.contentHeight
     try snapshot(view, root.appendingPathComponent("notch-ronda6-tasks-refusal-line.png"))
 

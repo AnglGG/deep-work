@@ -9,16 +9,16 @@ import CalendarDomain
 @MainActor func organizerEnergyChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let fixture = try OrganizerFixture(root)
-    // A day like Ángel's: meetings and deep blocks over the three visible days, two sessions already done today.
+    // A busy day: meetings and deep blocks over the three visible days, two sessions already done today.
     var events: [CalendarEvent] = []
     for day in 0..<3 {
         let base = Calendar.current.date(byAdding: .day, value: day, to: fixture.today)!
         func at(_ hour: Int, _ minute: Int = 0) -> Date { Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: base)! }
-        events += [fixture.event("Daily — Cutmax", at(9, 30), at(9, 45), url: "https://meet.google.com/x", guests: true),
-                   fixture.event("Sistema ideación de vídeos", at(10), at(12, 30)),
-                   fixture.event("Continuar con budky", at(12, 45), at(13, 15)),
-                   fixture.event("Blockchain", at(15, 30), at(17, 15)),
-                   fixture.event("Daily 2 updates", at(18, 30), at(18, 45), url: "https://meet.google.com/y", guests: true)]
+        events += [fixture.event("Daily", at(9), at(9, 15), url: "https://meet.google.com/x", guests: true),
+                   fixture.event("Conectar pagos", at(10), at(12, 30)),
+                   fixture.event("Correos", at(13), at(13, 30)),
+                   fixture.event("Clase", at(16), at(17, 30)),
+                   fixture.event("Repaso del día", at(18), at(18, 15), url: "https://meet.google.com/y", guests: true)]
     }
     fixture.service.events = events
     try check("Energy fixture starts", try fixture.start())

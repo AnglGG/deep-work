@@ -1,6 +1,6 @@
 import Foundation
 
-/// The block editor's natural time at the end of the title (Editores relajados, variant A): «Estudiar Redes mañana 17-18»,
+/// The block editor's natural time at the end of the title (Editores relajados, variant A): «Estudiar Danza mañana 17-18»,
 /// «Examen lun 10:45-12», «Gym vie a las 9», «Llamar 18:30». A day alone keeps the block's hours; a start alone keeps
 /// its length. A bare number is read as an hour only after a day word or «a las» («Práctica 3» stays a title).
 enum PlannerWhen {

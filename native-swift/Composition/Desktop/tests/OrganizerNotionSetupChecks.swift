@@ -63,8 +63,8 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
     try FileManager.default.createDirectory(at: merged.deletingLastPathComponent(), withIntermediateDirectories: true)
     let original: [String: Any] = [
         "todoist": ["createProjectID": "inbox"], "futureKey": ["kept": true], "assistant": ["mcp": "old"],
-        "projects": ["list": [["name": "Budgy"]]],
-        "notion": [["workspace": "cutmax", "extra": 1, "databases": [[
+        "projects": ["list": [["name": "Bazar"]]],
+        "notion": [["workspace": "tienda", "extra": 1, "databases": [[
             "databaseID": "ffffffffffffffffffffffffffffffff", "titleProperty": "Name", "statusProperty": "Status",
             "doneValue": "Done", "openValue": "To do", "name": "Board"]]],
                    ["workspace": "Personal", "databases": [[
@@ -76,7 +76,7 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
     try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: merged.path)
     var noDate = mapping; noDate.dateProperty = nil
     try OrganizerConfiguration.saveNotion(workspace: "Personal", mapping: noDate, name: "Tareas", to: merged)
-    try OrganizerConfiguration.saveNotion(workspace: "budgy", mapping: mapping, name: nil, to: merged)
+    try OrganizerConfiguration.saveNotion(workspace: "bazar", mapping: mapping, name: nil, to: merged)
     let after = object(merged)
     let workspaces = after["notion"] as? [[String: Any]] ?? []
     let personal = (workspaces.first { $0["workspace"] as? String == "Personal" }?["databases"] as? [[String: Any]]) ?? []
@@ -84,7 +84,7 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
               (after["todoist"] as? [String: Any])?["createProjectID"] as? String == "inbox"
               && (after["futureKey"] as? [String: Any])?["kept"] as? Bool == true && after["assistant"] != nil && after["projects"] != nil)
     try check("Merging keeps other workspaces untouched and appends a new one",
-              workspaces.map { $0["workspace"] as? String } == ["cutmax", "Personal", "budgy"]
+              workspaces.map { $0["workspace"] as? String } == ["tienda", "Personal", "bazar"]
               && NSDictionary(dictionary: workspaces[0]).isEqual(to: (original["notion"] as! [[String: Any]])[0]))
     try check("The same database (dashes or not) is updated in place: inferred keys replaced or removed, hand-written ones kept",
               personal.count == 1 && personal[0]["titleProperty"] as? String == "Nombre" && personal[0]["dateProperty"] == nil
@@ -146,7 +146,7 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
     try check("«Comprobar» with nothing typed asks for the name and sends nothing",
               press(view.notionCheck) && view.notionResult.stringValue.hasPrefix("Escribe un nombre corto") && fake.requests.isEmpty)
     view.notionName.stringValue = "Personal"; view.notionToken.stringValue = "ntn_prueba"
-    view.notionLink.stringValue = "https://www.notion.so/angel/Tareas-0123abcd0123456789ab0123456789ab?v=ffffffffffffffffffffffffffffffff"
+    view.notionLink.stringValue = "https://www.notion.so/ana/Tareas-0123abcd0123456789ab0123456789ab?v=ffffffffffffffffffffffffffffffff"
     fake.handler = { _ in (401, ["object": "error", "status": 401, "code": "unauthorized", "message": "API token is invalid."]) }
     try check("A rejected token says so in Spanish and «Guardar» stays off",
               press(view.notionCheck) && view.notionResult.stringValue.hasPrefix("Notion rechazó el token") && !view.notionSave.isEnabled)

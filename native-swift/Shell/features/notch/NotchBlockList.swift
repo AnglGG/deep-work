@@ -202,7 +202,7 @@ final class NotchBlockRows: NSView {
     static func sameTitleKey(_ title: String) -> String {
         title.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
     }
-    /// The muted suffix of each row whose title another row of the list shares («Budgy · Todoist»): what tells two «Revisar
+    /// The muted suffix of each row whose title another row of the list shares («Bazar · Todoist»): what tells two «Revisar
     /// el copy» apart besides their circles' colour. Nil for a title of its own or a task without details.
     private(set) var suffixes: [String?] = []
     static func suffixes(_ entries: [Entry]) -> [String?] {

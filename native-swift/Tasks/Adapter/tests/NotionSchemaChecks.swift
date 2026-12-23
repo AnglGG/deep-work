@@ -24,14 +24,14 @@ func notionSchemaChecks(_ checks: Checks) async throws {
     // Links and ids.
     let id = "0123abcd-0123-4567-89ab-0123456789ab"
     try checks.check("A notion.so link with a title gives the database id, not the view in ?v=",
-        NotionDatabaseLink.id("https://www.notion.so/angel/Tareas-0123abcd0123456789ab0123456789ab?v=ffffffffffffffffffffffffffffffff&pvs=4") == id)
+        NotionDatabaseLink.id("https://www.notion.so/ana/Tareas-0123abcd0123456789ab0123456789ab?v=ffffffffffffffffffffffffffffffff&pvs=4") == id)
     try checks.check("A raw id reads with or without dashes, any case, with spaces around",
         NotionDatabaseLink.id("0123ABCD0123456789AB0123456789AB") == id && NotionDatabaseLink.id("  \(id)\n") == id)
     try checks.check("A bare id link and a notion.site link read too",
         NotionDatabaseLink.id("notion.so/0123abcd0123456789ab0123456789ab") == id
-        && NotionDatabaseLink.id("https://angel.notion.site/0123abcd0123456789ab0123456789ab/") == id)
+        && NotionDatabaseLink.id("https://ana.notion.site/0123abcd0123456789ab0123456789ab/") == id)
     try checks.check("Text that is not an id gives nothing",
-        NotionDatabaseLink.id("") == nil && NotionDatabaseLink.id("https://www.notion.so/angel/Tareas") == nil
+        NotionDatabaseLink.id("") == nil && NotionDatabaseLink.id("https://www.notion.so/ana/Tareas") == nil
         && NotionDatabaseLink.id("hola0123abcd0123456789ab0123456789ab") == nil && NotionDatabaseLink.id("0123abcd0123456789ab0123456789zz") == nil)
 
     // Spanish board with a status property and its groups.

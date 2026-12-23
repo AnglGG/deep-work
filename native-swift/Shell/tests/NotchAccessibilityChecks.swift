@@ -6,7 +6,7 @@ import AppKit
 /// are drawn in (and the collapsed notch as one button), the keyboard walks the controls in reading order, and the status
 /// and notice colours keep WCAG AA on black. Frames go to the run directory as notch-a11y-*.png.
 func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block
@@ -22,8 +22,8 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     let green = NSColor(srgbRed: 0.37, green: 0.84, blue: 0.63, alpha: 1)
     var feed = ShellNotchFeed()
     feed.blockTask = "Tarea 6"; feed.activeTaskID = "t6"; feed.nextBlock = "16:00 · Escribir memoria"
-    feed.tasks = [ShellNotchTask(id: "t6", title: "Tarea 6", detail: "Budgy · Todoist", done: false, tint: green),
-        ShellNotchTask(id: "t5", title: "Tarea 5", detail: "Budgy · Todoist", done: false, tint: green)]
+    feed.tasks = [ShellNotchTask(id: "t6", title: "Tarea 6", detail: "Bazar · Todoist", done: false, tint: green),
+        ShellNotchTask(id: "t5", title: "Tarea 5", detail: "Bazar · Todoist", done: false, tint: green)]
     // Six tasks, the first four done, the active one last: what composition hands over when it passes the whole checklist.
     feed.blockTasks = (1...6).map { ShellNotchTask(id: "t\($0)", title: "Tarea \($0)", detail: "", done: $0 <= 4, tint: green) }
     view.feed = feed
@@ -106,7 +106,7 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     let children = view.accessibilityChildren() ?? []
     func element(_ text: String) -> NotchAccessibleText? { children.compactMap { $0 as? NotchAccessibleText }.first { $0.text == text } }
     func screen(_ rect: NSRect) -> NSRect { window.convertToScreen(view.convert(rect, to: nil)) }
-    let clock = element("32:10 restantes"), title = element("Tarea 6"), context = element("Bloque de Budgy · pagos · 60 min")
+    let clock = element("32:10 restantes"), title = element("Tarea 6"), context = element("Bloque de Bazar · pagos · 60 min")
     let next = element("Después · 16:00 · Escribir memoria"), status = element("En curso")
     try checks.expect("VoiceOver reads the clock («32:10 restantes»), title, context, status and «Después» over their drawn rects",
         clock?.rect == view.blockClockRect.union(view.blockCountsRect) && clock.map { $0.accessibilityFrame() == screen($0.rect) } == true

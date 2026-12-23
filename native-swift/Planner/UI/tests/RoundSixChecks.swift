@@ -31,12 +31,12 @@ func sceneDetail(title:String=sceneBlock.title,tasks:[PlannerBlockTask])->Planne
     value.blockTasks=tasks;return value
 }
 private let free:[PlannerBlockDetail.Task]=[
-    .init(id:"a",title:"Conectar pagos con Stripe",subtitle:"CutMax · Todoist",logo:nil),
-    .init(id:"b",title:"Práctica 4 · Bases de datos",subtitle:"Universidad · Notion",logo:nil),
+    .init(id:"a",title:"Conectar pagos con Stripe",subtitle:"Tienda · Todoist",logo:nil),
+    .init(id:"b",title:"Práctica 4 · Obra de teatro",subtitle:"Universidad · Notion",logo:nil),
     .init(id:"c",title:"Llamar al seguro",subtitle:"Personal · Recordatorios",logo:nil),
     .init(id:"d",title:"Preparar la demo",subtitle:"",logo:nil)]
 private let planned:[PlannerBlockDetail.Task]=[
-    .init(id:"e",title:"Preparar el presupuesto",subtitle:"Budgy · Notion",logo:nil,elsewhere:"En «Finanzas» · Hoy 16:00"),
+    .init(id:"e",title:"Preparar el presupuesto",subtitle:"Bazar · Notion",logo:nil,elsewhere:"En «Finanzas» · Hoy 16:00"),
     .init(id:"f",title:"Preparar las diapositivas",subtitle:"Universidad · Todoist",logo:nil,elsewhere:"En «Clase» · Mañana 10:00")]
 
 /// The scene matches production: same day for the grid, the block and its card; no control the organizer hides.
@@ -83,9 +83,9 @@ private func doneNameChecks(_ checks:Checks)throws{
     let byID=Dictionary(uniqueKeysWithValues:zip(picker.shown.map(\.id),picker.rows))
     picker.filter("")
     try checks.check("r6 «Hecha» name: title and project · origin, as its row",
-        picker.rows[0].done.accessibilityLabel()=="Marcar hecha: «Conectar pagos con Stripe», CutMax · Todoist"
+        picker.rows[0].done.accessibilityLabel()=="Marcar hecha: «Conectar pagos con Stripe», Tienda · Todoist"
         && picker.rows[3].done.accessibilityLabel()=="Marcar hecha: «Preparar la demo»"
-        && byID["e"]?.done.accessibilityLabel()=="Marcar hecha: «Preparar el presupuesto», Budgy · Notion, En «Finanzas» · Hoy 16:00"
+        && byID["e"]?.done.accessibilityLabel()=="Marcar hecha: «Preparar el presupuesto», Bazar · Notion, En «Finanzas» · Hoy 16:00"
         && picker.rows[0].done.accessibilityRole() == .checkBox && !picker.rows[0].done.isHidden)
     window.close()
 }
@@ -126,7 +126,7 @@ private func closeFocusChecks(_ checks:Checks)throws{
     writesNow=false
     picker=open();picker.rows[1].check.performClick(nil);picker.add.performClick(nil)
     let waiting=window.firstResponder===view.card?.addTasks
-    current.blockTasks.append(PlannerBlockTask(id:"b",title:"Práctica 4 · Bases de datos"))
+    current.blockTasks.append(PlannerBlockTask(id:"b",title:"Práctica 4 · Obra de teatro"))
     view.update(view.state)
     try checks.check("r6 close: an add written later takes the focus to its row once it is in the card",waiting
         && window.firstResponder===view.card?.control(for:"b"))
@@ -149,7 +149,7 @@ private func elsewhereChecks(_ folder:URL,_ checks:Checks)throws{
             && PlannerTaskPicker.elsewhereTitle=="En otros bloques")
         try checks.check(name+" r6 elsewhere: each shows where it is planned, as subtitle and in its name",
             PlannerTaskPicker.subtitle(picker.shown[1])=="En «Finanzas» · Hoy 16:00" && PlannerTaskPicker.subtitle(picker.shown[0])==""
-            && picker.rows[1].check.accessibilityLabel()=="«Preparar el presupuesto», Budgy · Notion, En «Finanzas» · Hoy 16:00"
+            && picker.rows[1].check.accessibilityLabel()=="«Preparar el presupuesto», Bazar · Notion, En «Finanzas» · Hoy 16:00"
             && picker.rows[2].check.accessibilityLabel()=="«Preparar las diapositivas», Universidad · Todoist, En «Clase» · Mañana 10:00"
             && picker.rows.allSatisfy{$0.check.frame.minY>=0} && picker.rows[1].check.frame.minY>section+PlannerTaskPicker.sectionHeight-0.5)
         // A row of the section is picked like any other.

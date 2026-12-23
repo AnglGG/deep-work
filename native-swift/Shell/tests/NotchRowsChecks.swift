@@ -9,7 +9,7 @@ import AppKit
 /// whole or ended with «…», whole in the accessible name. The scene follows production: a Notion task's refusal names
 /// Notion and Tareas has no «Nueva tarea» (Diseño B). Frames go to the run directory as notch-ronda5-*.png.
 func notchRowsChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block; state.hover(true)
@@ -58,23 +58,23 @@ func notchRowsChecks(_ root: URL, _ checks: Checks) throws {
     // P1 Bloque. Two «Revisar el copy» (one typed «revisar  el Copy») show their details after the title; unique titles don't.
     var block = ShellNotchFeed()
     block.activeTaskID = "t1"; block.blockTask = "Conectar pagos con Stripe"; block.nextBlock = "16:00 · Escribir memoria"
-    block.blockTasks = [ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist", done: false, tint: green),
-        ShellNotchTask(id: "t2", title: "Revisar el copy", detail: "Budgy · Todoist", done: false, tint: green),
-        ShellNotchTask(id: "t3", title: "revisar  el Copy", detail: "CutMax · Notion", done: false, tint: violet),
-        ShellNotchTask(id: "t4", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green)]
+    block.blockTasks = [ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist", done: false, tint: green),
+        ShellNotchTask(id: "t2", title: "Revisar el copy", detail: "Bazar · Todoist", done: false, tint: green),
+        ShellNotchTask(id: "t3", title: "revisar  el Copy", detail: "Tienda · Notion", done: false, tint: violet),
+        ShellNotchTask(id: "t4", title: "Carrusel de lanzamiento", detail: "Bazar · Todoist", done: true, tint: green)]
     view.feed = block; resize()
     let rows = view.blockList!.rows
     let texts = drawnTexts(view)
-    let detailsDrawn = texts.filter { $0 == "Budgy · Todoist" || $0 == "CutMax · Notion" }
-    try checks.expect("Bloque: the two «Revisar el copy» show «Budgy · Todoist» / «CutMax · Notion» after the title; unique titles show none (\(rows.suffixes); drawn \(detailsDrawn))",
-        rows.suffixes == [nil, "Budgy · Todoist", "CutMax · Notion", nil] && !detailsDrawn.isEmpty
-            && detailsDrawn.filter { $0 == "Budgy · Todoist" }.count == detailsDrawn.filter { $0 == "CutMax · Notion" }.count)
+    let detailsDrawn = texts.filter { $0 == "Bazar · Todoist" || $0 == "Tienda · Notion" }
+    try checks.expect("Bloque: the two «Revisar el copy» show «Bazar · Todoist» / «Tienda · Notion» after the title; unique titles show none (\(rows.suffixes); drawn \(detailsDrawn))",
+        rows.suffixes == [nil, "Bazar · Todoist", "Tienda · Notion", nil] && !detailsDrawn.isEmpty
+            && detailsDrawn.filter { $0 == "Bazar · Todoist" }.count == detailsDrawn.filter { $0 == "Tienda · Notion" }.count)
     let second = rows.layout(1), third = rows.layout(2)
     try checks.expect("Bloque: each suffix sits after its whole title, in the row, not over it",
         [second, third].allSatisfy { $0.suffixRect.minX >= $0.titleRect.maxX + 8 - 0.5 && $0.suffixRect.maxX <= rows.bounds.width - 8 + 0.5
             && $0.titleRect.width >= NotchText.width($0.title, size: 13) && $0.suffix != nil })
     try checks.expect("Bloque: the circles still name task, project and origin for VoiceOver",
-        view.blockChecks.first { $0.taskID == "t3" }?.accessibilityLabel() == "revisar  el Copy, CutMax · Notion")
+        view.blockChecks.first { $0.taskID == "t3" }?.accessibilityLabel() == "revisar  el Copy, Tienda · Notion")
     try snapshot(view, root.appendingPathComponent("notch-ronda5-block-same-title.png"))
     // A long shared title gives way first: the details stay whole (up to half the row), the title ends in «…».
     var long = block
@@ -82,9 +82,9 @@ func notchRowsChecks(_ root: URL, _ checks: Checks) throws {
     view.feed = long; resize()
     let longRow = view.blockList!.rows.layout(1)
     try checks.expect("Bloque: with a long shared title the details stay whole and the title is cut (\(longRow.titleRect.width))",
-        longRow.suffix == "Budgy · Todoist" && longRow.titleRect.width < NotchText.width(longRow.title, size: 13)
+        longRow.suffix == "Bazar · Todoist" && longRow.titleRect.width < NotchText.width(longRow.title, size: 13)
             && longRow.suffixRect.minX >= longRow.titleRect.maxX + 8 - 0.5 && longRow.suffixRect.maxX <= rows.bounds.width - 8 + 0.5)
-    // P4 Bloque. A refusal of 60 characters on the Notion task (t3, «CutMax · Notion»): its own line under the title, the
+    // P4 Bloque. A refusal of 60 characters on the Notion task (t3, «Tienda · Notion»): its own line under the title, the
     // row's whole width; title and suffix keep their line as without it.
     let reason = "Notion no respondió a tiempo: revisa la conexión y reintenta"
     let unrefused = view.blockList!.rows.layout(2)
@@ -103,7 +103,7 @@ func notchRowsChecks(_ root: URL, _ checks: Checks) throws {
     // P1 Tareas. Twelve open tasks and nothing done: the rows scroll; no «+N más», every row has its circle.
     var crowded = ShellNotchFeed()
     crowded.activeTaskID = "p1"; crowded.switchTitle = "Cambiar a esta tarea"; crowded.canCreate = false // as production (Diseño B)
-    crowded.tasks = (1...12).map { ShellNotchTask(id: "p\($0)", title: "Pendiente \($0)", detail: $0 % 2 == 0 ? "CutMax · Notion" : "Budgy · Todoist",
+    crowded.tasks = (1...12).map { ShellNotchTask(id: "p\($0)", title: "Pendiente \($0)", detail: $0 % 2 == 0 ? "Tienda · Notion" : "Bazar · Todoist",
                                                    done: false, tint: $0 % 2 == 0 ? violet : green) }
     view.state.tab = .tasks; view.feed = crowded; resize()
     let tasks = view.tasksView!, scroll = tasks.scroll, band = NotchBlockList.fade
@@ -154,8 +154,8 @@ func notchRowsChecks(_ root: URL, _ checks: Checks) throws {
     // P2 again with «Hechas» unfolded (round 4's frame): the top edge stays clean at the end.
     var mixed = ShellNotchFeed()
     mixed.activeTaskID = "o1"; mixed.switchTitle = "Cambiar a esta tarea"
-    mixed.tasks = (1...7).map { ShellNotchTask(id: "o\($0)", title: "Pendiente \($0)", detail: "Budgy · Todoist", done: false, tint: green) }
-        + (1...5).map { ShellNotchTask(id: "h\($0)", title: "Hecha \($0)", detail: "CutMax · Notion", done: true, tint: violet) }
+    mixed.tasks = (1...7).map { ShellNotchTask(id: "o\($0)", title: "Pendiente \($0)", detail: "Bazar · Todoist", done: false, tint: green) }
+        + (1...5).map { ShellNotchTask(id: "h\($0)", title: "Hecha \($0)", detail: "Tienda · Notion", done: true, tint: violet) }
     view.feed = mixed; resize()
     tasks.doneFolded = false; resize()
     scroll.scroll(to: scroll.maxOffset); resize()
@@ -184,8 +184,8 @@ func notchRowsChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Tareas: a \(reason.count)-character refusal fits its own line (\(refusalLine), highlighted \(highlighted)): whole or ended in «…» (\(drawn)); details still drawn; whole in the circle's name",
         highlighted && refusalLine.width == tasks.bounds.width - 34 && refusalLine.minY >= binTop && NotchText.width(drawn, size: 12, weight: .regular) <= refusalLine.width
             && (drawn == "⚠︎ " + reason || (drawn.hasSuffix("…") && reason.hasPrefix(String(drawn.dropFirst(2).dropLast()))))
-            && texts2.contains("Pendiente 2") && texts2.contains { $0.hasSuffix("CutMax · Notion") }
-            && tasks.circles.first { $0.taskID == "p2" }?.accessibilityLabel() == "Pendiente 2, CutMax · Notion. " + reason)
+            && texts2.contains("Pendiente 2") && texts2.contains { $0.hasSuffix("Tienda · Notion") }
+            && tasks.circles.first { $0.taskID == "p2" }?.accessibilityLabel() == "Pendiente 2, Tienda · Notion. " + reason)
     // With the bin and the switch shown (318 pt) the same reason no longer fits: it is cut at a character and ends in «…».
     let narrow = NotchText.fitted("⚠︎ " + reason, width: 316, size: 12)
     try checks.expect("NotchText.fitted cuts a 60-character refusal to 316 pt with «…» (\(narrow)); short text stays whole",
@@ -197,7 +197,7 @@ func notchRowsChecks(_ root: URL, _ checks: Checks) throws {
     // P2 Bloque. The unfolded checklist scrolled to its end keeps a clean top edge too.
     view.state.tab = .block
     var many = block
-    many.blockTasks = (1...12).map { ShellNotchTask(id: "b\($0)", title: "Tarea del bloque \($0)", detail: "Budgy · Todoist", done: false, tint: green) }
+    many.blockTasks = (1...12).map { ShellNotchTask(id: "b\($0)", title: "Tarea del bloque \($0)", detail: "Bazar · Todoist", done: false, tint: green) }
     many.activeTaskID = "b1"
     view.feed = many; resize()
     view.blockExpanded = true; resize()

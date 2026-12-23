@@ -14,7 +14,7 @@ func roundElevenChecks(_ root:URL,_ checks:Checks)throws{
     try ownTitleVoiceChecks(checks)
 }
 
-private let tasks=["Revisar la PR de pagos","Responder a Marta","Práctica 4 · Bases de datos","Conectar pagos con Stripe","Preparar la demo"]
+private let tasks=["Revisar la PR de pagos","Responder a Marta","Práctica 4 · Obra de teatro","Conectar pagos con Stripe","Preparar la demo"]
 private func parts(active:Int?)->[PlannerBlockPart]{
     tasks.enumerated().map{PlannerBlockPart(id:"t\($0.offset)",title:$0.element,done:$0.offset==0,active:$0.offset==active)}
 }
@@ -30,7 +30,7 @@ private func earlyBlock()->PlannerItem{
     item.finished=true;item.resumable=true;item.session=span(11,12);item.realMinutes=60;return item
 }
 private func meeting(_ a:Double,_ b:Double)->PlannerItem{
-    PlannerItem(id:"meet",kind:.event,title:"Reunión con Marta",start:at(a),end:at(b),editable:false,account:"CutMax")
+    PlannerItem(id:"meet",kind:.event,title:"Reunión con Marta",start:at(a),end:at(b),editable:false,account:"Tienda")
 }
 private func planner(_ mode:PlannerMode,dark:Bool=true,items:[PlannerItem])->(PlannerView,NSWindow){
     let view=PlannerView(state:PlannerState(mode:mode,anchor:at(0),now:now,items:items,calendar:utc))
@@ -148,7 +148,7 @@ private func ownTitleVoiceChecks(_ checks:Checks)throws{
     same.parts[3].active=false;same.parts[2].active=true;same.titleTaskActive=true
     try checks.check("r11 voice: not running, no «Ahora»; an active row wins over the title",
         !PlannerText.accessibility(paused,now:now,calendar:utc).contains("Ahora:")
-        && PlannerText.accessibility(same,now:now,calendar:utc).contains("Ahora: «Práctica 4 · Bases de datos»"))
+        && PlannerText.accessibility(same,now:now,calendar:utc).contains("Ahora: «Práctica 4 · Obra de teatro»"))
     let (view,window)=planner(.day,items:[own])
     try checks.check("r11 voice: the box carries it",(view.grid.itemViews["run"]!.accessibilityLabel() ?? "").contains("Ahora: «\(title)»"))
     window.close()

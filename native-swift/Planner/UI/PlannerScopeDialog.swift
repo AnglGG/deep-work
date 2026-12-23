@@ -1,6 +1,6 @@
 import AppKit
 
-/// BloqueGestos 6: «Mover «Reunión CutMax»» for a block that repeats, as the system's alert over the window. Each button is an
+/// BloqueGestos 6: «Mover «Reunión Tienda»» for a block that repeats, as the system's alert over the window. Each button is an
 /// answer (Solo este, Este y los siguientes, Todos): one press, ↵ for the first. Cancelar or esc leaves the series as it was.
 /// The same alert asks before a change its guests are told about (`note`): one question, also when it repeats.
 final class PlannerScopeDialog {

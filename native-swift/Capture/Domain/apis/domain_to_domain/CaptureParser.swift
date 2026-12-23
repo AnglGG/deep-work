@@ -121,7 +121,7 @@ public enum CaptureParser {
     }
 
     /// The projects a «#texto» being typed at the end of `input` may become, best first (all of them for a bare «#»);
-    /// nil when the text does not end in one, or when it already names one project exactly («#budgy»: ⏎ creates).
+    /// nil when the text does not end in one, or when it already names one project exactly («#bazar»: ⏎ creates).
     public static func projectSuggestions(_ input: String, projects: [CaptureProject]) -> [CaptureProject]? {
         let text = input.precomposedStringWithCanonicalMapping
         let range = NSRange(location: 0, length: (text as NSString).length)
