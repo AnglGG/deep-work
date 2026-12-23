@@ -28,6 +28,10 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Inactive host throttles the content's render without losing time", ticks == before && owner.snapshot().elapsedMs == 17000)
     try checks.expect("Text editing keeps its undo and session shortcuts", !host.handleKey(key("z", window: window.window), editingText: true) && !host.handleKey(key("\r", window: window.window), editingText: true))
     var undone = false
+    for text in ["Hecha en Todoist.", "Bloque movido.", "Bloque creado en Google Calendar."] {
+        host.offerUndo(text, action: {}); host.view.layoutSubtreeIfNeeded()
+        try checks.expect("The notice is read whole: \(text)", host.view.notice.cell!.expansionFrame(withFrame: host.view.notice.bounds, in: host.view.notice).isEmpty)
+    }
     host.offerUndo("Eliminado", action: { undone = true }); host.view.undoButton.performClick(nil)
     try checks.expect("Notice Undo executes its actual handler once", undone && host.undoAction == nil)
     host.offerUndo("Caduca", action: { undone = false }); clock.now += 8000; host.pulse()
