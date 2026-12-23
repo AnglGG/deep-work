@@ -314,6 +314,15 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try pushedAlone("empezado en el Mac", { [[$0]] }, here: { behind, _ in stand(at: 15.8); try fixture.runtime.commands.finish(); organizer.render(); organizer.startBlock(behind.eventID); stand(at: 15.9) }) { $0 == [15.8] && $1 == [16.75] }
     // Moved by hand since: it stays, the other comes back.
     try pushedAlone("movido a mano", { [[$0]] }, here: { _, last in organizer.changeBlock(last.eventID, start: hour(19), end: hour(20)); spin(timeout: 0.1) { false } }) { $0 == [15] && $1 == [19] }
+    // A meeting moved over them, and cancelled when it asks about its guests: nobody has chosen where they go.
+    try pushedAlone("pregunta cancelada", { [[$0]] }, here: { behind, last in
+        var meeting = fixture.event("Con Ana", hour(12), hour(13), guests: true); meeting.attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]
+        service.events.append(meeting); organizer.render()
+        organizer.rearrange(PlannerRearrangement(block: .init(id: meeting.eventID, start: hour(15.75), end: hour(16.75)), pushed: [.init(id: behind.eventID, start: hour(16.75), end: hour(17.75)), .init(id: last.eventID, start: hour(17.75), end: hour(18.75))]))
+        let asked = organizer.screen.planner.scopeDialog != nil; organizer.screen.planner.scopeDialog?.answer(.alertSecondButtonReturn)
+        try check("sync: a meeting moved over blocks left aside asks first", asked && organizer.screen.planner.scopeDialog == nil)
+        service.events.removeAll { $0.title == "Con Ana" }
+    }) { $0 == [15] && $1 == [16] }
     // Something else is there by now: they stay.
     try pushedAlone("hueco ocupado", { [[$0]] }, here: { _, _ in try again.perform([.createBlock(id: "nuevo-hueco", title: "Nuevo hueco", span: span(15, 15.5), tasks: [])]); pass() }) { $0 == [15.75] && $1 == [16.75] }
     // He went on with it here: it was no mistake.
