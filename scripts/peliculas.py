@@ -47,9 +47,15 @@ def stills(series, least=int(0.25 * RATE), slack=0.04):
     return found
 
 
-def holes(series, longest=RATE):
-    """Between two still pictures, the frames where most of both is gone: [(first, last)]. The hole may stay still too, up to `longest`."""
+def holes(series, longest=int(1.1 * RATE)):
+    """Between two still pictures, the frames where most of both is gone: [(first, last)]. The hole may stay still too, up to `longest`: the films
+    rest longer than that on what is meant to be there. All but empty is a hole however long it lasts."""
     found, pictures = [], stills(series)
+    bare = 0.12 * max((series[a] for a, _ in pictures), default=0)
+    for index, value in enumerate(series):
+        if value < bare:
+            if found and found[-1][1] == index - 1: found[-1] = (found[-1][0], index)
+            else: found.append((index, index))
     for at, (_, a) in enumerate(pictures):
         for b, _ in pictures[at + 1:]:
             if b - a > 2 * longest: break
@@ -57,6 +63,16 @@ def holes(series, longest=RATE):
             low = [index for index in range(a, b + 1) if series[index] < floor]
             if low and low[-1] - low[0] < longest and not any(first <= low[0] <= last for first, last in found): found.append((low[0], low[-1]))
     return found
+
+
+def arrives(series, most=int(0.6 * RATE)):
+    """The app comes in: from its dark first picture to all it has, in `most` frames, and nothing goes away after."""
+    pictures = stills(series)
+    if not pictures: return [(0, len(series) - 1)]
+    last = series[pictures[-1][0]]; dark = [index for index in range(pictures[-1][0]) if series[index] < 0.3 * last]
+    if not dark: return []
+    whole = next(index for index in range(dark[-1], len(series)) if series[index] >= 0.9 * last)
+    return [(dark[-1], whole)] if whole - dark[-1] > most else []
 
 
 def slow(series, most=3):
@@ -68,7 +84,8 @@ def slow(series, most=3):
 
 
 def frames(video):
-    raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', str(video), '-vf', f'scale={WIDTH}:{HEIGHT},format=gray', '-fps_mode', 'cfr', '-r', str(RATE), '-f', 'rawvideo', '-'],
+    # The filter, not the output's rate: Xcode's films have uneven times, and there half the pictures were lost.
+    raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', str(video), '-vf', f'fps={RATE},scale={WIDTH}:{HEIGHT},format=gray', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'],
                          capture_output=True, check=True).stdout
     size = WIDTH * HEIGHT
     return [raw[at:at + size] for at in range(0, len(raw) - size + 1, size)]
@@ -94,8 +111,15 @@ def wrong(test, pictures, ready=None):
     if skip is None: return ['no se ve la pantalla de antes del primer toque']
     pictures = pictures[skip:]
     def when(span): return f'del segundo {(span[0] + skip) / RATE:.2f} al {(span[1] + skip) / RATE:.2f}'.replace('.', ',')
-    found = [f'el contenido desaparece {when(span)}' for span in holes(inks(pictures, CONTENT))]
-    for what, band in AT_ONCE.get(test, {}).items(): found += [f'{what}: un texto se funde con otro {when(span)}' for span in slow(inks(pictures, band))]
+    content = inks(pictures, CONTENT)
+    if len(stills(content)) < 2: return ['no pasa nada, o la imagen no llega a quedarse quieta']
+    # Opening, the dark picture between iOS and the app is iOS's.
+    if test == 'testZAbrir': return [f'la app tarda en aparecer entera {when(span)}' for span in arrives(content)]
+    found = [f'el contenido desaparece {when(span)}' for span in holes(content)]
+    for what, band in AT_ONCE.get(test, {}).items():
+        series = inks(pictures, band)
+        if min(series[a] for a, _ in stills(series) or [(0, 0)]) < 30: found.append(f'{what}: ahí ya no hay texto, la franja que se mira hay que moverla')
+        found += [f'{what}: un texto se funde con otro {when(span)}' for span in slow(series)]
     return found
 
 
@@ -108,13 +132,14 @@ def look(folder):
         for item in test['attachments']:
             if item['exportedFileName'].endswith('.mp4'): films[name] = folder / item['exportedFileName'], ready
     bad = 0
+    for test in films.keys() - NAMES.keys(): print(f'✗ {test}: tiene película y nadie la mira (NAMES)'); bad += 1
     for test, name in NAMES.items():
         if test not in films: print(f'✗ {name}: no hay película'); bad += 1; continue
         film, ready = films[test]; faults = wrong(test, frames(film), ready and frames(ready)[0])
         for fault in faults: print(f'✗ {name}: {fault} · {film}')
         if not faults: print(f'✓ {name}')
         bad += bool(faults)
-    print(f'Películas: {len(NAMES) - bad} de {len(NAMES)} bien.')
+    print('Películas: todas bien.' if not bad else f'Películas: {bad} mal.')
     return 0 if bad else len(NAMES)
 
 
@@ -139,7 +164,7 @@ def main(arguments):
         code = subprocess.run(['zsh', 'scripts/turno.sh', 'zsh', str(PROJECT / 'ios/peliculas.sh'), '--con-turno', *(['--otra-vez'] if again else [])], cwd=PROJECT,
                               env={**os.environ, 'TURNO_IPHONE': '1'}).returncode
         sys.exit(code)
-    return 0 if recorridos.once(PROJECT, used, (lambda: record(udid)) if inside else turn, SEEN, again) else 1
+    return 0 if recorridos.once(PROJECT, used, (lambda: record(udid)) if inside else turn, SEEN, again, 'Películas') else 1
 
 
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))

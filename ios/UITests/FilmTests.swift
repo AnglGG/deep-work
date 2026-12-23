@@ -3,6 +3,8 @@ import XCTest
 /// Each change he sees every day, alone, with a still second before and after. Xcode records it and `ios/peliculas.sh` looks at it, frame by frame.
 final class FilmTests: XCTestCase {
     private let app = XCUIApplication()
+    /// The next film begins with what this one leaves on the screen: not the app, or it would take it for its own.
+    override func tearDown() { app.terminate() }
     private func launch(_ data: String = "ejemplo") {
         app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]
         app.launch(); _ = app.tabBars.firstMatch.waitForExistence(timeout: 20); still(1.2)

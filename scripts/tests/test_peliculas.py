@@ -17,6 +17,21 @@ class Films(unittest.TestCase):
     def test_a_hole_that_stays_still_is_a_hole(self):
         self.assertEqual(films.holes(still(2300) + still(200, 0.4) + still(1800)), [(30, 53)])
 
+    def test_all_but_empty_is_a_hole_however_long(self):
+        self.assertEqual(films.holes(still(2300) + still(60, 2) + still(1800)), [(30, 149)])
+
+    def test_a_place_with_less_where_the_film_rests_is_not_a_hole(self):
+        self.assertEqual(films.holes(still(2300) + still(800, 1.3) + still(1800)), [])
+
+    def test_the_app_comes_in_at_once(self):
+        self.assertEqual(films.arrives(still(2000) + still(0, 0.8) + [900, 1900] + still(2200)), [])
+        self.assertEqual(films.arrives(still(2000) + still(0, 2) + [900, 1900] + still(2200)), [], "however long iOS takes")
+        self.assertEqual(films.arrives(still(2000) + still(0, 0.8) + still(1200, 1) + still(2200)), [(77, 138)], "half of it, and the rest a second later")
+
+    def test_a_film_where_nothing_happens_is_wrong(self):
+        full = bytes((0, 255) * (films.WIDTH // 2)) * films.HEIGHT
+        self.assertEqual(films.wrong('testDia', [full] * 200), ['no pasa nada, o la imagen no llega a quedarse quieta'])
+
     def test_less_to_draw_is_not_a_hole(self):
         self.assertEqual(films.holes(still(2300) + [1500, 700, 420] + still(400)), [])
         self.assertEqual(films.holes(still(400) + [500, 900, 1500] + still(2300)), [])
@@ -36,7 +51,7 @@ class Films(unittest.TestCase):
         film = [full] * 60 + [empty] * 20 + [full] * 120
         self.assertIn('del segundo 1,00 al 1,32', films.wrong('testDia', film)[0])
         half = full[:len(full) // 2] + empty[:len(full) // 2]
-        self.assertEqual(films.wrong('testDia', film + [half] * 60, ready=half), [])
+        self.assertEqual(films.wrong('testDia', film + [half] * 60 + [full] * 60, ready=half), [])
         self.assertEqual(films.wrong('testDia', film, ready=bytes([90]) * len(full)), ['no se ve la pantalla de antes del primer toque'])
 
 
