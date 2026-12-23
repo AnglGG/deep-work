@@ -295,6 +295,13 @@ final class FlowTests: XCTestCase {
         title("Lunes 21"); XCTAssertTrue(app.staticTexts["Martes 22"].firstMatch.appears(within: 20)); XCTAssertFalse(find("hoy").exists)
     }
     /// Not read, or nothing from the Mac yet: neither «Nada pendiente» nor a free day.
+    /// What is due is completed from the day: one touch, and it can be undone.
+    func testCompleteFromTheDay() {
+        launch(); wait("vencen", "Revisar fotos del otoño"); picture("vence-1")
+        tap("vence-hecha"); XCTAssertTrue(find("vencen").leaves(within: patience), "it was the only one"); picture("vence-2")
+        XCTAssertTrue(app.staticTexts["Lunes 21"].firstMatch.exists, "still in the day"); tap("deshacer"); wait("vencen", "Revisar fotos del otoño")
+        tap("vencen"); XCTAssertTrue(find("tarea-b").appears(within: patience), "the words still open the list")
+    }
     func testWhatIsNotKnownIsNotEmpty() {
         launch("nuevo"); XCTAssertTrue(app.staticTexts["Aún no ha llegado nada del Mac"].firstMatch.appears(within: patience)); XCTAssertFalse(find("hueco-11:45").exists); picture("nuevo-dia")
         bar("Tareas"); title("Aún no ha llegado nada del Mac"); XCTAssertFalse(app.staticTexts["Nada pendiente"].exists); picture("nuevo-tareas")
