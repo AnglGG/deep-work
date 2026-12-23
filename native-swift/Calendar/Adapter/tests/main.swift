@@ -9,7 +9,7 @@ let root=URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.c
 let checks=Checks();var errorText=""
 do{
     if CommandLine.arguments.contains("--load-only"){try loadChecks(checks)}
-    else if CommandLine.arguments.contains("--stories"){try outboxRuleChecks(root,checks);try roomCacheChecks(root,checks);try seriesOnceChecks(root,checks);try outboxStoryChecks(root,checks)}
+    else if CommandLine.arguments.contains("--stories"){try outboxRuleChecks(root,checks);try roomCacheChecks(root,checks);try seriesOnceChecks(root,checks);try seriesWholeChecks(root,checks);try outboxStoryChecks(root,checks)}
     else if CommandLine.arguments.contains("--replay"){try restoredReplay(root,checks)}
     else if CommandLine.arguments.contains("--restore"){
         let document=CompatibleDocument.open(directory:root.appendingPathComponent("document"))
@@ -37,6 +37,7 @@ do{
             ("room-cache",{try roomCacheChecks(root,checks)}),
             ("late-reading",{try lateReadingChecks(root,checks)}),
             ("series-once",{try seriesOnceChecks(root,checks)}),
+            ("series-whole",{try seriesWholeChecks(root,checks)}),
             ("boundary",{try boundaryChecks(checks)}),
         ]){checks.values.count}
     }

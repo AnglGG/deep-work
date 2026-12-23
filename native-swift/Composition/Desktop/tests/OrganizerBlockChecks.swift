@@ -159,6 +159,12 @@ import TasksDomain
     try check("Moving a repeating event asks «Mover» with three choices first", planner.scopeDialog?.heading == "Mover «Reunión CutMax»"
         && service.series.isEmpty && CalendarDates.parse(find("Reunión CutMax")!.start) == fixture.at(10))
     planner.scopeDialog?.onCancel()
+    // With a change of the series still on its way, what would be refused is said in the question itself, not after it.
+    service.holding = [.following, .all]
+    planner.onChangeBlock(weekly.eventID, fixture.at(10, 30), fixture.at(11, 30))
+    try check("A series on its way to Google offers only this day, and says why", planner.scopeDialog?.alert.buttons.map(\.isEnabled) == [true, false, false, true]
+        && planner.scopeDialog?.alert.informativeText.contains("aún no ha llegado a Google") == true)
+    planner.scopeDialog?.onCancel(); service.holding = []
     try check("Cancelar leaves the series as it was", planner.scopeDialog == nil && CalendarDates.parse(find("Reunión CutMax")!.start) == fixture.at(10))
     planner.onChangeBlock(weekly.eventID, fixture.at(10, 30), fixture.at(11, 30))
     planner.scopeDialog?.onChoose(.following)

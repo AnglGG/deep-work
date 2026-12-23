@@ -202,6 +202,8 @@ extension CalendarController {
             throw error
         }
     }
+    /// What would be refused now of its series, which has a change still on its way. `fields` nil: it is deleted.
+    public func held(_ event: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { service.held(event, to: fields) }
     /// `update` of one occurrence without waiting for the store (a dragged block): on return the event reads with
     /// its new fields and undo is already live (even while Google answers); `done` runs on the main thread when the
     /// store answers, updating undo to Google's confirmed version or reporting the error (with the old fields back).

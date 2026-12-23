@@ -170,6 +170,8 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     answer = .none;view.askScope(verb:"Mover",title:"Reunión",repeats:false,note:"Se avisará a 2 invitados.",button:"Mover y avisar",writes:[.this]){answer = .some($0)}
     try checks.check("one with guests has a single yes, that ↵ does not press",view.scopeDialog?.alert.buttons.map(\.title)==["Mover y avisar","Cancelar"] && view.scopeDialog?.alert.informativeText=="Se avisará a 2 invitados."
         && view.scopeDialog?.alert.buttons.map(\.keyEquivalent)==["","\u{1b}"])
+    answer = .some(nil);view.askScope(verb:"Mover",title:"Reunión",writes:[.this,.following,.all],held:[.following,.all]){answer = .some($0)}
+    try checks.check("what cannot be done yet is seen and cannot be chosen",view.scopeDialog?.alert.buttons.map(\.isEnabled)==[true,false,false,true] && view.scopeDialog?.writing.count==1)
     view.askScope(verb:"Eliminar",title:"Otra"){_ in}
     try checks.check("a question over another answers it «Cancelar»",answer == .some(nil) && view.scopeDialog?.heading=="Eliminar «Otra»")
     view.closeScope()
