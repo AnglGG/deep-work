@@ -67,7 +67,7 @@ import PowerAdapter
         }
         switch configuration {
         case .missing: origins.append(OrganizerOrigin(name: "Notion", off: "sin configurar"))
-        case let .invalid(reason): origins.append(OrganizerOrigin(name: "Notion", off: "organizer.json no válido (\(reason))"))
+        case let .invalid(reason): origins.append(OrganizerOrigin(name: "Notion", locked: "organizer.json no válido (\(reason))"))
         case .loaded:
             if settings.notion.isEmpty { origins.append(OrganizerOrigin(name: "Notion", off: "sin configurar")) }
             for workspace in settings.notion {

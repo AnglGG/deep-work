@@ -11,7 +11,7 @@ public struct OrganizerOrigin: Equatable {
     public var off: String?
     /// The engine cursor key whose errors belong to this line (`TaskSource.cursorKey`).
     public var cursorKey: String?
-    /// Off because the keychain did not give its token: it may well have tasks.
+    /// Off because its token or its settings could not be read: it may well have tasks.
     public var locked = false
     public init(name: String, off: String? = nil, cursorKey: String? = nil) { self.name = name; self.off = off; self.cursorKey = cursorKey }
     init(name: String, locked reason: String) { self.init(name: name, off: reason); locked = true }
