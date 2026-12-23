@@ -225,10 +225,22 @@ import TasksDomain
     var draft = PlannerBlockDraft(title: "Pintar la valla", start: fence.fixture.at(20), end: fence.fixture.at(21), calendarID: "work", calendars: []); draft.destination = "todoist"
     fence.organizer.saveBlockAsTask(draft)
     func painted() -> Bool { fence.fixture.source.items.values.contains { $0.title == "Pintar la valla" } }
-    spin { fence.notice.hasPrefix("Guardado") }
-    try check("A task made without its length is said to be there (\(fence.notice))", painted() && fence.notice == "Guardado en Todoist como tarea, sin su duración.")
+    spin { fence.notice.contains("guardado") }
+    try check("A task made without its length is said to be there (\(fence.notice))", painted() && fence.notice == "«Pintar la valla» guardado en Todoist como tarea, sin su duración.")
     fence.wait(); fence.undo()
     try check("…and ⌘Z takes it away, not the block moved before", spin(timeout: 2) { !painted() } && fence.hour == fence.fixture.at(18))
+
+    // Two in a row: the button of the first goes as the second is made, and each notice says whose it is.
+    let pair = try UndoDay(root.appendingPathComponent("pair"))
+    func there(_ title: String) -> Bool { pair.fixture.source.items.values.contains { $0.title == title } }
+    pair.organizer.createFromColumn(title: "Comprar pan", due: nil); spin { there("Comprar pan") && pair.notice == "«Comprar pan» creada en Todoist." }
+    let first = !pair.shell.view.undoButton.isHidden
+    pair.organizer.createFromColumn(title: "Llamar a Marta para confirmar la reserva del sábado", due: nil)
+    try check("With the second on its way there is no button that undoes the first", first && pair.shell.view.undoButton.isHidden && pair.notice.isEmpty)
+    pair.shell.undoNotice(); spin { !pair.shell.view.undoButton.isHidden }
+    try check("Its notice says which one, a long title cut short (\(pair.notice))", there("Comprar pan") && pair.notice == "«Llamar a Marta para confirmar la…» creada en Todoist.")
+    pair.shell.undoNotice()
+    try check("…and it is the one that goes", spin { !there("Llamar a Marta para confirmar la reserva del sábado") } && there("Comprar pan"))
 
     // Google refuses later, when the change already had its place: it leaves the order and the one before is next.
     for (name, act) in [("colour", { (day: UndoDay) in day.organizer.recolorBlock(day.block.eventID, "9") }), ("delete", { (day: UndoDay) in day.organizer.deleteBlock(day.block.eventID) })] {

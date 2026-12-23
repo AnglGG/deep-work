@@ -46,7 +46,9 @@ extension ShellHost {
         offer(message, button: "Deshacer", seconds: 8, id: id, action: action)
     }
     /// A change whose «Deshacer» comes with its answer keeps its place in the order from the moment it is made.
+    /// The notice of the one before goes: pressed now, its «Deshacer» would take that one back and not this.
     public func holdUndo() -> UUID {
+        if noticeUndoes, undoAction != nil { notify("") }
         let step = UndoStep(id: UUID(), message: "", action: nil)
         undoSteps.append(step); if undoSteps.count > 50 { undoSteps.removeFirst() }
         return step.id

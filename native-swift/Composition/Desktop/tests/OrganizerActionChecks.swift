@@ -123,10 +123,10 @@ import TasksDomain
 
     // A new task and the row actions: create in the default origin, move to today, delete — each with undo.
     organizer.createFromColumn(title: "Comprar regalo", due: nil)
-    spin { fixture.source.items.values.contains { $0.title == "Comprar regalo" } && organizer.tasks.items.contains { $0.title == "Comprar regalo" } && shell.view.notice.stringValue == "Creada en Todoist." }
+    spin { fixture.source.items.values.contains { $0.title == "Comprar regalo" } && organizer.tasks.items.contains { $0.title == "Comprar regalo" } && shell.view.notice.stringValue == "«Comprar regalo» creada en Todoist." }
     try check("A new task is created in the origin without a day, with undo",
         fixture.source.items.values.contains { $0.title == "Comprar regalo" && $0.due == nil }
-        && shell.undoAction != nil && shell.view.notice.stringValue == "Creada en Todoist.")
+        && shell.undoAction != nil && shell.view.notice.stringValue == "«Comprar regalo» creada en Todoist.")
     let gift = organizer.tasks.items.first { $0.title == "Comprar regalo" }!
     column.onEdit(gift.id, [.setDue(TaskDue(date: OrganizerFixture.day(fixture.today, 0)))])
     // The notice comes with the engine's answer, after the origin's write: wait for both.
