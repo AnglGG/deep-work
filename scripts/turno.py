@@ -1,7 +1,7 @@
 """Runs one command for at most so many seconds: past them it and everything it started are stopped, and the exit code is 124.
 
-Used by `turno.sh`. Two lanes for every checkout of this Mac: the first is always open; the second only while there is memory, power and
-processor to spare, more of them if someone is at the Mac. One simulator at a time, and what measures runs alone. First come, first served.
+Used by `turno.sh`. Three lanes for every checkout of this Mac: the first is always open; the others only while there is memory, power and
+processor to spare, more for the third and more if someone is at the Mac. One simulator at a time, and what measures runs alone. First come, first served.
 Each turn leaves a line in `~/Library/Logs/deep-work-turno.jsonl`, only in this Mac: who, how long it waited and what it worked on.
 """
 import collections
@@ -27,7 +27,8 @@ KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')),
 FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
 # The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other. A simulator only goes there,
 # so there are never two, whoever starts them.
-LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock')
+LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock')
+SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
 SIMULATOR = 'iPhone 17e'
 PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
 ALONE = ('bench.py', 'xctrace')
@@ -67,8 +68,8 @@ def needs(command):
 def read(*command, seconds=5): return subprocess.run(command, capture_output=True, text=True, timeout=seconds).stdout
 
 
-def room():
-    """Whether a second job fits now without getting in anyone's way."""
+def room(running=1):
+    """Whether one more fits now beside those `running` without getting in anyone's way."""
     try:
         power = read('pmset', '-g', 'batt')
         if 'Battery Power' in power and int(re.search(r'(\d+)%', power)[1]) < 40: return False
@@ -76,7 +77,8 @@ def room():
         free, spare = int(read('sysctl', '-n', 'kern.memorystatus_level')), int(read('iostat', '-n', '0', '-c', '2', '-w', '1').split()[-4])
         idle = next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
     except (OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError): return False
-    return free >= 30 and spare >= 10 if idle > 300 else free >= 40 and spare >= 30
+    memory, processor = {1: (30, 10), 2: (40, 35)}[running] if idle > 300 else {1: (40, 30), 2: (45, 45)}[running]
+    return free >= memory and spare >= processor
 
 
 def take(path):
@@ -121,14 +123,30 @@ def turn(command, since, room=room, every=1.0):
 
 
 def grant(own, before, room):
-    """The locks to go now, or None. The first lane is for whoever came first; the second, for the first of those without a simulator."""
+    """The locks to go now, or None. The first lane is for whoever came first; the others, for the first of those without a simulator."""
     if not before and (first := take(FOLDER / LANES[0])):
-        if not own['alone']: return [first]
-        if second := take(FOLDER / LANES[1]): return [first, second]
-        first.close(); return None
-    if own['phone'] or own['alone'] or any(each['alone'] or not each['phone'] for each in before) or not room(): return None
-    second = take(FOLDER / LANES[1])
-    return [second] if second else None
+        held = [first]
+        for name in LANES[1:] if own['alone'] else ():
+            if not (more := take(FOLDER / name)):
+                for file in held: file.close()
+                return None
+            held.append(more)
+        os.utime(first.fileno())
+        return held
+    if own['phone'] or own['alone'] or any(each['alone'] or not each['phone'] for each in before): return None
+    # How many run says how much has to be left, not which lane is free: the second may empty before the third.
+    running, free = [], None
+    for name in LANES:
+        file = take(FOLDER / name)
+        if not file: running.append(name)
+        elif free or name == LANES[0]: file.close()
+        else: free = file
+    if not free: return None
+    entered = max((os.stat(FOLDER / name).st_mtime for name in running), default=0)
+    if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
+        os.utime(free.fileno())
+        return [free]
+    free.close(); return None
 
 
 def quiet_phone():
@@ -222,7 +240,7 @@ def main(arguments):
     except (KeyError, ValueError): queued = begun
     own, held = turn(command, queued)
     for mark in ('TURNO_SOLO', 'TURNO_IPHONE'): os.environ.pop(mark, None)  # Of this turn, not of what it runs: another inside would inherit it.
-    lane = 'los dos' if own['alone'] else '1' if held[0].name.endswith(LANES[0]) else '2'
+    lane = 'todos' if own['alone'] else str(1 + next(n for n, name in enumerate(LANES) if held[0].name.endswith('/' + name)))
     begun = time.time()
     def leave(number, _):
         # Stopped from outside: nothing it started goes on without a turn.
@@ -233,9 +251,9 @@ def main(arguments):
     if own['alone']: os.environ.pop('DEEPWORK_TIMES', None)
     else: os.environ['DEEPWORK_TIMES'] = 'off'
     os.nice(10)
-    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if lane == '2' else None)
+    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if lane in ('2', '3') else None)
     finally:
-        if lane != '2': quiet_phone()
+        if lane not in ('2', '3'): quiet_phone()
         for file in held: file.close()
     code = code if code >= 0 else 128 - code  # Ended by a signal: as a shell says it.
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
