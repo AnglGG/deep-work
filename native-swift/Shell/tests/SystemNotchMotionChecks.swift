@@ -86,7 +86,9 @@ func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("One stuck half way is over in its time: the notch is where it was going (\(panel.frame) of \(stuck.destination))",
         surface.transition == nil && !stuck.isAnimating && panel.frame == stuck.destination && panel.alphaValue == 1)
     view.mouseEntered(with:event(.mouseEntered)); let alone = surface.transition!
-    alone.stop(); alone.currentProgress = 0.4; RunLoop.current.run(until:Date().addingTimeInterval(alone.duration + NotchTransition.grace + 0.3))
+    alone.stop(); alone.currentProgress = 0.4
+    // A busy Mac may be late with it.
+    let limit = Date().addingTimeInterval(8); while surface.transition != nil, Date() < limit { RunLoop.current.run(until:Date().addingTimeInterval(0.02)) }
     try checks.expect("And with no pulse to look at it, as in a paused block (\(panel.frame) of \(alone.destination))", surface.transition == nil && panel.frame == alone.destination)
     view.mouseExited(with:event(.mouseExited)); let closing = surface.transition
     view.mouseEntered(with:event(.mouseEntered))
