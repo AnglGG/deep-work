@@ -18,6 +18,20 @@ extension Agenda {
         guard let plan = DayPush.move(id, to: from, in: slots, now: clock, dayEnd: day.end(calendar)) else { return nil }
         return apply(plan, day)
     }
+    /// What was due the day a block leaves goes with it, hour and all, as on the Mac.
+    private mutating func carry(_ block: Block, to day: Day, _ calendar: Calendar) {
+        let was = Day(block.start, calendar)
+        for i in tasks.indices where block.tasks.contains(tasks[i].id) && !tasks[i].done && tasks[i].repeats != true && tasks[i].due == was { tasks[i].due = day }
+    }
+    /// A past block nobody did, to the hour its button said and only there: it pushes nobody. False: taken meanwhile.
+    @discardableResult
+    public mutating func moveLater(_ id: String, to start: Date, now: Date, _ calendar: Calendar) -> Bool {
+        guard let i = index(id), later(blocks[i], keeping: start, now: now, calendar) == start else { return false }
+        let length = blocks[i].end.timeIntervalSince(blocks[i].start)
+        carry(blocks[i], to: Day(start, calendar), calendar)
+        blocks[i].start = start; blocks[i].end = start.addingTimeInterval(length)
+        return true
+    }
     /// Changes when a block ends, also the one in progress.
     @discardableResult
     public mutating func resize(_ id: String, to end: Date, now: Date, _ calendar: Calendar) -> Int? {
@@ -52,7 +66,7 @@ extension Agenda {
     }
     private static let unnamed = "Bloque de trabajo"
     private mutating func date(_ ids: [String], _ day: Day) {
-        for i in tasks.indices where ids.contains(tasks[i].id) && !tasks[i].done && (tasks[i].due.map { $0 > day } ?? true) { tasks[i].due = day }
+        for i in tasks.indices where ids.contains(tasks[i].id) && !tasks[i].done && (tasks[i].due.map { $0 > day } ?? true) { tasks[i].due = day; tasks[i].time = nil }
     }
     public mutating func removeBlock(_ id: String) { if block(id)?.isEvent == false { note(removed: id); blocks.removeAll { $0.id == id } } }
 
@@ -130,7 +144,8 @@ extension Agenda {
     // MARK: Tasks and reminders
 
     public mutating func complete(_ id: String, _ done: Bool) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].done = done } }
-    public mutating func setDue(_ id: String, _ due: Day?) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].due = due } }
+    /// A day chosen by hand has no hour, unless it is the one it had.
+    public mutating func setDue(_ id: String, _ due: Day?) { if let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].due != due { tasks[i].due = due; tasks[i].time = nil } }
     public mutating func setPriority(_ id: String, _ priority: Int?) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].priority = priority } }
     /// A block that is only this task, and says its name, follows it.
     public mutating func rename(_ id: String, _ title: String) {
@@ -213,10 +228,14 @@ public struct BlockPlan: Codable, Equatable, Sendable {
 public struct AgendaUndo: Equatable, Sendable {
     let before: Agenda, after: Agenda
     public init(before: Agenda, after: Agenda) { self.before = before; self.after = after }
-    public func apply(to agenda: inout Agenda, now: Date = Date()) {
-        let had = agenda.ids
+    /// What it says when a block it had moved has changed since and stays: «Danza ha cambiado y se queda donde está». nil: all of it is back.
+    @discardableResult public func apply(to agenda: inout Agenda, now: Date = Date()) -> String? {
+        let had = agenda.ids, moved = before.blocks.filter { old in after.block(old.id).map { $0.start != old.start } ?? false }
+        let kept = moved.compactMap { old in agenda.block(old.id).flatMap { $0.start == old.start || $0 == after.block(old.id) ? nil : $0 } }
+        // The day of a task went with its block: it does not come back alone.
+        let tied = Set(kept.flatMap(\.tasks) + moved.filter { old in kept.contains { $0.id == old.id } }.flatMap(\.tasks)).filter { before.task($0)?.due != after.task($0)?.due }
         defer { let has = agenda.ids; agenda.removed?.removeAll(where: has.contains); for id in had.subtracting(has).sorted() { agenda.note(removed: id) } }
-        Self.revert(&agenda.tasks, before.tasks, after.tasks)
+        Self.revert(&agenda.tasks, before.tasks, after.tasks) { !tied.contains($0.id) }
         // What is running now started after this change: it stays, and what had ended stays ended. The task a block turned into, changed since, is the
         // one that counts: the block does not come back beside it.
         let running = agenda.blocks.first { $0.work != nil && $0.work!.end == nil }?.id, turned = Set(agenda.tasks.map(\.id))
@@ -240,6 +259,7 @@ public struct AgendaUndo: Equatable, Sendable {
                 agenda.blocks[i].tasks.insert(old.id, at: min(place, agenda.blocks[i].tasks.count))
             } }
         }
+        return kept.first.map { "\($0.title) ha cambiado y se queda donde está" + (kept.count > 1 ? ", y \(kept.count - 1) más" : "") }
     }
     private static func revert<T: Identifiable & Equatable>(_ now: inout [T], _ before: [T], _ after: [T], where fits: (T) -> Bool = { _ in true }) {
         for new in after where !before.contains(where: { $0.id == new.id }) { now.removeAll { $0.id == new.id && $0 == new } }

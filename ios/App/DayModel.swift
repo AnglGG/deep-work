@@ -206,7 +206,8 @@ import WidgetKit
     }
     private func undo(_ undo: AgendaUndo) {
         hiding?.cancel()
-        together { toast = nil; leaving = []; change(undoable: false) { undo.apply(to: &$0, now: now) } }
+        var stays: String?
+        together { toast = nil; leaving = []; change(stays, undoable: false) { stays = undo.apply(to: &$0, now: now) } }
         Haptic.settle()
     }
 
@@ -294,6 +295,13 @@ import WidgetKit
     }
     func extend(_ block: Block) { move(block.id, end: block.projectedEnd(at: now).addingTimeInterval(900)) }
     func didIt(_ id: String, written: Set<String> = []) { close(); change("Hecho") { $0.didIt(id, written: written) }; Haptic.close() }
+    /// To the hour its button said; if that was taken meanwhile nothing moves, and the button says the new one.
+    func moveLater(_ id: String, to start: Date) {
+        close(); var went = false
+        change(went ? saved.block(id).map { "\(when($0)), \($0.title)" } : "Ese hueco ya no está libre") { went = $0.moveLater(id, to: start, now: now, calendar) }
+        Haptic.settle()
+        if went { askForNotices(for: id) }
+    }
     func toList(_ block: Block) { close(); change("En la lista") { $0.sendToList(block.id, due: block.tasks.isEmpty ? day : nil) } }
     func remove(_ block: Block) { dropPlan(); close(); change("Quitado") { $0.removeBlock(block.id) } }
     func step(_ task: TaskEntry) { change { $0.complete(task.id, !task.done) }; Haptic.complete() }

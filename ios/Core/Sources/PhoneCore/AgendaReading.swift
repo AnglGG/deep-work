@@ -58,6 +58,15 @@ extension Agenda {
         let to = day.end(calendar)
         return from < to ? DayGaps.free(in: slots(on: day, now: now, calendar), from: from, to: to) : []
     }
+    /// It had tasks and none is left: there is nothing to take to another hour.
+    public func allDone(_ block: Block) -> Bool { let own = block.tasks.compactMap(task); return !own.isEmpty && own.allSatisfy(\.done) }
+    /// Where a past block nobody did can go: the Mac's rule. nil: no room today or tomorrow, all done, or a call. `keeping`: the hour already offered, while it holds.
+    public func later(_ block: Block, keeping: Date? = nil, now: Date, _ calendar: Calendar) -> Date? {
+        guard block.phase(at: now) == .missed, block.join == nil, !allDone(block) else { return nil }
+        return DayGaps.later(DaySlot(id: block.id, start: block.start, end: block.end), now: now, keeping: keeping, calendar) { _ in
+            blocks.map { DaySlot(id: $0.id, start: $0.start, end: $0.projectedEnd(at: now)) }
+        }
+    }
     public static func nextQuarter(_ date: Date, _ calendar: Calendar) -> Date {
         let start = calendar.startOfDay(for: date), step = 900.0
         return start.addingTimeInterval((date.timeIntervalSince(start) / step).rounded(.up) * step)
