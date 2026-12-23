@@ -112,17 +112,18 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     @MainActor fileprivate final class Receipt {
         let id = String(UUID().uuidString.prefix(8)).lowercased(), title: String, order: String, token = UUID()
         private(set) var undone = false
+        /// Its undo has not reached its origin yet.
+        private(set) var waiting: String?
         private var running = false
-        private let action: () async -> AssistantProblem?
-        init(_ title: String, _ order: String, _ action: @escaping () async -> AssistantProblem?) { self.title = title; self.order = order; self.action = action }
+        private let action: () async throws -> String?
+        init(_ title: String, _ order: String, _ action: @escaping () async throws -> String?) { self.title = title; self.order = order; self.action = action }
         func withdraw() { undone = true }
         func undo() async -> AssistantProblem? {
             guard !undone else { return AssistantProblem("ya_deshecho", "«\(title)» ya estaba deshecho. No hay que hacer nada más.") }
             guard !running else { return AssistantProblem("ocupado", "Ya se está deshaciendo. Espera un momento y mira el día con ver_dia.") }
             running = true; defer { running = false }
-            let problem = await action()
-            undone = problem == nil
-            return problem
+            do { waiting = try await action(); undone = true; return nil }
+            catch { return error as? AssistantProblem ?? AssistantProblem("no_deshecho", "No se ha podido deshacer. Mira el día con ver_dia.") }
         }
     }
     unowned let organizer: DesktopOrganizer
@@ -584,19 +585,29 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let (receipt, waiting) = try await run(plan.ops, id: plan.order, reading: plan.reading, title: plan.title)
         if let index = plans.firstIndex(where: { $0.id == plan.id }) { plans[index].done = receipt }
         return plan.summary.merging(["aplicado": true, "cambio": receipt.id, "pendiente": waiting,
-            "siguiente": "Hecho. Ángel ve «Deshacer» en Deep Work; también puedes llamar a deshacer."]) { $1 }
+            "siguiente": waiting != nil ? Self.onItsWay : "Hecho. Ángel ve «Deshacer» en Deep Work; también puedes llamar a deshacer."]) { $1 }
     }
 
     // MARK: Noting
 
+    private static let onItsWay = "Guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas ni lo lleves a otro sitio: se reintenta solo."
+
     /// The same thing asked again soon (an answer that never arrived, also with the app closed in between) is written once,
-    /// and it is said. What was noted is in the order's own id, which the log on disk remembers.
-    private func again(_ key: String, _ name: String, _ request: AssistantRequest) throws -> [String: Any?]? {
+    /// and it is said. What was noted is in the order's own id, which the log on disk remembers, and the task («id») and the
+    /// block («id-b») it made are named after it: taken away since by any other way, it is not a repetition.
+    private func again(_ key: String, _ name: String, _ request: AssistantRequest, listed: Bool = true, at start: Date? = nil) throws -> [String: Any?]? {
         let sync = try organizer.orders()
         guard request.otra_igual != true, let (id, at, waiting) = sync.desk.last(Self.noteID(key), since: now.addingTimeInterval(-600)) else { return nil }
-        if waiting || sync.onItsWay(id) {
-            return ["apuntado": name, "repetido": true, "pendiente": "Aún no ha llegado a su sitio. Se reintenta solo.",
-                    "siguiente": "Ya estaba guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas."]
+        let made = String(id.dropFirst(Self.noteID(key).count)), task = listed && sync.task(made) != nil
+        let block = start.map { sync.block(made + "-b", near: $0) != nil } ?? false
+        if !waiting {
+            guard task || block else { return nil }
+            if task, start != nil, !block {
+                return ["apuntado": name, "repetido": true, "tarea": made, "siguiente": "Su tarea ya está en la lista, pero no tiene bloque: se quitó. Si Ángel lo quiere otra vez, ponlo con organizar y esa tarea."]
+            }
+        }
+        if waiting || sync.onItsWay(id) || task && sync.onItsWay(task: made) || block && organizer.runtime.calendar.unsent {
+            return ["apuntado": name, "repetido": true, "pendiente": "Aún no ha llegado a su sitio. Se reintenta solo.", "siguiente": Self.onItsWay]
         }
         return ["apuntado": name, "repetido": true, "apuntado_a_las": clock(at),
                 "siguiente": "Ya estaba apuntado a las \(clock(at)) y no se ha escrito otra vez: díselo a Ángel. Si quiere dos iguales, repite con otra_igual."]
@@ -605,12 +616,11 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         // FNV-1a: the same in every launch.
         "apuntar-" + String(key.utf8.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }, radix: 16) + "-"
     }
-    private static func newNote(_ key: String) -> String { noteID(key) + UUID().uuidString.prefix(8) }
 
     /// One field, as in the app: with an hour it goes to the calendar; with a day, to the list with its date; with neither, to the list.
     private func note(_ request: AssistantRequest) async throws -> [String: Any?] {
         let today = RoutineDays.key(now, calendar), what = "Apuntar"
-        var title = request.titulo, day = try request.fecha.map(dayKey), time = request.hora, minutes = request.duracion_min, project: CaptureProject?, priority = request.prioridad
+        var title = request.titulo, day = try request.fecha.map(dayKey), time = request.hora.map { $0.count == 4 ? "0" + $0 : $0 }, minutes = request.duracion_min, project: CaptureProject?, priority = request.prioridad
         let context = organizer.captureContext()
         if let text = request.texto?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             let parse = CaptureParser.parse(text, context: context)
@@ -627,8 +637,9 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             case let .createBirthday(birthday):
                 let key = "cumple\u{1F}" + birthday.title + "\u{1F}" + birthday.day
                 if let same = try again(key, birthday.title, request) { return same }
-                let (receipt, waiting) = try await run([.addReminder(SyncReminder(id: UUID().uuidString, title: birthday.title, due: SyncDue(day: birthday.day), yearly: true))], id: Self.newNote(key), title: "Te lo recordaré cada año.", code: "no_guardado")
-                return ["apuntado": birthday.title, "donde": "Que no se te olvide (Recordatorios)", "fecha": birthday.day, "cada_ano": true, "pendiente": waiting, "cambio": receipt.id, "siguiente": "Hecho. Para quitarlo, deshacer."]
+                let id = UUID().uuidString
+                let (receipt, waiting) = try await run([.addReminder(SyncReminder(id: id, title: birthday.title, due: SyncDue(day: birthday.day), yearly: true))], id: Self.noteID(key) + id, title: "Te lo recordaré cada año.", code: "no_guardado")
+                return ["apuntado": birthday.title, "donde": "Que no se te olvide (Recordatorios)", "fecha": birthday.day, "cada_ano": true, "pendiente": waiting, "cambio": receipt.id, "siguiente": waiting != nil ? Self.onItsWay : "Hecho. Para quitarlo, deshacer."]
             default: throw AssistantProblem("no_admitido", "Eso es una búsqueda, no algo que apuntar. Usa buscar, o apunta una tarea con «titulo» y «fecha».")
             }
         }
@@ -647,14 +658,15 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         if let day, day < today { throw AssistantProblem("dia_pasado", "El \(day) ya pasó. Di un día de hoy en adelante.") }
 
         let key = [name, day ?? "", time ?? "", project?.name ?? "", String(priority ?? 4), String(minutes ?? 0)].joined(separator: "\u{1F}")
-        if let same = try again(key, name, request) { return same }
+        // A block carries no list or priority: when they are asked for, the task is written and the block is its time.
+        let listed = project != nil || (1...3).contains(priority ?? 4), hour = try time.map { try moment($0, calendar.dateInterval(of: .day, for: RoutineDays.date(day ?? today, calendar)!)!, what) }
+        if let same = try again(key, name, request, listed: time == nil || listed, at: hour) { return same }
 
         var ops: [SyncOp] = [], made: String?, clash: [String] = [], span: DateInterval?
-        // A block carries no list or priority: when they are asked for, the task is written and the block is its time.
-        let listed = project != nil || (1...3).contains(priority ?? 4)
+        let id = UUID().uuidString
         if time == nil || listed {
             guard organizer.services.createIn != nil || project != nil else { throw AssistantProblem("sin_origen", "No hay dónde guardar tareas. Dile a Ángel que conecte Todoist, Notion o Recordatorios en Ajustes.") }
-            let id = UUID().uuidString; made = id
+            made = id
             // How long is the block's: as a task's estimate it goes only when it was asked for (a Notion board may have nowhere to keep it).
             ops.append(.createTask(id: id, title: name, due: day.map { SyncDue(day: $0) }, detail: SyncTaskDetail(project: project?.name, priority: priority, minutes: request.duracion_min)))
         }
@@ -663,13 +675,13 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             guard start >= calendar.dateInterval(of: .minute, for: now)!.start else { throw AssistantProblem("hora_pasada", "Las \(time) del \(day) ya pasaron; son las \(clock(now)). Di otra hora.") }
             let whole = DateInterval(start: start, duration: TimeInterval((minutes ?? 60) * 60)); span = whole
             clash = read.items.filter { $0.kind != .session && $0.start < whole.end && $0.occupiedEnd > whole.start }.map { "Coincide con «\($0.title)» (\(clock($0.start))–\(clock($0.end)))." }
-            ops.append(.createBlock(id: UUID().uuidString, title: name, span: SyncSpan(whole), tasks: made.map { [SyncBlockTask(id: $0, title: name)] } ?? []))
+            ops.append(.createBlock(id: id + "-b", title: name, span: SyncSpan(whole), tasks: made.map { [SyncBlockTask(id: $0, title: name)] } ?? []))
         }
         let place = project.map { "\($0.name) · \($0.destination.label)" } ?? organizer.services.createIn?.label ?? ""
-        let (receipt, waiting) = try await run(ops, id: Self.newNote(key), title: span == nil ? "Apuntada en \(place)." : "Apuntado en el calendario.")
+        let (receipt, waiting) = try await run(ops, id: Self.noteID(key) + id, title: span == nil ? "Apuntada en \(place)." : "Apuntado en el calendario.")
         return ["apuntado": name, "donde": span == nil ? "lista · " + place : listed ? "calendario y lista · " + place : "calendario", "fecha": day ?? "sin fecha", "horas": span.map { hours($0) },
             "tarea": made, "choques": some(clash), "pendiente": waiting, "cambio": receipt.id,
-            "siguiente": waiting != nil ? "Guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas."
+            "siguiente": waiting != nil ? Self.onItsWay
                 : clash.isEmpty ? "Hecho. Para quitarlo, deshacer." : "Hecho, pero coincide con algo: dilo y, si Ángel quiere, muévelo con organizar."]
     }
 
@@ -688,7 +700,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let (receipt, waiting) = try await run(pending.map { .completeTask(id: $0.id, done: done) },
             title: pending.count == 1 ? "«\(pending[0].title)» \(word)." : "\(pending.count) tareas \(word)s.", code: "no_guardado")
         return ["tareas": pending.map(\.title), "ya_estaban": some(same), "hecha": done, "cambio": receipt.id,
-                "pendiente": waiting, "siguiente": "Hecho. Para volver atrás, deshacer."]
+                "pendiente": waiting, "siguiente": waiting != nil ? Self.onItsWay : "Hecho. Para volver atrás, deshacer."]
     }
 
     private func work(_ request: AssistantRequest) async throws -> [String: Any?] {
@@ -753,7 +765,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         if let problem = await receipt.undo() { throw problem }
         organizer.shell?.dropUndo(receipt.token)
         organizer.render()
-        return ["deshecho": receipt.title, "queda_por_deshacer": receipts.last { !$0.undone }?.title, "siguiente": "Todo ha vuelto a como estaba. Para seguir organizando, llama antes a ver_dia."]
+        return ["deshecho": receipt.title, "queda_por_deshacer": receipts.last { !$0.undone }?.title, "pendiente": receipt.waiting,
+                "siguiente": receipt.waiting != nil ? Self.onItsWay : "Todo ha vuelto a como estaba. Para seguir organizando, llama antes a ver_dia."]
     }
 
     // MARK: One change, one undo
@@ -763,7 +776,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         if receipts.count > 20 { receipts.removeFirst(receipts.count - 20) }
     }
     /// The notice stays two minutes (a gesture's lasts 8 s): Ángel is talking to the AI, not looking at the app.
-    private func finish(_ title: String, _ order: String, _ undo: @escaping () async -> AssistantProblem?) -> Receipt {
+    private func finish(_ title: String, _ order: String, _ undo: @escaping () async throws -> String?) -> Receipt {
         let receipt = Receipt(title, order, undo), token = receipt.token, organizer = organizer
         keep(receipt)
         let action: () throws -> Void = { [weak organizer] in
@@ -794,10 +807,10 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         organizer.render()
         let receipt = finish(title, id) { [weak self] in
             guard let self, let back = SyncOrder(device: "", number: 0, at: now, ops: ops).undoing(at: now) else { return nil }
-            do { try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), undoes: id, title: title, code: "no_deshecho"); return nil }
+            do { return try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), undoes: id, title: title, code: "no_deshecho") }
             catch let problem as AssistantProblem where problem.code == "dia_cambiado" {
-                return AssistantProblem(problem.message.contains("está en marcha") ? "en_marcha" : "cambio_despues", "No se ha deshecho nada: " + problem.message)
-            } catch { return error as? AssistantProblem ?? AssistantProblem("no_deshecho", "No se ha podido deshacer. Mira el día con ver_dia.") }
+                throw AssistantProblem(problem.message.contains("está en marcha") ? "en_marcha" : "cambio_despues", "No se ha deshecho nada: " + problem.message)
+            }
         }
         return (receipt, waiting)
     }

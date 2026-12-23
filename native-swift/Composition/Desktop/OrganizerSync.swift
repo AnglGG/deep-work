@@ -79,7 +79,8 @@ extension DesktopOrganizer {
     func stop() { stopped = true; timer?.invalidate(); timer = nil }
     /// After every render of the organizer, a push or a new local order. Several in a row are one pass.
     func changed() {
-        guard timer != nil, !pending, !stopped else { return }
+        // Without a phone to answer there is still what waits here (Claude's orders).
+        guard timer != nil || desk.inboxCount > 0, !pending, !stopped else { return }
         pending = true
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -368,7 +369,7 @@ extension DesktopOrganizer {
     // MARK: Tasks
 
     private func create(_ id: String, _ title: String, _ due: SyncDue?, _ destination: OrganizerDestination, _ place: String?, _ link: String?, _ step: String) async -> SyncResult {
-        guard organizer.tasks.item(id: id) == nil else { return .done }
+        guard organizer.tasks.item(id: id) == nil else { return onItsWay(task: id) ? .later("\(destination.label) no responde") : .done }
         var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link))
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
@@ -471,6 +472,8 @@ extension DesktopOrganizer {
         list.forEach { $0.given = true }
         return .done
     }
+    /// Something of it is only on this Mac: its origin has not taken it yet.
+    func onItsWay(task id: String) -> Bool { organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == id } } }
     /// Given as done, and Google has not said so yet.
     func onItsWay(_ order: String) -> Bool { answers[order]?.contains { !$0.came } ?? false }
     private static func words(_ error: Error) -> String { error.localizedDescription }
