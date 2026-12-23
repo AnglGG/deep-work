@@ -142,6 +142,7 @@ extension PlannerGrid {
             else if item.finished { add(PlannerStartButton.resumeLabel, enabled: item.resumable) { [weak self] in self?.onResume(id) } }
             else if item.end > state.now || item.session != nil { add("Empezar ahora", enabled: !item.done) { [weak self] in self?.onStart(id) } }
             if itemViews[id]?.canClaim == true { add("Lo hice") { [weak self] in self?.onDidIt(id) } }
+            if let to = item.moveTo, let text = itemViews[id]?.moveLabel(whole: true) { add(text) { [weak self] in self?.moveLater(id, to) } }
             if item.clash, !item.guests { add("Reajustar") { [weak self] in self?.onReadjust(id) } }
         }
         guard editable else {

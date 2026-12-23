@@ -193,6 +193,20 @@ final class FlowTests: XCTestCase {
         app.launchArguments = ["-datos", "ejemplo", "-ahora", "2026-12-21T23:59:48", "-sinPermisos", "YES"]; app.launch()
         title("Lunes 21"); XCTAssertTrue(app.staticTexts["Martes 22"].firstMatch.appears(within: 20)); XCTAssertFalse(find("hoy").exists)
     }
+    /// Not read, or nothing from the Mac yet: neither «Nada pendiente» nor a free day.
+    func testWhatIsNotKnownIsNotEmpty() {
+        launch("nuevo"); XCTAssertTrue(app.staticTexts["Aún no ha llegado nada del Mac"].firstMatch.appears(within: patience)); XCTAssertFalse(find("hueco-11:45").exists); picture("nuevo-dia")
+        bar("Tareas"); title("Aún no ha llegado nada del Mac"); XCTAssertFalse(app.staticTexts["Nada pendiente"].exists); picture("nuevo-tareas")
+        app.launchArguments = ["-datos", "ilegible", "-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.terminate(); app.launch()
+        title("No se han podido leer tus datos"); XCTAssertFalse(app.tabBars.firstMatch.exists); picture("ilegible")
+        app.buttons["Probar otra vez"].firstMatch.tap(); title("No se han podido leer tus datos")
+        // Once it can be read, the button opens the app as always.
+        app.launchArguments[1] = "ilegible-un-rato"; app.terminate(); app.launch(); title("No se han podido leer tus datos")
+        let bars = app.tabBars.firstMatch, again = app.buttons["Probar otra vez"].firstMatch
+        for _ in 0..<30 where !bars.exists { if again.exists { again.tap() }; _ = bars.waitForExistence(timeout: 1) }
+        XCTAssertTrue(bars.exists, "the app opens once its file can be read"); XCTAssertFalse(app.staticTexts["No se han podido leer tus datos"].exists)
+        launch("vacio"); XCTAssertTrue(find("hueco-11:45").appears(within: patience)); bar("Tareas"); title("Nada pendiente")
+    }
     func testEmptyAndLargestText() {
         launch("vacio", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         bar("Tareas"); title("Nada pendiente"); picture("vacio-grande")

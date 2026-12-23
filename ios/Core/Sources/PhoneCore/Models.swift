@@ -170,6 +170,8 @@ public struct Agenda: Codable, Equatable, Sendable {
     public var reminders: [Reminder]
     /// The file was not there or could not be read, and this began empty: what is missing was not deleted by anybody. `Connection` puts it back.
     public var lost: Bool?
+    /// It began empty and the Mac's day has not arrived since: what is missing is not known, so nothing here says «nada» or «libre». Its picture ends it.
+    public var alone: Bool?
     /// What Ángel has taken away since the Mac's last picture. Only this is deleted there: something may be missing here for many other reasons.
     public var removed: [String]?
     mutating func note(removed id: String) { if removed?.contains(id) != true { removed = (removed ?? []) + [id] } }
@@ -177,5 +179,5 @@ public struct Agenda: Codable, Equatable, Sendable {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
     /// The same to the eye: `removed` is only for the Mac.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.lost == b.lost }
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.lost == b.lost && a.alone == b.alone }
 }

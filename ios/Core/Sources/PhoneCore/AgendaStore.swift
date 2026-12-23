@@ -7,6 +7,14 @@ public protocol AgendaStore: Sendable {
     @discardableResult func update(_ body: (inout Agenda) throws -> Void) throws -> Agenda
 }
 
+extension AgendaStore {
+    /// The agenda as it is at `now`, for a screen. Without room to write it is still read: it only throws when it cannot be read.
+    public func opened(now: Date, _ calendar: Calendar) throws -> Agenda {
+        if let agenda = try? update({ $0.settle(now: now, calendar) }) { return agenda }
+        var agenda = try read(); agenda.settle(now: now, calendar); return agenda
+    }
+}
+
 public final class MemoryAgendaStore: AgendaStore, @unchecked Sendable {
     private let lock = NSLock()
     private var agenda: Agenda
@@ -38,12 +46,12 @@ public final class FileAgendaStore: AgendaStore, @unchecked Sendable {
         }
     }
     private func load() throws -> Agenda {
-        guard FileManager.default.fileExists(atPath: url.path) else { var new = first(); new.lost = true; return new }
+        guard FileManager.default.fileExists(atPath: url.path) else { var new = first(); new.lost = true; new.alone = true; return new }
         let data = try Data(contentsOf: url)
         do { return try JSONDecoder().decode(Agenda.self, from: data) } catch {
             // Unreadable: it is set aside, never overwritten.
             try FileManager.default.moveItem(at: url, to: url.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json"))
-            var new = Agenda(); new.lost = true; return new
+            var new = Agenda(); new.lost = true; new.alone = true; return new
         }
     }
     private func locked<T>(_ body: () throws -> T) throws -> T {

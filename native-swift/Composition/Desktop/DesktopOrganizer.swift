@@ -379,7 +379,7 @@ struct OrganizerState: Codable, Equatable {
         var reading = OrganizerReading()
         reading.records = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
         (events, reading.worked) = Self.planned(events, records: reading.records)
-        reading.events = events; reading.stale = stale
+        reading.events = events; reading.stale = stale; reading.ready = query.status == "ready"
         reading.kinds = Dictionary(events.map { ($0.eventID, controller.workKind($0)) }, uniquingKeysWith: { a, _ in a })
         reading.tasks = tasks.items
         reading.sessionTasks = state.sessionTasks
@@ -454,6 +454,7 @@ struct OrganizerState: Codable, Equatable {
                 planner.items[index].writeStatus = blockWrites[planner.items[index].id]?.status
             }
         }
+        offerLater(&planner.items, planned: planned)
         screen.planner.offersGaps = canPlan
         if let open = openSession, let index = planner.items.firstIndex(where: \.active) {
             planner.items[index].paused = open.phase == "paused"; planner.items[index].countdown = countdown(open)
@@ -488,7 +489,7 @@ struct OrganizerState: Codable, Equatable {
         return .failed(names.count == on.count ? [] : names)
     }
     /// What the running block's big figure counts towards: the end of its timer (past it, the overtime).
-    private func countdown(_ record: SessionRecord) -> PlannerCountdown? {
+    func countdown(_ record: SessionRecord) -> PlannerCountdown? {
         guard record.mode == "timer" else { return nil }
         let nowMs = now().timeIntervalSince1970 * 1000, running = record.phase == "running"
         let left = (record.targetMs - record.elapsedMs - (running ? max(0, nowMs - (record.since ?? nowMs)) : 0)) / 1000
@@ -681,6 +682,7 @@ struct OrganizerState: Codable, Equatable {
         planner.onPause = { [weak self] id in self?.coalescingRenders { self?.pauseBlock(id) } }
         planner.onExtend = { [weak self] id in if self?.openSession.flatMap({ self?.sessionBlock($0) }) == id { self?.coalescingRenders { self?.extendRunningBlock() } } }
         planner.onDidIt = { [weak self] id in self?.coalescingRenders { self?.claimBlock(id) } }
+        planner.onMoveLater = { [weak self] id, to in self?.coalescingRenders { self?.moveLater(id, to: to) } }
         planner.onGestureBegan = { [weak self] in self?.foldNotice() }
         planner.onDropTask = { [weak self] id, start in self?.coalescingRenders { self?.dropTask(id, at: start) } }
         planner.onRetryMove = { [weak self] id in
@@ -843,6 +845,8 @@ struct OrganizerState: Codable, Equatable {
     func complete(_ id: String, inBlock block: String? = nil, unit: String = UUID().uuidString, settled: ((_ refusal: String?, _ queued: Bool) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
                   offer: Bool = true) {
         guard let item = tasks.item(id: id) else { settled?("La tarea ya no está", false); return }
+        // Without an offer it is not a gesture here: the iPhone or T3 asked for it.
+        if offer { stillHere(task: id) }
         let change: TaskChange = item.completed ? .uncomplete : .complete
         // What completing changes here (done mark, the block's outcome, the task in focus) comes back if the origin
         // refuses the write or «Deshacer» runs: the task, its block and the notch always agree.
@@ -1012,10 +1016,18 @@ struct OrganizerState: Codable, Equatable {
         finishOpen()
     }
 
+    /// Something Ángel did on this Mac with the open session (or with a task of its block) that leaves no trace in its hours: he was at it, whatever the
+    /// iPhone says later of an earlier hour. Not pausing nor ending it: that may be only to stop what he had already ended there.
+    func stillHere(task: String? = nil) {
+        guard let open = openSession else { return }
+        if let task { guard let block = runningBlock, checklist(block).contains(task) else { return } }
+        sync?.touched(open.id)
+    }
+
     /// «Pausar» and «Seguir» on the running block.
     func pauseBlock(_ id: String) {
         guard let open = openSession, sessionBlock(open) == id else { return }
-        do { if open.phase == "paused" { try runtime.commands.resume() } else { try runtime.commands.pause() } } catch { shell?.notify(error.localizedDescription) }
+        do { if open.phase == "paused" { try runtime.commands.resume(); stillHere() } else { try runtime.commands.pause() } } catch { shell?.notify(error.localizedDescription) }
         render()
     }
 
@@ -1152,8 +1164,8 @@ struct OrganizerState: Codable, Equatable {
                 guard blockWrites[id]?.token == token else {
                     // A newer move of the same block took its notice (⌃⌥→ twice): its task still goes with it, a step at a time.
                     if error != nil { shell?.dropUndo(place) }
-                    else if !undone, scope == .this, let ticket, let back = followDay(event, start: start) {
-                        shell?.fillUndo(place, "Bloque y tarea movidos.") { [weak self] in try self?.undoCalendar(ticket); replanned?(); back(); self?.render() }
+                    else if !undone, scope == .this, let ticket, let back = followDay(event, start: start, landed: { [weak self] in self?.shell?.fillUndo(place, "Bloque y tarea movidos.") }) {
+                        shell?.fillUndo(place, "Bloque movido.") { [weak self] in try self?.undoCalendar(ticket); replanned?(); back(); self?.render() }
                     }
                     return
                 }
@@ -1211,29 +1223,37 @@ struct OrganizerState: Codable, Equatable {
 
     /// After a block moved: a task's block taken to another day moves the task's day too; «Deshacer» undoes both.
     func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?, ticket: CalendarUndoTicket, place: UUID?) {
-        let back = followDay(event, start: start)
-        offerUndo(back == nil ? "Bloque movido." : "Bloque y tarea movidos.", place: place) { [weak self] in
-            try self?.undoCalendar(ticket); replanned?(); back?(); self?.render()
+        var back: (() -> Void)?
+        let undo: () throws -> Void = { [weak self] in try self?.undoCalendar(ticket); replanned?(); back?(); self?.render() }
+        let token = offerUndo("Bloque movido.", place: place, action: undo)
+        // The task is named once its origin has the new day, and only over this change's own notice.
+        back = followDay(event, start: start) { [weak self] in
+            if self?.shell?.shows(token) == true { self?.offerUndo("Bloque y tarea movidos.", place: token, action: undo) }
         }
     }
     /// The task of a block taken to another day goes with it when it was due that day. Returns the way back.
-    func followDay(_ event: CalendarEvent, start: Date) -> (() -> Void)? {
-        guard let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let old = CalendarDates.parse(event.start),
+    /// `landed`: its origin has the new day. One Todoist repeats stays, it would refuse it (`TodoistSource`).
+    func followDay(_ event: CalendarEvent, start: Date, landed: (() -> Void)? = nil) -> (() -> Void)? {
+        guard let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), !item.completed, item.repeats == nil || item.origin != .todoist, let old = CalendarDates.parse(event.start),
               !calendar.isDate(old, inSameDayAs: start), (dueOnItsWay[taskID]?.day ?? item.due?.date) == RoutineDays.key(old, calendar) else { return nil }
-        return due(item, TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time))
+        return due(item, TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time), landed: landed)
     }
     /// Gives a task a day in its origin; the returned closure takes it back, also while the write is on its way.
-    func due(_ item: TaskItem, _ due: TaskDue) -> () -> Void {
+    func due(_ item: TaskItem, _ due: TaskDue, landed: (() -> Void)? = nil) -> () -> Void {
         // One after the other: two days in a row for the same task never cross on their way.
         let before = dueOnItsWay[item.id]?.write
         let write = Task { () -> String? in
             _ = await before?.value
             let unit = await tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)]))
             if dueOnItsWay[item.id]?.day == due.date { dueOnItsWay[item.id] = nil }
-            render(); return unit?.id
+            render(); if unit?.status == .applied { landed?() }; return unit?.id
         }
         dueOnItsWay[item.id] = (due.date, write)
-        return { [weak self] in Task { if let id = await write.value { await self?.undoUnits([.unit(id)]) } } }
+        // What never reached its origin has nothing to take back.
+        return { [weak self] in Task {
+            guard let id = await write.value, let self, let unit = self.tasks.units.first(where: { $0.id == id }), Self.reached(unit) else { return }
+            await self.undoUnits([.unit(id)])
+        } }
     }
 
     /// A block with sessions is drawn with the plan they keep (`plannedEvent`), running or finished, so moving,
