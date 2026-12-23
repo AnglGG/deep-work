@@ -241,6 +241,14 @@ import TasksDomain
     try check("Its notice says which one, a long title cut short (\(pair.notice))", there("Comprar pan") && pair.notice == "«Llamar a Marta para confirmar la…» creada en Todoist.")
     pair.shell.undoNotice()
     try check("…and it is the one that goes", spin { !there("Llamar a Marta para confirmar la reserva del sábado") } && there("Comprar pan"))
+    // The answer of the first comes when the second is already on its way: said, without its button.
+    var taken: [String] = []
+    let slow = pair.shell.holdUndo(), newer = pair.shell.holdUndo()
+    pair.shell.offerUndo("«Primera» creada.", id: slow) { taken.append("primera") }
+    let bare = pair.notice == "«Primera» creada." && pair.shell.view.undoButton.isHidden
+    pair.shell.offerUndo("«Segunda» creada.", id: newer) { taken.append("segunda") }
+    pair.shell.undoNotice(); pair.shell.undoLast()
+    try check("An answer that comes late brings no button over the newer change, and ⌘Z keeps the order (\(taken))", bare && taken == ["segunda", "primera"])
 
     // Google refuses later, when the change already had its place: it leaves the order and the one before is next.
     for (name, act) in [("colour", { (day: UndoDay) in day.organizer.recolorBlock(day.block.eventID, "9") }), ("delete", { (day: UndoDay) in day.organizer.deleteBlock(day.block.eventID) })] {

@@ -42,6 +42,8 @@ extension ShellHost {
     public func offerUndo(_ message: String, id: UUID? = nil, action: @escaping () throws -> Void) {
         // Forgotten while it waited for its answer: it is said, without a way back out of order.
         if let id, lateSteps.remove(id) != nil { notify(message, expiresAfter: 8); return }
+        // Something newer was done while its answer came: it is said, and the button stays with the last thing done.
+        if let id, undoSteps.contains(where: { $0.id == id }), undoSteps.last?.id != id { fillUndo(id, message, action: action); notify(message, expiresAfter: 8); return }
         let id = id ?? UUID()
         offer(message, button: "Deshacer", seconds: 8, id: id, action: action)
     }
