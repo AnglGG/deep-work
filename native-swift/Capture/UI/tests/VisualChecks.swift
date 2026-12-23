@@ -5,6 +5,8 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
     let states: [(String, String)] = [
         ("empty", ""),
         ("task", "Enviar la factura el viernes"),
+        ("long", "Solicitar el puesto en la sede de Valencia el lunes"),
+        ("longer", "Preparar con el equipo de diseño la presentación de resultados del trimestre para la reunión de socios mañana a las 10"),
         ("block", "Llamar a Marta mañana a las 10"),
         ("birthday", "Cumpleaños de Luis el 14 de marzo"),
         ("unclear", "Cena el viernes 14"),

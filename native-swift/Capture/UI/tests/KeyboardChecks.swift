@@ -154,6 +154,31 @@ func keyboardChecks(_ checks: Checks) throws {
     try checks.check("panel height follows the content", abs(realPanel.frame.height - realView.preferredHeight) < 0.5
         && realView.preferredHeight != compact)
 
+    // A long title goes on below: its first words and the caret are both in sight, at every length.
+    let (longPanel, long) = makePanel(), writer = long.field.currentEditor() as! NSTextView
+    let title = "Preparar con el equipo de diseño la presentación de resultados del trimestre para la reunión de socios mañana a las 10"
+    func inSight(_ range: NSRange) -> Bool {
+        writer.layoutManager!.ensureLayout(for: writer.textContainer!)
+        let glyphs = writer.layoutManager!.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let words = writer.layoutManager!.boundingRect(forGlyphRange: glyphs, in: writer.textContainer!)
+        return long.field.bounds.insetBy(dx: -1, dy: -1).contains(long.field.convert(words, from: writer))
+    }
+    type("", into: long)
+    let single = long.preferredHeight; var hiddenAt: [Int] = [], heights: Set<CGFloat> = []
+    for (offset, letter) in title.enumerated() {
+        writer.insertText(String(letter), replacementRange: writer.selectedRange()); longPanel.layoutIfNeeded()
+        heights.insert(long.preferredHeight)
+        if !inSight(NSRange(location: 0, length: 1)) || !inSight(NSRange(location: offset, length: 1)) { hiddenAt.append(offset) }
+    }
+    try checks.check("a title of \(long.titleLines) lines keeps its first and last letters in sight while typed; not at \(hiddenAt)", long.titleLines == 3 && hiddenAt.isEmpty)
+    try checks.check("the card grows a line at a time and the panel with it: \(heights.sorted())", heights.count == 3 && heights.min() == single && longPanel.frame.height == long.preferredHeight)
+    writer.setSelectedRange(NSRange(location: 0, length: 0)); command(#selector(NSResponder.moveDown(_:)), long)
+    try checks.check("↓ goes to the title's next line", writer.selectedRange().location > 0)
+    type("", into: long); longPanel.layoutIfNeeded()
+    try checks.check("emptied, it is one line again", long.preferredHeight == single)
+    type("Llamar a Marta\n  mañana a las 10\n", into: long)
+    try checks.check("several pasted lines are one title: \(long.text)", long.text == "Llamar a Marta mañana a las 10")
+
     // Accessibility and hit areas.
     try checks.check("field and rows have VoiceOver labels", !(realView.field.accessibilityLabel() ?? "").isEmpty
         && realView.rowViews.filter { !$0.isHidden }.allSatisfy { !($0.accessibilityLabel() ?? "").isEmpty && $0.accessibilityRole() == .button })
