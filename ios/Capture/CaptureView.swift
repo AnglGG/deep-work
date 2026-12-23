@@ -41,7 +41,8 @@ struct CaptureView: View {
             }
         }
         .dismissalConfirmationDialog("¿Descartar lo escrito?", shouldPresent: !text.isEmpty) { discard }
-        .presentationDetents([.medium, .large])
+        // Whole from the start: half open, the keyboard pushed it up a moment later and what is in it was cut on the way.
+        .presentationDetents([.large])
         .onAppear { if text.isEmpty, let waiting = draft?.string(forKey: Self.key) { text = waiting } }
         .onChange(of: text) { draft?.set(text.isEmpty ? nil : text, forKey: Self.key) }
     }
