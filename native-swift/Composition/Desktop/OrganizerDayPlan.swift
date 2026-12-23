@@ -340,8 +340,7 @@ extension DesktopOrganizer {
             leaveFocus(of: [id], in: blockID); render()
         }
         let place = offerUndo("\(Self.quoted(title)) creada en el bloque.") { [weak self] in
-            undone = true; leave()
-            Task { await self?.undoUnits(making.steps) }
+            undone = true; self?.undoUnits(making.steps); leave()
         }
         Task {
             let (result, _, _) = await making.value

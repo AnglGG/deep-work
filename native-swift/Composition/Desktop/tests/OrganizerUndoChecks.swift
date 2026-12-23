@@ -212,7 +212,7 @@ import TasksDomain
     made.fixture.source.ignoresLength = true
     let organizer = made.organizer
     Task { let (_, steps, _) = await organizer.createTask(title: "Comprar pan", due: nil, origin: .todoist, minutes: 30).value
-        organizer.offerUndo("Creada en Todoist.") { Task { await organizer.undoUnits(steps) } } }
+        organizer.offerUndo("Creada en Todoist.") { Task { await organizer.undoUnits(steps).value } } }
     func bread() -> Bool { made.fixture.source.items.values.contains { $0.title == "Comprar pan" } }
     spin { made.notice == "Creada en Todoist." && bread() }
     made.wait(); made.undo()

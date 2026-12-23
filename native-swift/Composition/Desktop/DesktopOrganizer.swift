@@ -819,7 +819,7 @@ struct OrganizerState: Codable, Equatable {
     /// was sent) restores it; still on its way, it waits a little; refused or changed meanwhile, local state keeps what
     /// the origin has and the reason is said.
     func undoUnit(_ unitID: String, restore: @escaping () -> Void) {
-        tasks.keep(undo: unitID)
+        tasks.keep(undo: unitID); render()
         Task { @MainActor in
             guard var unit = await tasks.undo(unitID: unitID) else { return }
             var tries = 0
@@ -831,6 +831,8 @@ struct OrganizerState: Codable, Equatable {
             case .undone: restore()
             // Still on its way: the local marks wait for the engine's answer, however late (`settlePendingUndos`).
             case .undoing: pendingUndos[unitID] = restore; shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
+            // Refused in the meantime: there is nothing of it.
+            case .failed, .expired: break
             default: shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit))
             }
             render()
@@ -964,7 +966,7 @@ struct OrganizerState: Codable, Equatable {
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { shell?.dropUndo(place); return }
-            offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in self?.undoUnits(steps) }
         }
     }
 
@@ -1316,7 +1318,7 @@ struct OrganizerState: Codable, Equatable {
         // What never reached its origin has nothing to take back.
         return { [weak self] in self?.tasks.keep(undo: asked.id); Task {
             guard let id = await write.value, let self, let unit = self.tasks.units.first(where: { $0.id == id }), Self.reached(unit) else { self?.tasks.forget(undo: asked.id); return }
-            await self.undoUnits([.unit(id)])
+            await self.undoUnits([.unit(id)]).value
         } }
     }
 

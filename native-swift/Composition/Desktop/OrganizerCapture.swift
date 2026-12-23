@@ -170,7 +170,7 @@ extension DesktopOrganizer {
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { shell?.dropUndo(step); return }
             offerUndo(Self.quoted(task.title) + " creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".", place: step) { [weak self] in
-                Task { await self?.undoUnits(steps) }
+                self?.undoUnits(steps)
             }
         }
     }
@@ -206,13 +206,17 @@ extension DesktopOrganizer {
 
     /// Undoes engine units, newest first. The oldest made the task: with it gone, what a later one could not take back (a
     /// length its list does not keep) no longer matters.
-    func undoUnits(_ steps: [OrganizerUndoStep]) async {
-        var last: TaskUnitStatus?
+    /// On disk and off the screen when this returns.
+    @discardableResult func undoUnits(_ steps: [OrganizerUndoStep]) -> Task<Void, Never> {
         for case let .unit(id) in steps { tasks.keep(undo: id) }
-        for case let .unit(id) in steps.reversed() { last = await tasks.undo(unitID: id)?.status }
-        // Refused in the meantime: there is nothing of it.
-        if let last, ![.undone, .undoing, .failed, .expired].contains(last) { shell?.forgetUndo(); shell?.notify(Self.undoRefusal(last)) }
         render()
+        return Task {
+            var last: TaskUnitStatus?
+            for case let .unit(id) in steps.reversed() { last = await tasks.undo(unitID: id)?.status }
+            // Refused in the meantime: there is nothing of it.
+            if let last, ![.undone, .undoing, .failed, .expired].contains(last) { shell?.forgetUndo(); shell?.notify(Self.undoRefusal(last)) }
+            render()
+        }
     }
 
     /// What carries an hour goes to Google Calendar. When it cannot (no calendar connected, or it refuses), it is kept as a
@@ -245,7 +249,7 @@ extension DesktopOrganizer {
             let (result, steps, _) = await making.value
             render()
             if case let .failed(reason) = result { shell?.dropUndo(step); shell?.notify(reason); return }
-            offerUndo(notice, place: step) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo(notice, place: step) { [weak self] in self?.undoUnits(steps) }
         }
     }
 

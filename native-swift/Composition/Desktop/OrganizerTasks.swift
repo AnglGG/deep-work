@@ -186,7 +186,9 @@ import TasksUI
     private func draw() {
         // Those asked for that still wait for their turn count too; the ones taken back no longer do.
         let later = kept.units.filter { one in !units.contains { $0.id == one.id } && !awaited.contains { $0.id == one.id } }
-        items = Self.showing(read, (units.filter { $0.status.isPending } + awaited + later).filter { !kept.undos.contains($0.id) })
+        // Nor does what they made, also once it is in its list and has to be taken away from there.
+        let gone = Set(units.filter { kept.undos.contains($0.id) }.flatMap(\.writes).compactMap { write -> String? in if case .create = write.change { write.taskID } else { nil } })
+        items = Self.showing(gone.isEmpty ? read : read.filter { !gone.contains($0.id) }, (units.filter { $0.status.isPending } + awaited + later).filter { !kept.undos.contains($0.id) })
         index()
     }
     private func index() {
