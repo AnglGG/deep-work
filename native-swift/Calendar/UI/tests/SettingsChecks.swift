@@ -79,6 +79,12 @@ func settingsChecks(_ root: URL, _ checks: Checks) throws {
     let open = CalendarChooser(controller: calendar); open.visible[0].state = .off; open.reloadIfChanged()
     try checks.check("A calendar that arrives while Ajustes is open joins the list and keeps the draft", open.options.contains { $0.id == "new" }
         && open.visible[0].state == .off && open.groups.count == 2)
+    let renaming = CalendarChooser(controller: calendar)
+    service.options = service.options.map { $0.id == "uni" ? CalendarOption(id: "mac-uni", title: $0.title, source: $0.source) : $0 }; service.renamed = ["uni": "mac-uni"]
+    renaming.reloadIfChanged()
+    let row = renaming.options.firstIndex { $0.id == "mac-uni" }!, ticked = renaming.visible[row].state == .on
+    renaming.visible[row].state = .off; renaming.save()
+    try checks.check("A calendar that changes its id with Ajustes open is still ticked, and taken off it does not stay by the old one", ticked && calendar.settings.visibleIDs == ["primary"])
     service.calendarFails = true
     let loading = CalendarChooser(controller: calendar)
     service.calendarFails = false; loading.reloadIfChanged()

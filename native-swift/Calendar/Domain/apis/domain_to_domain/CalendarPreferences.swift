@@ -8,17 +8,22 @@ extension CalendarController {
         return calendars
     }
     public func saveSettings(enabled: Bool, destination: String, visibleIDs: [String]) throws {
-        var visibleIDs = visibleIDs
+        var visibleIDs = visibleIDs, destination = destination
         if enabled {
             guard permission == .fullAccess else { throw CalendarFailure.permission }
             let available = try settingsCalendars()
+            destination = service.current(destination)
             guard available.contains(where: { $0.id == destination && $0.writable }) else {
                 throw CalendarFailure.unavailable("Elige un calendario editable como destino de escritura.")
             }
         }
-        // He has just chosen among the ones there are: ids that nobody can name any more would keep every day from being a whole one.
-        let lost = visibleIDs.filter { id in !calendars.contains { $0.id == id } }
-        if enabled, !lost.isEmpty, service.missing(lost) == .unavailable { visibleIDs.removeAll(where: lost.contains) }
+        // He has just chosen among the ones there are: ids of calendars that are gone, or that nobody can name any more, would keep the
+        // notice there for good. One by one: those that macOS only withholds come back with its permission.
+        if enabled {
+            visibleIDs = Set(visibleIDs.map(service.current)).filter { id in
+                calendars.contains { $0.id == id } || [.silent, .withheld].contains(service.missing([id]))
+            }.sorted()
+        }
         try configure(enabled: enabled, destination: destination, visibleIDs: visibleIDs)
     }
 }

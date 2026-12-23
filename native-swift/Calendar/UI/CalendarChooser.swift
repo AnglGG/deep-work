@@ -69,6 +69,8 @@ final class CalendarChooser: NSView {
     func reloadOptions() {
         do {
             options = Self.grouped(try controller.settingsCalendars())
+            // A calendar whose id has just changed goes on as he left it.
+            draftIDs = Set(draftIDs.map(controller.current)); draftDestination = controller.current(draftDestination)
             // A read that works clears its own earlier failure («Cargando…»), never a failed save.
             if loadFailed { message = ""; loadFailed = false }
         } catch { options = []; message = error.localizedDescription; loadFailed = true }

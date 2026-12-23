@@ -190,6 +190,9 @@ func backgroundCalendarsChecks(_ root: URL, _ checks: Checks) throws {
     spin { FileManager.default.fileExists(atPath: names.path) }
     app = try launch(revoked, names: names); spin { day1().status != "loading" }
     try checks.check("…and also at the next launch", titles(day1()) == ["De Google"] && day1().status == "ready")
+    try app.controller.saveSettings(enabled: true, destination: "ek-cal", visibleIDs: ["ek-cal", "ek-uni", "nadie"])
+    try checks.check("Saving without permission lets go of what nobody knows, never of a calendar of the Mac that will be back",
+        app.controller.settings.visibleIDs == ["ek-cal", "ek-uni"] && day1().status == "ready" && day1().warning.contains("no da acceso"))
     // The account taken away from the Mac and put back: Google's calendar has another id there, and by that one it is hidden.
     let again = SlowMac(); again.cal = "ek-otro"
     app = try launch(again, names: names); _ = day1(); again.answer(); again.answer(); spin { !day1().syncing && day1().status == "ready" }
@@ -208,6 +211,14 @@ func backgroundCalendarsChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Without permission and never known: it asks to choose again, and shows no calendar he did not choose", query.status == "error" && query.events.isEmpty && query.outdated?.contains("Ajustes") == true)
     try app.controller.saveSettings(enabled: true, destination: "cal", visibleIDs: ["ek-cal", "ek-uni", "cal"])
     try checks.check("…and choosing is enough", app.controller.settings.visibleIDs == ["cal"] && titles(day1()) == ["De Google"] && day1().status == "ready" && day1().events[0].calendarID == "cal")
+    // The permission is back, and macOS names again what he chose by Google's id.
+    revoked.allowed = true; app.controller.setForeground(true); revoked.answer(); spin { titles(day1()) == ["De Google"] && day1().events[0].calendarID == "ek-cal" }
+    query = day1()
+    try checks.check("Chosen while macOS named none, it is still chosen when it does, and new blocks go to it; the hidden one stays hidden",
+        titles(query) == ["De Google"] && query.status == "ready" && query.warning.isEmpty && app.controller.settings.visibleIDs == ["ek-cal"] && app.controller.settings.destination == "ek-cal")
+    try app.controller.saveSettings(enabled: true, destination: "cal", visibleIDs: ["cal", "ek-cal", "se-fue"])
+    try checks.check("…saved by either id it is one, and one that is gone from the Mac is let go", app.controller.settings.visibleIDs == ["ek-cal"] && app.controller.settings.destination == "ek-cal")
+    spin { saved()?.calendars.isEmpty == false }
     google.calendarItems.removeLast()
     try JSONEncoder().encode(copy).write(to: file)
 

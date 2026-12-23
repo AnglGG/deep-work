@@ -49,9 +49,13 @@ final class CombinedCalendarBackend: CalendarBackend {
     /// Google's own ids are addresses: one that is not in the list is gone, whatever macOS says.
     func missing(_ ids: [String]) -> CalendarGap? {
         let ids = ids.filter { !$0.contains("@") }
-        if local?.unlisted == true { return ids.isEmpty ? nil : .silent }
-        return cachedLocal?.isEmpty == true && ids.contains { names[$0] == nil } ? .unavailable : nil
+        guard !ids.isEmpty else { return nil }
+        if local?.unlisted == true { return .silent }
+        guard cachedLocal?.isEmpty == true else { return nil }
+        return ids.contains { names[$0] == nil } ? .unavailable : .withheld
     }
+    /// Chosen by Google's id while macOS named none, it goes on being the same one when macOS names it again.
+    func current(_ id: String) -> String { aliases[id] ?? id }
     /// Google id → previous EventKit id of the same calendar (same account and title).
     var aliases: [String: String] = [:]
     var others: [CalendarOption] = []

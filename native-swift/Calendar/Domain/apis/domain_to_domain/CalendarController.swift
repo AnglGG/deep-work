@@ -8,7 +8,17 @@ public final class CalendarController {
     let metadata: any SessionCalendarMetadata
     let deletions: any CalendarDeletionStorage
     let clock: () -> Date
-    public internal(set) var settings: CalendarSettings
+    /// As they were saved.
+    private var saved: CalendarSettings
+    /// Each calendar by the id it has now, whichever of its two he chose it by.
+    public var settings: CalendarSettings {
+        guard ([saved.destination] + saved.visibleIDs).contains(where: { service.current($0) != $0 }) else { return saved }
+        var now = saved
+        now.destination = service.current(saved.destination); now.visibleIDs = Set(saved.visibleIDs.map(service.current)).sorted()
+        return now
+    }
+    public func current(_ id: String) -> String { service.current(id) }
+    var overrides: [String: String] { saved.overrides }
     public internal(set) var calendars: [CalendarOption] = []
     public internal(set) var schedule = CalendarQuery()
     public internal(set) var syncError = "", conflict: CalendarEditConflict?
@@ -37,14 +47,14 @@ public final class CalendarController {
         self.storage = storage; self.deletions = deletions; self.service = service
         self.reading = reading; self.metadata = metadata; self.clock = clock
         let loaded=try storage.load()
-        settings = CalendarSettings(loaded); range = CalendarDates.range(clock())
+        saved = CalendarSettings(loaded); range = CalendarDates.range(clock())
         if loaded["calendarVisibleIDs"] == nil, !settings.destination.isEmpty {
             try storage.apply(SettingsPatch(["calendarVisibleIDs":.array([.string(settings.destination)])]))
         }
         service.onChange = { [weak self] reason in self?.handleChange(reason) }
     }
     func persist(_ patch: SettingsPatch) throws {
-        try storage.apply(patch); settings = CalendarSettings(try storage.load()); onChange(.selection)
+        try storage.apply(patch); saved = CalendarSettings(try storage.load()); onChange(.selection)
     }
     public func configure(enabled: Bool, destination: String? = nil, visibleIDs: [String]? = nil) throws {
         var values: [String: StoredValue] = ["calendarEnabled": .bool(enabled)]
@@ -65,7 +75,7 @@ public final class CalendarController {
         try storeKind(kind, event: event)
     }
     func storeKind(_ kind: String, event: CalendarEvent) throws {
-        var next = settings.overrides; next[overrideKey(event)] = kind
+        var next = overrides; next[overrideKey(event)] = kind
         try persist(SettingsPatch(["calendarOverrides": .object(next.mapValues(StoredValue.string))]))
     }
     /// The day whose events `schedule` keeps for edits and undo.
