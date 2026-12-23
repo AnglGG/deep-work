@@ -42,7 +42,6 @@ import TasksDomain
         Hand.shared = self
         window.setContentSize(NSSize(width: 1440, height: 900))
         object_setClass(window, KeyWindow.self)
-        window.autorecalculatesKeyViewLoop = true
         fixture.organizer.presentCapture = { [weak self] _ in self?.capture = true; self?.panel.content.focusField() }
         panel.content.onDismiss = { [weak self] in self?.capture = false; self?.panel.content.reset() }
         NSApp.mainMenu = fixture.app.shell.makeMenu()
