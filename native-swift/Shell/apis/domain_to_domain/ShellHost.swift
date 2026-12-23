@@ -14,6 +14,14 @@ public final class ShellHost: NSObject {
     var lastRender = -Double.infinity
     var noticeDeadline: Double?
     var undoAction: (() throws -> Void)?
+    /// What ⌘Z takes back, in the order it was done, whether or not its notice is still up. `action` nil: that change still waits
+    /// for its answer.
+    struct UndoStep { let id: UUID; var message: String, action: (() throws -> Void)? }
+    var undoSteps: [UndoStep] = []
+    /// Steps gone with a forgotten order: an answer that comes late does not put one back in.
+    var lateSteps: Set<UUID> = []
+    /// The step the notice on screen offers.
+    var noticeStep: UUID?
     /// False while the notice button runs another action (`offer`): ⌘Z never runs it.
     var noticeUndoes = true
     var running = false

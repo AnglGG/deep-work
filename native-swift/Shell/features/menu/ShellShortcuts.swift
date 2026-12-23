@@ -6,14 +6,15 @@ extension ShellHost {
               !event.modifierFlags.contains(.option) else { return false }
         guard view.modalContent() == nil else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if editingText && key == "z" { return false }
+        // ⇧⌘Z is the text's «Rehacer»: never another undo.
+        if key == "z", editingText || event.modifierFlags.contains(.shift) { return false }
         if editingText && protectsSession && [".", "\r"].contains(key) { return false }
         switch key {
         // Writing, ⌘↵ belongs to the text: it starts nothing.
         case "\r": if reading.snapshot().active == nil, let onStartNext { guard !editingText else { return false }; onStartNext() } else { perform(.toggle) }
         case "p": pauseOrResume()
         case ".": guard reading.snapshot().active != nil else { return false }; perform(.finish)
-        case "z": if undoAction != nil && noticeUndoes { undoNotice() } else { perform(.undo) }
+        case "z": undoLast()
         case "0": reopen()
         case "k": guard let onCommandK else { return false }; onCommandK()
         default: return false
@@ -67,8 +68,10 @@ extension ShellHost {
         let editItem = NSMenuItem(); bar.addItem(editItem)
         let edit = NSMenu(title: "Edición"); editItem.submenu = edit
         edit.addItem(ShellMenuItem("Deshacer", key: "z") { [weak self] in
-            if let text = self?.view.window?.firstResponder as? NSTextView { text.undoManager?.undo() }
-            else if self?.undoAction != nil && self?.noticeUndoes == true { self?.undoNotice() } else { self?.perform(.undo) }
+            guard let self else { return }
+            // Where one is writing, in the window or in the capture over it, the text's own: nothing of the day changes behind.
+            let window = keyWindow() ?? view.window
+            if let text = window?.firstResponder as? NSTextView { text.undoManager?.undo() } else if window === view.window || window is NotchPanel { undoLast() }
         })
         for (title, selector, key) in [("Cortar", "cut:", "x"), ("Copiar", "copy:", "c"),
             ("Pegar", "paste:", "v"), ("Seleccionar todo", "selectAll:", "a")] {

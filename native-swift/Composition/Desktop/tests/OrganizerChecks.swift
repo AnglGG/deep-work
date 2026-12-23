@@ -8,6 +8,7 @@ import Foundation
     try organizerDiscardChecks(root.appendingPathComponent("discard"), check)
     try organizerRowStartChecks(root.appendingPathComponent("row-start"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
+    try organizerUndoChecks(root.appendingPathComponent("undo"), check)
     try organizerBlockChecks(root.appendingPathComponent("blocks"), check)
     try organizerDragChecks(root.appendingPathComponent("drag"), check)
     try organizerCieloChecks(root.appendingPathComponent("cielo"), check)

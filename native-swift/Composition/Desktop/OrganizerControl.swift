@@ -23,6 +23,8 @@ extension DesktopOrganizer: FocusControlOrganizer {
             render()
         }
         guard let event = created else { return }
+        // Started from outside the app: ⌘Z does not go past it to what was done here before.
+        shell?.forgetUndo()
         if let task {
             state.blockTasks[event.eventID] = [BlockTask(taskID: task.id, minutes: minutes)]
             noteBlockDay(event.eventID, start: from); saveState()

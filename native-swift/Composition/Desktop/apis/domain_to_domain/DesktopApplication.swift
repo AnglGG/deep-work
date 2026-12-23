@@ -44,7 +44,7 @@ import AppShell
         refresh()
     }
     func route(_ action: ShellAction) throws {
-        if action == .undo { try runtime.calendar.undo(); organizer.render() } else { try systemAction(action) }
+        if action == .undo { shell.undoLast() } else { try systemAction(action) }
     }
     public func start() throws {
         organizer.openSaved()

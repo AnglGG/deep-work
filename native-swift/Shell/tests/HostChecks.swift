@@ -36,6 +36,35 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Notice Undo executes its actual handler once", undone && host.undoAction == nil)
     host.offerUndo("Caduca", action: { undone = false }); clock.now += 8000; host.pulse()
     try checks.expect("Undo expires on the single injected clock", host.undoAction == nil && host.view.undoButton.isHidden)
+    host.handleKey(key("z", window: window.window))
+    try checks.expect("⌘Z still takes back the last change once its notice is gone", !undone && host.view.notice.stringValue == "Deshecho: Caduca")
+    host.handleKey(key("z", window: window.window))
+    host.forgetUndo()
+    var order: [String] = []
+    for name in ["A", "B", "C"] { host.offerUndo(name) { order.append(name) } }
+    host.handleKey(key("z", window: window.window, flags: [.command, .shift]))
+    try checks.expect("⇧⌘Z undoes nothing", order.isEmpty)
+    for _ in 0..<3 { host.handleKey(key("z", window: window.window)) }
+    try checks.expect("⌘Z again and again goes back in the order things were done", order == ["C", "B", "A"])
+    host.handleKey(key("z", window: window.window))
+    try checks.expect("With nothing left to undo it says so plainly", host.view.notice.stringValue == "No hay nada que deshacer.")
+    host.offerUndo("Antes") { order.append("Antes") }; host.offerUndo("Último") { throw CocoaError(.fileWriteUnknown) }
+    host.handleKey(key("z", window: window.window)); let refused = host.view.notice.stringValue
+    host.handleKey(key("z", window: window.window))
+    try checks.expect("What can no longer be undone is said and never jumped over", refused.hasPrefix("No se ha podido deshacer.") && !order.contains("Antes"))
+    order = []; host.forgetUndo()
+    let waiting = host.holdUndo(); host.offerUndo("Antes") { order.append("Antes") }
+    host.handleKey(key("z", window: window.window)); host.handleKey(key("z", window: window.window))
+    try checks.expect("A change not written yet is not jumped over", order == ["Antes"] && host.view.notice.stringValue == "Aún se está guardando. Prueba en un momento.")
+    host.forgetUndo(); host.offerUndo("Después") { order.append("Después") }; host.offerUndo("Tarde", id: waiting) { order.append("Tarde") }
+    try checks.expect("An answer later than a forgotten order is said without a button", host.view.notice.stringValue == "Tarde" && host.view.undoButton.isHidden)
+    host.handleKey(key("z", window: window.window)); host.handleKey(key("z", window: window.window))
+    try checks.expect("…and never comes back before what was done since", order == ["Antes", "Después"])
+    order = []; host.forgetUndo()
+    let series = host.holdUndo(); host.offerUndo("Después") { order.append("Después") }; host.blockUndo("La serie no vuelve.", id: series)
+    host.handleKey(key("z", window: window.window)); host.handleKey(key("z", window: window.window))
+    try checks.expect("A change with no way back stays where it was made", order == ["Después"] && host.view.notice.stringValue == "No se ha podido deshacer. La serie no vuelve.")
+    host.notify("")
     var marked = 0
     host.offer("Sesión terminada", button: "Marcar hecha", action: { marked += 1 })
     host.view.layoutSubtreeIfNeeded()

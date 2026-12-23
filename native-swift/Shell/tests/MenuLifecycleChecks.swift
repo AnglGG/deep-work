@@ -37,6 +37,21 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     content.addSubview(editor); controller.window.makeFirstResponder(editor)
     _ = host.view.performKeyEquivalent(with: key("z", window: controller.window))
     try checks.expect("Host leaves text undo with the local editor instead of Calendar", !actions.contains(.undo))
+    // «Edición > Deshacer» while writing in the capture, a window of its own over this one.
+    let over = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.borderless], backing: .buffered, defer: true)
+    let writing = NSTextView(frame: NSRect(x: 0, y: 0, width: 180, height: 24)); writing.allowsUndo = true
+    over.contentView!.addSubview(writing); over.makeFirstResponder(writing)
+    controller.window.makeFirstResponder(nil); host.keyWindow = { over }
+    var takenBack = 0; host.offerUndo("Bloque eliminado") { takenBack += 1 }
+    writing.insertText("comprar pan", replacementRange: NSRange(location: 0, length: 0))
+    let undoItem = menu.items.compactMap(\.submenu).flatMap(\.items).first { $0.title == "Deshacer" }!
+    click(undoItem)
+    try checks.expect("Undo while writing in the capture takes back the text, never the block behind", takenBack == 0 && writing.string.isEmpty)
+    over.makeFirstResponder(nil); click(undoItem)
+    try checks.expect("…nor with the capture open and nothing written", takenBack == 0)
+    host.keyWindow = { nil }; click(undoItem)
+    try checks.expect("…and back in the window it undoes the block", takenBack == 1)
+    controller.window.makeFirstResponder(editor)
     host.shortcutsProtected = { true }
     _ = host.view.performKeyEquivalent(with: nativeReturn)
     try checks.expect("A protected editor keeps the session shortcuts", owner.snapshot().active == nil)

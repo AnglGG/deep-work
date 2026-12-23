@@ -138,11 +138,28 @@ func backgroundBlockChecks(_ root:URL,_ checks:Checks)throws{
     settle{google.events.count==1}
     try checks.check("…and reaches Google",google.events.count==1)
 
+    // Tomorrow's block, out of the kept day, once Google has answered with its own version.
+    let later=around.addingTimeInterval(86400),before=google.events.count
+    let next=try calendar.createInBackground(CalendarEvent(calendarID:"cal",title:"Mañana",start:CalendarDates.text(later),end:CalendarDates.text(later.addingTimeInterval(3600))),done:done)!
+    settle{answers==4 && google.events.count==before+1}
+    func tomorrow()->CalendarEvent?{try? service.read(start:later.addingTimeInterval(-43200),end:later.addingTimeInterval(43200),calendarIDs:["cal"]).first{$0.eventID==next.eventID}}
+    let creation=calendar.undoTicket
+    var pushed=tomorrow()!;pushed.start=CalendarDates.text(later.addingTimeInterval(3600));pushed.end=CalendarDates.text(later.addingTimeInterval(7200))
+    _=try calendar.updateInBackground(tomorrow()!,to:pushed,done:done);let shift=calendar.undoTicket
+    settle{answers==5}
+    var undoErrors=0
+    try calendar.undo(shift){_ in undoErrors += 1}
+    settle(2){false}
+    try checks.check("A block of tomorrow goes back after Google answered",errors==0 && undoErrors==0 && tomorrow().flatMap{CalendarDates.parse($0.start)}==CalendarDates.parse(CalendarDates.text(later)))
+    try calendar.undo(creation){_ in undoErrors += 1}
+    settle(5){google.events.count==before}
+    try checks.check("…and so does making it",undoErrors==0 && tomorrow()==nil && google.events.count==before)
+
     // Google refuses an insert: the block goes away again and the caller hears why.
     slow.failWrites=true
     let refused=try calendar.createInBackground(CalendarEvent(calendarID:"cal",title:"Sin red",start:fields.start,end:fields.end),done:done)
     try checks.check("A refused insert shows first",refused.flatMap{shown($0.eventID)} != nil)
-    settle(20){answers==4}
+    settle(20){answers==6}
     slow.failWrites=false
     try checks.check("…and leaves with the error",errors==1 && refused.flatMap{shown($0.eventID)}==nil)
 }

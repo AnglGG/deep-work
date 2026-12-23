@@ -70,6 +70,18 @@ final class CalendarServiceFake: CalendarService {
             }
         }
     }
+    /// Google's delete: gone at once, answered later; a title in `rejectedMoves` is refused and comes back.
+    var deletesLate = false
+    func deleteInBackground(_ expected: CalendarEvent, completion: @escaping (Error?) -> Void) throws -> Bool {
+        guard deletesLate else { return false }
+        events.removeAll { $0.eventID == expected.eventID }
+        let refused = rejectedMoves.contains(expected.title)
+        DispatchQueue.main.asyncAfter(deadline: .now() + writeDelay) { [self] in
+            if refused { events.append(expected) }
+            completion(refused ? CocoaError(.fileWriteUnknown) : nil)
+        }
+        return true
+    }
     func delete(_ expected: CalendarEvent) throws { if fails { throw CocoaError(.fileWriteUnknown) }; events.removeAll { $0.eventID == expected.eventID } }
     /// Series writes as Google takes them («Este y los siguientes», «Todos»), recorded with their scope.
     var series: [(eventID: String, scope: CalendarScope, deleted: Bool)] = []

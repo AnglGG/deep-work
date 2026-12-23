@@ -28,6 +28,7 @@ func blockEditorChecks(_ checks:Checks)throws{
     var single=service.events[0];single.title="Solo este"
     _ = try calendar.update(service.events[0],to:single,scope:.this)
     try checks.check("«Solo este» saves the occurrence with undo",service.events[0].title=="Solo este" && calendar.canUndo)
+    try undoTicketChecks(checks)
     // Reconectar: a revoked Google token asks to sign in again; EventKit keeps its own error.
     service.signedOut=true
     try checks.check("A lost EventKit permission stays an error",calendar.events(in:calendar.range).status=="error")
@@ -38,4 +39,44 @@ func blockEditorChecks(_ checks:Checks)throws{
     var signedIn:Bool?
     calendar.reconnect{signedIn=$0}
     try checks.check("«Reconectar» runs the service sign-in and reads again",signedIn==true && calendar.events(in:calendar.range).status=="ready")
+}
+
+/// The «Deshacer» of one change: only what it touched goes back, over the event as it is now, and never over what changed since.
+private func undoTicketChecks(_ checks:Checks)throws{
+    let service=Service(),clock=Clock(),calendar=try controller(MemorySettings(),service,try makeSessions(storage:MemorySessions(),clock:clock),clock)
+    calendar.refresh();service.occurrences=true
+    func later(_ value:CalendarEvent,_ hours:Double)->CalendarEvent{
+        var next=value;next.start=CalendarDates.text(CalendarDates.parse(value.start)!.addingTimeInterval(hours*3600));next.end=CalendarDates.text(CalendarDates.parse(value.end)!.addingTimeInterval(hours*3600));return next
+    }
+    func now(_ id:String)->CalendarEvent{service.events.first{$0.eventID==id}!}
+    func outside(_ id:String,_ change:(inout CalendarEvent)->Void){change(&service.events[service.events.firstIndex{$0.eventID==id}!]);calendar.refresh()}
+    let made=try calendar.create(event("Informe")),creation=calendar.undoTicket,id=made.eventID
+    _=try calendar.update(now(id),to:later(now(id),1));let move=calendar.undoTicket
+    outside(id){$0.notes="Llevar el contrato"}
+    try calendar.undo(move)
+    try checks.check("Undoing a move keeps the note written since in another place",now(id).notes=="Llevar el contrato" && CalendarDates.parse(now(id).start)==CalendarDates.parse(made.start))
+    try checks.rejects("Undoing a create never deletes what was added since"){try calendar.undo(creation)}
+    try checks.check("…and the block stays",service.events.contains{$0.eventID==id})
+    var noted=now(id);noted.notes="Mío";_=try calendar.update(now(id),to:noted);let note=calendar.undoTicket
+    outside(id){$0.notes="De otro sitio"}
+    try checks.rejects("Undoing a note never writes over a newer one"){try calendar.undo(note)}
+    try checks.check("…which stays",now(id).notes=="De otro sitio")
+    outside(id){$0.notes="Mío";$0.start=later($0,2).start;$0.end=later($0,2).end}
+    try calendar.undo(note)
+    try checks.check("Undoing a note leaves the hour changed since",now(id).notes=="Llevar el contrato" && CalendarDates.parse(now(id).start)==CalendarDates.parse(made.start)!.addingTimeInterval(7200))
+    // A block of another day: `schedule` only keeps one.
+    let far=try calendar.create(later(event("Mañana"),24)),there=far.eventID
+    _=try calendar.update(now(there),to:later(now(there),1));let away=calendar.undoTicket
+    try checks.check("The block of tomorrow is out of the kept day",!calendar.schedule.events.contains{$0.eventID==there})
+    outside(there){$0=later($0,2)}
+    try checks.rejects("Moved elsewhere since, a block of any day is left alone"){try calendar.undo(away)}
+    try checks.check("…where it is",CalendarDates.parse(now(there).start)==CalendarDates.parse(far.start)!.addingTimeInterval(3*3600))
+    outside(there){$0=later($0,-2)}
+    try calendar.undo(away)
+    try checks.check("Untouched since, it goes back",CalendarDates.parse(now(there).start)==CalendarDates.parse(far.start))
+    // Deleted and brought back, it is a new event: the step before still finds it, on any day.
+    _=try calendar.update(now(there),to:later(now(there),1));let before=calendar.undoTicket
+    try calendar.remove(now(there));try calendar.undo();let back=calendar.restoredEventID!
+    try calendar.undo(before)
+    try checks.check("A block deleted and brought back still goes back a step",back != there && CalendarDates.parse(now(back).start)==CalendarDates.parse(far.start) && calendar.currentID(there)==back)
 }
