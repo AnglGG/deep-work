@@ -53,6 +53,8 @@ extension DesktopOrganizer {
     /// Tasks of the blocks that go to the clients as events: there they are in the list.
     private var withGuests: Set<String> = []
     private let local: [FolderSyncTransport]
+    /// How many times it has looked at what waits, for the checks.
+    private(set) var passes = 0
     private var pending = false, timer: Timer?, stopped = false
     /// Google's answers still to come, by order.
     @MainActor private final class Answer { var error: Error?, came = false, given = false }
@@ -82,10 +84,12 @@ extension DesktopOrganizer {
         // Without a phone to answer there is still what waits here (Claude's orders).
         guard timer != nil || desk.inboxCount > 0, !pending, !stopped else { return }
         pending = true
+        // Trying again what waits renders, and a render asks for a pass: with an origin down that is every few seconds, not without end.
+        let pause: UInt64 = desk.inboxCount > 0 ? 5_000_000_000 : 500_000_000
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            try? await Task.sleep(nanoseconds: pause)
             guard let self, !stopped else { return }
-            pending = false
+            pending = false; passes += 1
             await desk.sync()
         }
     }

@@ -363,13 +363,23 @@ extension StoredValue {
         $0.error == nil && $0.value?["pendiente"]?.text != nil && $0.value?["siguiente"]?.text?.contains("aún no ha llegado") == true } && repeated.value?["repetido"]?.flag == true)
     source.down = false
     var over = false; Task { await door.organizer.refresh(); over = true }; spin(timeout: 10) { over }
-    try check("…and when it comes back it is all there once: the task with its priority and its hour", spin(timeout: 10) { items("Dentista").map(\.priority) == [1] && door.fixture.service.events.count { $0.title == "Dentista" } == 1 })
+    try check("…and when it comes back it is all there once: the task with its priority and its hour", spin(timeout: 12) { items("Dentista").map(\.priority) == [1] && door.fixture.service.events.count { $0.title == "Dentista" } == 1 })
     try check("…and only then it says since when it was noted", try door.ask("assistant_note", dentist).value?["apuntado_a_las"]?.text != nil)
     source.down = true
     let back = try door.ask("assistant_undo")
     try check("An undo that has not arrived says so too (\(back.error ?? "ok"))", back.error == nil && back.value?["pendiente"]?.text != nil && back.value?["siguiente"]?.text?.contains("Todo ha vuelto") == false)
     source.down = false; over = false; Task { await door.organizer.refresh(); over = true }; spin(timeout: 10) { over }
-    try check("…and ends up undone", spin(timeout: 10) { items("Dentista").isEmpty && !door.fixture.service.events.contains { $0.title == "Dentista" } })
+    try check("…and ends up undone", spin(timeout: 12) { items("Dentista").isEmpty && !door.fixture.service.events.contains { $0.title == "Dentista" } })
+    // An order that waits is tried again now and then, not in a loop: a date, which goes through the engine at every try.
+    let bread = try door.ask("assistant_day").value?["revision"]?.text ?? "", loaf = items("Comprar pan")[0].originID, breadID = door.fixture.taskID(loaf)
+    source.offline = [loaf]
+    let dated = try door.ask("assistant_plan", ["dia": "hoy", "revision": bread, "cambios": [["accion": "fecha", "tarea": breadID, "fecha": "mañana"]]])
+    _ = try door.ask("assistant_apply", ["plan": dated.value?["plan"]?.text ?? ""])
+    let sync = try door.organizer.orders(), passes = sync.passes; spin(timeout: 3) { false }
+    try check("With an origin down, what waits is not tried in a loop (\(sync.passes - passes) in 3 s, \(sync.desk.inboxCount) waiting)", sync.desk.inboxCount == 1 && sync.passes - passes <= 1)
+    source.offline = []; over = false; Task { await door.organizer.refresh(); over = true }; spin(timeout: 10) { over }
+    try check("…and it is done when the origin is back", spin(timeout: 12) { items("Comprar pan").first?.due?.date == OrganizerFixture.day(door.fixture.today, 1) && sync.desk.inboxCount == 0 })
+    _ = try door.ask("assistant_undo")
     // Taken away by another way, it can be asked for again.
     _ = try door.ask("assistant_note", ["texto": "Regar las plantas"])
     source.items = source.items.filter { $0.value.title != "Regar las plantas" }
