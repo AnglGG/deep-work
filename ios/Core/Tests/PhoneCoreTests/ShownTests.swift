@@ -53,12 +53,14 @@ import XCTest
         // Never drawn: the system's undo, and what waits or was asked.
         let hidden: Set = ["system", "lastSync", "ticking", "hiding"]
         for line in text.split(separator: "\n") {
-            guard line.wholeMatch(of: #/    (@\w+ )*(private\(set\) |private |weak )*var .*/#) != nil, line.firstMatch(of: #/var \w+[^={]*\{/#) == nil else { continue }
+            // What is worked out from the rest is not kept, unless it only watches itself (`didSet`).
+            guard line.wholeMatch(of: #/    (@?\w+(\(\w+\))? )*var .*/#) != nil, line.contains("didSet") || line.contains("willSet") || line.firstMatch(of: #/var \w+[^={]*\{/#) == nil else { continue }
             let name = String(line.firstMatch(of: #/var (\w+)/#)!.1)
             XCTAssertTrue(line.contains("@Shown ") || hidden.contains(name), "«\(name)» is not @Shown: if a view reads it, it will not be redrawn")
         }
         for file in try FileManager.default.contentsOfDirectory(at: app, includingPropertiesForKeys: nil) where file.pathExtension == "swift" {
-            XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("@Observable "), "\(file.lastPathComponent): «@Observable» may leave a view a change behind; use «Observable» and @Shown")
+            let code = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").filter { $0.firstMatch(of: #/^\s*///#) == nil }
+            XCTAssertFalse(code.contains { $0.firstMatch(of: #/@Observable\b/#) != nil }, "\(file.lastPathComponent): «@Observable» may leave a view a change behind; use «Observable» and @Shown")
         }
     }
     /// Why `@Shown` is there. If this ever fails, Swift tells after keeping the value and `@Shown` is not needed any more.

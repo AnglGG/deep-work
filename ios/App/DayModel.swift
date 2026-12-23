@@ -104,14 +104,14 @@ import SwiftUI
         let agenda = saved; Task { await BlockActivity.sync(agenda) }
     }
     /// Every change goes through here: disk first, then the screen, the lock screen and the notifications.
-    @discardableResult private func change(_ text: @autoclosure () -> String? = nil, undoable: Bool = true, animation: Animation?? = .none, failed: String = "No se ha podido guardar", _ body: (inout Agenda) -> Void) -> Bool {
+    @discardableResult private func change(_ text: @autoclosure () -> String? = nil, undoable: Bool = true, animation: Animation?? = .none, letGo: Bool = false, failed: String = "No se ha podido guardar", _ body: (inout Agenda) -> Void) -> Bool {
         var before = saved, result: Agenda?, said: String?
         together(animation ?? Move.smooth) {
             now = Place.now
             result = try? store.update { $0.settle(now: now, calendar); before = $0; body(&$0) }
             if let result { saved = result; said = text() }
-            // Not saved: it goes back to where it was, never drawn where it is not.
-            draft = nil; held = nil
+            // Not saved: it goes back to where it was, never drawn where it is not. A block still under a finger goes on under it.
+            draft = nil; if letGo { held = nil }
             // A change that says nothing takes the last notice with it: its «Deshacer» would not be about this.
             if undoable, said == nil, let result, result != before { toast = nil }
         }
@@ -179,11 +179,11 @@ import SwiftUI
     }
     func drop(_ id: String, start: Date? = nil, end: Date? = nil) {
         guard start != nil || end != nil, draft != saved else { return cancelHold() }
-        move(id, start: start, end: end)
+        move(id, start: start, end: end, letGo: true)
     }
     func cancelHold() { together { held = nil; draft = nil } }
     /// The whole move at once: a drop, or a VoiceOver action.
-    func move(_ id: String, start: Date? = nil, end: Date? = nil) {
+    func move(_ id: String, start: Date? = nil, end: Date? = nil, letGo: Bool = false) {
         var others: Int?, pushed: String?
         let old = saved.block(id)
         func said() -> String {
@@ -191,7 +191,7 @@ import SwiftUI
             if new.start == old?.start, new.end == old?.end { return "No se puede mover ahí" }
             return pushed ?? (start == nil ? "Hasta las \(new.end.clock)" : "A las \(new.start.clock)")
         }
-        change(said()) { a in
+        change(said(), letGo: letGo) { a in
             let before = a; defer { pushed = a.pushed(since: before, by: id, calendar) }
             if let start { others = a.move(id, to: start, now: now, calendar) } else if let end { others = a.resize(id, to: end, now: now, calendar) }
         }
