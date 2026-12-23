@@ -44,7 +44,7 @@ struct DayScreen: View {
                 .ignoresSafeArea(edges: .bottom)
             }
             .background(.black)
-            .navigationTitle(Spanish.title(model.day, model.calendar)).navigationSubtitle(Spanish.month(model.day)).toolbarTitleDisplayMode(.inlineLarge).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+            .navigationTitle(Spanish.title(model.day, model.calendar)).toolbarTitleDisplayMode(.inlineLarge).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .toolbar { if model.day != model.today { ToolbarItem(placement: .topBarTrailing) { Button("Hoy") { model.show(model.today) }.accessibilityIdentifier("hoy") } } }
         }
         .onAppear { page = model.day }
@@ -69,7 +69,7 @@ struct ToastView: View {
     }
 }
 
-/// Seven days with their number, like Calendar, and under each one its day in small. Swiping shows other weeks.
+/// Seven days with their number, like Calendar. Swiping shows other weeks.
 struct WeekStrip: View {
     @Environment(DayModel.self) private var model
     @State private var week: Day?
@@ -84,7 +84,7 @@ struct WeekStrip: View {
                 }
             }.scrollTargetLayout()
         }
-        .scrollTargetBehavior(.paging).scrollPosition(id: $week).scrollIndicators(.hidden).scrollEdgeEffectHidden(true).frame(height: 72)
+        .scrollTargetBehavior(.paging).scrollPosition(id: $week).scrollIndicators(.hidden).scrollEdgeEffectHidden(true).fixedSize(horizontal: false, vertical: true)
         .onAppear { week = model.day.monday(model.calendar) }
         .onChange(of: model.day) { withAnimation(Move.smooth) { week = model.day.monday(model.calendar) } }
         .dynamicTypeSize(...DynamicTypeSize.xLarge).accessibilityElement(children: .contain).accessibilityLabel("Semana")
@@ -101,14 +101,7 @@ private struct DayCell: View {
                 Text("\(day.day)").font(.title3.weight(on ? .semibold : .regular))
                     .foregroundStyle(on ? (today ? Color.over(hour) : .black) : today ? .hour(max(8, min(20, hour))) : .primary)
                     .frame(width: 36, height: 36).background(on ? (today ? Color.hour(hour) : .white) : .clear, in: .circle)
-                Canvas { context, size in
-                    for block in blocks {
-                        let start = max(8, block.start.hour), length = min(24 - start, block.end.timeIntervalSince(block.start) / 3600)
-                        guard length > 0 else { continue }
-                        context.fill(Path(roundedRect: CGRect(x: (start - 8) / 16 * size.width, y: 0, width: max(2, length / 16 * size.width - 1), height: size.height), cornerRadius: 1.5), with: .color(block.isEvent ? .quiet : .hour(start + length / 2)))
-                    }
-                }.frame(width: 32, height: 3)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
+            }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect)
         }.buttonStyle(.plain)
             .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? "Libre" : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")
             .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("dia-\(day)")

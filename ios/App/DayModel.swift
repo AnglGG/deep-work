@@ -36,6 +36,8 @@ import SwiftUI
 
     var agenda: Agenda { draft ?? saved }
     var today: Day { Day(now, calendar) }
+    /// The time of now is written over this one in the column of hours, which leaves it out.
+    func nowCovers(_ date: Date) -> Bool { abs(date.timeIntervalSince(now)) < 21 * 60 && Day(date, calendar) == today }
     let calendar = Place.calendar
     @ObservationIgnored private var lastSync = Date.distantPast
     @ObservationIgnored private var ticking: Task<Void, Never>?
