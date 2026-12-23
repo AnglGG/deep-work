@@ -262,9 +262,17 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     _ = try both.backend.saveSeriesInBackground(named, occurrence: its[1], scope: .all) { _ in }
     try both.rest(); let passed = both.gate.passed; both.gate.open(.lost); try both.spin("la respuesta") { both.gate.passed > passed }
     _ = try both.backend.saveSeriesInBackground(painted, occurrence: its[2], scope: .all) { _ in }
+    // Both move it, over the hours it had: the second would go on from the first.
+    func moved(_ event: CalendarEvent, _ hours: Double) -> CalendarEvent {
+        var fields = event; fields.start = CalendarDates.text(CalendarDates.parse(event.start)!.addingTimeInterval(hours * 3600)); fields.end = CalendarDates.text(CalendarDates.parse(event.end)!.addingTimeInterval(hours * 3600)); return fields
+    }
+    var added = false
+    _ = try both.backend.saveSeriesInBackground(moved(its[1], 1), occurrence: its[1], scope: .all) { _ in }
+    do { _ = try both.backend.saveSeriesInBackground(moved(its[2], 2), occurrence: its[2], scope: .all) { _ in }; added = true } catch {}
     try both.settle()
     let left = both.google.rawByCal["cal"]!["ser"]!.json, order = both.google.snapshotCalls().filter { $0.method == "PATCH" && $0.status == 200 }.count
-    try checks.check("Two «Todos» in a row are both made (\(left["summary"] ?? "-"), \(left["colorId"] ?? "-"))", left["summary"] as? String == "Otra" && left["colorId"] as? String == "5" && order == 2)
+    try checks.check("Two «Todos» in a row are both made (\(left["summary"] ?? "-"), \(left["colorId"] ?? "-"))", left["summary"] as? String == "Otra" && left["colorId"] as? String == "5" && order == 3 && !added
+        && ((left["start"] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse) == start.addingTimeInterval(3600))
 
     if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
     try checks.check("«Este y los siguientes» leaves one new series with its room, whatever fails or closes on the way (\(wrong.first ?? "30"))", wrong.isEmpty)

@@ -941,21 +941,24 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     /// Nothing goes over a series that is still being split or removed, nor splits one with a change on its way: «Este y los siguientes» leaves its
-    /// later days in another series, and the next change, made over the old one, would leave those days twice. Two «Todos» follow each other.
-    private func seriesFree(_ id: String, whole: Bool) throws {
+    /// later days in another series, and the next change, made over the old one, would leave those days twice. Two «Todos» follow each other, unless both move it: said over the old hours, they would add up.
+    private func seriesFree(_ id: String, whole: Bool, moves: Bool = false) throws {
         guard outbox.snapshotAll().contains(where: { op in
-            (op.kind == .saveSeries || op.kind == .deleteSeries) && op.expected?.seriesID == id && !(whole && op.kind == .saveSeries && op.scope == CalendarScope.all.rawValue)
+            (op.kind == .saveSeries || op.kind == .deleteSeries) && op.expected?.seriesID == id && !(whole && op.kind == .saveSeries && op.scope == CalendarScope.all.rawValue && !(moves && op.expected.map { Self.moves($0, to: op.event) } == true))
         }) else { return }
         throw CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
     }
 
+    private static func moves(_ event: CalendarEvent, to fields: CalendarEvent) -> Bool {
+        event.allDay != fields.allDay || CalendarDates.parse(event.start) != CalendarDates.parse(fields.start) || CalendarDates.parse(event.end) != CalendarDates.parse(fields.end)
+    }
     func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
                                 completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool {
         if scope == .this {
             saveInBackground(fields, replacing: occurrence, completion: completion)
             return true
         }
-        try seriesFree(occurrence.seriesID, whole: scope == .all)
+        try seriesFree(occurrence.seriesID, whole: scope == .all, moves: Self.moves(occurrence, to: fields))
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[occurrence.seriesID] = gen }
 
@@ -1483,8 +1486,9 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// It ends before `day`.
     static func over(_ rules: [String], by day: Date) -> Bool {
         let limit = GoogleDateFormat.untilString(day)
-        return rules.contains { rule in
-            guard rule.hasPrefix("RRULE:"), let end = rule.dropFirst(6).split(separator: ";").first(where: { $0.hasPrefix("UNTIL=") })?.dropFirst(6) else { return false }
+        let lines = rules.filter { $0.hasPrefix("RRULE:") }
+        return !lines.isEmpty && lines.allSatisfy { rule in
+            guard let end = rule.dropFirst(6).split(separator: ";").first(where: { $0.hasPrefix("UNTIL=") })?.dropFirst(6) else { return false }
             return String(end) < String(limit.prefix(end.count))
         }
     }
@@ -1712,7 +1716,6 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// Not allowed, and it will not be later either: any reason but having asked too much.
     static func refused(_ error: [String: Any]) -> Bool {
-        if error["status"] as? String == "PERMISSION_DENIED" { return true }
         let reasons = (error["errors"] as? [[String: Any]] ?? []).compactMap { $0["reason"] as? String }
         return !reasons.isEmpty && !reasons.contains { $0.lowercased().contains("limit") || $0.lowercased().contains("quota") }
     }
@@ -1744,7 +1747,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         switch response.status {
         case 200...299: return response.json
         case 409, 412: throw CalendarFailure.conflict("Conflicto: el evento cambió en Google; no se ha sobrescrito.")
-        case 403 where Self.refused(response.json["error"] as? [String: Any] ?? [:]): throw CalendarFailure.permission
+        case 403 where (response.json["error"] as? [String: Any])?["status"] as? String == "PERMISSION_DENIED": throw CalendarFailure.permission
+        case 403 where method != "GET" && Self.refused(response.json["error"] as? [String: Any] ?? [:]): throw CalendarFailure.invalid("Google no te deja cambiar este evento.")
         case 410: throw HTTPError.gone
         case 404 where method == "DELETE": throw HTTPError.gone
         case 404: throw CalendarFailure.conflict("El evento ya no existe en Google.")
