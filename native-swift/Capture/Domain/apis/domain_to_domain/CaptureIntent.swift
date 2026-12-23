@@ -5,12 +5,11 @@ public struct CaptureDestination: Hashable {
     public var id: String
     /// Origin name shown as text next to the task.
     public var label: String
-    /// Whether it can keep a task's date and its duration. What it cannot keep is not read out of the text: it stays
-    /// written in the title, so nothing typed is lost.
+    /// Whether it can keep a task's date. If not, it is not read out of the text: it stays written in the title, so
+    /// nothing typed is lost.
     public var keepsDates: Bool
-    public var keepsDurations: Bool
-    public init(id: String, label: String, keepsDates: Bool = true, keepsDurations: Bool = true) {
-        self.id = id; self.label = label; self.keepsDates = keepsDates; self.keepsDurations = keepsDurations
+    public init(id: String, label: String, keepsDates: Bool = true) {
+        self.id = id; self.label = label; self.keepsDates = keepsDates
     }
 }
 
@@ -62,15 +61,14 @@ public struct CaptureTask: Hashable {
     public var project: CaptureProject?
     public var destination: CaptureDestination
     public var day: String?
-    public var durationMinutes: Int?
     /// 1 (most urgent) … 3; nil is no priority (Todoist's 4).
     public var priority: Int?
     /// Saved in the task's notes.
     public var link: CaptureLink?
     public init(title: String, project: CaptureProject? = nil, destination: CaptureDestination, day: String? = nil,
-                durationMinutes: Int? = nil, priority: Int? = nil) {
+                priority: Int? = nil) {
         self.title = title; self.project = project; self.destination = destination
-        self.day = day; self.durationMinutes = durationMinutes; self.priority = priority
+        self.day = day; self.priority = priority
     }
 }
 

@@ -76,7 +76,6 @@ public final class NotionSource: TaskSource {
     }
 
     public func keepsDates(_ origin: TaskOrigin) -> Bool { mapped(origin)?.dateProperty != nil }
-    public func keepsEstimates(_ origin: TaskOrigin) -> Bool { mapped(origin)?.estimateProperty != nil }
     private func mapped(_ origin: TaskOrigin) -> NotionDatabaseMapping? {
         if case let .notion(_, database) = origin { mapping(database) } else { nil }
     }

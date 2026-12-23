@@ -47,10 +47,8 @@ public struct TaskToday: Equatable {
     public var order: [String]
     /// Tasks of the list that are not loaded: drawn dimmed with their title, never dragged, completed or edited.
     public var missing: [TaskItem]
-    /// The list's own estimate per task id.
-    public var estimates: [String: Int]
-    public init(order: [String] = [], missing: [TaskItem] = [], estimates: [String: Int] = [:]) {
-        self.order = order; self.missing = missing; self.estimates = estimates
+    public init(order: [String] = [], missing: [TaskItem] = []) {
+        self.order = order; self.missing = missing
     }
 }
 

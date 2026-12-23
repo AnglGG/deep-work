@@ -310,6 +310,17 @@ extension StoredValue {
         && items("Dentista").isEmpty && timed.value?["choques"]?.list.count == 2 && door.fixture.service.events.count == events + 1)
     _ = try door.ask("assistant_undo")
     try check("…and undo takes it away", door.fixture.service.events.count == events)
+    _ = try door.ask("assistant_note", ["texto": "Repasar temario mañana 30 min", "hora": "10:00"])
+    try check("Text with its length and the hour apart: a block of that length, named without it", door.fixture.service.events.contains {
+        $0.title == "Repasar temario" && CalendarDates.parse($0.end)!.timeIntervalSince(CalendarDates.parse($0.start)!) == 1800 })
+    _ = try door.ask("assistant_undo")
+    for (text, name, length) in [("Revisar landing mañana", "Revisar landing", 3600.0), ("Revisar precios mañana 30 min", "Revisar precios", 1800)] {
+        let split = try door.ask("assistant_note", ["texto": text, "hora": "10:00", "proyecto": "cutmax"])
+        try check("The hour and the project apart: the block lasts what the text says, the task gets no estimate nobody gave (\(split.error ?? "ok"))", split.error == nil
+            && items(name).count == 1 && items(name)[0].estimateMinutes == nil && door.fixture.service.events.contains {
+                $0.title == name && CalendarDates.parse($0.end)!.timeIntervalSince(CalendarDates.parse($0.start)!) == length })
+        _ = try door.ask("assistant_undo")
+    }
     let full = try door.ask("assistant_note", ["titulo": "Revisar anuncios", "fecha": "mañana", "hora": "10:00", "duracion_min": 45, "proyecto": "cutmax", "prioridad": 1])
     try check("With fields: the task in its project with its priority, and its time in the calendar", full.error == nil && items("Revisar anuncios").first?.priority == 1
         && door.fixture.service.events.contains { $0.title == "Revisar anuncios" && !$0.url.isEmpty })

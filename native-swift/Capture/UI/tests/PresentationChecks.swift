@@ -10,7 +10,7 @@ func presentationChecks(_ checks: Checks) throws {
     let table = [
         ("", "Si pones un día o una hora, va a su sitio."), ("mañana", "Falta el título"),
         ("comprar pan", "A la lista | Todoist"), ("comprar pan #budgy", "A la lista | Budgy · Notion Budgy"),
-        ("Enviar la factura el viernes", "A la lista, para el viernes | Todoist"), ("renovar el DNI 5/1 1 h 30", "A la lista, para el 5 de enero de 2027 | 1 h 30 · Todoist"),
+        ("Enviar la factura el viernes", "A la lista, para el viernes | Todoist"), ("renovar el DNI 5/1 1 h 30", "A la lista, para el 5 de enero de 2027 | Todoist"),
         ("Llamar a Marta mañana a las 10", "Al calendario, mañana | 10:00 – 11:00"), ("cine hoy a las 23:30", "Al calendario, hoy | 23:30 – 0:30"),
         ("Cumpleaños de Luis el 14 de marzo", "Que no se te olvide, el 14 de marzo de 2027 | cada año, en Recordatorios"),
         ("cena el viernes 14", "A la lista | El 14 no cae en viernes: se queda en el título"),

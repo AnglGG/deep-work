@@ -48,7 +48,7 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     let boards = NotionSource(workspace: "personal", token: "secret", databases: [mapping, dateless], transport: transport)
     let dated = TaskOrigin.notion(workspace: "personal", database: "db-1"), undated = TaskOrigin.notion(workspace: "personal", database: "db-2")
     try checks.check("A board without a date property says it keeps no dates, before anything is written",
-                     boards.keepsDates(dated) && boards.keepsEstimates(dated) && !boards.keepsDates(undated) && !boards.keepsEstimates(undated)
+                     boards.keepsDates(dated) && !boards.keepsDates(undated)
                      && (try? boards.properties(.setDue(TaskDue(date: "2026-11-09")), dateless)) == nil)
     try checks.check("Notion requests carry the documented version header and no filter on a full read",
                      transport.requests[0].value(forHTTPHeaderField: "Notion-Version") == "2022-06-28" && transport.requests[0].json["filter"] == nil)

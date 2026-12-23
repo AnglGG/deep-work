@@ -597,7 +597,11 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             let parse = CaptureParser.parse(text, context: context)
             switch parse.intent {
             case let .createTask(task):
-                title = title ?? task.title; day = day ?? task.day; minutes = minutes ?? task.durationMinutes; project = task.project; priority = priority ?? task.priority
+                // The hour came in its own field: the text is still a block's, and its «30 min» is how long it lasts.
+                if time != nil, let said = CaptureParser.timed(text, context: context) {
+                    title = title ?? said.title; day = day ?? said.day; minutes = minutes ?? said.durationMinutes
+                }
+                title = title ?? task.title; day = day ?? task.day; project = task.project; priority = priority ?? task.priority
             case let .createBlock(block):
                 title = title ?? block.title; day = day ?? block.day; time = time ?? block.time; minutes = minutes ?? block.durationMinutes
             case .none: throw AssistantProblem("no_entendido", (parse.notice ?? "No se entiende el texto") + ". Prueba con los campos titulo, fecha y hora.")
@@ -634,7 +638,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         if time == nil || listed {
             guard organizer.services.createIn != nil || project != nil else { throw AssistantProblem("sin_origen", "No hay dónde guardar tareas. Dile a Ángel que conecte Todoist, Notion o Recordatorios en Ajustes.") }
             let id = UUID().uuidString; made = id
-            ops.append(.createTask(id: id, title: name, due: day.map { SyncDue(day: $0) }, detail: SyncTaskDetail(project: project?.name, priority: priority, minutes: minutes)))
+            // How long is the block's: as a task's estimate it goes only when it was asked for (a Notion board may have nowhere to keep it).
+            ops.append(.createTask(id: id, title: name, due: day.map { SyncDue(day: $0) }, detail: SyncTaskDetail(project: project?.name, priority: priority, minutes: request.duracion_min)))
         }
         if let time, let day {
             let read = try await load(day, writing: true).0, start = try moment(time, read.range, what)

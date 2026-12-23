@@ -214,7 +214,6 @@ extension DesktopOrganizer {
                 guard !today.order.contains(task.id) else { continue }
                 if carried, task.completed || (task.due?.date).map({ $0 > key }) == true { continue }
                 today.order.append(task.id)
-                if let minutes = item.estimateMinutes { today.estimates[task.id] = minutes }
             } else if !carried {
                 let id = "gestor:" + item.task.key
                 let origin: TaskOrigin = item.task.origin == "todoist" ? .todoist : item.task.origin == "reminders" ? .reminders
