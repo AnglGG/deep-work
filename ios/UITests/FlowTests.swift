@@ -297,7 +297,8 @@ final class FlowTests: XCTestCase {
         press(safari.cells["Deep Work"].firstMatch)
         let place = still(save); XCTAssertEqual(field.value as? String, written)
         at(place.midX, place.midY).tap()
-        XCTAssertTrue(save.leaves(within: patience))
+        // Closed, the extension still answers for a while: what counts is Safari being there again.
+        XCTAssertTrue(menu.soon(patience) { menu.exists && menu.isHittable })
         app.activate(); bar("Tareas")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Abrir el enlace de leer'")).firstMatch.appears(within: patience))
     }
