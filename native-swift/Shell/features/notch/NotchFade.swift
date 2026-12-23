@@ -33,7 +33,7 @@ final class NotchFade {
             layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "opacity": NSNull(), "transform": NSNull(),
                              "hidden": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]; layer.anchorPoint = CGPoint(x: 0.5, y: 0)
         }
-        cover.zPosition = 1000; cover.masksToBounds = true; shape.actions = ["path": NSNull(), "position": NSNull(), "bounds": NSNull()]
+        cover.zPosition = 1000; cover.masksToBounds = true; shape.actions = ["path": NSNull(), "position": NSNull(), "bounds": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]
         veil.backgroundColor = Theme.black.cgColor; ghost.contents = picture; ghost.contentsScale = scale; ghost.bounds.size = size
         cover.addSublayer(veil); cover.addSublayer(ghost)
     }
@@ -42,7 +42,6 @@ final class NotchFade {
         elapsed = seconds
         coming = max(coming, min(1, start + seconds / Self.length))
         reach = opening ? min(1, bounds.width / width) : 1
-        CATransaction.begin(); CATransaction.setDisableActions(true)
         shape.frame = bounds; shape.path = outline
         for layer in [cover, veil] { layer.bounds = CGRect(origin: .zero, size: bounds.size) }
         for layer in [cover, veil, ghost] { layer.position = CGPoint(x: bounds.width / 2, y: 0) }
@@ -52,7 +51,6 @@ final class NotchFade {
         }
         let shrink = shrinks ? min(1, bounds.width / max(1, size.width)) : 1; ghost.transform = CATransform3DMakeScale(shrink, shrink, 1)
         veil.opacity = Float(1 - coming); ghost.opacity = Float(1 - coming)
-        CATransaction.commit()
         return coming < 1 || reach < 0.998
     }
     /// `rep`'s light without its black: over something else, only what is drawn covers it.
@@ -84,7 +82,7 @@ extension ShellNotchView {
     }
     /// Just before it opens or folds. Turned back half way, it goes on from what was seen: an opening from folded runs backwards
     /// (what was coming leaves, shrinking, over the folded row in its place); anything else, from a picture of both.
-    /// No transaction of its own, here nor in `endFade`: it reaches the screen with what the notch draws next. Alone, a frame could show it bare
+    /// No transaction of its own, here, in `endFade` nor in `step`: it reaches the screen with what the notch draws next. Alone, a frame could show it bare
     /// between one fade and the next.
     func beginFade(to next: ShellNotchState) {
         let under = fade, back = !next.isOpen && fromFolded && under?.opening == true
