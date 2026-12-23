@@ -48,6 +48,10 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("⌘Z again and again goes back in the order things were done", order == ["C", "B", "A"])
     host.handleKey(key("z", window: window.window))
     try checks.expect("With nothing left to undo it says so plainly", host.view.notice.stringValue == "No hay nada que deshacer.")
+    var heard: [String] = []; NotchAnnouncer.heard = { heard.append($0) }
+    host.notify("Movido."); host.notify("")
+    NotchAnnouncer.heard = nil
+    try checks.expect("VoiceOver hears each notice, and not its going", heard == ["Movido."])
     host.offerUndo("Antes") { order.append("Antes") }; host.offerUndo("Último") { throw CocoaError(.fileWriteUnknown) }
     host.handleKey(key("z", window: window.window)); let refused = host.view.notice.stringValue
     host.handleKey(key("z", window: window.window))

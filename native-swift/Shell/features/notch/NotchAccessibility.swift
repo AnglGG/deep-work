@@ -29,7 +29,7 @@ enum NotchKeyboard {
     }
 }
 
-/// What the notch tells VoiceOver unasked: a circle's value when its task really changes and an origin's refusal. Checks
+/// What the window's notices and the notch tell VoiceOver unasked: a circle's value when its task really changes and an origin's refusal. Checks
 /// listen in place of posting (nil in the app).
 enum NotchAnnouncer {
     static var heard: ((String) -> Void)?
