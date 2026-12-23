@@ -297,7 +297,10 @@ import TasksDomain
         return url
     }
     private func draw(_ view: NSView, _ frame: NSRect) {
-        view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
+        view.layoutSubtreeIfNeeded()
+        // The offscreen drawing paints a hidden glass all the same (macOS 27).
+        func glasses(_ view: NSView) { for each in view.subviews { if each is NSGlassEffectView { each.alphaValue = each.isHidden ? 0 : 1 }; glasses(each) } }
+        glasses(view); view.displayIfNeeded()
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(frame.width * 2), pixelsHigh: Int(frame.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                    colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0)!.retagging(with: .sRGB)!
         rep.size = frame.size; view.cacheDisplay(in: view.bounds, to: rep)
