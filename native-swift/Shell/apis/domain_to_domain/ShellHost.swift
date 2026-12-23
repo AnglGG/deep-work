@@ -38,6 +38,10 @@ public final class ShellHost: NSObject {
     public var onCommandK: (() -> Void)?
     /// ⌘↵ with nothing under way: the content starts what comes next. nil: a session without a name.
     public var onStartNext: (() -> Void)?
+    /// The window with the keyboard (seam for the hidden checks).
+    var keyWindow: () -> NSWindow? = { NSApp.keyWindow }
+    /// The capture, Ajustes and the editors keep their own ⌘↵, ⌘. and ⌘P: the menu's are the main window's.
+    var ownsKeyboard: Bool { keyWindow().map { $0 === view.window } ?? true }
     /// The single screen's «Visualización» menu (navigation and view), from the content; nil: no menu.
     public var viewMenuItems: (() -> [NSMenuItem])?
     /// The view Ajustes shows; its closure closes the popover.

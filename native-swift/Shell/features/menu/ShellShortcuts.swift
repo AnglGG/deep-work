@@ -9,7 +9,8 @@ extension ShellHost {
         if editingText && key == "z" { return false }
         if editingText && protectsSession && [".", "\r"].contains(key) { return false }
         switch key {
-        case "\r": if reading.snapshot().active == nil, let onStartNext { onStartNext() } else { perform(.toggle) }
+        // Writing, ⌘↵ belongs to the text: it starts nothing.
+        case "\r": if reading.snapshot().active == nil, let onStartNext { guard !editingText else { return false }; onStartNext() } else { perform(.toggle) }
         case "p": pauseOrResume()
         case ".": guard reading.snapshot().active != nil else { return false }; perform(.finish)
         case "z": if undoAction != nil && noticeUndoes { undoNotice() } else { perform(.undo) }
@@ -20,7 +21,11 @@ extension ShellHost {
         return true
     }
     /// ⌘P: the same key both ways, never a new session.
-    func pauseOrResume() { if ["running", "paused"].contains(reading.snapshot().active?.phase) { perform(.toggle) } }
+    func pauseOrResume() {
+        // Held down, the menu gets the repetitions the window refuses.
+        guard NSApp.currentEvent.map({ $0.type == .keyDown && $0.isARepeat }) != true else { return }
+        if ["running", "paused"].contains(reading.snapshot().active?.phase) { perform(.toggle) }
+    }
     public func makeMenu() -> NSMenu {
         let bar = NSMenu()
         let appItem = NSMenuItem(); bar.addItem(appItem)
@@ -34,14 +39,17 @@ extension ShellHost {
         // What the keyboard does with the work under way; each line only when it can be done.
         let active = { [weak self] in self?.reading.snapshot().active }
         let next = ShellMenuItem("Empezar el bloque siguiente", key: "\r") { [weak self] in self?.onStartNext?() }
-        next.enabledWhen = { [weak self] in active() == nil && self?.onStartNext != nil }
+        next.enabledWhen = { [weak self] in
+            guard let self, ownsKeyboard, !(view.window?.firstResponder is NSTextView) else { return false }
+            return active() == nil && onStartNext != nil
+        }
         let pause = ShellMenuItem("Pausar", key: "p") { [weak self] in self?.pauseOrResume() }
-        pause.enabledWhen = { [weak pause] in
+        pause.enabledWhen = { [weak self, weak pause] in
             pause?.title = active()?.phase == "paused" ? "Reanudar" : "Pausar"
-            return ["running", "paused"].contains(active()?.phase)
+            return self?.ownsKeyboard == true && ["running", "paused"].contains(active()?.phase)
         }
         let finish = ShellMenuItem("Terminar", key: ".") { [weak self] in self?.perform(.finish) }
-        finish.enabledWhen = { active() != nil }
+        finish.enabledWhen = { [weak self] in self?.ownsKeyboard == true && active() != nil }
         // Keyboard entry into the notch, right under them; only while a session is open and the notch shows.
         let controls = ShellMenuItem("Controles del bloque", key: "b") { [weak self] in self?.focusNotch() }
         controls.keyEquivalentModifierMask = [.command, .shift]
