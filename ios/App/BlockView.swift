@@ -8,6 +8,8 @@ struct BlockView: View {
     @Environment(\.openURL) private var open
     var block: Block
     var height: CGFloat, scale: CGFloat, hour: CGFloat
+    /// It shares its hours with another: what goes beside the title goes under it.
+    var narrow = false
     var scroll: ScrollHandle
     /// What the finger is doing: moving, or stretching the lower edge.
     @State private var stretching = false
@@ -26,8 +28,8 @@ struct BlockView: View {
     private var big: Bool { live && room > 96 }
     /// With height to spare, a long title is read whole. Not while it runs: its lines step aside for the level.
     private var wraps: Bool { !live && steps.isEmpty && room > 76 }
-    /// With very large text the countdown goes under the title instead of beside it.
-    private var stacked: Bool { big && scale > 1.4 }
+    /// With very large text, or half the width, the countdown goes under the title instead of beside it.
+    private var stacked: Bool { big && (scale > 1.4 || narrow) }
     private var steps: [TaskEntry] {
         guard live || phase == .done, room > 150, block.tasks.count > 1 else { return [] }
         return Array(block.tasks.compactMap { model.agenda.task($0) }.prefix(Int((room - 59 - 8) / 34)))
@@ -81,7 +83,7 @@ struct BlockView: View {
     private func offsets(_ level: CGFloat) -> [CGFloat] {
         let lines = [(top: 10.0, height: 22.0), (32, 18)] + steps.indices.map { (59 + 34 * Double($0) + 5, 24) }
         // An hour has no room to step aside: they went out of the block or over each other. In both inks they are read through the level.
-        guard live, !tight, !small else { return lines.map { _ in 0 } }
+        guard live, !tight, big else { return lines.map { _ in 0 } }
         return LevelText.offsets(level: level / scale, lines: lines, spare: min(14, room - 58 - 34 * CGFloat(steps.count))).map { $0 * scale }
     }
 
@@ -97,9 +99,9 @@ struct BlockView: View {
                     Text(block.title).font(.system(size: 16 * scale, weight: .semibold)).foregroundStyle(title).lineLimit(wraps ? 3 : 1)
                     Spacer(minLength: 0)
                     if !big, !under, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.transition(.identity) }
-                }.frame(minHeight: 22 * scale, maxHeight: wraps ? nil : 22 * scale).layoutPriority(1).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil ? actionWidth : small ? 98 : 0).offset(y: lift[0])
+                }.frame(minHeight: 22 * scale, maxHeight: wraps ? nil : 22 * scale).layoutPriority(1).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil && !below ? actionWidth : small ? 98 : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
-                else if !about.isEmpty && room >= 48 { Text(under ? "\(detail) · \(about)" : about).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
+                else if !line.isEmpty && room >= 48 { Text(line).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : below ? actionWidth : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
             }.contentTransition(.identity).frame(maxHeight: wraps ? height - 18 * scale : nil, alignment: .top).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
             if big && !stacked && clock { corner }
@@ -122,9 +124,10 @@ struct BlockView: View {
         return h > 0 ? String(format: "%d:%02d:%02d", h, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
     /// An hour, the usual length: the buttons go beside the text, not under it.
-    private var small: Bool { live && !big && room > 40 }
+    private var small: Bool { live && !big && room > 40 && !narrow }
     /// Beside those buttons the title has little room: the time left goes under it, or the title was cut.
-    private var under: Bool { small && room >= 48 }
+    private var under: Bool { (small || narrow && !big) && room >= 48 }
+    private var line: String { [under ? detail : "", about].filter { !$0.isEmpty }.joined(separator: " · ") }
     /// While it runs, until when; else its project, or what is in it.
     private var about: String {
         let own = model.agenda.subtitle(of: block)
@@ -152,6 +155,8 @@ struct BlockView: View {
         if let call = block.call(at: now) { return ("Unirse", { open(call) }) }
         return held ? nil : phase == .due || model.next == block.id ? ("Empezar", { model.start(block.id) }) : phase == .missed ? ("Lo hice", { model.didIt(block.id) }) : nil
     }
+    /// Half the width: its button goes to the foot, or the title had room for three letters.
+    private var below: Bool { narrow && action != nil && room >= 56 }
     private var actionWidth: CGFloat { (phase == .missed ? 72 : 84) * scale }
     @ViewBuilder private func controls(_ lift: [CGFloat]) -> some View {
         ZStack(alignment: .topLeading) {
@@ -160,7 +165,7 @@ struct BlockView: View {
                 Button(action: action.1) { Text(action.0).font(.system(size: 13 * scale, weight: .semibold)) }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(block.isEvent ? .green : phase == .missed ? .gray : .hour(max(8, min(20, from)))).contentShape(.rect.inset(by: -11))
                     .frame(maxWidth: .infinity, minHeight: 22 * scale, maxHeight: 22 * scale, alignment: .trailing)
-                    .padding(.trailing, 10).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale).accessibilityLabel("\(action.0), \(block.title)").accessibilityIdentifier("accion-\(block.id)")
+                    .padding(.trailing, 10).padding(.top, below ? height - 30 * scale : tight ? max(0, (height - 22 * scale) / 2) : 10 * scale).accessibilityLabel("\(action.0), \(block.title)").accessibilityIdentifier("accion-\(block.id)")
             }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 Button { model.step(step) } label: { Color.clear.frame(maxWidth: .infinity).frame(height: 34 * scale).contentShape(.rect.inset(by: min(0, (34 * scale - 44) / 2))) }
