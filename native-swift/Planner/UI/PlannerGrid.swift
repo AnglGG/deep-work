@@ -238,7 +238,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     func arrive() {
         guard let id = place.flatMap({ itemViews[$0] == nil ? nil : $0 }) ?? upcoming?.id else { return }
         select(id, grip: false)
-        if let view = itemViews[id] { scrollToVisible(view.frame.insetBy(dx: 0, dy: -24)) }
+        guard let view = itemViews[id] else { return }
+        scrollToVisible(view.frame.insetBy(dx: 0, dy: -24))
+        NSAccessibility.post(element: view, notification: .focusedUIElementChanged)
     }
     override var focusRingMaskBounds: NSRect { selectedID.flatMap { itemViews[$0]?.frame } ?? visibleRect.insetBy(dx: 4, dy: 4) }
     override func drawFocusRingMask() { NSBezierPath(continuousRect: focusRingMaskBounds, radius: selectedID.flatMap { itemViews[$0]?.radius } ?? 14).fill() }
@@ -257,6 +259,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         let point = convert(event.locationInWindow, from: nil)
         pointerTime = geometry.time(at: point)?.date
         let item = placement(at: point)?.item, own = item.flatMap { $0.kind == .session ? nil : $0 }
+        // The border goes with the keyboard, also with the other button.
+        if own != nil { window?.makeFirstResponder(self) }
         select(own?.id)
         return contextMenu(for: own)
     }

@@ -72,14 +72,36 @@ import AppKit
     try check("On the calendar, one block has the border", bordered().map(\.item.id) == [block])
     window.makeFirstResponder(screen.column.orderedRows.first)
     try check("On the list, no block has it", bordered().isEmpty && grid.selectedID == nil)
-    window.makeFirstResponder(grid); grid.arrive()
-    try check("Back on the calendar, it is the same block", grid.selectedID == block)
     fixture.organizer.editBlock(block!)
     try check("The editor opens", screen.blockEditor != nil)
     fixture.organizer.closeEditor()
     try check("Its editor closed, the block has the keyboard and not only the border", window.firstResponder === grid && bordered().map(\.item.id) == [block])
-    screen.planner.goToToday()
-    try check("⌘T leaves no border behind", bordered().count <= 1 && bordered().allSatisfy { Calendar.current.isDate($0.item.start, inSameDayAs: fixture.today) })
+
+    // Two blocks: the one that comes next, and the other.
+    let one = fixture.service.events
+    fixture.service.events = one + [fixture.event("Repasar", fixture.at(8), fixture.at(9))]
+    fixture.organizer.render(); screen.layoutSubtreeIfNeeded()
+    func now(_ event: NSEvent) { NSApp.postEvent(event, atStart: true); _ = NSApp.nextEvent(matching: .any, until: nil, inMode: .default, dequeue: true) }
+    func key(_ characters: String, _ code: UInt16) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+    }
+    if let next = grid.upcoming?.id, let other = grid.itemViews.first(where: { $0.key != next && $0.value.item.kind == .block })?.key {
+        window.makeFirstResponder(grid); grid.select(other); window.makeFirstResponder(screen.column.newTask)
+        now(key("\t", 48)); window.makeFirstResponder(grid)
+        try check("⇥ back to the calendar finds the block it left, with its border", bordered().map(\.item.id) == [other])
+        now(key("a", 0)); window.makeFirstResponder(screen.column.newTask); window.makeFirstResponder(grid); grid.select(other)
+        screen.planner.goToToday()
+        try check("⌘T gives the border to what comes next, also after a click", bordered().map(\.item.id) == [next])
+        grid.select(other); screen.planner.showDetail(other); screen.planner.goToToday()
+        try check("With a card open, ⌘T leaves it its block", grid.selectedID == other)
+        screen.planner.closeDetail(); window.makeFirstResponder(screen.column.orderedRows.first)
+        let view = grid.itemViews[other]!
+        _ = grid.menu(for: NSEvent.mouseEvent(with: .rightMouseDown, location: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        try check("The other button takes the keyboard to the block it marks", window.firstResponder === grid && bordered().map(\.item.id) == [other])
+    } else { try check("The day has two blocks", false) }
+    fixture.service.events = one; fixture.organizer.render(); screen.layoutSubtreeIfNeeded()
 
     // ⌫ with the keyboard on a task: the next one takes it.
     let open = screen.column.orderedRows.filter { !$0.item.completed }, gone = open[0], after = open[1]

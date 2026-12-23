@@ -164,7 +164,11 @@ extension PlannerView {
         picker.arrowRight = !right; picker.arrowY = anchor - y
         window?.makeFirstResponder(picker.search.field)
     }
-    public func closeTaskPicker() { if taskPicker != nil { popover?.close(); popover = nil }; taskPicker?.removeFromSuperview(); taskPicker = nil; taskPickerBlock = nil }
+    public func closeTaskPicker() {
+        guard let picker = taskPicker else { taskPickerBlock = nil; return }
+        popover?.close(); popover = nil; picker.removeFromSuperview(); taskPicker = nil; taskPickerBlock = nil
+        keyboardMoved()
+    }
     /// Cancelar, esc or ✕ on the picker: back to the block's card, the focus on its «+ Añadir tarea».
     func cancelTaskPicker() {
         guard let id = taskPickerBlock else { closeTaskPicker(); return }
