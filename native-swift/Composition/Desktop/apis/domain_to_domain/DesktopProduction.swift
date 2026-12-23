@@ -41,7 +41,7 @@ public enum DesktopProduction {
             directory: directory, presentationAllowed: true)
         application.systemAction = { _ = try actions.handle($0) }
         // The notch's tabs (Bloque, Tareas): fed by the organizer.
-        var notchTabs: OrganizerNotch?
+        var notchTabs: OrganizerNotch?, noticeCenter: BlockNoticeCenter?
         launch.onReady = { [weak launch, weak application] in
             guard let window = launch?.window, let application else { return }
             organizer.start(application.organizer, showWindow: { [weak window] in window?.reopen() })
@@ -49,6 +49,8 @@ public enum DesktopProduction {
         launch.onLaunch = { [weak application] in
             guard let application else { return }
             let owner: DesktopOrganizer = application.organizer
+            let board = BlockNoticeCenter(), notices = OrganizerNotices(owner, board: board)
+            noticeCenter = board; owner.notices = notices; board.begin(notices)
             // The iPhone, only in an app signed for the container (`scripts/build.sh` with its profile): without it iCloud answers nothing.
             if let container = Bundle.main.object(forInfoDictionaryKey: "DeepWorkCloudContainer") as? String {
                 let cloud = CloudSyncTransport(container: container)
@@ -63,7 +65,7 @@ public enum DesktopProduction {
             }
         }
         launch.onRemote = { [weak application] info in if CloudSyncTransport.isSync(info) { application?.organizer?.sync?.changed() } }
-        launch.onTerminate = { notchTabs?.keepAwake?.quit(); notchTabs?.stop(); organizer.stop() }
+        launch.onTerminate = { noticeCenter?.notices?.leave(); notchTabs?.keepAwake?.quit(); notchTabs?.stop(); organizer.stop() }
         return launch
     }
 }
