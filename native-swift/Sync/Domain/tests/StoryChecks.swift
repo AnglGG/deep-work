@@ -48,9 +48,10 @@ import Foundation
         while desk == nil { desk = try? SyncDesk(transports: transports, store: deskDisk, host: world, now: { [unowned self] in clock }); if deskDisk.dead { deskDisk.dead = false; world.dead = false; lines.forEach { $0.dead = false } } }
     }
     func restart(_ client: Client, _ index: Int) throws {
-        client.line.dead = true; client.disk.dead = false
+        client.line.dead = true
         client.line = Line(shelves[index]); let skew = client.skew
-        client.phone = try SyncClient(transport: client.line, queue: client.disk, photo: client.photos, now: { [unowned self] in clock.addingTimeInterval(skew) })
+        // It may die opening too: nothing goes on in a dead app, it is opened again, as the Mac's.
+        repeat { client.disk.dead = false; client.phone = try SyncClient(transport: client.line, queue: client.disk, photo: client.photos, now: { [unowned self] in clock.addingTimeInterval(skew) }) } while client.disk.dead
         stats["muertes del cliente", default: 0] += 1
     }
     /// `SYNC_TRACE=1` with `--stories calm|both SEED SEED+1` tells the story step by step on stderr.
