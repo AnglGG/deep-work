@@ -80,7 +80,8 @@ struct BlockView: View {
     /// Title, project and steps step aside so the level never cuts them.
     private func offsets(_ level: CGFloat) -> [CGFloat] {
         let lines = [(top: 10.0, height: 22.0), (32, 18)] + steps.indices.map { (59 + 34 * Double($0) + 5, 24) }
-        guard live, !tight else { return lines.map { _ in 0 } }
+        // An hour has no room to step aside: they went out of the block or over each other. In both inks they are read through the level.
+        guard live, !tight, !small else { return lines.map { _ in 0 } }
         return LevelText.offsets(level: level / scale, lines: lines, spare: min(14, room - 58 - 34 * CGFloat(steps.count))).map { $0 * scale }
     }
 
@@ -128,7 +129,10 @@ struct BlockView: View {
     private var about: String {
         let own = model.agenda.subtitle(of: block)
         switch phase {
-        case .running: return [block.tasks.count > 1 && steps.isEmpty ? own : block.project, "hasta las \(block.end.clock)"].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .running:
+            let several = block.tasks.count > 1 && steps.isEmpty
+            // With the time left before it there is no room for the project too, and until when was cut.
+            return [several ? own : under ? "" : block.project, "hasta las \(block.end.clock)"].filter { !$0.isEmpty }.joined(separator: " · ")
         case .paused: return "En pausa"
         default: return steps.isEmpty ? own : block.project
         }
