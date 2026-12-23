@@ -356,7 +356,7 @@ extension StoredValue {
     try check("Without Reminders a birthday is not lost: it says so or is a dated task", try { let answer = try door.ask("assistant_note", ["texto": "Cumpleaños de Luis el 14 de marzo"]); return answer.error != nil || !items("Cumpleaños de Luis").isEmpty }())
     let memos = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     door.organizer.services.sources.append(memos); door.organizer.services.destinations.append(DesktopOrganizer.remindersDestination)
-    door.organizer.tasks.replace(TaskSyncEngine(store: door.organizer.tasks.store, sources: door.organizer.services.sources, now: door.organizer.now, calendar: door.organizer.calendar))
+    door.organizer.tasks.replace(TaskSyncEngine(store: door.organizer.tasks.store, sources: door.organizer.services.sources, now: door.organizer.now, calendar: door.organizer.calendar, sleep: shortPause))
     let birthday = try door.ask("assistant_note", ["texto": "Cumpleaños de Marta el 14 de marzo"])
     try check("A birthday is a yearly reminder", birthday.error == nil && birthday.value?["cada_ano"]?.flag == true && memos.items.values.first?.repeats == TaskRepeat.yearly && memos.items.values.first?.due?.date.hasSuffix("-03-14") == true)
     _ = try door.ask("assistant_undo")
