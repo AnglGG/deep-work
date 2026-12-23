@@ -38,8 +38,10 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
     /// For each write, in order: nil, it goes well.
     var fate: () -> (applied: Bool, status: Int)? = { nil }
     var events: [String: [String: Any]] { lock.withLock { kept } }
-    /// `blind`: nothing can be read, though what is written gets there. `slow`: what is read takes this long to arrive, and is then of before.
+    /// `blind`: nothing can be read, though what is written gets there. `slow`: what is read arrives just after something is made, and is then of
+    /// before; with nothing made, after this long.
     var blind = false, slow = 0.0
+    private var posts = 0
     /// Every event it was told to delete, by the id its client gave it.
     private var gone: [String] = []
     var removed: [String] { lock.withLock { gone } }
@@ -49,8 +51,12 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
     }
     func edit(_ id: String, _ change: (inout [String: Any]) -> Void) { lock.withLock { version += 1; if var event = kept[id] { change(&event); event["etag"] = "\"\(version)\""; kept[id] = event } } }
     func send(_ request: URLRequest) throws -> GoogleResponse {
-        let answer = answer(request)
-        if slow > 0, request.httpMethod ?? "GET" == "GET", request.url!.path.hasSuffix("/events") { Thread.sleep(forTimeInterval: slow) }
+        let before = lock.withLock { posts }, answer = answer(request)
+        guard slow > 0, request.httpMethod ?? "GET" == "GET", request.url!.path.hasSuffix("/events") else { return answer }
+        let limit = Date().addingTimeInterval(slow)
+        while lock.withLock({ posts }) == before, Date() < limit { Thread.sleep(forTimeInterval: 0.0003) }
+        // Its answer first: until then what is made is still on its way, and nothing takes it off the screen.
+        Thread.sleep(forTimeInterval: 0.002)
         return answer
     }
     private func answer(_ request: URLRequest) -> GoogleResponse {
@@ -75,7 +81,7 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
                 let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
                 if method == "POST" {
                     let id = body["id"] as! String
-                    guard kept[id] == nil else { return reply(409, [:]) }
+                    guard kept[id] == nil else { return reply(409, [:]) }; posts += 1
                     version += 1; var event = body; event["status"] = "confirmed"; event["iCalUID"] = id + "@google.com"; event["organizer"] = ["self": true]; event["etag"] = "\"\(version)\""; kept[id] = event
                     return reply(200, event)
                 }
