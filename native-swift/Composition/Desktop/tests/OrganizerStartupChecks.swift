@@ -15,6 +15,14 @@ import TasksDomain
         probe.onMain == false && fixture.organizer.services.origins?.first?.name == "Todoist" && fixture.organizer.services.createIn?.label == "Todoist"
             && fixture.organizer.tasks.items.contains { $0.originID == "t1" })
     try check("Startup fixtures stay hidden", !fixture.window.window.isVisible && !NSApp.isActive)
+    // The global keys are taken before anything else can be pressed, and the menu bar is whole before the window; the rest does not make it wait.
+    let menuBefore = NSApp.mainMenu, opening = try OrganizerFixture(root.appendingPathComponent("opening")), launch = DesktopLaunch(application: opening.app)
+    var order: [String] = []; let whole = opening.app.shell.makeMenu().items.count
+    launch.onReady = { order.append(NSApp.mainMenu === menuBefore ? "teclas" : "teclas tarde") }
+    launch.onLaunch = { order.append(NSApp.mainMenu !== menuBefore && NSApp.mainMenu?.items.count == whole ? "resto, con el menú entero" : "resto, sin menú") }
+    launch.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+    NSApp.mainMenu = menuBefore
+    try check("Opening: the global keys, the whole menu bar, the window, and then the rest (\(order))", order == ["teclas", "resto, con el menú entero"] && !launch.window.window.isVisible)
     try organizerFirstFrameChecks(root, check)
 }
 
