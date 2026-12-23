@@ -45,6 +45,20 @@ import Foundation
     try checks.check("a task put in the block on the Mac stays when the phone takes another out", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.map(\.id) == ["a"])
     try p.phone.retry(p.phone.notices[0].id); await p.round()
     try checks.check("insisting puts the phone's name", p.world.tasks["a"]?.title == "Pagar la luz" && p.phone.notices.isEmpty)
+    // A change of its tasks alone, refused; the block gets another name, and then he insists.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in if case .editBlock = op { .refused("Google no lo aceptó") } else { nil } }
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: []), to: SyncBlockText(title: "Redes", tasks: [SyncBlockTask(id: "a", title: "Pagar")]))]); await p.round()
+    p.world.refuses = { _ in nil }
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: []), to: SyncBlockText(title: "Estudiar", tasks: []))]); await p.round()
+    try p.phone.retry(p.phone.notices[0].id); await p.round()
+    try checks.check("insisting on its tasks leaves the name it was given since", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.contains { $0.id == "a" } == true && p.phone.notices.isEmpty)
+    // «A la lista» with something else that is refused; then the block cannot come back, nor the task go.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in switch op { case .setTitle, .createBlock: .refused("Google no lo aceptó"); default: nil } }
+    let turned = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("a block that cannot come back stays as the task it turned into, and it is said", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Redes"
+        && p.phone.outcome(of: turned.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
 
     // Batches.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()

@@ -457,21 +457,24 @@ public enum SyncResult: Equatable, Sendable {
         if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), log.inbox[place].back == nil {
             log.inbox[place].back = why; log.inbox[place].steps = made.sorted(); try save()
         }
-        var left = false
+        var left = false, gone = Set<String>()
         for step in made.sorted(by: >) where order.ops.indices.contains(step) {
             let id = order.id + "/\(step)"
+            // What was taken away and could not come back is only in what it turned into: that stays.
+            if let twin = Self.twin(order.ops[step]), gone.contains(twin) { left = true; continue }
             // Not left yet: whatever the Mac shows meanwhile, it goes no further.
             if let withdrawn = await host.withdraw(id) { if case let .later(text) = withdrawn { return .later(text) }; continue }
-            guard let back = order.ops[step].inverse(at: now()) else { left = left || order.ops.count > 1; continue }
+            func lose() { if let thing = Self.removed(order.ops[step]) { gone.insert(thing) } }
+            guard let back = order.ops[step].inverse(at: now()) else { lose(); left = left || order.ops.count > 1; continue }
             // Of one change alone, changed since by somebody else, there is no other part to speak of.
             switch check(back, made: [], undoing: true) { case .perform: break; case .already: continue; case let .stop(result):
                 if order.ops.count == 1, why == .done, case .refused = result { return result }
-                left = left || order.ops.count > 1; continue
+                lose(); left = left || order.ops.count > 1; continue
             }
             switch await host.perform(SyncStep(op: back, id: id + "/back", undoes: id, ended: false, ours: Self.ours(order))) {
             case .done: break
             case let .later(text): return .later(text)
-            case .conflict, .refused: left = true
+            case .conflict, .refused: lose(); left = true
             }
         }
         if await host.finish(order.id) != .done { left = true }
@@ -479,6 +482,15 @@ public enum SyncResult: Equatable, Sendable {
         return .refused(Self.halfDone(why.reason ?? "Cancelada"))
     }
     private static func ours(_ order: SyncOrder) -> Bool { order.device == "mac" }
+    private static func removed(_ op: SyncOp) -> String? { switch op { case let .removeBlock(id, _, _, _), let .deleteTask(id, _, _): id; default: nil } }
+    /// The block that this new task was, or the task that this new block was.
+    private static func twin(_ op: SyncOp) -> String? {
+        switch op {
+        case let .createTask(id, _, _, _): id.hasPrefix("t-") ? String(id.dropFirst(2)) : nil
+        case let .createBlock(id, _, _, _): "t-" + id
+        default: nil
+        }
+    }
     private func resumes(_ op: SyncOp, _ order: SyncOrder) -> Bool {
         guard case let .changeBlock(id, _, _) = op else { return false }
         return order.ops.contains { if case .startWork(id, _) = $0 { true } else { false } }

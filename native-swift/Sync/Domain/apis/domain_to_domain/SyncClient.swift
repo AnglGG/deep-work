@@ -27,6 +27,8 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
         /// Blocks of a day that is over in the last photo, while a change to them is on its way: yesterday's moved to today would vanish until the Mac had it.
         /// As the Mac last showed them, with the session of one of them.
         var kept: SyncPicture?
+        /// Of the last orders made with one: written with them, it tells whether they were saved (`saved`).
+        var mark: String?
     }
     public enum Failure: Error { case newerQueue, unknownOrder, notUndoable }
 
@@ -47,8 +49,10 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
     /// After every change of the above.
     public var onChange: () -> Void = {}
 
-    /// The number the next order will have: it tells whether one was saved before the app died.
+    /// The number the next order will have.
     public var queueNext: Int { queue.next }
+    /// Whether the last orders made with a mark are those: they were saved before the app died. The number does not tell, another order may have it.
+    public func saved(_ mark: String) -> Bool { queue.mark == mark }
     private let transport: SyncTransport, queueStore: SyncStore, photoStore: SyncStore, now: () -> Date
     private var queue: Queue, photo: SyncPhoto?
     private var syncing = false, again = false
@@ -82,10 +86,10 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
         return order
     }
     /// Several orders, all on disk or none: each is refused or done by itself.
-    @discardableResult public func perform(all list: [(ops: [SyncOp], title: String)]) throws -> [SyncOrder] {
+    @discardableResult public func perform(all list: [(ops: [SyncOp], title: String)], mark: String? = nil) throws -> [SyncOrder] {
         let orders = list.enumerated().map { SyncOrder(device: queue.device, number: queue.next + $0.offset, at: now(), ops: $0.element.ops, title: $0.element.title) }
         guard !orders.isEmpty else { return [] }
-        try change { $0.next += orders.count; $0.pending += orders }
+        try change { $0.next += orders.count; $0.pending += orders; if let mark { $0.mark = mark } }
         return orders
     }
     /// «Deshacer» of one gesture, sent or not, answered or not.
@@ -109,7 +113,9 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
             case let .changeBlock(id, from, to): .changeBlock(id: id, from: picture.blocks.first { $0.id == id }?.span ?? from, to: to)
             case let .setTitle(task, from, to): .setTitle(task: task, from: picture.tasks.first { $0.id == task }?.title ?? from, to: to)
             case let .setPriority(task, title, from, to): .setPriority(task: task, title: title, from: picture.tasks.first { $0.id == task }?.priority ?? from, to: to)
-            case let .editBlock(id, at, from, to): .editBlock(id: id, at: at, from: SyncBlockText(title: picture.blocks.first { $0.id == id }?.title ?? from.title, tasks: from.tasks), to: to)
+            case let .editBlock(id, at, from, to):
+                // It did not change the name: the one it has now, given since, stays.
+                { now in .editBlock(id: id, at: at, from: SyncBlockText(title: now, tasks: from.tasks), to: SyncBlockText(title: from.title == to.title ? now : to.title, tasks: to.tasks)) }(picture.blocks.first { $0.id == id }?.title ?? from.title)
             case let .removeBlock(id, title, span, tasks): .removeBlock(id: id, title: title, span: picture.blocks.first { $0.id == id }?.span ?? span, tasks: tasks)
             case let .startWork(block, _): .startWork(block: block, at: now())
             default: op

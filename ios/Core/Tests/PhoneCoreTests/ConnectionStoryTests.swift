@@ -104,7 +104,10 @@ private final class ShakyStore: AgendaStore, @unchecked Sendable {
         case 9, 10: await desk.sync(); note("el Mac"); if traced { print("   Mac", world.blocks.values.filter(\.own).map { "\($0.id.prefix(6)) \($0.span.start.formatted(.iso8601)) \($0.finished) \($0.worked)" }.sorted(), world.open as Any) }
         case 11: if fingers.dice.chance(30) { try open(); note("abrir otra vez") } else if fingers.dice.chance(20) { shelf.expireToken = true } else if fingers.dice.chance(20) { try restartDesk() }
         case 12: guard let failure = phone.failures.first else { return }
-            if fingers.dice.chance(70) { phone.answer(failure, retry: true); note("insistir \(failure.title)") } else { note("descartar \(failure.title)"); let had = phone.failures.map(\.title); phone.answer(failure, retry: false); if phone.failures.count < had.count { fingers.binned.formUnion(fingers.written.map(\.text).filter { failure.title.contains($0) }) } }
+            if fingers.dice.chance(70) { phone.answer(failure, retry: true); note("insistir \(failure.title)") } else { note("descartar \(failure.title)"); phone.answer(failure, retry: false)
+                // Dead right after writing it down, it is opened without the notice: thrown away all the same.
+                if files.values.contains(where: \.dead) { try open() }
+                if !phone.failures.contains(where: { $0.id == failure.id }) { fingers.binned.formUnion(fingers.written.map(\.text).filter { failure.title.contains($0) }) } }
             if files.values.contains(where: \.dead) { try open() }
         default: guard !calm else { return }; mac()
         }
