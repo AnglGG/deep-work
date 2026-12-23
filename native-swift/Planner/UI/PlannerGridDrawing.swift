@@ -92,8 +92,8 @@ extension PlannerGrid {
     // MARK: now
 
     private static let nowFonts = [14, 12].map { NSFont.monospacedDigitSystemFont(ofSize: $0, weight: .bold) }
-    /// Smaller in the week, whose hours have less room: at 14 it touched the window's edge.
-    var nowFont: NSFont { Self.nowFonts[state.mode == .week ? 1 : 0] }
+    /// Smaller where the hours have less room (the week, three days in a narrow window): at 14 it touched the window's edge.
+    var nowFont: NSFont { Self.nowFonts[geometry.labelRight < 46 ? 1 : 0] }
     /// The now line across today's column. Inside a box there is none: the block's own level (or its place) tells the hour.
     var nowLine: NSRect? {
         guard let day = geometry.dayIndex(state.now), !placements.contains(where: { $0.day == day && $0.item.kind != .session && $0.item.start <= state.now && state.now < $0.item.occupiedEnd }) else { return nil }

@@ -21,7 +21,7 @@ final class PlannerDayHeader: NSView {
     }
     private func name() {
         guard let columns else { return }
-        let titles = columns.days.map { PlannerDates.dayTitle($0, calendar: columns.calendar) }
+        let titles = columns.days.map { PlannerDates.dayTitle($0, calendar: columns.calendar) + (columns.calendar.isDate($0, inSameDayAs: columns.now) ? ", hoy" : "") }
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel(titles.joined(separator: "; "))
         setAccessibilityCustomActions(zip(titles, columns.days).map { title, day in
             NSAccessibilityCustomAction(name: "Ampliar " + title) { [weak self] in self?.onDay(day); return true }
