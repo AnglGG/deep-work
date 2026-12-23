@@ -347,13 +347,8 @@ public final class TaskColumnView: NSView {
             scroll.contentInsets.bottom = foot; layoutRows(); position = seen.minY
             guard foot > 0, let first = window?.firstResponder as? NSView, let row = document.subviews.first(where: { first.isDescendant(of: $0) }),
                   row.frame.minY < seen.maxY, row.frame.maxY > seen.maxY - foot else { return }
-            show(row)
+            row.scrollToVisible(row.bounds)
         }
-    }
-    /// Scrolls as little as it takes to have the whole row in sight, over the notice too: the system's own way leaves it under.
-    private func show(_ row: NSView) {
-        let clip = scroll.contentView.bounds, foot = scroll.contentInsets.bottom
-        if row.frame.minY < clip.minY { position = row.frame.minY } else if row.frame.maxY > clip.maxY - foot { position = row.frame.maxY + foot - clip.height }
     }
     /// Scrolls to a task and marks it, even a subtask or one hidden by the filter.
     @discardableResult public func reveal(_ id: String) -> Bool {
@@ -367,7 +362,7 @@ public final class TaskColumnView: NSView {
         guard let row = rows[id] else { return false }
         layoutSubtreeIfNeeded()
         window?.makeFirstResponder(row)
-        show(row)
+        row.scrollToVisible(row.bounds)
         onFocusTask(id)
         return true
     }
@@ -392,7 +387,7 @@ public final class TaskColumnView: NSView {
         let ordered = orderedRows
         guard let index = ordered.firstIndex(where: { $0 === row }), ordered.indices.contains(index + step) else { return }
         window?.makeFirstResponder(ordered[index + step])
-        show(ordered[index + step])
+        ordered[index + step].scrollToVisible(ordered[index + step].bounds)
     }
     /// «Tarea» in the menu bar: the actions of the row with the focus, with their keys, and making a new one.
     public func taskMenu() -> NSMenu {
