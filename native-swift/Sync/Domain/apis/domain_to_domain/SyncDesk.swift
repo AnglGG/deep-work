@@ -296,6 +296,12 @@ public enum SyncResult: Equatable, Sendable {
             if case let .createTask(id, _, _, _) = op, id.hasPrefix("t-"), case let block = String(id.dropFirst(2)), host.block(block, near: nil) != nil {
                 inDay = !order.ops.contains { if case .removeBlock(block, _, _, _) = $0 { true } else { false } }
             }
+            // Nor the block, when its task is in the list by now: refused once, turned into it and asked for again. He asked for a block, so it is said.
+            if case let .createBlock(id, title, span, _) = op, case let task = "t-" + id, host.task(task)?.done == false, host.block(id, near: span.start) == nil,
+               !order.ops.contains(where: { if case .deleteTask(task, _, _) = $0 { true } else { false } }) {
+                let result = SyncResult.refused("«\(title)» ya está en la lista")
+                return own.isEmpty ? result : try await takeBack(order, own, result.outcome)
+            }
             // Not left yet, so nothing is seen of it, or it is seen as if it had: taking it back is asked for all the same.
             let waits = order.undoes.map { host.waits(Self.undone($0, order, index)) } ?? false
             switch waits ? .perform : inDay ? .already : check(op, made: made, undoing: order.undoes != nil) {
