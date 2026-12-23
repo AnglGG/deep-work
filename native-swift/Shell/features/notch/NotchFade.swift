@@ -10,14 +10,17 @@ final class NotchFade {
     /// Seconds since the notch was told to open or fold.
     private(set) var elapsed = 0.0
     /// How much shows of what comes; the rest is of what leaves.
-    private(set) var coming = 0.0
-    private let size: NSSize, shrinks: Bool, whole: NSSize?
+    private(set) var coming: Double
+    /// What comes is still smaller than it will be: its circles are not yet where they are seen.
+    private(set) var small = false
+    private let start: Double, size: NSSize, shrinks: Bool, whole: NSSize?, arriving: CGImage?
     static let length = 0.16
     /// `picture`: what is on the screen now, light on nothing.
     /// `shrinks`: with the panel, as what was open. Turned back half way in a session it does not: its folded row is where the new one comes.
     /// `arriving`: what comes, at its full size; nil when it is drawn in its place from the start (folding).
-    init(_ picture: CGImage?, size: NSSize, scale: CGFloat, shrinks: Bool, arriving: (picture: CGImage, size: NSSize)?) {
-        self.size = size; self.shrinks = shrinks; whole = arriving?.size
+    /// `start`: how much of what comes was already showing.
+    init(_ picture: CGImage?, size: NSSize, scale: CGFloat, shrinks: Bool, start: Double = 0, arriving: (picture: CGImage, size: NSSize)?) {
+        self.start = start; coming = start; self.size = size; self.shrinks = shrinks; whole = arriving?.size; self.arriving = arriving?.picture
         for layer in [cover, veil, ghost, arrival] {
             layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "opacity": NSNull(), "transform": NSNull()]; layer.anchorPoint = CGPoint(x: 0.5, y: 0)
         }
@@ -26,11 +29,14 @@ final class NotchFade {
         arrival.contents = arriving?.picture; arrival.contentsScale = scale; arrival.bounds.size = arriving?.size ?? .zero
         cover.addSublayer(veil); cover.addSublayer(ghost); cover.addSublayer(arrival)
     }
+    /// What was coming, to leave as it came.
+    var back: (picture: CGImage?, size: NSSize)? { whole.map { (arriving, $0) } }
     /// Laid over `bounds` (flipped: it hangs from the top) at `seconds`; false once it is over: all has come, and at its size.
     func step(_ seconds: Double, in bounds: NSRect, outline: CGPath) -> Bool {
         elapsed = seconds
-        coming = max(coming, min(1, seconds / Self.length))
+        coming = max(coming, min(1, start + seconds / Self.length))
         let reach = whole.map { min(1, bounds.width / $0.width) } ?? 1
+        small = reach < 0.95
         CATransaction.begin(); CATransaction.setDisableActions(true)
         shape.frame = bounds; shape.path = outline
         for layer in [cover, veil] { layer.bounds = CGRect(origin: .zero, size: bounds.size) }
@@ -55,6 +61,7 @@ final class NotchFade {
 }
 
 extension ShellNotchView {
+    struct Leaving { let picture: CGImage?, size: NSSize, shrinks: Bool, start: Double }
     /// What is seen at this very moment, a fade under way included.
     func seen() -> NSBitmapImageRep? {
         guard bounds.width > 0, bounds.height > 0, let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
@@ -65,17 +72,20 @@ extension ShellNotchView {
         }
         return rep
     }
-    /// Just before it opens or folds. Turned back half way, it goes on from what was seen.
+    /// Just before it opens or folds. Turned back half way, it goes on from what was seen: an opening from folded runs backwards
+    /// (what was coming leaves, shrinking, over the folded row in its place); anything else, from a picture of both.
     func beginFade(to next: ShellNotchState) {
-        let rep = seen(), turned = fade != nil, opening = next.isOpen; endFade()
-        guard let host = layer, let rep else { return }
-        leaving = (rep, bounds.size, opening ? false : !(turned && state.sessionActive), host)
+        let under = fade, opening = next.isOpen
+        if !opening, fromFolded, let under, let back = under.back { endFade(); fromFolded = false; leaving = Leaving(picture: back.picture, size: back.size, shrinks: true, start: 1 - under.coming); return }
+        let rep = seen(); endFade(); fromFolded = opening && under == nil
+        guard let rep else { return }
+        leaving = Leaving(picture: NotchFade.light(rep), size: bounds.size, shrinks: !opening && !(under != nil && state.sessionActive), start: 0)
     }
     /// Once the state is the new one: what comes can be drawn.
     func startFade() {
-        guard let (rep, size, shrinks, host) = leaving else { return }
-        leaving = nil
-        let fade = NotchFade(NotchFade.light(rep), size: size, scale: window?.backingScaleFactor ?? 2, shrinks: shrinks, arriving: state.isOpen ? arriving() : nil)
+        guard let leaving, let host = layer else { return }
+        self.leaving = nil
+        let fade = NotchFade(leaving.picture, size: leaving.size, scale: window?.backingScaleFactor ?? 2, shrinks: leaving.shrinks, start: leaving.start, arriving: state.isOpen ? arriving() : nil)
         self.fade = fade; host.addSublayer(fade.cover); host.mask = fade.shape
         // Whatever happens to the spring, the notch is never left under the veil.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak fade] in if let self, let fade, self.fade === fade { endFade() } }

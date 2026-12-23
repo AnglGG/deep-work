@@ -20,14 +20,23 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
     func event(_ type: NSEvent.EventType) -> NSEvent {
         NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: panel.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)!
     }
-    /// How much light each picture has, and where it is bright enough to read.
-    func light(_ rep: NSBitmapImageRep) -> (sum: Int, read: [(x: Int, y: Int)]) {
-        var sum = 0, read: [(x: Int, y: Int)] = []; let data = rep.bitmapData!, row = rep.bytesPerRow, step = rep.samplesPerPixel
+    /// How much light each picture has, how much of it beside the camera, and where it is bright enough to read.
+    func light(_ rep: NSBitmapImageRep) -> (sum: Int, top: Int, read: [(x: Int, y: Int)]) {
+        let strip = Int(view.state.notchHeight)
+        var sum = 0, top = 0, read: [(x: Int, y: Int)] = []; let data = rep.bitmapData!, row = rep.bytesPerRow, step = rep.samplesPerPixel
         for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide {
             let at = y * row + x * step; guard data[at + 3] > 200 else { continue }
-            let value = Int(max(data[at], data[at + 1], data[at + 2])); sum += value; if value > 70 { read.append((x, y)) }
+            let value = Int(max(data[at], data[at + 1], data[at + 2])); sum += value; if y < strip { top += value }; if value > 70 { read.append((x, y)) }
         } }
-        return (sum, read)
+        return (sum, top, read)
+    }
+    /// How many places of the notch answer a press.
+    func pressable() -> Int {
+        var count = 0
+        for y in stride(from: 4, to: view.bounds.height, by: 8) { for x in stride(from: 4, to: view.bounds.width, by: 8) {
+            if let hit = view.hitTest(view.convert(NSPoint(x: x, y: y), to: view.superview)), hit !== view { count += 1 }
+        } }
+        return count
     }
     /// The most light seen with a session and at rest.
     var open: [Bool: Int] = [:]
@@ -52,6 +61,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 NSGraphicsContext.restoreGraphicsState()
             }
             frames.append(rep)
+            if watched, view.state.isOpen { try checks.expect("\(name), frame \(frames.count - 1): no press while what is seen is not in its place", (pressable() > 0) == !(view.fade != nil && view.bounds.width < 0.95 * view.state.width)) }
             if let back, !turned, index == back {
                 turned = true; view.mouseExited(with: event(.mouseExited))
                 guard let next = surface.transition, next !== spring else { try checks.expect("\(name) turns round", false); return }
@@ -61,19 +71,21 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
         try checks.expect("\(name): over, nothing is left on top nor cut", view.fade == nil && view.layer?.mask == nil && view.layer?.sublayers?.contains { $0.zPosition == 1000 } != true)
         surface.update(view.state.presentation)
         if watched {
-            let lights = frames.map(light), strip = Int(view.state.notchHeight)
+            let lights = frames.map(light), strip = Int(view.state.notchHeight), row = lights.map(\.top).max()!
             // In a session, from the first to the last. At rest over the camera there is nothing to read: from where there is, until there is no more;
             // and there is soon.
             let rest = name.hasSuffix("en-reposo"), first = rest ? lights.firstIndex { $0.read.count > 60 } ?? 0 : 0, last = rest ? lights.lastIndex { $0.read.count > 60 } ?? 0 : lights.count - 1
             // Against the notch wholly open, which a film that turns round never shows.
             let most = max(lights.map(\.sum).max()!, open[rest] ?? 0); open[rest] = most
             try checks.expect("\(name): there is something to look at", last > first)
-            if rest, name.hasPrefix("abrir") { try checks.expect("\(name): something to read within four frames (\(first))", first <= 4) }
+            if rest, name.hasPrefix("abrir") { try checks.expect("\(name): something to read in less than a tenth of a second (\(first))", first <= 4) }
             for (index, light) in lights.enumerated() {
                 let edge = (light.read.map(\.x).min() ?? 9, frames[index].pixelsWide - 1 - (light.read.map(\.x).max() ?? frames[index].pixelsWide - 10))
                 if index >= first, index <= last { try checks.expect("\(name), frame \(index): something to read, never an empty black (\(light.read.count) lit)", light.read.count > 60) }
                 try checks.expect("\(name), frame \(index): nothing cut at the sides (\(edge) to spare)", edge.0 >= 4 && edge.1 >= 4)
                 if index > 0 { let change = abs(light.sum - lights[index - 1].sum); try checks.expect("\(name), frame \(index): nothing comes or goes at once (\(change * 100 / most) % of its light)", change * 100 < 40 * most) }
+                // The row beside the camera is little light next to all the rest: on its own.
+                if index > 0, !rest { let change = abs(light.top - lights[index - 1].top); try checks.expect("\(name), frame \(index): the row beside the camera comes and goes little by little (\(change * 100 / row) %)", change * 100 < 40 * row) }
             }
             // The folded row does not move from its place: folding, turning round or at rest its first letter is where it ends.
             if !rest, name == "cerrar" || back != nil {
@@ -99,7 +111,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
     surface.update(session("running")); surface.transition?.stop(); surface.transition?.currentProgress = 1; surface.update(session("running"))
     try film("abrir", watched: true) { view.mouseEntered(with: event(.mouseEntered)) }
     try film("cerrar", watched: true) { view.mouseExited(with: event(.mouseExited)) }
-    for turn in [2, 5, 9] { try film("vuelta-\(turn)", watched: true, back: turn) { view.mouseEntered(with: event(.mouseEntered)) } }
+    for turn in [2, 5, 9, 12] { try film("vuelta-\(turn)", watched: true, back: turn) { view.mouseEntered(with: event(.mouseEntered)) } }
     try film("terminar") { surface.update(session("finished")) }
     try film("en-reposo") { surface.update(session("ready")) }
     if view.state.notchWidth > 0 {

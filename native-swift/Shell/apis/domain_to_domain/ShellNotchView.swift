@@ -7,7 +7,9 @@ public final class ShellNotchView: NSView {
     }
     /// What it showed, leaving, while it opens or folds (stepped by the panel's spring).
     var fade: NotchFade?
-    var leaving: (NSBitmapImageRep, NSSize, Bool, CALayer)?
+    var leaving: Leaving?
+    /// The fade under way is of an opening that began folded and at rest.
+    var fromFolded = false
     /// Set by the surface that steps it.
     var fades = false
     /// What the tabs show. Equal feeds change nothing; a new one updates only the tab that shows it.
@@ -174,6 +176,11 @@ public final class ShellNotchView: NSView {
     }
     public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
     public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
+    /// While what is seen is a picture still growing, a press would fall on another task than the one under the pointer.
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit != nil && fade?.small == true ? self : hit
+    }
     public override func mouseDown(with event: NSEvent) {
         if state.shown && state.noticeInWings { openNotice() }
         else if state.presentation.phase == "finished" { action(.show) }
