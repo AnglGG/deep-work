@@ -55,15 +55,15 @@ extension PlannerRearrangement {
 
 extension PlannerState {
     /// The day around `date` pushed by `DayPush` as if block `id` ended at `end` (nil: from where it is, so it only jumps
-    /// off what landed on it). For «+15 min», a session past its end and «Reajustar», which no drag starts.
-    public func pushed(_ id: String, end: Date? = nil) -> PlannerRearrangement? {
+    /// off what landed on it), or moved to `start`. For «+15 min», a session past its end, «Reajustar» and «En 15 min», which no drag starts.
+    public func pushed(_ id: String, end: Date? = nil, to start: Date? = nil) -> PlannerRearrangement? {
         guard let item = items.first(where: { $0.id == id }) else { return nil }
         let day = calendar.startOfDay(for: item.start)
         guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: day) else { return nil }
         // The running block grows over one whose hour came but nobody began: that one still steps aside.
         let from = end == nil ? max(day, calendar.dateInterval(of: .minute, for: now)?.start ?? now) : item.start
-        let slots = PlannerGrid.slots(items, moving: id, from: day, to: dayEnd, resizing: end != nil, clashes: end == nil, editable: { _ in true })
-        let plan = end.map { DayPush.resize(id, to: $0, in: slots, now: from, dayEnd: dayEnd) } ?? DayPush.move(id, to: item.start, in: slots, now: from, dayEnd: dayEnd)
+        let slots = PlannerGrid.slots(items, moving: id, from: day, to: dayEnd, resizing: end != nil, clashes: end == nil && start == nil, editable: { _ in true })
+        let plan = end.map { DayPush.resize(id, to: $0, in: slots, now: from, dayEnd: dayEnd) } ?? DayPush.move(id, to: start ?? item.start, in: slots, now: from, dayEnd: dayEnd)
         return plan.map { PlannerRearrangement($0, moving: id, was: slots) }
     }
 }

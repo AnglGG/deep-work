@@ -29,7 +29,8 @@
   "frameworks": [
     "Foundation",
     "AppKit",
-    "os"
+    "os",
+    "UserNotifications"
   ],
   "kind": "composition",
   "tests": {
