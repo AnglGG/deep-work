@@ -5,6 +5,7 @@ func engineChecks(_ checks: Checks, _ root: URL) async throws {
     try await syncChecks(checks, root)
     try await retryChecks(checks, root)
     try await stopChecks(checks, root)
+    try await sameFieldChecks(checks, root)
     try await uncertainChecks(checks, root)
     try await undoChecks(checks, root)
     try await deleteChecks(checks, root)
@@ -64,6 +65,39 @@ private func retryChecks(_ checks: Checks, _ root: URL) async throws {
                      renamed[0].status == .applied && h.source.applyCalls == calls + 2 && h.source.remote[h.local("a").originID]?.priority == 2)
 }
 
+/// Several changes of one field, here and on the phone.
+private func sameFieldChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "same-field")
+    for id in ["c", "d"] { h.source.seed(id, title: id, due: TaskDue(date: "2026-11-08")) }
+    await h.engine.refresh()
+    // Two changes of one title with no connection: the last one wins; what the phone changed is still a conflict.
+    for title in ["uno", "dos"] {
+        h.source.applyErrors = [.network("offline"), .network("offline"), .network("offline")]
+        await h.engine.confirm(units: [unit(title, [TaskWrite(.setTitle(title), taskID: h.local("d").id)])])
+    }
+    h.source.applyErrors = []; await h.engine.resume()
+    try checks.check("Two changes of one field made offline: the last one stays, with no conflict",
+                     h.source.remote["d"]!.title == "dos" && h.engine.units.suffix(2).allSatisfy { $0.status == .applied })
+    await h.engine.undo(unitID: h.engine.units.last!.id)
+    try checks.check("…and undoing it goes back to the first", h.source.remote["d"]!.title == "uno")
+    // The phone put back a value an old change of this Mac had left: it is the phone's now.
+    let wednesday = TaskDue(date: "2026-11-11"), friday = TaskDue(date: "2026-11-13")
+    await h.engine.confirm(units: [unit("Miércoles", [TaskWrite(.setDue(wednesday), taskID: h.local("d").id)])])
+    h.source.edit("d") { $0.due = TaskDue(date: "2026-11-12") }; await h.engine.refresh()
+    h.source.applyErrors = [.network("offline"), .network("offline"), .network("offline")]
+    let late = await h.engine.confirm(units: [unit("Viernes", [TaskWrite(.setDue(friday), taskID: h.local("d").id)])])
+    h.source.edit("d") { $0.due = wednesday }; h.source.applyErrors = []; await h.engine.resume()
+    try checks.check("The phone going back to an old value of this Mac is a conflict, never written over",
+                     h.engine.status(of: late[0].id) == .conflict && h.source.remote["d"]!.due == wednesday)
+    // Notion keeps one status: reopened here long ago, moved to «En curso» on the phone, completed here from an old copy.
+    h.source.edit("c") { $0.status = "Hecho"; $0.completed = true }; await h.engine.refresh()
+    await h.engine.confirm(units: [unit("Reabrir", [TaskWrite(.uncomplete, taskID: h.local("c").id)])])
+    h.source.edit("c") { $0.status = "En curso"; $0.completed = false }
+    let done = await h.engine.confirm(units: [unit("Completar", [TaskWrite(.complete, taskID: h.local("c").id)])])
+    try checks.check("A status the phone moved is a conflict too, whatever this Mac had left before",
+                     done[0].status == .conflict && h.source.remote["c"]!.status == "En curso")
+}
+
 private func stopChecks(_ checks: Checks, _ root: URL) async throws {
     let h = try Harness(root, "stop")
     for id in ["a", "b", "c", "d"] { h.source.seed(id, title: id, due: TaskDue(date: "2026-11-08")) }
@@ -78,17 +112,6 @@ private func stopChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Field changed on the phone before the retry is a conflict with its value visible",
                      h.engine.units[0].status == .conflict && h.engine.units[0].writes[0].state == .conflict(.due(TaskDue(date: "2026-11-15")))
                      && h.source.remote["a"]!.due == TaskDue(date: "2026-11-15"))
-    // Two changes of one title with no connection: the last one wins; one made on the phone in between is still a conflict.
-    h.source.edit("d") { $0.title = "d" }; await h.engine.refresh()
-    for title in ["uno", "dos"] {
-        h.source.applyErrors = [.network("offline"), .network("offline"), .network("offline")]
-        await h.engine.confirm(units: [unit(title, [TaskWrite(.setTitle(title), taskID: h.local("d").id)])])
-    }
-    h.source.applyErrors = []; await h.engine.resume()
-    try checks.check("Two changes of one field made offline: the last one stays, with no conflict",
-                     h.source.remote["d"]!.title == "dos" && h.engine.units.suffix(2).allSatisfy { $0.status == .applied })
-    await h.engine.undo(unitID: h.engine.units.last!.id)
-    try checks.check("…and undoing it goes back to the first", h.source.remote["d"]!.title == "uno")
     // Deleted before the retry: stops and reports.
     h.source.applyErrors = [.network("offline"), .network("offline"), .network("offline")]
     let gone = await h.engine.confirm(units: [unit("Mover b", [TaskWrite(.setDue(target), taskID: h.local("b").id)])])

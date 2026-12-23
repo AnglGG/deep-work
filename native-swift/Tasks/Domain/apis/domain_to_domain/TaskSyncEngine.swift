@@ -192,9 +192,14 @@ public final class TaskSyncEngine {
         return .send
     }
 
+    /// An earlier change of the same field was still waiting when this one was confirmed, it left first, and nobody has touched
+    /// the task since: its version is the one Deep Work left.
     private func leftByEarlier(_ unitID: String, _ write: TaskWrite, _ item: TaskItem) -> Bool {
-        store.units.prefix { $0.id != unitID }.flatMap(\.writes).last { $0.taskID == write.taskID && $0.state == .applied && $0.undo == nil && field($0.change, item) == field(write.change, item) }
-            .map { $0.change.target == $0.change.value(of: item) } ?? false
+        guard store.ownVersions[item.id] == item.version, let confirmed = store.units[index(of: unitID)!].confirmedAt else { return false }
+        return store.units.prefix { $0.id != unitID }.flatMap(\.writes).contains { earlier in
+            earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (earlier.sentAt ?? .distantPast) >= confirmed
+                && field(earlier.change, item) == field(write.change, item)
+        }
     }
 
     /// A version Deep Work did not leave means the task was edited elsewhere since its last write: the earlier
