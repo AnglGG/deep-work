@@ -162,9 +162,10 @@ extension DesktopOrganizer {
             shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return
         }
         let step = shell?.holdUndo()
+        let making = createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
+            origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url)
         Task {
-            let (result, steps, _) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
-                origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url)
+            let (result, steps, _) = await making.value
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { shell?.dropUndo(step); return }
@@ -176,29 +177,37 @@ extension DesktopOrganizer {
 
     /// A new task in `origin`; how long it lasts (only a block saved as a task has it) follows in the next engine unit (the engine only writes tasks it
     /// knows). Both units are returned for undo, newest last, with the new task's id.
-    /// The length and the priority follow in their own engine units, after the create; with no connection they wait behind it.
+    /// The length and the priority follow in their own engine units, after the create; with no connection they wait behind it. All of it is on disk when
+    /// this returns.
     func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?, place: String? = nil,
-                    priority: Int? = nil, link: String? = nil) async -> (OrganizerWriteResult, [OrganizerUndoStep], String) {
+                    priority: Int? = nil, link: String? = nil) -> Task<(OrganizerWriteResult, [OrganizerUndoStep], String), Never> {
         let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil, place: place, link: link))
         let made = TaskWriteUnit(title: title, writes: [create]), source = OrganizerText.source(origin: origin)
-        var (result, steps) = await confirm(made, source: source)
-        guard Self.reached(result) else { return (result, steps, create.taskID) }
         var changes: [TaskChange] = []
         if let minutes { changes.append(.setEstimate(minutes)) }
         if let priority, (1...3).contains(priority) { changes.append(.setPriority(priority)) }
-        for change in changes {
-            let (next, more) = await confirm(TaskWriteUnit(title: title, writes: [TaskWrite(change, taskID: create.taskID)], dependsOn: result == .applied ? [] : [made.id]), source: source)
-            steps += more
-            if result == .applied || !Self.reached(next) { result = next }
-            guard Self.reached(next) else { break }
+        let rest = changes.map { TaskWriteUnit(title: title, writes: [TaskWrite($0, taskID: create.taskID)], dependsOn: [made.id]) }
+        tasks.keep([made] + rest)
+        return Task {
+            var (result, steps) = await confirm(made, source: source)
+            // Refused: what was going behind it does not go.
+            defer { tasks.forget(rest.map(\.id)) }
+            guard Self.reached(result) else { return (result, steps, create.taskID) }
+            for unit in rest {
+                let (next, more) = await confirm(unit, source: source)
+                steps += more
+                if result == .applied || !Self.reached(next) { result = next }
+                guard Self.reached(next) else { break }
+            }
+            return (result, steps, create.taskID)
         }
-        return (result, steps, create.taskID)
     }
 
     /// Undoes engine units, newest first. The oldest made the task: with it gone, what a later one could not take back (a
     /// length its list does not keep) no longer matters.
     func undoUnits(_ steps: [OrganizerUndoStep]) async {
         var last: TaskUnitStatus?
+        for case let .unit(id) in steps { tasks.keep(undo: id) }
         for case let .unit(id) in steps.reversed() { last = await tasks.undo(unitID: id)?.status }
         if let last, ![.undone, .undoing].contains(last) { shell?.forgetUndo(); shell?.notify(Self.undoRefusal(last)) }
         render()
@@ -229,9 +238,9 @@ extension DesktopOrganizer {
     }
 
     private func create(_ title: String, due: TaskDue, in destination: OrganizerDestination, place: String? = nil, link: String? = nil, notice: String) {
-        let step = shell?.holdUndo()
+        let step = shell?.holdUndo(), making = createTask(title: title, due: due, origin: destination.origin, minutes: nil, place: place, link: link)
         Task {
-            let (result, steps, _) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil, place: place, link: link)
+            let (result, steps, _) = await making.value
             render()
             if case let .failed(reason) = result { shell?.dropUndo(step); shell?.notify(reason); return }
             offerUndo(notice, place: step) { [weak self] in Task { await self?.undoUnits(steps) } }

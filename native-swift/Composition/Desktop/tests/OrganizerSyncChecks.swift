@@ -138,7 +138,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let dated = try phone.perform([.createTask(id: "phone-d", title: "Dentista", due: SyncDue(day: day), detail: SyncTaskDetail(priority: 1)), .createBlock(id: "phone-db", title: "Dentista", span: span(20, 21), tasks: [dentist])])
     round(); round()
     var mac: (OrganizerWriteResult, [OrganizerUndoStep], String)?, dropped: (OrganizerWriteResult, [OrganizerUndoStep], String)?
-    wait { mac = await organizer.createTask(title: "Llamar al seguro", due: nil, origin: .todoist, minutes: nil, priority: 1); dropped = await organizer.createTask(title: "Otra", due: nil, origin: .todoist, minutes: nil, priority: 2) }
+    wait { mac = await organizer.createTask(title: "Llamar al seguro", due: nil, origin: .todoist, minutes: nil, priority: 1).value; dropped = await organizer.createTask(title: "Otra", due: nil, origin: .todoist, minutes: nil, priority: 2).value }
     wait { await organizer.undoUnits(dropped!.1) }
     try check("sync: without Todoist the block is made all the same and nothing is refused", service.events.filter { $0.title == "Dentista" }.count == 1 && phone.notices.isEmpty && mac?.0 == .waiting(on: "Todoist"))
     source.down = false; wait { await organizer.refresh() }; round(); wait { await organizer.refresh() }

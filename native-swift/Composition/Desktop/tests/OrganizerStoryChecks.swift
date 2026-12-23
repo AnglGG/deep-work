@@ -3,6 +3,7 @@ import AppKit
 @testable import AppShell
 import CalendarAdapter
 import CalendarDomain
+import CaptureDomain
 import NativeApp
 @testable import PlannerUI
 import RoutinesDomain
@@ -155,7 +156,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 
 /// The Mac as it is, over its files, with Google and Todoist in memory, and the iPhone's orders arriving.
 @MainActor private final class MacStory {
-    let clock = Clock(), keys = Keys(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), root: URL, calm: Bool, undoing: Bool
+    let clock = Clock(), keys = Keys(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), calm: Bool, undoing: Bool
+    private(set) var root: URL
     var dice: Dice, runtime: NativeRuntime!, app: DesktopApplication!, phone: SyncClient!, log: [String] = [], rough = true, serial = 0, stats: [String: Int] = [:]
     /// What the phone wrote, and what somebody took away or renamed on purpose.
     var line: Line!, lastBlock = "", written: [String] = [], binned = Set<String>()
@@ -223,6 +225,12 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         let taken = google.removed.filter { planned.contains($0) && !unplanned.contains($0) }
         try need(taken.isEmpty, "nadie ha pedido borrar de Google \(taken)\n\(log.suffix(12).joined(separator: "\n"))")
     }
+    /// What is on disk at this very moment, as the app would find it if it died now.
+    func moment() throws -> URL {
+        let copy = root.deletingLastPathComponent().appendingPathComponent("momento-\(UUID().uuidString)"); try FileManager.default.copyItem(at: root, to: copy); return copy
+    }
+    /// It died at that moment: what it had asked for never got its answer, and it opens again over what there was.
+    func revive(_ moment: URL) throws { close(); todoist.ear = .init(); root = moment; try open() }
     func note(_ what: String) { log.append("\(now.formatted(.iso8601)) \(what)") }
     func close() { organizer.stopSync(); organizer.stop() }
 
@@ -648,6 +656,57 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     story.close(); story.todoist.ear = .init(); try story.open(); story.organizer.sync!.listPatience = 0.3
     for _ in 0..<3 { try round() }
     try check("lists: closed while it was silent, nothing is lost nor twice (\(waiting(orders)), \(there("Nueva").count), \(story.phone.notices.map(\.reason)))", whole(orders))
+}
+
+/// What Ángel does on the Mac is on disk before it shows, with Todoist not answering and the app dying at the worst moment: opened again it all goes on, once.
+@MainActor func organizerKeptChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    var story = try MacStory(0, root.appendingPathComponent("start"), calm: true), ears: [TodoistDouble.Ear] = []
+    defer { story.close(); ears.forEach { $0.shut = false } }
+    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; ears.append(story.todoist.ear); story.todoist.mute = true }
+    func there(_ title: String) -> [TaskItem] { story.todoist.items.values.filter { $0.title == title } }
+    func task(_ n: Int) -> TaskItem { story.organizer.tasks.items.first { $0.originID == "t\(n)" }! }
+    func quiet() -> Bool { !story.organizer.refreshing && story.organizer.tasks.moving.isEmpty }
+    func file() -> URL { story.root.appendingPathComponent("Organizer/tasks-en-camino.json") }
+    func day(_ n: Int) -> String { OrganizerFixture.day(story.now, n) }
+
+    // The first one has left and has no answer; the others wait behind it, and it dies in the same instant as the last.
+    try begin("gestures"); let organizer = story.organizer
+    organizer.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }
+    organizer.edit(task(2).id, [.setDue(TaskDue(date: day(3)))]); organizer.complete(task(3).id); organizer.createFromColumn(title: "Suelta", due: TaskDue(date: day(0)))
+    var noted = CaptureTask(title: "Apuntada", destination: CaptureDestination(id: "todoist", label: "Todoist")); noted.priority = 1; organizer.createTask(noted)
+    _ = organizer.due(task(4), TaskDue(date: day(1))); _ = organizer.due(task(4), TaskDue(date: day(2)))
+    let died = try story.moment(), kept = try Data(contentsOf: file())
+    try story.revive(died); let shown = story.organizer.tasks.items.map(\.title)
+    spin(timeout: 10) { quiet() }
+    func whole() -> Bool {
+        there("Otro nombre").count == 1 && there("Tarea 2").first?.due?.date == day(3) && there("Tarea 3").first?.completed == true && there("Suelta").count == 1
+            && there("Apuntada").map(\.priority) == [1] && there("Tarea 4").first?.due?.date == day(2)
+    }
+    try check("kept: dead in the instant of the last gesture, all of them are there when it opens, and get to Todoist once (\(story.todoist.items.values.map { "\($0.title) \($0.due?.date ?? "-") \($0.completed) \($0.priority)" }.sorted()))",
+              quiet() && whole() && ["Otro nombre", "Suelta", "Apuntada"].allSatisfy(shown.contains))
+    try check("kept: with nothing on its way there is nothing kept", !FileManager.default.fileExists(atPath: file().path))
+
+    // It died after the engine had taken them and before that was crossed out.
+    let before = story.todoist.items; story.close(); try kept.write(to: file()); try story.open(); spin(timeout: 10) { quiet() }; spin(timeout: 0.2) { false }
+    try check("kept: …and found again they are not made twice", story.todoist.items == before && !FileManager.default.fileExists(atPath: file().path))
+
+    // «Deshacer» of one that has left and of one that has not, and dead right after.
+    try begin("undone"); let other = story.organizer
+    other.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }; other.edit(task(2).id, [.setDue(TaskDue(date: day(3)))]); spin(timeout: 0.1) { false }
+    let was = task(2).due; story.app.shell.undoLast(); story.app.shell.undoLast()
+    try story.revive(try story.moment()); spin(timeout: 10) { quiet() }; spin(timeout: 0.2) { false }
+    try check("kept: undone and dead right after, they stay undone (\(story.organizer.tasks.units.map { "\($0.title) \($0.status)" }))", quiet() && there("Tarea 1").count == 1 && there("Otro nombre").isEmpty
+        && there("Tarea 2").first?.due?.date == day(0) && was?.date == day(3) && story.organizer.tasks.item(id: task(1).id)?.title == "Tarea 1" && !FileManager.default.fileExists(atPath: file().path))
+
+    // The same, once Todoist had it and only its answer was missing.
+    try begin("arrived"); story.organizer.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }
+    story.app.shell.undoLast(); let last = try story.moment(); story.todoist.edit("t1") { $0?.title = "Otro nombre" }
+    try story.revive(last); spin(timeout: 10) { quiet() }; spin(timeout: 0.2) { false }
+    try check("kept: …also what had got there, which is taken back", quiet() && there("Tarea 1").count == 1 && there("Otro nombre").isEmpty)
+
+    // A damaged one is set aside and the app opens all the same.
+    story.close(); try Data("{".utf8).write(to: file()); try story.open(); let folder = try FileManager.default.contentsOfDirectory(atPath: file().deletingLastPathComponent().path)
+    try check("kept: damaged, it is set aside", !FileManager.default.fileExists(atPath: file().path) && folder.contains { $0.hasPrefix("tasks-en-camino.ilegible") })
 }
 
 /// What the app does not read of an event (its room, attachments, other reminders, visibility, the call of another company) is

@@ -323,9 +323,9 @@ extension DesktopOrganizer {
     func createTaskInBlock(_ blockID: String, title: String, minutes: Int) {
         guard let event = event(blockID), let start = CalendarDates.parse(event.start) else { return }
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
-        let place = shell?.holdUndo()
+        let place = shell?.holdUndo(), making = createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil)
         Task {
-            let (result, steps, id) = await createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil)
+            let (result, steps, id) = await making.value
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard Self.reached(result), tasks.item(id: id) != nil else { shell?.dropUndo(place); render(); return }
             let before = state.blockTasks[blockID]
