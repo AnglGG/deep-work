@@ -144,7 +144,7 @@ final class OrganizerScreen: NSView {
         notice.handler = { [weak self] in
             guard let self, let barNotice, barNotice != .syncing else { return }
             switch barNotice {
-            case .error: detailOpen.toggle()
+            case .error, .missing: detailOpen.toggle()
             default: reconnectOpen.toggle()
             }
             onNotice(barNotice)
@@ -165,9 +165,10 @@ final class OrganizerScreen: NSView {
     private func applyNotice() {
         notice.isHidden = barNotice == nil
         notice.title = barNotice?.title ?? ""
-        notice.quiet = barNotice == .opening || barNotice == .syncing
-        notice.toolTip = barNotice == .syncing ? nil : "El acceso a Google caduca cada 7 días mientras la app está en modo de prueba"
-        if case .error = barNotice {} else { detailOpen = false }
+        notice.quietSymbol = barNotice == .missing ? "calendar.badge.exclamationmark" : OrganizerButton.waiting
+        notice.quiet = barNotice == .opening || barNotice == .syncing || barNotice == .missing
+        notice.toolTip = barNotice == .syncing || barNotice == .missing ? nil : "El acceso a Google caduca cada 7 días mientras la app está en modo de prueba"
+        switch barNotice { case .error?, .missing?: break; default: detailOpen = false }
         if barNotice != .reconnect && barNotice != .opening { reconnectOpen = false }
         needsLayout = true
     }

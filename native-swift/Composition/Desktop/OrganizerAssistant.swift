@@ -195,23 +195,26 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     /// Reads a day once the calendar has it (a day never seen may take a moment to arrive).
     private func load(_ key: String, writing: Bool = false) async throws -> (AssistantDay, String) {
         let start = calendar.startOfDay(for: RoutineDays.date(key, calendar)!)
-        let range = DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!), status = await arrived(range)
+        let range = DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!), (status, lacks) = await arrived(range)
         if writing, status != "ready" {
+            // The connection is fine: what is missing is this Mac's.
+            if let lacks { throw AssistantProblem("calendario_no_disponible", "No se ha cambiado nada, porque el día no se ve entero. Calendarios del Mac: \(lacks).") }
             throw status == "signin" ? AssistantProblem("google_sin_sesion", "Google pide volver a entrar. Dile a Ángel que pulse «Reconectar Google» en Deep Work; hasta entonces no se puede cambiar el día.")
                 : status == "loading" ? AssistantProblem("calendario_cargando", "El calendario de ese día aún se está cargando. Vuelve a intentarlo en unos segundos.")
                 : AssistantProblem("calendario_no_disponible", "Deep Work no puede escribir en el calendario ahora. Dile a Ángel que mire la conexión en Ajustes.")
         }
         return (try AssistantDay(organizer, key, range), status)
     }
-    /// How the calendar has those days, once it has answered.
-    private func arrived(_ range: DateInterval) async -> String {
-        var status = ""
+    /// How the calendar has those days, once it has answered, and what this Mac's calendars do not let it see.
+    private func arrived(_ range: DateInterval) async -> (status: String, lacks: String?) {
+        var status = "", lacks: String?
         for _ in 0..<80 {
-            status = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status
+            let query = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end))
+            status = query.status; lacks = query.gap == nil ? nil : query.error
             guard status == "loading" else { break }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        return status
+        return (status, lacks)
     }
 
     private func clock(_ date: Date, in range: DateInterval? = nil) -> String {
@@ -338,7 +341,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         guard first <= last else { throw AssistantProblem("rango_no_valido", first > today ? "Ese día aún no ha llegado: no hay tiempo que contar." : "«desde» va después de «hasta».") }
         let range = DateInterval(start: start(first), end: calendar.date(byAdding: .day, value: 1, to: start(last))!)
         guard calendar.dateComponents([.day], from: range.start, to: range.end).day! <= 31 else { throw AssistantProblem("rango_largo", "Pide como mucho 31 días de una vez.") }
-        let status = await arrived(range), reading = organizer.read(range), items = OrganizerPlan.items(reading, now: now)
+        let status = await arrived(range).status, reading = organizer.read(range), items = OrganizerPlan.items(reading, now: now)
         let events = Dictionary(reading.events.map { ($0.eventID, $0) }, uniquingKeysWith: { a, _ in a })
         // What he marked as his own is not work, measured or not.
         func personal(_ block: String?) -> Bool { block.flatMap { reading.kinds[$0] }.map { ["personal", "hidden"].contains($0) } ?? false }

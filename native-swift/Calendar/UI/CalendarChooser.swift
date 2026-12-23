@@ -20,6 +20,10 @@ final class CalendarChooser: NSView {
     var visible: [NSButton] = [], options: [CalendarOption] = []
     /// One heading per account, with the index of its first calendar in `options`.
     var groups: [(source: String, start: Int, label: NSTextField)] = []
+    /// The chosen ones that are not in the list now, in one line at its end: ticked they are waited for, and unticked they are forgotten.
+    var absent: [String] = [], absentBox: NSButton?
+    /// Every id the list has had since it was opened.
+    private var offered: Set<String> = []
     var buttons: [CalendarButton] = []
     var draftIDs: Set<String>, draftDestination: String
     var message = "", requesting = false
@@ -58,6 +62,7 @@ final class CalendarChooser: NSView {
         for (option, button) in zip(options, visible) {
             if button.state == .on { draftIDs.insert(option.id) } else { draftIDs.remove(option.id) }
         }
+        if let absentBox { if absentBox.state == .on { draftIDs.formUnion(absent) } else { draftIDs.subtract(absent) } }
         if let id = destination.selectedItem?.representedObject as? String { draftDestination = id }
     }
     /// Accounts in the order they first appear (Google's own first), calendars in their own order inside each.
@@ -68,7 +73,10 @@ final class CalendarChooser: NSView {
     }
     func reloadOptions() {
         do {
+            offered.formUnion(options.map(\.id))
             options = Self.grouped(try controller.settingsCalendars())
+            // One he had here, whose id has just changed, goes on as he left it.
+            draftIDs = Set(draftIDs.map { offered.contains($0) ? controller.current($0) : $0 }); draftDestination = controller.current(draftDestination)
             // A read that works clears its own earlier failure («Cargando…»), never a failed save.
             if loadFailed { message = ""; loadFailed = false }
         } catch { options = []; message = error.localizedDescription; loadFailed = true }
@@ -81,6 +89,7 @@ final class CalendarChooser: NSView {
         destination.selectItem(at: destination.itemArray.firstIndex { $0.representedObject as? String == draftDestination } ?? -1)
         visible.forEach { $0.removeFromSuperview() }; visible = []
         groups.forEach { $0.label.removeFromSuperview() }; groups = []
+        absentBox?.removeFromSuperview(); absentBox = nil; absent = options.isEmpty ? [] : controller.absent(Array(draftIDs))
         for (index, option) in options.enumerated() {
             if groups.last?.source != option.source {
                 let label = NSTextField(labelWithString: Self.account(option.source).uppercased())
@@ -93,6 +102,14 @@ final class CalendarChooser: NSView {
             button.lineBreakMode = .byTruncatingTail
             button.setAccessibilityLabel(option.title + (option.writable ? "" : ", solo lectura") + ", " + Self.account(option.source))
             visible.append(button); list.addSubview(button)
+        }
+        if !absent.isEmpty {
+            let title = absent.count == 1 ? "1 calendario que elegiste" : "\(absent.count) calendarios que elegiste"
+            let label = NSTextField(labelWithString: absent.count == 1 ? "AHORA NO ESTÁ" : "AHORA NO ESTÁN"), box = NSButton(checkboxWithTitle: title, target: self, action: #selector(visibilityChanged))
+            label.font = .systemFont(ofSize: 10, weight: .semibold)
+            box.state = .on; box.toolTip = "Con la marca, vuelven a verse cuando aparezcan. Sin ella, se olvidan al guardar."
+            box.setAccessibilityLabel(title + (absent.count == 1 ? ", ahora no está" : ", ahora no están"))
+            groups.append(("", options.count, label)); absentBox = box; list.addSubview(label); list.addSubview(box)
         }
         updateStatus(); needsLayout = true
     }
@@ -111,7 +128,8 @@ final class CalendarChooser: NSView {
         }
     }
     func save() {
-        captureDraft()
+        // Its ids may have changed since the list was drawn.
+        reloadIfChanged(); captureDraft()
         do {
             try controller.saveSettings(enabled: enabled.state == .on, destination: draftDestination, visibleIDs: Array(draftIDs))
             controller.refresh(); dismiss()

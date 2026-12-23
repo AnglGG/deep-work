@@ -9,6 +9,8 @@ extension CalendarController: CalendarSessionSync {
                 if settings.enabled || !pendingDeletions.isEmpty || (reading.records()+(reading.snapshot().active.map{[$0]} ?? [])).contains(where:{$0.calendarSync?.values["calendarRestore"] == .bool(true)}) { throw CalendarFailure.permission }
                 return
             }
+            // It says the id each calendar has now: what was noted with the one before is compared by it.
+            _ = try? service.calendars()
             // Each deletion and each session item is isolated: a failure is kept on its own
             // record and reported after the whole pass instead of stopping the rest.
             var failures = try drainDeletions()

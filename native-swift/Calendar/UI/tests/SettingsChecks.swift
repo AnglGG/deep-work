@@ -79,6 +79,20 @@ func settingsChecks(_ root: URL, _ checks: Checks) throws {
     let open = CalendarChooser(controller: calendar); open.visible[0].state = .off; open.reloadIfChanged()
     try checks.check("A calendar that arrives while Ajustes is open joins the list and keeps the draft", open.options.contains { $0.id == "new" }
         && open.visible[0].state == .off && open.groups.count == 2)
+    let renaming = CalendarChooser(controller: calendar)
+    service.options = service.options.map { $0.id == "uni" ? CalendarOption(id: "mac-uni", title: $0.title, source: $0.source) : $0 }; service.renamed = ["uni": "mac-uni"]
+    renaming.reloadIfChanged()
+    let row = renaming.options.firstIndex { $0.id == "mac-uni" }!, ticked = renaming.visible[row].state == .on
+    renaming.visible[row].state = .off; renaming.save()
+    try checks.check("A calendar that changes its id with Ajustes open is still ticked, and taken off it does not stay by the old one", ticked && calendar.settings.visibleIDs == ["primary"])
+    try calendar.configure(enabled: true, visibleIDs: ["primary", "se-fue"])
+    let waiting = CalendarChooser(controller: calendar); waiting.frame = NSRect(x: 0, y: 0, width: 900, height: 600); waiting.layoutSubtreeIfNeeded()
+    let line = waiting.absentBox, below = line.map { box in waiting.visible.allSatisfy { $0.frame.maxY <= box.frame.minY } } == true
+    waiting.save(); let waited = calendar.settings.visibleIDs
+    let forgetting = CalendarChooser(controller: calendar); forgetting.absentBox?.performClick(nil); forgetting.save()
+    try checks.check("A chosen calendar that is not there has its line at the end: ticked it is waited for, and unticked it is forgotten",
+        line?.title == "1 calendario que elegiste" && line?.state == .on && below && waited == ["primary", "se-fue"] && calendar.settings.visibleIDs == ["primary"]
+            && CalendarChooser(controller: calendar).absentBox == nil)
     service.calendarFails = true
     let loading = CalendarChooser(controller: calendar)
     service.calendarFails = false; loading.reloadIfChanged()

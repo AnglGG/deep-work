@@ -628,15 +628,16 @@ struct OrganizerState: Codable, Equatable {
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
         screen.setStatus(lines)
-        screen.barNotice = Self.notice(lines, google: googleNotice, syncing: calendarQuery.status == "loading" || calendarQuery.syncing)
+        screen.barNotice = Self.notice(lines, google: googleNotice, syncing: calendarQuery.status == "loading" || calendarQuery.syncing,
+                                       missing: !calendarQuery.warning.isEmpty)
     }
 
     /// One pill at a time: Google's reconnection first, then sync errors («Notion: 1 error», «2 errores»), then the
     /// calendar being read from Google («Sincronizando calendario…», while saved events are shown or on first launch).
-    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?, syncing: Bool = false) -> OrganizerNotice? {
+    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?, syncing: Bool = false, missing: Bool = false) -> OrganizerNotice? {
         if let google { return google }
         let failed = lines.filter { $0.tone == .error }
-        guard !failed.isEmpty else { return syncing ? .syncing : nil }
+        guard !failed.isEmpty else { return syncing ? .syncing : missing ? .missing : nil }
         let count = failed.count, word = count == 1 ? "1 error" : "\(count) errores"
         let names = Set(failed.map(\.name))
         return .error(names.count == 1 ? (names.first! + ": " + word) : word)
@@ -1038,7 +1039,9 @@ struct OrganizerState: Codable, Equatable {
         guard calendarQuery.status == "ready" || calendarQuery.gap != nil || reading.stale else { shell?.notify("Aún no se ha leído el calendario. Prueba en un momento.", expiresAfter: 8); return }
         let next = todayItems(now()).filter { $0.kind == .block && !$0.done && !$0.finished && $0.end > now() }.min { $0.start < $1.start }
         guard let id = next?.id, let event = event(id) ?? knownEvents.first(where: { $0.eventID == id }) else {
-            shell?.notify("Hoy no queda ningún bloque. Pulsa una hora libre para poner uno.", expiresAfter: 8); return
+            // Without all his calendars, none seen is not none.
+            shell?.notify(calendarQuery.gap == nil ? "Hoy no queda ningún bloque. Pulsa una hora libre para poner uno."
+                : "No se sabe si hoy queda algún bloque. Calendarios del Mac: \(calendarQuery.error).", expiresAfter: 8); return
         }
         startBlock(event, focus: nil)
     }

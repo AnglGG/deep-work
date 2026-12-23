@@ -378,6 +378,12 @@ extension StoredValue {
     let refused = try door.apply(try door.plan(changes).value)
     try check("When the task's origin refuses, the calendar is never touched", refused.error == "plan_no_aplicado" && door.hours == before)
     door.fixture.source.rejected = []
+    let calendar = door.organizer.runtime.calendar, chosen = calendar.settings.visibleIDs, whole = try door.revision()
+    try calendar.configure(enabled: true, visibleIDs: chosen + ["solo-del-mac"]); door.fixture.service.gap = .silent
+    let lacking = try door.ask("assistant_plan", ["dia": "hoy", "revision": whole, "cambios": changes])
+    door.fixture.service.gap = nil; try calendar.configure(enabled: true, visibleIDs: chosen)
+    try check("With calendars of this Mac missing nothing is planned, and it says that and not to look at the connection",
+        lacking.error == "calendario_no_disponible" && lacking.value?.text?.contains("macOS no contesta") == true && door.hours == before)
     door.fixture.service.readDenied = true; door.fixture.service.signsIn = true
     let revision = try door.revision()
     try check("With Google asking to sign in, the day is still read and says so, and nothing can be planned",
