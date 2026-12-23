@@ -48,10 +48,12 @@ extension EventKitCalendarService {
             throw CalendarFailure.invalid("Intervalo no válido.")
         }
         let events = try store.read(start: start.addingTimeInterval(-1), end: max(end,start.addingTimeInterval(1)).addingTimeInterval(1), calendarIDs: [expected.calendarID])
-        guard let current = events.first(where: { $0.calendarID == expected.calendarID && $0.occurrenceKey == expected.occurrenceKey }),
+        guard var current = events.first(where: { $0.calendarID == expected.calendarID && $0.occurrenceKey == expected.occurrenceKey }),
               current.fingerprint == expected.fingerprint else { throw CalendarFailure.conflict("Conflicto: la ocurrencia cambió. Revísala antes de editar.") }
         // Own events may carry guests: Google sends them the change. Foreign events stay read-only.
         guard current.ownedEditable else { throw CalendarFailure.invalid("Solo lectura: evento ajeno.") }
+        // Google does not say that a video call is on its way: only who asked for it knows.
+        if current.meetURL.isEmpty { current.addMeet = expected.addMeet }
         return current
     }
     public var editsOccurrences: Bool { (try? backend())?.editsOccurrences ?? false }

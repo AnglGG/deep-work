@@ -132,6 +132,7 @@ extension DesktopOrganizer {
         let objective = title.isEmpty ? nil : title
         do {
             try runtime.commands.retarget(endAtMs: endMs, objective: objective)
+            sync?.settled()
             if let end = endMs, end > now().timeIntervalSince1970 * 1000, endNoticeShown == open.id {
                 endNoticeShown = nil
             }

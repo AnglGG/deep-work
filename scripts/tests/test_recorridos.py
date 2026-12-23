@@ -5,11 +5,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / 'scripts'))
-from recorridos import once, sources
+from recorridos import APP, clean, once, sources
 
 
 class TestFlows(unittest.TestCase):
@@ -57,6 +58,15 @@ class TestFlows(unittest.TestCase):
         for module in ('DayDomain', 'TasksDomain', 'CaptureDomain', 'RoutinesDomain', 'SyncDomain', 'SyncAdapter'):
             self.assertTrue(any(name.startswith(f'ios/Core/Sources/{module}/') and name.endswith('.swift') for name in names), module)
         self.assertFalse(any('/tests/' in name for name in names))
+
+    def test_they_begin_with_the_app_as_never_installed_and_the_simulator_on(self):
+        def go(broken=None):
+            steps = []
+            def run(command, **_): steps.append(command[2:]); return SimpleNamespace(returncode=int(command[2] == broken), stderr='no')
+            with contextlib.redirect_stdout(io.StringIO()) as said: return clean('U', run), steps, said.getvalue()
+        self.assertEqual(go(), (True, [['bootstatus', 'U', '-b'], ['uninstall', 'U', APP], ['privacy', 'U', 'reset', 'all', APP]], ''))
+        # Without that it would be another «16 de 17» that nobody understands.
+        self.assertEqual(go('privacy')[::2], (False, 'Recorridos: no se pudo empezar limpio (simctl privacy): no\n'))
 
 
 if __name__ == '__main__': unittest.main()

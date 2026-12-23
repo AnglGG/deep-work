@@ -34,6 +34,7 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         self.preferences = preferences; self.screen = screen; self.present = present; self.makeWindow = makeWindow; self.reduceMotion = reduceMotion
         let status = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer")
         view = ShellNotchView(state: ShellNotchState(presentation: status), action: action)
+        view.fades = true
         view.geometryChanged = { [weak self] in self?.layout(); self?.releaseKeyboardIfFolded() }
         view.keyboardFolded = { [weak self] in self?.releaseKeyboardIfFolded() }
         for (name, tracking) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
@@ -176,24 +177,32 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         let frame = NotchTransition.whole(NSRect(x: screen.frame.midX - size.width / 2 + view.state.collapsedOffset,
             y: screen.frame.maxY - size.height, width: size.width, height: size.height))
         let alpha: CGFloat = present ? 1 : 0
-        if !view.state.reduceMotion, let transition, transition.isAnimating, transition.destination == frame, transition.endAlpha == alpha { return }
-        if let transition, !transition.isAnimating, transition.destination == frame, transition.endAlpha == alpha {
-            // The spring already ended on this destination (under load, perhaps without its last frame): land exactly, never replay it.
-            self.transition = nil
+        if !view.state.reduceMotion, let transition, transition.isAnimating, !transition.overdue, transition.destination == frame, transition.endAlpha == alpha { return }
+        if let transition, !transition.isAnimating || transition.overdue, transition.destination == frame, transition.endAlpha == alpha {
+            // The spring already ended on this destination (under load, perhaps without its last frame), or it is stuck half way
+            // (the display went off): land exactly, never replay it.
+            transition.stop(); self.transition = nil; view.endFade()
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             panel.alphaValue = alpha
             if alpha == 0 { panel.orderOut(nil) }
             return
         }
+        // A spring that only corrects the size goes on with the fade where the last one left it; a new opening or fold starts at 0.
+        let gone = view.fade.map(\.elapsed) ?? 0
         transition?.stop(); transition = nil
-        guard panel.frame != frame || panel.alphaValue != alpha else { return }
+        guard panel.frame != frame || panel.alphaValue != alpha else { view.endFade(); return }
         if panel.frame.isEmpty { panel.setFrame(frame, display: false); panel.alphaValue = 0 }
         if view.state.reduceMotion {
-            panel.setFrame(frame, display: true); panel.alphaValue = alpha
+            view.endFade(); panel.setFrame(frame, display: true); panel.alphaValue = alpha
             if alpha == 0 { panel.orderOut(nil) }
         } else {
             let animation = NotchTransition(panel: panel, destination: frame, alpha: alpha, phaseChange: phaseChange)
-            transition = animation; animation.start()
+            animation.before = gone; animation.stepped = { [weak view] in view?.stepFade($0) }
+            view.stepFade(gone); transition = animation; animation.start()
+            // Looked at once when it should be over: a paused block has no pulse that would.
+            DispatchQueue.main.asyncAfter(deadline: .now() + animation.duration + NotchTransition.grace + 0.1) { [weak self, weak animation] in
+                if let self, let animation, self.transition === animation { self.layout() }
+            }
         }
     }
     public func stop() { spaceEpoch += 1; transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }

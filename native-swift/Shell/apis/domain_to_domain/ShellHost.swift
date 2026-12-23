@@ -52,6 +52,8 @@ public final class ShellHost: NSObject {
     /// The capture, Ajustes and the editors keep their own ⌘↵ and ⌘.: the menu's are the main window's. With no window known
     /// to have the keyboard they are the menu's only while the app is in front (⌥Space opens the capture over another one).
     var ownsKeyboard: Bool { keyWindow().map { $0 === view.window } ?? active() }
+    /// «Buscar…» (⌘F) in Edición.
+    public var onSearch: () -> Void = {}
     /// The single screen's «Visualización» menu (navigation and view), from the content; nil: no menu.
     public var viewMenuItems: (() -> [NSMenuItem])?
     /// «Tarea» and «Bloque»: what can be done with the one chosen, filled in each time they open.

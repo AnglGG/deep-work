@@ -2,10 +2,12 @@ import AppKit
 
 /// The ⌘K / ⌥Space panel: one field. What is understood in it (a day, an hour, a birthday, «#project») lights up as it is
 /// typed, and the line under it says where it will go before saving. The project is also picked from its chip (⇥ moves
-/// through them) and stays for the next one; the priority (⌘1–4) is per task. «/» searches the open tasks.
+/// through them) and stays for the next one; the priority (⌘1–4) is per task. «/» (or ⌘F) searches
+/// the open tasks, the blocks and the events.
 public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var context: CaptureContext {
         didSet {
+            found = nil
             // A pick whose list is no longer offered (its tasks are gone) falls back to «Sin proyecto».
             if let chosen = chosenProject, !context.projects.contains(where: { $0.name == chosen.name && context.targets(of: $0).contains(chosen) }) {
                 chosenProject = nil
@@ -13,6 +15,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         }
     }
     public var rows: [CaptureRow] { didSet { index = CaptureIndex(rows); refresh() } }
+    /// The blocks and events to search, asked for once per opening and only when something is searched.
+    public var onBlocks: () -> [CaptureRow] = { [] }
 
     public var onCreateTask: (CaptureTask) -> Void = { _ in }
     public var onCreateBlock: (CaptureBlock) -> Void = { _ in }
@@ -49,6 +53,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     private(set) var parse: CaptureParse
     private var divider: CGFloat?
     private var index: CaptureIndex
+    private var found: CaptureIndex?
     var style: CaptureStyle { CaptureStyle() }
 
     static let inset: CGFloat = 26, fieldTop: CGFloat = 24, fieldHeight: CGFloat = 36, footerHeight: CGFloat = 16
@@ -73,7 +78,18 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public func focusField() { window?.makeFirstResponder(field) }
 
     /// Clears the title, the priority and the link; the project stays.
-    public func reset() { field.stringValue = ""; link = nil; chosenPriority = nil }
+    public func reset() { field.stringValue = ""; found = nil; link = nil; chosenPriority = nil }
+
+    /// ⌘F: «/» before what is written, with the cursor after it.
+    public func search() {
+        if !text.hasPrefix("/") { text = "/" + text }
+        field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+    }
+    private func blocks() -> CaptureIndex {
+        let index = found ?? CaptureIndex(onBlocks())
+        found = index
+        return index
+    }
     private func removeLink() {
         link = nil
         if field.currentEditor() == nil { focusField() }
@@ -100,10 +116,11 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// ⌘1–⌘3 set the priority, ⌘4 clears it; ⌘L takes the link off.
+    /// ⌘1–⌘3 set the priority, ⌘4 clears it; ⌘L takes the link off; ⌘F searches.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if showsLink, flags == .command, event.charactersIgnoringModifiers?.lowercased() == "l" { removeLink(); return true }
+        if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "f" { search(); return true }
         guard showsControls, flags == .command, let key = event.charactersIgnoringModifiers, let value = Int(key), (1...4).contains(value) else {
             return super.performKeyEquivalent(with: event)
         }
@@ -228,7 +245,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     func refresh() {
         parse = CaptureParser.parse(field.stringValue, context: context, project: chosenProject)
-        lines = CapturePresentation.lines(text: field.stringValue, parse: parse, index: index, projects: context.projects)
+        lines = CapturePresentation.lines(text: field.stringValue, parse: parse, index: index, blocks: blocks, context: context)
         outcomeView.outcome = CapturePresentation.outcome(parse, context: context)
         while rowViews.count < lines.count {
             let position = rowViews.count
@@ -252,7 +269,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         projectChip.isEnabled = isTask; priorityChip.isEnabled = isTask
         saveButton.isEnabled = canSave
         linkChip.link = link
-        footer.text = showsControls ? (showsLink ? "⌘L quita el enlace" : "/ busca") : "↑↓ elegir · ↵ confirmar · esc cerrar"
+        footer.text = showsControls ? (showsLink ? "⌘L quita el enlace" : "⌘F busca") : lines.isEmpty ? "Busca en tus tareas, bloques y citas" : "↑↓ elegir · ↵ confirmar · esc cerrar"
         layoutContent()
         light()
     }

@@ -17,6 +17,7 @@ import Foundation
         ("cielo", organizerCieloChecks),
         ("midnight", organizerMidnightChecks),
         ("reconnect", organizerReconnectChecks),
+        ("search", organizerSearchChecks),
         ("day", organizerDayChecks),
         ("notion-setup", organizerNotionSetupChecks),
         ("startup", organizerStartupChecks),

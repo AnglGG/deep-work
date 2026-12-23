@@ -56,6 +56,9 @@ final class Disk: SyncStore {
     var dragged: [String] = []
     var today: Date { calendar.startOfDay(for: clock) }
 
+    /// Where the Mac itself took each block from.
+    var asides: [String: SyncSpan] = [:]
+    func aside(_ id: String, from span: SyncSpan) -> Bool { asides[id] == span }
     func task(_ id: String) -> SyncTask? { tasks[id] }
     func block(_ id: String, near: Date?) -> SyncBlock? { blocks[id] }
     /// What `finish` answers: Google refusing something it had already shown.

@@ -10,7 +10,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         ("block", "Llamar a Marta mañana a las 10"),
         ("birthday", "Cumpleaños de Luis el 14 de marzo"),
         ("unclear", "Cena el viernes 14"),
-        ("search", "/llamar"),
+        ("search", "/llamar"), ("search-start", "/"),
         ("suggest", "revisar logo #"),
         ("chosen", "Entregar práctica 3 de Danza"),
         ("link", "Leer la documentación mañana"),
@@ -23,6 +23,11 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         view.context = CaptureContext(now: fixtureContext.now, calendar: fixtureContext.calendar, projects: fixtureContext.projects + more,
             defaultDestination: CaptureDestination(id: "todoist", label: "Todoist · Bandeja de entrada"),
             targets: ["Bazar": [bazar, CaptureProject(name: "Bazar", destination: CaptureDestination(id: "todoist", label: "Todoist · Bazar"))]])
+        view.onBlocks = {
+            [("Llamar a Marta", 3.0), ("Llamada con el gestor sobre la declaración trimestral y las facturas", 25), ("Llamar al taller", -90)].map {
+                CaptureRow(id: $0.0, title: $0.0, hours: DateInterval(start: fixtureContext.now.addingTimeInterval($0.1 * 3600), duration: 3600))
+            }
+        }
         view.projectImages = ["Bazar": logo(0.2), "Tienda": logo(0.55)]
         for (state, text) in states {
             view.chosenProject = state == "chosen" ? more[0] : state == "link-project" ? more[3] : nil
