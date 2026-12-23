@@ -220,7 +220,7 @@ struct StoryReport: Codable { var failures: [String] = [], stats: [String: Int] 
 
 @MainActor func tell(calm: Bool, seeds: Range<Int>) async -> StoryReport {
     var report = StoryReport()
-    for seed in seeds { advanced()
+    for seed in seeds { advanced("historia \(seed)")
         do {
             let story = try Story(seed, calm: calm)
             do {
