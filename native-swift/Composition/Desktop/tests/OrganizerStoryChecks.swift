@@ -283,7 +283,12 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         if fickle.chance(25) { away.toggle(); deaf = fickle.chance(50); note(away ? "sin Todoist" : "vuelve Todoist") }
         guard fickle.chance(35), let (order, before) = undoable else { return }
         // As the app does: the opposite, one more gesture.
-        let back = order.undoing(at: now) ?? order.ops.compactMap { if case let .deleteTask(id, title, due) = $0 { SyncOp.createTask(id: id, title: title, due: due) } else { nil } }
+        let back = order.undoing(at: now) ?? order.ops.compactMap { op -> SyncOp? in
+            guard case let .deleteTask(id, title, due) = op else { return nil }
+            // With all it had, as the app sends it (`Connection`): what the Mac never made has nothing else to come back from (1486).
+            let was = before.tasks.first { $0.id == id }
+            return .createTask(id: id, title: title, due: due, detail: SyncTaskDetail(project: was.flatMap { $0.project.isEmpty ? nil : $0.project }, priority: was.flatMap { $0.priority < 4 ? $0.priority : nil }, link: was?.link))
+        }
         for text in written where "\(order.ops)".contains("\"\(text)\"") { binned.insert(text) }
         try ask(back); if fickle.chance(40) { try run("el iPhone") { [self] in await phone.sync() }; try desk() }
         // And sometimes again: the last one stands.
