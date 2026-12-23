@@ -625,31 +625,65 @@ extension DesktopOrganizer {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
         return SyncSpan(start: start, end: end)
     }
-    /// Nobody asked for these: work past its time went over them (`followOvertime`).
-    func setAside(_ moves: [(event: CalendarEvent, to: SyncSpan)], for session: String) {
+    var asides: [String: Memory.Aside] { memory.aside ?? [:] }
+    /// Nobody asked for these: work past its time went over them (`followOvertime`). `after`: what was known before moving them.
+    func setAside(_ moves: [(event: CalendarEvent, to: SyncSpan)], for session: String, after known: [String: Memory.Aside]) {
         remember { memory in
             for (event, to) in moves {
                 guard let from = Self.span(event) else { continue }
-                let before = memory.aside?[event.eventID].flatMap { $0.now == from ? $0.places : nil } ?? []
+                let before = known[event.eventID].flatMap { Self.stands($0, from) ? $0.places : nil } ?? []
                 memory.aside = (memory.aside ?? [:]).merging([event.eventID: .init(places: before + [.init(span: from, until: now)], now: to, session: session)]) { $1 }
             }
         }
     }
+    /// Somebody has chosen where they go: that is theirs.
+    func forgetAside(_ events: [String]) {
+        guard events.contains(where: { memory.aside?[$0] != nil }) else { return }
+        remember { memory in events.forEach { memory.aside?[$0] = nil } }
+    }
+    /// Where it was left, or where it was before a last push that Google refused.
+    private static func stands(_ aside: Memory.Aside, _ span: SyncSpan) -> Bool { span == aside.now || span == aside.places.last?.span }
+    /// Nobody works in it, nor has: its hours are only a plan.
+    private func idle(_ event: CalendarEvent) -> Bool { organizer.openSession.flatMap(organizer.sessionBlock) != event.eventID && worked(event) == 0 }
     func aside(_ id: String, from span: SyncSpan) -> Bool {
-        guard let event = event(id, near: span.start), let aside = memory.aside?[event.eventID], Self.span(event) == aside.now else { return false }
+        guard let event = event(id, near: span.start), let aside = memory.aside?[event.eventID], let there = Self.span(event), Self.stands(aside, there), idle(event) else { return false }
         return aside.places.contains { $0.span == span }
     }
-    /// That work had ended at `until`, and this Mac did not know: what left it room afterwards goes back to where it was then. One that somebody has moved
-    /// since stays.
-    private func comeBack(_ session: String, _ until: Date) {
-        for (id, aside) in memory.aside ?? [:] where aside.session == session {
-            guard let place = aside.places.first(where: { $0.until > until })?.span, place != aside.now, let event = event(id, near: aside.now.start), Self.span(event) == aside.now,
-                  !event.staysPut, organizer.read(organizer.visibleRange(mode: .day, anchor: aside.now.start)).worked[event.eventID] == nil else { continue }
+    /// That work had ended at `until`, and this Mac did not know: what left it room afterwards goes back to where it was then. All of it or nothing: one
+    /// that somebody has moved, begun or worked since stays, and if by now there is something else in the place of any, they all stay.
+    @discardableResult private func comeBack(_ session: SessionRecord, _ until: Date, ended: Bool) -> Bool {
+        let own = organizer.sessionBlock(session)
+        let back = asides.compactMap { id, aside -> (event: CalendarEvent, from: SyncSpan, to: SyncSpan)? in
+            guard aside.session == session.id, let place = aside.places.first(where: { $0.until > until })?.span, let event = event(id, near: aside.now.start), let there = Self.span(event),
+                  Self.stands(aside, there), place != there, !event.staysPut, idle(event) else { return nil }
+            return (event, there, place)
+        }.sorted { $0.to.start < $1.to.start }
+        guard let first = back.first else { return false }
+        let ids = Set(back.map(\.event.eventID) + [own].compactMap { $0 }), days = Set(back.map { calendar.startOfDay(for: $0.to.start) })
+        let others = days.flatMap { organizer.read(organizer.visibleRange(mode: .day, anchor: $0)).events }.filter { !$0.allDay && !ids.contains($0.eventID) }.compactMap(Self.span)
+        guard !back.contains(where: { move in others.contains { $0.start < move.to.end && $0.end > move.to.start } }) else { return false }
+        let runtime = organizer.runtime, clock = DateFormatter(); clock.calendar = calendar; clock.timeZone = calendar.timeZone; clock.dateFormat = "H:mm"
+        for (event, there, place) in back {
+            let id = event.eventID
             var fields = event; fields.start = CalendarDates.text(place.start); fields.end = CalendarDates.text(place.end)
-            let runtime = organizer.runtime
-            guard let queued = try? runtime.calendar.updateInBackground(event, to: fields, done: { [organizer] _ in organizer.render() }), queued || (try? runtime.calendar.update(event, to: fields, scope: .this)) != nil else { continue }
-            remember { $0.aside?[id]?.now = place; $0.names[id]?.start = place.start }
+            let answered: (Error?) -> Void = { [weak self, organizer] error in
+                if error != nil {
+                    // It stays where Google has it, and what is asked over the hours it had is still taken.
+                    self?.remember { $0.aside?[id]?.now = there }
+                    organizer.shell?.notify("«\(event.title)» no ha vuelto a las \(clock.string(from: place.start)): Google no lo ha cambiado.")
+                }
+                organizer.render()
+            }
+            do { if try !runtime.calendar.updateInBackground(event, to: fields, done: answered) { try runtime.calendar.update(event, to: fields, scope: .this) } } catch { answered(error); continue }
+            remember {
+                $0.aside?[id]?.places.append(.init(span: there, until: now)); $0.aside?[id]?.now = place
+                $0.names[id]?.start = place.start
+            }
         }
+        let name = session.objective.isEmpty ? "Deep work" : session.objective, what = back.count == 1 ? "«\(first.event.title)» vuelve a las \(clock.string(from: first.to.start))" : "\(back.count) bloques vuelven a su hora"
+        organizer.shell?.notify("«\(name)» \(ended ? "terminó" : "se paró") a las \(clock.string(from: until)) en el iPhone: \(what).", expiresAfter: 8)
+        organizer.render()
+        return true
     }
     private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: from.start) else { return .refused("El bloque ya no existe") }
@@ -675,6 +709,9 @@ extension DesktopOrganizer {
         var fields = event; fields.start = CalendarDates.text(to.start); fields.end = CalendarDates.text(to.end)
         let day = organizer.state.blockDays[event.eventID]
         func noted(_ new: String?) { organizer.state.blockDays[event.eventID] = new; organizer.saveState() }
+        // Where the Mac had left it by itself, it is the same hour, now asked for.
+        forgetAside([event.eventID])
+        if Self.span(event) == to { return .done }
         // Google holds what was worked: only the plan its session keeps moves, as in the window.
         if reading.worked[event.eventID] != nil { return organizer.replanSessions(from: event, to: fields) == nil ? .refused("Este bloque no se puede mover") : .done }
         var replanned: (() -> Void)?
@@ -821,16 +858,17 @@ extension DesktopOrganizer {
         if let open = organizer.openSession, organizer.sessionBlock(open).map({ $0 == event?.eventID ?? id }) ?? false || Self.sessionID(open) == id {
             // He went on with it here after that: it goes on, and nothing of it is taken away.
             if !late || !wentOn(open, after: until) { do {
+                // Before anything of the session changes: cut here, the same order does it all again.
+                if late { comeBack(open, until, ended: end) }
                 if end { try runtime.commands.finish() } else if open.phase == "running" { try runtime.commands.pause() }
                 if late, end { cut(open.id, until) }
                 // Only a session that has ended can be cut: it ends, and is paused again where the iPhone paused it.
                 else if late, counted(open, past: until) || idle(open, until) { try runtime.commands.finish(); cut(open.id, until); try? runtime.commands.undoFinish(recordID: open.id) }
-                if late { comeBack(open.id, until) }
             } catch { return .refused(Self.words(error)) } }
         } else if late, let past = event.flatMap(organizer.finishedRecord) ?? runtime.sessions.records().first(where: { Self.sessionID($0) == id }), !wentOn(past, after: until), counted(past, past: until) || idle(past, until) {
             // Without news of the iPhone it reached its end by itself, or he closed it here: the same, and closed by hand it is said.
-            cut(past.id, until); comeBack(past.id, until)
-            if end, past.mode == "timer", past.elapsedMs < past.targetMs - 5000 {
+            let said = comeBack(past, until, ended: end); cut(past.id, until)
+            if end, !said, past.mode == "timer", past.elapsedMs < past.targetMs - 5000 {
                 let at = calendar.dateComponents([.hour, .minute], from: until)
                 organizer.shell?.notify("«\(past.objective.isEmpty ? "Deep work" : past.objective)» termina a la\(at.hour == 1 ? "" : "s") \(String(format: "%d:%02d", at.hour!, at.minute!)), como en el iPhone.")
             }

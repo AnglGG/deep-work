@@ -29,6 +29,7 @@ extension DesktopOrganizer {
     /// `notice`: what the «Deshacer» says, and `withTask` once its task has gone to the new day too; `also` undoes what the caller changed besides the blocks (the timer).
     func rearrange(_ plan: PlannerRearrangement, notice: String = "Bloque movido.", withTask: String? = nil, also: (() -> Void)? = nil) {
         guard let event = known(plan.block.id) else { render(); return }
+        sync?.forgetAside([plan.block.id] + plan.pushed.map(\.id))
         let same = Self.same(event.start, CalendarDates.text(plan.block.start)) && Self.same(event.end, CalendarDates.text(plan.block.end))
         guard !same else { apply(plan, moving: false, notice: notice, withTask: withTask, also: also); return }
         // Before anything is asked: he was at it, though he cancels.
@@ -241,8 +242,8 @@ extension DesktopOrganizer {
         // Said once, not every quarter of an hour.
         plan.overflow.removeAll(where: overtimeStuck.contains); overtimeStuck.formUnion(plan.overflow)
         guard !plan.pushed.isEmpty || !plan.overflow.isEmpty else { return }
-        let moves = plan.pushed.compactMap { move in known(move.id).map { ($0, SyncSpan(start: move.start, end: move.end)) } }
+        let moves = plan.pushed.compactMap { move in known(move.id).map { (event: $0, to: SyncSpan(start: move.start, end: move.end)) } }, before = sync?.asides ?? [:]
         rearrange(plan, notice: "Sigues con «\(block.title)».")
-        sync?.setAside(moves, for: open.id)
+        sync?.setAside(moves, for: open.id, after: before)
     }
 }

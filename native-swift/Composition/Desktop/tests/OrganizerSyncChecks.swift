@@ -285,19 +285,36 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     }
     try begunOnBoth()
 
-    // Ended on the iPhone with no network at 14:30: the Mac goes on, and by 15:40 has made the two blocks behind leave it room. Nobody has moved them.
-    func pushedAlone() throws {
-        try again.perform([.createBlock(id: "largo", title: "Largo", span: span(14, 15), tasks: [])]); try again.perform([.createBlock(id: "detras", title: "Detrás", span: span(15, 16), tasks: [])])
-        try again.perform([.createBlock(id: "ultimo", title: "Último", span: span(16, 17), tasks: [])]); stand(at: 14); pass(); organizer.startBlock(google("Largo")[0].eventID)
+    // Ended on the iPhone with no network at 14:30: the Mac goes on, and by 15:36 has made the two blocks behind leave it room. Nobody has moved them.
+    func pushedAlone(_ name: String, _ asked: (_ finish: SyncOp) -> [[SyncOp]], here: (_ behind: CalendarEvent, _ last: CalendarEvent) throws -> Void = { _, _ in }, _ ends: (_ behind: [Double], _ last: [Double]) -> Bool) throws {
         func hours(_ title: String) -> [Double] { google(title).compactMap { CalendarDates.parse($0.start) }.map { (($0.timeIntervalSince(hour(0)) / 3600) * 100).rounded() / 100 } }
-        for time in [15.1, 15.4, 15.6] { stand(at: time); organizer.followOvertime(); spin(timeout: 0.1) { false } }
-        let moved = hours("Detrás") != [15] && hours("Último") != [16]
-        let end = try again.perform([.finishWork(block: "largo", title: "Largo", since: hour(14), at: hour(14.5))]), gone = try again.perform([.removeBlock(id: "detras", title: "Detrás", span: span(15, 16), tasks: [])]); pass()
-        try check("sync: what left room for work that had ended is where it was, and the iPhone's changes over it are taken", moved && again.outcome(of: end.id) == .done && again.outcome(of: gone.id) == .done
-            && google("Detrás").isEmpty && hours("Último") == [16] && again.notices.isEmpty)
-        stand(at: 22.2); pass()
+        let known = Set(fixture.runtime.sessions.records().map(\.id)); stand(at: 13.9)
+        for (id, title, at) in [("largo", "Largo", 14.0), ("detras", "Detrás", 15), ("ultimo", "Último", 16)] { try again.perform([.createBlock(id: id + name, title: title, span: span(at, at + 1), tasks: [])]) }
+        pass(); stand(at: 14); organizer.render(); organizer.startBlock(google("Largo")[0].eventID)
+        for time in [15.1, 15.4, 15.6] { stand(at: time); organizer.render(); organizer.followOvertime(); spin(timeout: 0.1) { false } }
+        let moved = hours("Detrás") == [15.75] && hours("Último") == [16.75]
+        try here(google("Detrás")[0], google("Último")[0]); organizer.render()
+        let orders = try asked(.finishWork(block: "largo" + name, title: "Largo", since: hour(14), at: hour(14.5))).map { try again.perform($0) }; pass(); spin(timeout: 0.1) { false }
+        let behind = hours("Detrás"), last = hours("Último")
+        try check("sync: left room by itself · \(name) (\(moved) \(behind) \(last) \(again.notices.map(\.reason)))", moved && orders.allSatisfy { again.outcome(of: $0.id) == .done } && again.notices.isEmpty && ends(behind, last))
+        if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+        for record in fixture.runtime.sessions.records() where !known.contains(record.id) { _ = try fixture.runtime.history.delete(id: record.id) }
+        spin(timeout: 0.1) { false }; service.events.removeAll { ["Largo", "Detrás", "Último", "Nuevo hueco"].contains($0.title) }; stand(at: 22.2); organizer.render(); pass()
     }
-    try pushedAlone()
+    let old = { (id: String) in SyncOp.removeBlock(id: id, title: "", span: span(15, 16), tasks: []) }
+    try pushedAlone("vuelven a su hora", { [[$0]] }) { $0 == [15] && $1 == [16] }
+    try pushedAlone("se quita antes de saberse", { [[old("detrasse quita antes de saberse")], [$0]] }) { $0.isEmpty && $1 == [16] }
+    try pushedAlone("se mueve antes de saberse", { [[.changeBlock(id: "detrasse mueve antes de saberse", from: span(15, 16), to: span(18, 19))], [$0]] }) { $0 == [18] && $1 == [16] }
+    // The hour he asks for is the one the Mac had given it: that one is his. The other cannot come back on top of it.
+    try pushedAlone("a la misma hora", { [[.changeBlock(id: "detrasa la misma hora", from: span(15, 16), to: span(15.75, 16.75))], [$0]] }) { $0 == [15.75] && $1 == [16.75] }
+    // Begun on the Mac where it was left: it stays, and nothing comes back on top of it.
+    try pushedAlone("empezado en el Mac", { [[$0]] }, here: { behind, _ in stand(at: 15.8); try fixture.runtime.commands.finish(); organizer.render(); organizer.startBlock(behind.eventID); stand(at: 15.9) }) { $0 == [15.75] && $1 == [16.75] }
+    // Moved by hand since: it stays, the other comes back.
+    try pushedAlone("movido a mano", { [[$0]] }, here: { _, last in organizer.changeBlock(last.eventID, start: hour(19), end: hour(20)); spin(timeout: 0.1) { false } }) { $0 == [15] && $1 == [19] }
+    // Something else is there by now: they stay.
+    try pushedAlone("hueco ocupado", { [[$0]] }, here: { _, _ in try again.perform([.createBlock(id: "nuevo-hueco", title: "Nuevo hueco", span: span(15, 15.5), tasks: [])]); pass() }) { $0 == [15.75] && $1 == [16.75] }
+    // He went on with it here: it was no mistake.
+    try pushedAlone("siguió en el Mac", { [[$0]] }, here: { _, _ in try fixture.runtime.commands.pause(); organizer.stillHere(); try fixture.runtime.commands.resume() }) { $0 == [15.75] && $1 == [16.75] }
 
     // «Lo hice», and its undo.
     try again.perform([.createBlock(id: "hecho", title: "Repasar", span: span(8, 9), tasks: [])]); pass()

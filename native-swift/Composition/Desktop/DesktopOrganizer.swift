@@ -1190,6 +1190,7 @@ struct OrganizerState: Codable, Equatable {
     /// Moving a task's block to another day also moves the task's day in its origin.
     func changeBlock(_ id: String, start: Date, end: Date) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
+        sync?.forgetAside([id])
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         if runningBlock?.eventID == id { stillHere() }
         // Google holds what was worked: moving it changes the plan its session keeps, never the worked hours.

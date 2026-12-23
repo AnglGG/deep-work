@@ -591,7 +591,8 @@ public enum SyncResult: Equatable, Sendable {
         case let .createBlock(id, _, span, _): return host.block(id, near: span.start) == nil ? .perform : .already
         case let .changeBlock(id, from, to):
             guard let block = host.block(id, near: from.start) else { return made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe")) }
-            if block.span == to { return host.lent(id, from: from, to: to) ? .perform : .already }
+            // There by itself is not there because he asked: said, it is his and nothing takes it back.
+            if block.span == to { return host.lent(id, from: from, to: to) || host.aside(id, from: from) ? .perform : .already }
             if stays(id) { return .already }
             // Begun here before the phone knew: its hours are the ones of what is being done, and moving them would move the timer and push what comes
             // after. A later end is fine («+15 min»).
