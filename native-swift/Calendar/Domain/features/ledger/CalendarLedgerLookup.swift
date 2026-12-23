@@ -4,7 +4,7 @@ extension CalendarController {
     func findLedgerEvent(_ item: CalendarLedgerItem, desired: CalendarEvent) throws -> CalendarEvent? {
         let reference = item.fields["calendarEvent"]?.object ?? [:], plan = plannedEvent(item)
         let options = try service.calendars()
-        // Written when it had another id, it is the same calendar.
+        // Again, after the list that says which one it has.
         let target = service.current(plan?.calendarID ?? reference["calendarID"]?.string ?? desired.calendarID)
         guard options.contains(where: { $0.id == target }) else { throw CalendarFailure.unavailable("El calendario no existe; la operación queda pendiente.") }
         let dates = [desired.start, desired.end, reference["writtenStart"]?.string, reference["writtenEnd"]?.string,

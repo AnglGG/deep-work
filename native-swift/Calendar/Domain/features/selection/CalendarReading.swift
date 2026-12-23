@@ -17,7 +17,9 @@ extension CalendarController {
             guard permission == .fullAccess else { throw CalendarFailure.permission }
             calendars = try service.calendars()
             let available = Set(calendars.map(\.id))
-            let chosen = settings.visibleIDs, ids = chosen.filter(available.contains), absent = chosen.filter { !available.contains($0) }
+            let chosen = settings.visibleIDs, ids = chosen.filter(available.contains)
+            // One saved by its two ids is there.
+            let absent = chosen.filter { !available.contains($0) && !ids.contains(service.current($0)) }
             // Chosen by an id it no longer has: he may have hidden it since by the new one. Only he can say.
             let unclear = absent.contains { service.current($0) != $0 }
             let missing = absent.isEmpty ? nil : unclear ? .unavailable : service.missing(absent)

@@ -44,6 +44,7 @@ final class Service:CalendarService {
     }
     func save(_ fields:CalendarEvent,replacing expected:CalendarEvent?)throws->CalendarEvent{
         if fail{throw CocoaError(.fileWriteUnknown)}
+        guard options.contains(where:{$0.id==fields.calendarID}) else{throw CalendarFailure.unavailable("no está ese calendario")}
         var value=fields
         if let expected {
             guard let index=events.firstIndex(where:{$0.occurrenceKey==expected.occurrenceKey}),events[index].fingerprint==expected.fingerprint else{throw CalendarFailure.conflict("conflicto")}

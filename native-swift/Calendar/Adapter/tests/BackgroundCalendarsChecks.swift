@@ -221,6 +221,9 @@ func backgroundCalendarsChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("…and saved with its row not ticked, it is hidden for good", app.controller.settings.visibleIDs.isEmpty && day1().events.isEmpty && day1().status == "ready" && day1().warning.isEmpty)
     try app.controller.saveSettings(enabled: true, destination: "cal", visibleIDs: ["cal", "ek-cal"])
     try checks.check("…and ticked it is seen, by one id", app.controller.settings.visibleIDs == ["ek-cal"] && titles(day1()) == ["De Google"] && day1().status == "ready" && day1().warning.isEmpty)
+    try app.controller.configure(enabled: true, destination: "ek-cal", visibleIDs: ["cal", "ek-cal"])
+    try checks.check("One saved by its two ids, as versions before did, is one that is there: the day is a whole one",
+        titles(day1()) == ["De Google"] && day1().status == "ready" && day1().warning.isEmpty && day1().gap == nil)
     spin { saved()?.calendars.isEmpty == false }
     google.calendarItems.removeLast()
     // Saved while an account has not loaded: its calendar goes on being chosen.
