@@ -27,9 +27,8 @@ public enum CaptureParser {
             let query = String(input.text.dropFirst()).trimmingCharacters(in: .whitespaces)
             return CaptureParse(intent: query.isEmpty ? .none : .search(query))
         }
-        var scan = CaptureScan(input.text), project: CaptureProject?
-        if let (range, found) = scan.matches(Patterns.project).lazy.compactMap({ match in
-            Self.project(scan.group(match, 1)!, context.projects).map { (match.range, $0) } }).first { project = found; scan.consume(range) }
+        var scan = CaptureScan(input.text)
+        let project = takeProject(&scan, context)
         let owner = project ?? chosen, destination = owner?.destination ?? context.defaultDestination
         let when = When(scan, context: context, destination: destination)
         scan = when.scan
@@ -54,13 +53,30 @@ public enum CaptureParser {
                       when.notice ?? birthdayNotice)
     }
 
+    /// What a text says when its hour comes apart from it: its name, the day if it names one, and how long only if it says so.
+    /// nil: the text has its own hour, or no name.
+    public static func timed(_ raw: String, context: CaptureContext) -> (title: String, day: String?, durationMinutes: Int?)? {
+        var scan = CaptureScan(CaptureInput(raw).text)
+        let project = takeProject(&scan, context)
+        let when = When(scan, context: context, destination: project?.destination ?? context.defaultDestination, timed: true), title = when.scan.remainder
+        return when.minutes != nil || title.isEmpty ? nil : (title, when.day.map { RoutineDays.key($0, context.calendar) }, when.duration)
+    }
+    private static func takeProject(_ scan: inout CaptureScan, _ context: CaptureContext) -> CaptureProject? {
+        let read = scan
+        guard let (range, found) = read.matches(Patterns.project).lazy.compactMap({ match in
+            Self.project(read.group(match, 1)!, context.projects).map { (match.range, $0) } }).first else { return nil }
+        scan.consume(range)
+        return found
+    }
+
     /// The day, hour and duration of a text, with `scan` holding only what is really used: what turns out to be
     /// ambiguous, or its destination cannot keep, is not taken and `notice` says so.
     private struct When {
         var scan: CaptureScan
         var day: Date?, minutes: Int?, duration: Int?, midnight = false, birthday = false, notice: String?
 
-        init(_ start: CaptureScan, context: CaptureContext, destination: CaptureDestination) {
+        /// `timed`: its hour is known apart, so it is a block's text.
+        init(_ start: CaptureScan, context: CaptureContext, destination: CaptureDestination, timed: Bool = false) {
             scan = start
             let stays = "se queda en el título", calendar = context.calendar, today = calendar.startOfDay(for: context.now)
             birthday = Patterns.birthday.firstMatch(in: start.folded as String, range: NSRange(location: 0, length: start.folded.length)) != nil
@@ -82,11 +98,11 @@ public enum CaptureParser {
                 notice = "Hay más de una hora: " + stays; return
             }
             // A task's date stays written when its origin has nowhere to keep it.
-            if day != nil, minutes == nil, !(birthday && context.birthdays), !destination.keepsDates {
+            if day != nil, minutes == nil, !timed, !(birthday && context.birthdays), !destination.keepsDates {
                 scan = start; day = nil; notice = "\(destination.label) no guarda fechas: " + stays
             }
             // How long only means something on a block: without an hour «30 min» is part of the title.
-            if duration == nil, minutes != nil, let (range, value) = CaptureParser.duration(scan) {
+            if duration == nil, minutes != nil || timed, let (range, value) = CaptureParser.duration(scan) {
                 duration = value; scan.consume(range)
             }
         }

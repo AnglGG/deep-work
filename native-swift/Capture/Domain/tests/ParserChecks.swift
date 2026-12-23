@@ -176,6 +176,12 @@ func parserChecks(_ checks: Checks) throws {
     let twice = [CaptureProject(name: "Budgy", destination: todoist), CaptureProject(name: "Budgy", destination: budgyNotion)]
     try checks.check("same project name in two sources is ambiguous in either order", [twice, twice.reversed()].allSatisfy { CaptureParser.project("budgy", $0) == nil })
     try checks.check("a typed # wins over the chosen project", CaptureParser.parse("x #budgy", context: base, project: bare).project?.name == "Budgy")
+    // The hour comes apart (Claude's «hora»): only what the text says, and nothing in it is taken for an hour.
+    let apart = CaptureContext(now: instant("2026-11-08T09:00:00Z"), calendar: calendar("Europe/Madrid"), projects: [bare], defaultDestination: todoist)
+    func timed(_ text: String) -> String { CaptureParser.timed(text, context: apart).map { "\($0.title)|\($0.day ?? "-")|\($0.durationMinutes.map(String.init) ?? "-")" } ?? "nil" }
+    let said = ["Repasar mañana 30 min", "Revisar anuncios mañana", "logo el viernes #cutmax", "exportar el vídeo 9:16", "Dentista a las 17:00"].map(timed)
+    try checks.check("with its hour apart, a text gives its name, its day and how long only if it says so (\(said))",
+        said == ["Repasar|2026-11-09|30", "Revisar anuncios|2026-11-09|-", "logo|2026-11-13|-", "exportar el vídeo 9:16|-|-", "nil"])
 }
 
 func searchChecks(_ checks: Checks) throws {
