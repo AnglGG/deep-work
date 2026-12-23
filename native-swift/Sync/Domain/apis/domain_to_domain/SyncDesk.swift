@@ -225,13 +225,19 @@ public enum SyncResult: Equatable, Sendable {
     }
 
     /// Google or Todoist refused, minutes or days later, something already answered as done: the rest of its order goes
-    /// back too, on the next pass, and its client is told. False: nobody here remembers that order, so whoever refuses it has to say it.
-    @discardableResult public func refuse(_ order: String, reason: String) throws -> Bool {
-        // Not answered yet, or already going back: it is told when it settles.
-        guard let entry = log.entries[order] else { return log.inbox.contains { $0.parcel.id == order } }
-        // Refused before (its task in Todoist, now its block in Google): it was told then.
-        guard entry.outcome == .done else { return true }
-        if let parcel = entry.parcel, let header = try? SyncCoding.decode(SyncOrderHeader.self, parcel.data), let content = try? SyncCoding.decode(SyncOrder.self, parcel.data) {
+    /// back too, on the next pass, and its client is told. `back`: what was refused is one of its changes going back.
+    /// False: nobody here remembers that order, so whoever refuses it has to say it.
+    @discardableResult public func refuse(_ order: String, reason: String, back: Bool = false) throws -> Bool {
+        if let place = log.inbox.firstIndex(where: { $0.parcel.id == order }) {
+            // Not answered yet: it is refused, and all of it goes back on the next pass. Going back already, that pass finds what is left to do.
+            if log.inbox[place].back == nil { log.inbox[place].back = .refused(reason); try save() }
+            return true
+        }
+        guard let entry = log.entries[order] else { return false }
+        // Refused before (its task in Todoist, now its block in Google): it was told then. Not that something of it stayed.
+        guard back ? entry.outcome.reason?.contains(Self.half) != true : entry.outcome == .done else { return true }
+        let reason = back ? Self.halfDone(entry.outcome.reason ?? reason) : reason
+        if !back, let parcel = entry.parcel, let header = try? SyncCoding.decode(SyncOrderHeader.self, parcel.data), let content = try? SyncCoding.decode(SyncOrder.self, parcel.data) {
             log.entries[order] = nil
             log.inbox.append(Waiting(parcel: parcel, header: header, via: entry.via, steps: content.ops.indices.filter { entry.dropped?.contains($0) != true }, late: true, back: .refused(reason), dropped: entry.dropped))
         } else {
@@ -256,6 +262,8 @@ public enum SyncResult: Equatable, Sendable {
         log.entries[order]!.unheard = nil; try? save()
     }
 
+    private static let half = "Una parte ya estaba hecha y no se pudo deshacer"
+    private static func halfDone(_ reason: String) -> String { (reason.hasSuffix(".") ? String(reason.dropLast()) : reason) + ". " + half }
     private func fail(_ error: Error) { problem = error as? SyncTransportError ?? .blocked("No se pudo guardar el registro de sincronización") }
     private func changed() { behind = Set(transports.keys) }
     private func save() throws { try store.save(SyncCoding.encode(log)) }
@@ -323,8 +331,12 @@ public enum SyncResult: Equatable, Sendable {
             if let target = order.undoes, let entry = log.entries[target], entry.outcome != .done { try settle(item, .done); continue }
             let died = log.applying == order.id
             if !died { log.applying = order.id; try save() }
-            let result = item.back != nil ? try await takeBack(order, Set(item.steps), item.back!)
+            var result = item.back != nil ? try await takeBack(order, Set(item.steps), item.back!)
                 : try await apply(order, again: died || !item.steps.isEmpty, own: Set(item.steps))
+            // Refused while the rest of it was being made.
+            if item.back == nil, result == .done, let now = log.inbox.first(where: { $0.parcel.id == header.id }), let back = now.back {
+                result = try await takeBack(order, Set(now.steps), back)
+            }
             switch result {
             // It was being taken back and turns out to be done for good: done it is, and whoever takes it back is the one told.
             case .refused where item.back == .done, .conflict where item.back == .done: try settle(item, .done)
@@ -457,7 +469,7 @@ public enum SyncResult: Equatable, Sendable {
         }
         if await host.finish(order.id) != .done { left = true }
         guard left else { switch why { case .done: return .done; case let .conflict(text): return .conflict(text); case let .refused(text): return .refused(text) } }
-        return .refused((why.reason ?? "Cancelada") + ". Una parte ya estaba hecha y no se pudo deshacer")
+        return .refused(Self.halfDone(why.reason ?? "Cancelada"))
     }
     /// The end of the same block waiting behind a start.
     private func ended(_ op: SyncOp, _ order: SyncOrder) -> Bool {
