@@ -50,7 +50,7 @@ import XCTest
         XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("alone")); XCTAssertEqual(try store.read().alone, true)
         XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
         let phone = try Connection(store: store, transport: MemorySyncTransport(), folder: folder.appendingPathComponent("Sync"), calendar: calendar) { [now] in now }
-        await phone.sync(); let read = try store.read(); XCTAssertNil(read.lost); XCTAssertEqual(read.alone, true, "also after the first pass, that brought nothing"); XCTAssertFalse(read.knows("aviso de antes")); XCTAssertTrue(read.knows("pan"))
+        try store.update { $0.tasks.append(TaskEntry(id: "sal", title: "Comprar sal")) }; await phone.sync(); let read = try store.read(); XCTAssertNil(read.lost); XCTAssertEqual(read.alone, true, "also after the first pass, that brought nothing"); XCTAssertFalse(read.knows("aviso de antes")); XCTAssertTrue(read.knows("pan"))
     }
     /// A folder that takes no more files, as a full disk: the block that ended is closed on the screen, and the file stays whole.
     func testWithoutRoomToWriteItIsStillRead() throws {
