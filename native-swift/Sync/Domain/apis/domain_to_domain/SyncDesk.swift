@@ -460,12 +460,18 @@ public enum SyncResult: Equatable, Sendable {
         var left = false, gone = Set<String>()
         for step in made.sorted(by: >) where order.ops.indices.contains(step) {
             let id = order.id + "/\(step)"
-            // What was taken away and could not come back is only in what it turned into: that stays.
-            if let twin = Self.twin(order.ops[step]), gone.contains(twin) { left = true; continue }
+            // What was taken away and could not come back is only in what it turned into: that stays. The calendar says it later, so it is waited for.
+            if let twin = Self.twin(order.ops[step]), let taken = order.ops.first(where: { Self.removed($0) == twin }) {
+                if !gone.contains(twin) {
+                    if await host.finish(order.id) != .done { left = true }
+                    if !there(taken) { gone.insert(twin) }
+                }
+                if gone.contains(twin) { left = true; continue }
+            }
             // Not left yet: whatever the Mac shows meanwhile, it goes no further.
             if let withdrawn = await host.withdraw(id) { if case let .later(text) = withdrawn { return .later(text) }; continue }
             func lose() { if let thing = Self.removed(order.ops[step]) { gone.insert(thing) } }
-            guard let back = order.ops[step].inverse(at: now()) else { lose(); left = left || order.ops.count > 1; continue }
+            guard let back = order.ops[step].inverse(at: now()) ?? Self.again(order.ops[step]) else { lose(); left = left || order.ops.count > 1; continue }
             // Of one change alone, changed since by somebody else, there is no other part to speak of.
             switch check(back, made: [], undoing: true) { case .perform: break; case .already: continue; case let .stop(result):
                 if order.ops.count == 1, why == .done, case .refused = result { return result }
@@ -482,6 +488,16 @@ public enum SyncResult: Equatable, Sendable {
         return .refused(Self.halfDone(why.reason ?? "Cancelada"))
     }
     private static func ours(_ order: SyncOrder) -> Bool { order.device == "mac" }
+    /// A task deleted has no «Deshacer» of its own, but whoever deleted it can make it again.
+    private static func again(_ op: SyncOp) -> SyncOp? { if case let .deleteTask(id, title, due) = op { .createTask(id: id, title: title, due: due) } else { nil } }
+    /// What the order took away is there after all: it came back, or never went.
+    private func there(_ op: SyncOp) -> Bool {
+        switch op {
+        case let .removeBlock(id, _, span, _): host.block(id, near: span.start) != nil
+        case let .deleteTask(id, _, _): host.task(id) != nil
+        default: true
+        }
+    }
     private static func removed(_ op: SyncOp) -> String? { switch op { case let .removeBlock(id, _, _, _), let .deleteTask(id, _, _): id; default: nil } }
     /// The block that this new task was, or the task that this new block was.
     private static func twin(_ op: SyncOp) -> String? {
