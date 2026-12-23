@@ -54,6 +54,18 @@ public enum KeyboardFocus {
     public static var tabbing: Bool { NSApp.currentEvent.map { $0.type == .keyDown && $0.keyCode == 48 } ?? false }
 }
 
+/// The system's scroll view, which says when the room for its content changes width: a bar that is always in sight (a mouse is
+/// plugged in, or «Mostrar siempre») takes its own, also with everything already laid out.
+public final class SystemScrollView: NSScrollView {
+    public var onRoom: () -> Void = {}
+    private var room: CGFloat = 0
+    public override func tile() {
+        super.tile()
+        guard contentSize.width != room else { return }
+        room = contentSize.width; onRoom()
+    }
+}
+
 /// A view of the app in the system's popover: its glass, its arrow, its way of closing with a click elsewhere or esc.
 /// Only a window on screen can have one: in the checks' windows, never ordered in, `show` answers false and the owner lays
 /// the same view over its own.

@@ -60,7 +60,7 @@ public final class TaskColumnView: NSView {
 
     // MARK: Parts
     let style = TaskStyle()
-    let scroll = NSScrollView(), document = TaskDocumentView()
+    let scroll = SystemScrollView(), document = TaskDocumentView()
     let headingView = TaskHeading()
     /// The fades where rows slide under the heading and over the foot.
     let edge = TaskScrollEdge(bottom: false), footEdge = TaskScrollEdge(bottom: true)
@@ -96,6 +96,7 @@ public final class TaskColumnView: NSView {
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder
         scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = document
+        scroll.onRoom = { [weak self] in self?.layoutRows() }
         scroll.contentView.postsBoundsChangedNotifications = true
         scrollToken = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView,
                                                              queue: .main) { [weak self] _ in self?.followDetail(); self?.scrolled() }

@@ -9,6 +9,7 @@ import TasksDomain
 /// pointer shows it again. Six frames per appearance go to the run directory.
 func scrollChecks(_ root: URL, _ checks: Checks) throws {
     try visibleRowChecks(checks)
+    try permanentBarChecks(checks)
     for dark in [true] { try scrollBurst(root, checks, dark: dark) }
     for dark in [true] { try momentumBurst(root, checks, dark: dark) }
     TaskRowView.pointer = { _ in nil }
@@ -18,6 +19,22 @@ func scrollChecks(_ root: URL, _ checks: Checks) throws {
 private final class DrawProbe: NSView {
     var drawn = false
     override func draw(_ dirtyRect: NSRect) { drawn = true }
+}
+
+/// The scroll bars macOS always shows with a mouse take room: the dates stay clear of them from the first list on.
+private func permanentBarChecks(_ checks: Checks) throws {
+    let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 554), today: today, calendar: calendar)
+    let window = host(column)
+    column.update(items: paddedDay(4), today: today)
+    column.layoutSubtreeIfNeeded()
+    let whole = column.scroll.contentSize.width
+    func right() -> CGFloat { column.orderedRows.map(\.frame.maxX).max() ?? 0 }
+    column.scroll.scrollerStyle = .legacy
+    try checks.check("A mouse plugged in with the list in sight: the bar covers no row (they end at \(right()), room for \(column.scroll.contentSize.width) of \(whole))",
+                     !window.isVisible && column.scroll.contentSize.width < whole && right() > 0 && right() <= column.scroll.contentSize.width)
+    column.update(items: [], today: today); column.layoutSubtreeIfNeeded()
+    column.update(items: paddedDay(4), today: today)
+    try checks.check("And with the bar already there when the tasks arrive (they end at \(right()))", right() <= column.scroll.contentSize.width)
 }
 
 private func visibleRowChecks(_ checks: Checks) throws {
