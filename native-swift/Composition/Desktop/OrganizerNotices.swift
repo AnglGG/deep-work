@@ -14,6 +14,8 @@ import SyncDomain
     func show(_ notice: HourNotice, done: @escaping @MainActor (Bool) -> Void)
     /// Takes away what was given, except these.
     func keep(_ ids: Set<String>)
+    /// Takes all of it away before the app closes: nobody is left to answer them.
+    func clear()
 }
 
 /// «Conectar pagos, 10:00 – 13:00» with «Empezar» and «En 15 min», or «Unirse» on a meeting.
@@ -29,6 +31,8 @@ struct HourNotice: Equatable {
     /// nil: what an earlier run left has not been looked at.
     private var given: Set<String>?
     private(set) var wake: Timer?
+    /// Only while one is on screen and nobody has touched the Mac since: looks for his hands, without a render.
+    private(set) var watch: Timer?
     init(_ organizer: DesktopOrganizer, board: any NoticeBoard) { self.organizer = organizer; self.board = board }
 
     private struct Entry {
@@ -57,10 +61,11 @@ struct HourNotice: Equatable {
             guard let entry = day.first(where: { $0.moment == moment }) else { continue }
             board.show(notice(entry)) { [weak self] shown in
                 guard let self else { return }
-                duty.answered(moment, shown: shown); if shown { given?.insert(entry.id) }
+                duty.answered(moment, shown: shown, now: organizer.now()); if shown { given?.insert(entry.id) }
                 follow(); organizer.sync?.changed()
             }
         }
+        watchHim()
         let standing = day.filter { !$0.moment.waits }, ids = Set(standing.map(\.id))
         // What an earlier run gave is there too: it goes when its block begins or ends.
         if given.map({ !$0.isSubset(of: ids) }) ?? true { board.keep(ids); given = (given ?? ids).intersection(ids) }
@@ -69,6 +74,15 @@ struct HourNotice: Equatable {
         wake?.invalidate()
         wake = Timer.scheduledTimer(withTimeInterval: next.timeIntervalSince(now), repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.organizer.render() } }
     }
+    private func watchHim() {
+        guard duty.awaits(organizer.now()) else { watch?.invalidate(); watch = nil; return }
+        guard watch == nil else { return }
+        watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.glance() } }
+        watch?.tolerance = 0.5
+    }
+    func glance() { if duty.confirm(now: organizer.now(), idle: board.idle) { tell() }; watchHim() }
+    /// At once: the iPhone is about to speak.
+    private func tell() { if let sync = organizer.sync { Task { await sync.desk.sync() } } }
     private func notice(_ entry: Entry) -> HourNotice {
         let event = entry.event, clock = { DesktopOrganizer.clock($0, self.organizer.calendar) }
         return HourNotice(id: entry.id, event: event.eventID, start: entry.start, title: DesktopOrganizer.blockName(event, organizer.tasks), body: clock(event.start) + " – " + clock(event.end),
@@ -86,9 +100,11 @@ struct HourNotice: Equatable {
     /// He has just done something: with a notice still to come, it is the moment to ask for permission. Not while he works.
     func gesture() { if organizer.openSession?.phase != "running", day().contains(where: { $0.moment.at > organizer.now() }) { board.ask() } }
 
-    enum Answer: String { case start = "empezar", later = "luego", join = "unirse", open }
+    enum Answer: String { case start = "empezar", later = "luego", join = "unirse", open, close }
     /// The buttons, perhaps pressed late: what the day has now decides, not the notice.
     func answer(_ answer: Answer, _ event: String, _ start: Date) {
+        if duty.give(event, start) { tell(); watchHim() }
+        guard answer != .close else { return }
         let now = organizer.now(), entry = day().first { $0.event.eventID == event && abs($0.start.timeIntervalSince(start)) < 1 }
         switch (answer, entry) {
         case let (.start, entry?):
@@ -113,5 +129,7 @@ struct HourNotice: Equatable {
     }
 
     /// It sleeps, is locked or closes: the iPhone's again, and it is told if there is time. Nobody waits for that: without its word, the iPhone speaks two minutes late.
-    func leave() { if duty.leave(), let sync = organizer.sync { Task { await sync.desk.sync() } } }
+    func leave() { if duty.leave() { tell() }; watchHim() }
+    /// The app closes. Left on screen, a notice of a closed app could open it again only by being thrown away.
+    func close() { leave(); board.clear() }
 }

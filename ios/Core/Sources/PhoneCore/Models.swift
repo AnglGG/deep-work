@@ -162,9 +162,10 @@ public struct Reminder: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The notice of a block the Mac keeps for itself. `given`: it has shown it.
+/// The notice of a block the Mac keeps for itself. `given`: he has seen it there. `since`: on its screen from then, later than its hour.
 public struct MacNotice: Codable, Hashable, Sendable {
     public var block: String, start: Date, given: Bool
+    public var since: Date?
 }
 
 /// Everything the phone keeps.
