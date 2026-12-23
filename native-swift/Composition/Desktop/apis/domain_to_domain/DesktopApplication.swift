@@ -30,6 +30,7 @@ import AppShell
             return organizer.settingsPanel(calendar: calendarSettingsView(controller: runtime.calendar, note: DesktopOrganizer.calendarNote, onDismiss: dismiss))
         }
         shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
+        shell.onStartNext = { [weak organizer] in organizer?.startNext() }
         shell.viewMenuItems = { [weak organizer] in organizer?.viewMenuItems() ?? [] }
         runtime.drawsFirst = true
         shell.lifecycleSuspension = { [weak runtime] in try runtime?.commands.suspend(); runtime?.settleNow() }

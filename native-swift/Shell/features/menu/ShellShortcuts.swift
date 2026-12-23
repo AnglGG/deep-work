@@ -9,8 +9,8 @@ extension ShellHost {
         if editingText && key == "z" { return false }
         if editingText && protectsSession && [".", "\r"].contains(key) { return false }
         switch key {
-        case "\r": perform(.toggle)
-        case "p": perform(.pause)
+        case "\r": if reading.snapshot().active == nil, let onStartNext { onStartNext() } else { perform(.toggle) }
+        case "p": pauseOrResume()
         case ".": guard reading.snapshot().active != nil else { return false }; perform(.finish)
         case "z": if undoAction != nil && noticeUndoes { undoNotice() } else { perform(.undo) }
         case "0": reopen()
@@ -19,21 +19,36 @@ extension ShellHost {
         }
         return true
     }
+    /// ⌘P: the same key both ways, never a new session.
+    func pauseOrResume() { if ["running", "paused"].contains(reading.snapshot().active?.phase) { perform(.toggle) } }
     public func makeMenu() -> NSMenu {
         let bar = NSMenu()
         let appItem = NSMenuItem(); bar.addItem(appItem)
         let appMenu = NSMenu(title: "Deep Work"); appItem.submenu = appMenu
         for (title, key, intent) in [("Acerca de Deep Work", "", ShellAction.about),
-            ("Mostrar Deep Work", "0", .show), ("Pausar sesión", "p", .pause),
+            ("Mostrar Deep Work", "0", .show),
             ("Abrir carpeta de datos", "", .revealData), ("Salir de Deep Work", "q", .quit)] {
             appMenu.addItem(ShellMenuItem(title, key: key) { [weak self] in self?.perform(intent) })
         }
         appMenu.insertItem(ShellMenuItem("Ajustes…", key: ",") { [weak self] in self?.showCalendarSettings() }, at: 1)
-        // Keyboard entry into the notch, right under «Pausar sesión»; only while a session is open and the notch shows.
+        // What the keyboard does with the work under way; each line only when it can be done.
+        let active = { [weak self] in self?.reading.snapshot().active }
+        let next = ShellMenuItem("Empezar el bloque siguiente", key: "\r") { [weak self] in self?.onStartNext?() }
+        next.enabledWhen = { [weak self] in active() == nil && self?.onStartNext != nil }
+        let pause = ShellMenuItem("Pausar", key: "p") { [weak self] in self?.pauseOrResume() }
+        pause.enabledWhen = { [weak pause] in
+            pause?.title = active()?.phase == "paused" ? "Reanudar" : "Pausar"
+            return ["running", "paused"].contains(active()?.phase)
+        }
+        let finish = ShellMenuItem("Terminar", key: ".") { [weak self] in self?.perform(.finish) }
+        finish.enabledWhen = { active() != nil }
+        // Keyboard entry into the notch, right under them; only while a session is open and the notch shows.
         let controls = ShellMenuItem("Controles del bloque", key: "b") { [weak self] in self?.focusNotch() }
         controls.keyEquivalentModifierMask = [.command, .shift]
         controls.enabledWhen = { [weak self] in self.map { $0.reading.snapshot().active != nil && $0.notchEnabled() } ?? false }
-        if let pause = appMenu.items.firstIndex(where: { $0.title == "Pausar sesión" }) { appMenu.insertItem(controls, at: pause + 1) }
+        if let show = appMenu.items.firstIndex(where: { $0.title == "Mostrar Deep Work" }) {
+            for item in [controls, finish, pause, next] { appMenu.insertItem(item, at: show + 1) }
+        }
         let notch = ShellMenuItem("Contador en el notch") {}
         notch.invoke = { [weak self, weak notch] in
             self?.toggleNotch(); notch?.state = self?.notchEnabled() == true ? .on : .off

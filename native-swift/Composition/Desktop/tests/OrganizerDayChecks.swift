@@ -32,6 +32,16 @@ import RoutinesDomain
     try check("⌘K opens the capture panel with the open tasks to search", shell.handleKey(command("k")) && presented.count == 1
         && presented[0] === capture && capture.rows.contains { $0.id == t4 && $0.detail == "Todoist · CutMax" }
         && capture.context.defaultDestination.label == "Todoist")
+    // ⌘↵ with nothing under way never starts a session without a name; with a block ahead, it is that one. ⌘P goes both ways.
+    try check("⌘↵ with no block left says so and starts nothing", shell.handleKey(command("\r")) && organizer.openSession == nil && shell.view.notice.stringValue.hasPrefix("Hoy no queda"))
+    let ahead = fixture.event("Repasar", Date(timeIntervalSince1970: fixture.clock.now / 1000 + 1800), Date(timeIntervalSince1970: fixture.clock.now / 1000 + 5400))
+    fixture.service.events.append(ahead); organizer.render()
+    try check("⌘↵ starts today's next block", shell.handleKey(command("\r")) && organizer.openSession?.objective == "Repasar")
+    _ = shell.handleKey(command("p")); let paused = organizer.openSession?.phase
+    _ = shell.handleKey(command("p"))
+    try check("⌘P pauses and resumes", paused == "paused" && organizer.openSession?.phase == "running")
+    try fixture.runtime.commands.finish(); if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    fixture.service.events = []; organizer.render()
     capture.text = "Comprar pilas mañana"
     capture.confirm()
     try check("⌘K creates the task in its origin through the engine, with the day read out of its title",

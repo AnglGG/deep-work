@@ -946,6 +946,15 @@ struct OrganizerState: Codable, Equatable {
         return Int(end.timeIntervalSince(start) / 60)
     }
 
+    /// ⌘↵ with nothing under way: today's next block that is still to be done, whatever day is on screen.
+    func startNext() {
+        let next = todayItems(now()).filter { $0.kind == .block && !$0.done && !$0.finished && $0.end > now() }.min { $0.start < $1.start }
+        guard let id = next?.id, let event = event(id) ?? knownEvents.first(where: { $0.eventID == id }) else {
+            shell?.notify("Hoy no queda ningún bloque. Pulsa una hora libre para poner uno.", expiresAfter: 8); return
+        }
+        startBlock(event, focus: nil)
+    }
+
     /// ▶ on a block: the prepared session of that block (its duration and type).
     func startBlock(_ id: String) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }

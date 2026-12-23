@@ -36,6 +36,8 @@ public final class ShellHost: NSObject {
     public var toggleNotch: () -> Void = {}
     /// ⌘K, when a content offers a command panel (the organizer's capture). nil leaves the key unhandled.
     public var onCommandK: (() -> Void)?
+    /// ⌘↵ with nothing under way: the content starts what comes next. nil: a session without a name.
+    public var onStartNext: (() -> Void)?
     /// The single screen's «Visualización» menu (navigation and view), from the content; nil: no menu.
     public var viewMenuItems: (() -> [NSMenuItem])?
     /// The view Ajustes shows; its closure closes the popover.
