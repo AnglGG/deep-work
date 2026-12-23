@@ -110,8 +110,13 @@ TOOLS = [
          "no ser trabajo: di cuántos son, sin sumarlos ni juzgarlos. Las reuniones y lo que se repite no salen: lo que falte no es tiempo libre. «proyecto» solo viene si se sabe por sus tareas; si agrupas tú por el título, di que es una suposición." + DATA,
          schema({"desde": {"type": "string", "description": "Primer día: AAAA-MM-DD, «hoy» o «ayer». Sin él, seis días antes de «hasta»."},
                  "hasta": {"type": "string", "description": "Último día, como mucho hoy. Sin él, hoy. No más de 31 días en total."}}), reads=True),
+    tool("lo_hice", "assistant_claim", "Contar lo que hizo sin medir",
+         "Cuenta como trabajados, a sus horas previstas, bloques que ya pasaron sin medir: para «lo de ayer sí lo hice». Todos o ninguno. Solo los que Ángel diga que hizo: no los "
+         "supongas tú. Encuéntralos antes con ver_tiempo. Si no los ha nombrado uno a uno, enséñale la lista con sus horas y espera su sí. Di los minutos que devuelve, no los previstos. Devuelve un «cambio»: deshacerlo quita ese tiempo entero, también si Ángel lo ha corregido después.",
+         schema({"bloques": {"type": "array", "minItems": 1, "maxItems": 30, "items": {"type": "string"}, "description": "Valores «bloque» que da ver_tiempo en «sin_medir» (no los títulos)."}}, ["bloques"]),
+         idempotent=True),
     tool("deshacer", "assistant_undo", "Deshacer",
-         "Quita entero un cambio que hiciste tú en esta conversación (un plan, algo apuntado, tareas completadas o un bloque terminado): el de ese «cambio». Di a Ángel "
+         "Quita entero un cambio que hiciste tú en esta conversación (un plan, algo apuntado, tareas completadas, un bloque terminado o bloques contados): el de ese «cambio». Di a Ángel "
          "qué has quitado, con el nombre que devuelve. Si lo que quiere quitar lo hizo otro hilo o él mismo, no lo tienes: dilo, y que lo quite en la app. Si Ángel cambió "
          "algo de eso después, no toca nada y lo dice.",
          schema({"cambio": {"type": "string", "description": "El «cambio» que te devolvió la herramienta al hacerlo."}}, ["cambio"]), destructive=True),
