@@ -157,7 +157,7 @@ import TasksDomain
     let sunday = TaskDue(date: OrganizerFixture.day(fixture.today, 2))
     fixture.source.offline = ["t3"]
     column.onEdit(call, [.setDue(sunday)])
-    RunLoop.main.run(until: Date())
+    spin(timeout: 1) { organizer.tasks.item(id: call)?.due == sunday }
     try check("A new date shows before its origin answers", organizer.tasks.item(id: call)?.due == sunday && fixture.source.items["t3"]?.due != sunday)
     spin { column.states[call] == .pending }
     try check("Offline it stays, «Pendiente de guardar»", column.states[call] == .pending && organizer.tasks.item(id: call)?.due == sunday)

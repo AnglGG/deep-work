@@ -2,17 +2,77 @@ import AppKit
 @testable import DesktopComposition
 import Sessions
 import CalendarDomain
+import TasksDomain
+@testable import TasksUI
 
 /// Startup work that must stay off the main thread: the origins' configuration.
 @MainActor func organizerStartupChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let probe = ConfigurationProbe()
     let fixture = try OrganizerFixture(root.appendingPathComponent("configured"), configured: probe)
-    try check("Before start the origins say they are loading", fixture.organizer.services.origins.first?.off == "cargando configuración…")
+    try check("Before start the origins say they are loading", fixture.organizer.services.origins == nil && fixture.organizer.screen.detail.contains("cargando configuración…"))
     try check("Configured fixture starts", try fixture.start())
     try check("organizer.json and the keychain are read off the main thread at start, then the engine uses their origins",
-        probe.onMain == false && fixture.organizer.services.origins.first?.name == "Todoist" && fixture.organizer.services.createIn?.label == "Todoist"
+        probe.onMain == false && fixture.organizer.services.origins?.first?.name == "Todoist" && fixture.organizer.services.createIn?.label == "Todoist"
             && fixture.organizer.tasks.items.contains { $0.originID == "t1" })
     try check("Startup fixtures stay hidden", !fixture.window.window.isVisible && !NSApp.isActive)
+    try organizerFirstFrameChecks(root, check)
+}
+
+/// What the window says before the keychain and the network have answered.
+@MainActor func organizerFirstFrameChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    func words(_ fixture: OrganizerFixture) -> String? {
+        fixture.app.shell.view.frame.size = NSSize(width: 1200, height: 800); fixture.app.shell.view.layoutSubtreeIfNeeded()
+        return fixture.organizer.screen.column.document.empty
+    }
+    let folder = root.appendingPathComponent("first-frame"), keychain = ConfigurationProbe(locked: true)
+    let first = try OrganizerFixture(folder, configured: keychain)
+    first.source.failPull = true
+    try check("First frame of a new Mac: neither «Nada pendiente» nor «Conecta Todoist» while nothing was read", words(first) == nil)
+    try first.app.start()
+    try check("…nor once open, with the keychain still locked", words(first) == nil && first.organizer.tasks.list == .unread)
+    keychain.open()
+    try check("…and with no connection it says so, not that nothing is pending", spin { first.organizer.tasks.refreshedAt != nil && !first.organizer.refreshing }
+        && words(first) == "No se han podido leer tus tareas")
+    first.source.failPull = false
+    Task { @MainActor in await first.organizer.refresh() }
+    try check("The tasks arrive", spin { first.organizer.screen.column.items.count == 5 })
+
+    let locked = ConfigurationProbe(locked: true), second = try OrganizerFixture(folder, configured: locked)
+    try second.app.start()
+    try check("The next launch shows the saved tasks in its first frame, before the keychain answers", words(second) == nil
+        && second.organizer.screen.column.rows.count == 5 && locked.onMain == nil)
+    second.organizer.complete(second.taskID("t1"))
+    let kept = TaskStore(directory: second.directory)
+    try check("A task completed that early is on disk with the keychain still locked, and nothing is refused", spin { (try? kept.load()) != nil && kept.units.count == 1 }
+        && kept.units[0].status.isPending && locked.onMain == nil)
+    // Everything else that can be touched meanwhile: two edits of one title, a gesture taken back, a card, the projects.
+    let organizer = second.organizer, title = second.taskID("t2"), taken = second.taskID("t4")
+    organizer.edit(title, [.setTitle("uno")]); organizer.edit(title, [.setTitle("dos")])
+    try check("Two edits of a title: the last one shows", spin { organizer.tasks.item(id: title)?.title == "dos" })
+    organizer.edit(taken, [.setTitle("Deshecha")])
+    spin { organizer.tasks.item(id: taken)?.title == "Deshecha" }
+    second.app.shell.undoNotice()
+    try check("«Deshacer» shows at once, and is on disk: closing the app now sends nothing", spin { organizer.tasks.item(id: taken)?.title == "Preparar demo" }
+        && (try? kept.load()) != nil && !kept.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == taken } })
+    var notes: String??; Task { @MainActor in notes = .some(await organizer.tasks.notes(organizer.tasks.item(id: title)!)) }
+    spin(timeout: 0.1) { notes != nil }
+    try check("A description asked for waits for its origin", notes == nil)
+    let file = root.appendingPathComponent("first-frame-projects.json")
+    try Data("{}".utf8).write(to: file)
+    organizer.services.savedProjects = { if case let .loaded(saved) = OrganizerConfiguration.load(file) { (saved.catalog, file) } else { (ProjectCatalog(), file) } }
+    organizer.projectsFile = file
+    organizer.changeProjects(ProjectSettings(list: [ProjectSettings.Project(name: "Budgy")]))
+    locked.open()
+    try check("…and it all goes out when the origins are known, in order and nothing taken back", spin { second.source.items["t2"]?.title == "dos" && second.source.items["t1"]?.completed == true && !organizer.refreshing }
+        && !second.source.writes.contains { $0.originID == "t4" } && organizer.screen.column.states[title] == nil && spin { notes != nil })
+    try check("The projects changed meanwhile stay", organizer.catalog.settings.list.map(\.name) == ["Budgy"])
+
+    // One origin read and empty, another that never could be: only the second is named.
+    let half = try OrganizerFixture(root.appendingPathComponent("first-frame-half"), tasks: [])
+    let reminders = TaskSourceFake(origin: .reminders, key: "reminders", items: []); reminders.failPull = true
+    half.organizer.services.origins?.append(OrganizerOrigin(name: "Recordatorios", cursorKey: "reminders"))
+    half.organizer.tasks.replace(TaskSyncEngine(store: half.organizer.tasks.store, sources: [half.source, reminders]))
+    try check("With one origin read and empty, the one that failed is named", try half.start() && words(half) == "No se ha podido leer Recordatorios")
 }
 
 /// Worked time of an active session comes from its effective segments, not its whole span.

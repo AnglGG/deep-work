@@ -23,6 +23,24 @@ public struct TaskProject: Equatable {
     public init(name: String, logo: NSImage? = nil) { self.name = name; self.logo = logo }
 }
 
+/// What is known of the tasks. Only a list that was read can say «Nada pendiente».
+public enum TaskList: Equatable {
+    /// Nothing has been read yet, neither from this Mac nor from an origin.
+    case unread
+    /// Nothing to show, and these origins were never read (empty: none was).
+    case failed([String])
+    case read([TaskItem])
+    /// What an empty list can say.
+    var nothing: String? {
+        switch self {
+        case .unread: nil
+        case let .failed(names): names.isEmpty ? "No se han podido leer tus tareas" : "No se ha podido leer " + names.joined(separator: " ni ")
+        case .read: "Nada pendiente"
+        }
+    }
+    public var items: [TaskItem] { if case let .read(items) = self { items } else { [] } }
+}
+
 /// Projects of the column: the ordered list, each task's project and the filter (empty: every project).
 public struct TaskProjects: Equatable {
     public var list: [TaskProject]

@@ -9,7 +9,8 @@ import AppKit
 /// task clicked (or ↵). After placing it, set the next gap's hour, or nil to end; `onCancelFilling` is Esc.
 public final class TaskColumnView: NSView {
     // MARK: Inputs
-    public private(set) var items: [TaskItem] = []
+    public private(set) var list = TaskList.unread
+    public var items: [TaskItem] { list.items }
     public private(set) var today: Date
     public private(set) var states: [String: TaskRowState] = [:]
     public private(set) var context = TaskColumnContext()
@@ -112,12 +113,12 @@ public final class TaskColumnView: NSView {
 
     /// The organizer calls this every minute and after every refresh: the same tasks on the same day change nothing, so the
     /// list keeps its frames and its scroll and nothing is laid out or drawn again.
-    public func update(items: [TaskItem], today: Date, states: [String: TaskRowState] = [:], context: TaskColumnContext = TaskColumnContext()) {
+    public func update(items list: TaskList, today: Date, states: [String: TaskRowState] = [:], context: TaskColumnContext = TaskColumnContext()) {
         let sameDay = calendar.isDate(today, inSameDayAs: self.today)
         self.today = today
         for row in rows.values { row.today = today }
-        guard items != self.items || states != self.states || context != self.context || !sameDay else { return }
-        self.items = items; self.states = states; self.context = context
+        guard list != self.list || states != self.states || context != self.context || !sameDay else { return }
+        self.list = list; self.states = states; self.context = context
         render()
     }
 
@@ -273,8 +274,8 @@ public final class TaskColumnView: NSView {
             }
         }
         // An empty list says what to do next.
-        document.empty = listing.sections.isEmpty ? emptyHint ?? "Nada pendiente" : nil
-        document.emptyDetail = emptyHint == nil ? captureHint : nil
+        document.empty = listing.sections.isEmpty ? emptyHint ?? list.nothing : nil
+        document.emptyDetail = emptyHint == nil && list == .read(list.items) ? captureHint : nil
         emptyAction.isHidden = emptyHint == nil || onConnect == nil
         if document.empty != nil {
             y = 24 + 18 + 22

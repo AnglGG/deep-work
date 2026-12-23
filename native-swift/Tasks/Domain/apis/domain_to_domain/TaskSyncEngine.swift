@@ -29,6 +29,9 @@ public final class TaskSyncEngine {
 
     // MARK: Reading
 
+    /// The sources that have never answered, in this launch or before; an empty list is really empty when there is none.
+    public var unread: [String] { sources.map(\.cursorKey).filter { store.cursors[$0] == nil } }
+
     /// The description of `item`: the synced one, or else its source's on-demand read (Notion page body). Touches no
     /// store state, so it may run beside a sync; a failure reads as no description.
     public func notes(for item: TaskItem) async -> String? {
@@ -67,6 +70,13 @@ public final class TaskSyncEngine {
     /// dependency order. Returns the stored units after this pass.
     @discardableResult
     public func confirm(units: [TaskWriteUnit]) async -> [TaskWriteUnit] {
+        record(units)
+        for id in ordered(units.map(\.id)) { await process(unitID: id) }
+        return units.compactMap { unit in store.units.first { $0.id == unit.id } }
+    }
+
+    /// The first half of `confirm`: on disk and nothing sent. What is recorded goes out with `confirm` or `resume`.
+    public func record(_ units: [TaskWriteUnit]) {
         for var unit in units where !store.units.contains(where: { $0.id == unit.id }) {
             unit.confirmedAt = now()
             for index in unit.writes.indices where !unit.writes[index].isCreate {
@@ -79,8 +89,13 @@ public final class TaskSyncEngine {
             store.units.append(unit)
         }
         persist()
-        for id in ordered(units.map(\.id)) { await process(unitID: id) }
-        return units.compactMap { unit in store.units.first { $0.id == unit.id } }
+    }
+    /// Takes back a unit nothing was sent of, at once and on disk; nil: some of it may have left, use `undo`.
+    public func withdraw(unitID: String) -> TaskWriteUnit? {
+        guard let unit = index(of: unitID), store.units[unit].writes.allSatisfy({ $0.state == .pending && $0.sentAt == nil }) else { return nil }
+        for index in store.units[unit].writes.indices { store.units[unit].writes[index].state = .cancelled }
+        persist()
+        return store.units[unit]
     }
 
     /// Sends what is still pending (after a restart or a lost connection) and pending undos.
@@ -134,7 +149,7 @@ public final class TaskSyncEngine {
 
     /// Reads field and version right before writing.
     func check(unitID: String, index: Int) async -> Check {
-        let write = store.units[self.index(of: unitID)!].writes[index]
+        var write = store.units[self.index(of: unitID)!].writes[index]
         guard let cached = target(write), let source = source(for: cached.origin) else {
             update(unitID, index) { $0.state = .failed("unknown task") }; return .stop
         }
@@ -151,6 +166,10 @@ public final class TaskSyncEngine {
         }
         let merged = store.merge(current, id: write.taskID)
         let value = write.change.value(of: merged)
+        // Two changes of the same field made with no connection: what the first one left is not an edit from elsewhere.
+        if write.sentAt == nil, observed(write.change, merged) != write.before, leftByEarlier(unitID, write, merged) {
+            write.before = observed(write.change, merged); update(unitID, index) { $0.before = write.before }
+        }
         if value == write.change.target {
             if write.sentAt == nil {
                 noteOutsideEdit(merged)
@@ -171,6 +190,16 @@ public final class TaskSyncEngine {
         }
         noteOutsideEdit(merged)
         return .send
+    }
+
+    /// An earlier change of the same field was still waiting when this one was confirmed, it left first, and nobody has touched
+    /// the task since: its version is the one Deep Work left.
+    private func leftByEarlier(_ unitID: String, _ write: TaskWrite, _ item: TaskItem) -> Bool {
+        guard store.ownVersions[item.id] == item.version, let confirmed = store.units[index(of: unitID)!].confirmedAt else { return false }
+        return store.units.prefix { $0.id != unitID }.flatMap(\.writes).contains { earlier in
+            earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (earlier.sentAt ?? .distantPast) >= confirmed
+                && field(earlier.change, item) == field(write.change, item)
+        }
     }
 
     /// A version Deep Work did not leave means the task was edited elsewhere since its last write: the earlier

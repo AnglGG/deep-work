@@ -20,7 +20,8 @@ public struct OrganizerServices {
     /// Organizer data (tasks, routines, organizer state). Never the session ledger's `state.json`.
     public var directory: URL
     public var sources: [TaskSource]
-    public var origins: [OrganizerOrigin]
+    /// nil until `configure` has read them: nothing says yet whether there is one.
+    public var origins: [OrganizerOrigin]?
     public var calendar: Calendar
     /// Seconds between task refreshes while the app runs.
     public var refreshInterval: TimeInterval
@@ -37,6 +38,8 @@ public struct OrganizerServices {
     public var remindersStatus: () -> String? = { nil }
     /// Notion workspaces of `organizer.json` (one token field each in Ajustes); empty when Notion is not configured.
     public var notionWorkspaces: [String] = []
+    /// The projects of `organizer.json` and that file: read before the window shows, without the keychain. nil in fixtures.
+    var savedProjects: (() -> (catalog: ProjectCatalog, file: URL))?
     /// Reads `organizer.json` and the keychain. The organizer calls it once at start on a background queue and then
     /// replaces `sources`, `origins`, `createIn` and `notionWorkspaces`; nil when they are given up front.
     public var configure: (@Sendable () -> OrganizerConfigured)?
@@ -47,7 +50,7 @@ public struct OrganizerServices {
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
     /// HTTP for Ajustes › «Conectar Notion» (real in production). nil in fixtures: «Comprobar» then answers as offline.
     public var notionTransport: TaskTransport?
-    public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
+    public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin]?,
                 calendar: Calendar = .current, refreshInterval: TimeInterval = 60) {
         self.directory = directory; self.sources = sources; self.origins = origins
         self.calendar = calendar; self.refreshInterval = refreshInterval

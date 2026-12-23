@@ -15,15 +15,22 @@ import PowerAdapter
     private var panel: CapturePanel?
 
     /// `directory` is the app data dir; organizer files go in its `Organizer` folder (never in `state.json`).
-    /// Nothing here reads a file or the keychain: `organizer.json` and the tokens load on a background queue once the
-    /// organizer starts.
+    /// Nothing here waits for a file or the keychain: the organizer reads what is on disk before its window shows, and the
+    /// tokens on a background queue after.
     init(directory: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let folder = directory.appendingPathComponent("Organizer", isDirectory: true)
         let credentials = TaskCredentials()
-        var services = OrganizerServices(directory: folder, sources: [],
-            origins: [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")])
+        var services = OrganizerServices(directory: folder, sources: [], origins: nil)
         let file = home.appendingPathComponent(OrganizerConfiguration.path)
         services.configure = { [credentials = UncheckedCredentials(credentials)] in Self.configuration(file, credentials.value) }
+        // The logos' pictures are the slow part: another thread has them by the time the window asks.
+        DispatchQueue.global(qos: .userInitiated).async {
+            if case let .loaded(saved) = OrganizerConfiguration.load(file) { _ = ProjectLogos.projects(saved.projects) }
+        }
+        services.savedProjects = {
+            guard case let .loaded(saved) = OrganizerConfiguration.load(file) else { return (ProjectCatalog(), file) }
+            return (saved.catalog, file)
+        }
         services.saveToken = { target, token in
             switch target {
             case .todoist: try credentials.setTodoistToken(token)
