@@ -34,32 +34,73 @@ extension ShellHost {
         reconcilePulse()
     }
     public func notify(_ text: String, expiresAfter seconds: Double? = nil) {
-        noticeDeadline = seconds.map { clock.now + $0 * 1000 }; undoAction = nil; noticeUndoes = true
+        noticeDeadline = seconds.map { clock.now + $0 * 1000 }; undoAction = nil; noticeUndoes = true; noticeStep = nil
         view.notice.stringValue = text; view.undoButton.isHidden = true; view.needsLayout = true
         reconcilePulse()
     }
-    public func offerUndo(_ message: String, action: @escaping () throws -> Void) {
-        offer(message, button: "Deshacer", seconds: 8, action: action)
+    /// `id`: the place kept with `holdUndo` when the change was made, or the step whose notice says something new.
+    public func offerUndo(_ message: String, id: UUID? = nil, action: @escaping () throws -> Void) {
+        let id = id ?? UUID()
+        offer(message, button: "Deshacer", seconds: 8, id: id, action: action)
     }
-    /// What `message` offered to undo did not happen: its notice goes, unless a newer one took its place.
-    public func withdrawUndo(_ message: String) { if noticeUndoes, view.notice.stringValue == message { notify("") } }
+    /// A change whose «Deshacer» comes with its answer keeps its place in the order from the moment it is made.
+    public func holdUndo() -> UUID {
+        let step = UndoStep(id: UUID(), message: "", action: nil)
+        undoSteps.append(step); if undoSteps.count > 50 { undoSteps.removeFirst() }
+        return step.id
+    }
+    /// The way back of a change kept in the order whose notice is not shown (a newer one took its place).
+    public func fillUndo(_ id: UUID?, _ message: String, action: (() throws -> Void)? = nil) {
+        guard let place = undoSteps.firstIndex(where: { $0.id == id }) else { return }
+        undoSteps[place].message = message; if let action { undoSteps[place].action = action }
+    }
+    /// A change with no way back (a series): ⌘Z says so instead of undoing the one before.
+    public func blockUndo(_ reason: String) {
+        undoSteps.append(UndoStep(id: UUID(), message: "", action: { throw NoWayBack(errorDescription: reason) }))
+    }
+    struct NoWayBack: LocalizedError { let errorDescription: String? }
+    /// What it offered to undo did not happen: it leaves the order, and its notice goes.
+    public func dropUndo(_ id: UUID?) {
+        guard let id else { return }
+        undoSteps.removeAll { $0.id == id }
+        if noticeStep == id { notify("") }
+    }
+    /// Something changed elsewhere, or a change could not be taken back: ⌘Z never jumps over it to an older one.
+    public func forgetUndo() { undoSteps = []; if noticeUndoes { notify("") } }
     /// ⌘Z undoes `action` with no notice of the shell's own (the caller shows its toast, BloqueGestos 5); it keeps
     /// working after the toast goes, until the next notice.
     public func keepUndo(_ action: @escaping () throws -> Void) {
         notify(""); undoAction = action; noticeUndoes = true
     }
     /// A notice with one action button other than undo («Marcar hecha»). ⌘Z never runs it.
-    public func offer(_ message: String, button: String, seconds: Double = 12, action: @escaping () throws -> Void) {
+    public func offer(_ message: String, button: String, seconds: Double = 12, id: UUID = UUID(), action: @escaping () throws -> Void) {
         notify(message); undoAction = action; noticeUndoes = button == "Deshacer"; noticeDeadline = clock.now + seconds * 1000
+        if noticeUndoes {
+            noticeStep = id
+            if let place = undoSteps.firstIndex(where: { $0.id == id }) { undoSteps[place].message = message; undoSteps[place].action = action }
+            else { undoSteps.append(UndoStep(id: id, message: message, action: action)); if undoSteps.count > 50 { undoSteps.removeFirst() } }
+        }
         view.undoButton.title = button; view.undoButton.setAccessibilityLabel(button)
         view.undoButton.isHidden = false; view.needsLayout = true; reconcilePulse()
     }
     public func undoNotice() {
         guard let undoAction else { return }
+        undoSteps.removeAll { $0.id == noticeStep }
         // Its notice goes before it runs: what it offers in turn («Marcar hecha» → «Deshacer») stays.
         notify("")
-        do { try undoAction(); refresh(); content.refresh() }
-        catch { failed(error) }
+        take(undoAction)
+    }
+    /// ⌘Z: the last thing done that has not been taken back; again, the one before.
+    public func undoLast() {
+        guard let step = undoSteps.last else { notify("No hay nada que deshacer.", expiresAfter: 4); return }
+        guard let action = step.action else { notify("Aún se está guardando. Prueba en un momento.", expiresAfter: 4); return }
+        if step.id == noticeStep { undoNotice(); return }
+        undoSteps.removeLast(); notify("Deshecho: " + step.message, expiresAfter: 4)
+        take(action)
+    }
+    private func take(_ undo: () throws -> Void) {
+        do { try undo(); refresh(); content.refresh() }
+        catch { forgetUndo(); notify("No se ha podido deshacer. " + ((error as? LocalizedError)?.errorDescription ?? "Ha cambiado después."), expiresAfter: 8); refresh(); content.refresh() }
     }
     public func perform(_ intent: ShellAction) {
         do {

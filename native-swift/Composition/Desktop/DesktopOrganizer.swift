@@ -672,16 +672,23 @@ struct OrganizerState: Codable, Equatable {
 
     /// Every «Deshacer» of the organizer goes through here (the shell's toast, 8 s), so a new gesture on the planner
     /// can fold that toast and keep its undo on ⌘Z (`foldNotice`). Running it, by button or ⌘Z, forgets it.
-    @discardableResult func offerUndo(_ message: String, action: @escaping () throws -> Void) -> UUID {
-        let token = UUID()
+    /// `place`: the one kept in the order (`holdUndo`) when the change was made, if its answer came later.
+    @discardableResult func offerUndo(_ message: String, place: UUID? = nil, action: @escaping () throws -> Void) -> UUID {
+        let token = place ?? UUID()
         let run: () throws -> Void = { [weak self] in
             if self?.liveUndo?.token == token { self?.liveUndo = nil }
             try action()
         }
         liveUndo = (token, run, now().addingTimeInterval(8))
-        shell?.offerUndo(message) { [weak self] in if let self { try coalescingRenders(run) } else { try run() } }
+        shell?.offerUndo(message, id: token) { [weak self] in if let self { try coalescingRenders(run) } else { try run() } }
         return token
     }
+
+    /// Takes back one change of the calendar; refused later by Google, it is said and ⌘Z does not go on to an older one.
+    func undoCalendar(_ ticket: CalendarUndoTicket) throws {
+        try runtime.calendar.undo(ticket) { [weak self] error in self?.undoRefused(error.localizedDescription) }
+    }
+    func undoRefused(_ reason: String) { shell?.forgetUndo(); shell?.notify("No se ha podido deshacer. " + reason); render() }
 
     /// A new drag on the planner (move, resize, create): the last action's toast goes away so it never stays over
     /// the new gesture; its «Deshacer» stays on ⌘Z until the next notice.
@@ -699,23 +706,24 @@ struct OrganizerState: Codable, Equatable {
     func write(_ unit: TaskWriteUnit, notice: String, after: ((TaskWriteUnit?) -> Void)? = nil, undone: (() -> Void)? = nil,
                undo: ((@escaping () -> Void) -> Void)? = nil, offer: Bool = true) {
         var used = false
+        // The unit's own id: whoever undoes it from another surface takes it out of ⌘Z too.
+        let place = UUID(uuidString: unit.id) ?? UUID()
         let action: () -> Void = { [weak self] in
             guard !used else { return }
             used = true
+            self?.shell?.dropUndo(place)
             self?.undoUnit(unit.id, restore: undone ?? {})
         }
         // «Deshacer» comes with the gesture, not with the origin's answer: ⌘Z right after it undoes this and never the one before.
         // Used meanwhile, it waits its turn behind the write.
-        let offered = offer ? offerUndo(notice, action: action) : nil
+        let offered = offer ? offerUndo(notice, place: place, action: action) : nil
         Task {
             let stored = await tasks.confirm(unit)
             after?(stored)
             guard let stored, Self.reached(stored) else {
                 // Refused: there is nothing to undo and its row says why.
-                if let offered, liveUndo?.token == offered {
-                    liveUndo = nil
-                    shell?.withdrawUndo(notice)
-                }
+                if let offered, liveUndo?.token == offered { liveUndo = nil }
+                shell?.dropUndo(offered)
                 return
             }
             if !used { undo?(action) }
@@ -737,7 +745,7 @@ struct OrganizerState: Codable, Equatable {
             case .undone: restore()
             // Still on its way: the local marks wait for the engine's answer, however late (`settlePendingUndos`).
             case .undoing: pendingUndos[unitID] = restore; shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
-            default: shell?.notify(Self.undoRefusal(unit.status))
+            default: shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit.status))
             }
             render()
         }
@@ -751,7 +759,7 @@ struct OrganizerState: Codable, Equatable {
             switch unit.status {
             case .undoing: continue
             case .undone: pendingUndos[unitID] = nil; restore()
-            default: pendingUndos[unitID] = nil; shell?.notify(Self.undoRefusal(unit.status))
+            default: pendingUndos[unitID] = nil; shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit.status))
             }
         }
     }
@@ -858,12 +866,13 @@ struct OrganizerState: Codable, Equatable {
     /// «+ Añadir tarea» in the notch: a task in the default origin (Ajustes) for today, with its undo.
     func createFromColumn(title: String, due: TaskDue?) {
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
+        let place = shell?.holdUndo()
         Task {
             let (result, steps, _) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil)
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard !steps.isEmpty else { return }
-            offerUndo("Creada en \(destination.label).") { [weak self] in Task { await self?.undoUnits(steps) } }
+            guard !steps.isEmpty else { shell?.dropUndo(place); return }
+            offerUndo("Creada en \(destination.label).", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
         }
     }
 
@@ -997,9 +1006,10 @@ struct OrganizerState: Codable, Equatable {
             if running { try runtime.commands.resume() }
             render()
         }
-        offerUndo(hasTasks ? "Bloque terminado. Revisa las tareas en su ficha." : "Bloque terminado.", action: undo)
+        let offered = offerUndo(hasTasks ? "Bloque terminado. Revisa las tareas en su ficha." : "Bloque terminado.", action: undo)
         render()
         return { [weak self] in
+            self?.shell?.dropUndo(offered)
             do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }
         }
     }
@@ -1018,7 +1028,11 @@ struct OrganizerState: Codable, Equatable {
                 try runtime.commands.resume()
                 if let focus { switchFocus(to: focus) }
                 // Replaces any notice about the block (e.g. «ya está terminado»): what it says now is that it goes on.
-                offerUndo("Bloque reanudado.") { [weak self] in try self?.runtime.commands.finish(); self?.render() }
+                offerUndo("Bloque reanudado.") { [weak self] in
+                    // Only that session: by now another one may be under way.
+                    guard let self, openSession?.id == record.id else { throw CalendarFailure.conflict("Ese bloque ya no está en marcha.") }
+                    try runtime.commands.finish(); render()
+                }
             } catch { shell?.notify(error.localizedDescription) }
             render()
         }
@@ -1098,25 +1112,29 @@ struct OrganizerState: Codable, Equatable {
     func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
+        let place = scope == .this ? shell?.holdUndo() : nil
         do {
-            var replanned: (() -> Void)?
+            var replanned: (() -> Void)?, ticket: CalendarUndoTicket?
             // Both single occurrences and series moves go to Google in the background (0 main-thread network blocks).
             let token = UUID()
             let bgDone: (Error?) -> Void = { [weak self] error in
-                guard let self, blockWrites[id]?.token == token else { return }
+                // A later change of the same block took over: this one keeps its place in ⌘Z, without a notice.
+                guard let self else { return }
+                guard blockWrites[id]?.token == token else { keepPlace(place, error == nil ? ticket : nil, "Bloque movido.", replanned); return }
                 settleWrite(id, token: token, error: error)
                 if let error {
-                    replanned?()
+                    shell?.dropUndo(place); replanned?()
                     if !event.recurrent { retryMoves[id] = (event, start, end) }
                     shell?.notify(error.localizedDescription); render(); return
                 }
                 render()
-                if scope == .this { movedBlock(event, start: start, replanned: replanned) }
-                else { shell?.notify("Serie movida en Google Calendar.") }
+                if scope == .this { movedBlock(event, start: start, replanned: replanned, ticket: ticket ?? runtime.calendar.undoTicket, place: place) }
+                else { seriesChanged("Serie movida en Google Calendar.") }
             }
             let queued = scope == .this
                 ? try runtime.calendar.updateInBackground(event, to: fields, done: bgDone)
                 : try runtime.calendar.updateSeriesInBackground(event, to: fields, scope: scope, done: bgDone)
+            ticket = runtime.calendar.undoTicket
             if queued {
                 retryMoves[id] = nil
                 blockWrites[id] = (token, .pending)
@@ -1130,16 +1148,26 @@ struct OrganizerState: Codable, Equatable {
                 replanned = self.replanSessions(from: event, to: fields)
                 self.render()
             }
-            guard scope == .this else { shell?.notify("Serie movida en Google Calendar."); return }
-            movedBlock(event, start: start, replanned: replanned)
-        } catch { shell?.notify(error.localizedDescription); render() }
+            guard scope == .this else { seriesChanged("Serie movida en Google Calendar."); return }
+            movedBlock(event, start: start, replanned: replanned, ticket: runtime.calendar.undoTicket, place: place)
+        } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription); render() }
+    }
+
+    /// A change answered once a newer one of the same block took its notice: ⌘Z still goes through it, in its place.
+    func keepPlace(_ place: UUID?, _ ticket: CalendarUndoTicket?, _ message: String, _ replanned: (() -> Void)?) {
+        guard let ticket, ticket.isUseful else { shell?.dropUndo(place); return }
+        shell?.fillUndo(place, message) { [weak self] in try self?.undoCalendar(ticket); replanned?(); self?.render() }
+    }
+    /// A series change has no «Deshacer»: ⌘Z says it and never goes on to the change before.
+    func seriesChanged(_ notice: String) {
+        shell?.notify(notice); shell?.blockUndo("Un cambio en una serie solo se corrige a mano.")
     }
 
     /// After a block moved: a task's block taken to another day moves the task's day too; «Deshacer» undoes both.
-    func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?) {
+    func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?, ticket: CalendarUndoTicket, place: UUID?) {
         let back = followDay(event, start: start)
-        offerUndo(back == nil ? "Bloque movido." : "Bloque y tarea movidos.") { [weak self] in
-            try self?.runtime.calendar.undo(); replanned?(); back?(); self?.render()
+        offerUndo(back == nil ? "Bloque movido." : "Bloque y tarea movidos.", place: place) { [weak self] in
+            try self?.undoCalendar(ticket); replanned?(); back?(); self?.render()
         }
     }
     /// The task of a block taken to another day goes with it when it was due that day. Returns the way back.
@@ -1151,7 +1179,7 @@ struct OrganizerState: Codable, Equatable {
     /// Gives a task a day in its origin; the returned closure takes it back, also while the write is on its way.
     func due(_ item: TaskItem, _ due: TaskDue) -> () -> Void {
         let write = Task { let unit = await tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)])); render(); return unit?.id }
-        return { [weak self] in Task { if let id = await write.value { _ = await self?.tasks.undo(unitID: id); self?.render() } } }
+        return { [weak self] in Task { if let id = await write.value { await self?.undoUnits([.unit(id)]) } } }
     }
 
     /// A block with sessions is drawn with the plan they keep (`plannedEvent`), running or finished, so moving,

@@ -142,13 +142,14 @@ extension DesktopOrganizer {
         guard let destination = destination(id: task.destination.id) ?? services.createIn else {
             shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return
         }
+        let step = shell?.holdUndo()
         Task {
             let (result, steps, _) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
                 origin: destination.origin, minutes: task.durationMinutes, place: task.project?.place, priority: task.priority, link: task.link?.url)
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard !steps.isEmpty else { return }
-            offerUndo("Creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".") { [weak self] in
+            guard !steps.isEmpty else { shell?.dropUndo(step); return }
+            offerUndo("Creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".", place: step) { [weak self] in
                 Task { await self?.undoUnits(steps) }
             }
         }
@@ -176,7 +177,10 @@ extension DesktopOrganizer {
 
     /// Undoes engine units, newest first.
     func undoUnits(_ steps: [OrganizerUndoStep]) async {
-        for case let .unit(id) in steps.reversed() { _ = await tasks.undo(unitID: id) }
+        for case let .unit(id) in steps.reversed() {
+            guard let status = await tasks.undo(unitID: id)?.status, ![.undone, .undoing].contains(status) else { continue }
+            undoRefused(Self.undoRefusal(status)); return
+        }
         render()
     }
 
@@ -205,11 +209,12 @@ extension DesktopOrganizer {
     }
 
     private func create(_ title: String, due: TaskDue, in destination: OrganizerDestination, place: String? = nil, link: String? = nil, notice: String) {
+        let step = shell?.holdUndo()
         Task {
             let (result, steps, _) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil, place: place, link: link)
             render()
-            if case let .failed(reason) = result { shell?.notify(reason); return }
-            offerUndo(notice) { [weak self] in Task { await self?.undoUnits(steps) } }
+            if case let .failed(reason) = result { shell?.dropUndo(step); shell?.notify(reason); return }
+            offerUndo(notice, place: step) { [weak self] in Task { await self?.undoUnits(steps) } }
         }
     }
 

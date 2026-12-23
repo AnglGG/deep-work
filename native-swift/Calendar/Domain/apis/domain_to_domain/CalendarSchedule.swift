@@ -12,7 +12,43 @@ struct CalendarUndo {
     /// A deleted event to create again (a deleted occurrence comes back as a single event).
     var restore: CalendarEvent? = nil
 }
+/// How to take back one change of the calendar, kept by whoever offers its «Deshacer»: the controller only remembers the last.
+public struct CalendarUndoTicket {
+    let receipt: CalendarUndo?
+    /// False when that change has no way back (a series).
+    public var isUseful: Bool { receipt != nil }
+}
 extension CalendarController {
+    /// Of the change just made.
+    public var undoTicket: CalendarUndoTicket { CalendarUndoTicket(receipt: undoReceipt) }
+    /// Takes back that change and no other. It throws, and nothing is written, if the event is no longer as that change left it.
+    /// `refused`: the service said no later.
+    public func undo(_ ticket: CalendarUndoTicket, refused: @escaping (Error) -> Void = { _ in }) throws {
+        var receipt = ticket.receipt
+        if let before = receipt?.before { receipt?.before = renewed(before) }
+        if let after = receipt?.after { receipt?.after = renewed(after) }
+        if let after = receipt?.after, let seen = schedule.events.first(where: { $0.eventID == after.eventID }),
+           seen.title != after.title || CalendarDates.parse(seen.start) != CalendarDates.parse(after.start) || CalendarDates.parse(seen.end) != CalendarDates.parse(after.end) {
+            throw CalendarFailure.conflict("El bloque ha cambiado después.")
+        }
+        let last = undoReceipt
+        undoReceipt = receipt; undoRefused = refused
+        do { try undo() } catch { undoReceipt = last; undoRefused = nil; throw error }
+    }
+    /// The id an event reads with now, after being deleted and taken back.
+    public func currentID(_ id: String) -> String {
+        var id = id
+        while let next = restoredAs[id] { id = next }
+        return id
+    }
+    private func renewed(_ event: CalendarEvent) -> CalendarEvent {
+        let id = currentID(event.eventID)
+        guard id != event.eventID, let shown = schedule.events.first(where: { $0.eventID == id }) else { return event }
+        var fields = shown
+        fields.title = event.title; fields.start = event.start; fields.end = event.end; fields.allDay = event.allDay
+        fields.notes = event.notes; fields.url = event.url; fields.location = event.location; fields.colorID = event.colorID
+        return fields
+    }
     /// `url` links the block to its task (Google keeps it in `extendedProperties.private`).
     @discardableResult public func create(title: String, start: String, end: String, kind: String = "deep", url: String = "") throws -> CalendarEvent {
         var event = CalendarEvent(calendarID: settings.destination, title: title, start: start, end: end)
@@ -188,15 +224,17 @@ extension CalendarController {
         restoredEventID = nil
         if service.savesInBackground { try applyUndoInBackground(receipt) }
         else { try applyUndo(receipt) }
+        if let old = receipt.restore?.eventID, let new = restoredEventID, old != new { restoredAs[old] = new }
         undoReceipt = nil; refreshSchedule()
     }
     /// «Deshacer» without waiting for Google: the block reads as before at once, queued behind the write it undoes; a
     /// refusal comes back through `onFailure` with the block as Google keeps it.
     func applyUndoInBackground(_ receipt: CalendarUndo) throws {
+        let refused = undoRefused; undoRefused = nil
         let answered: (Error?) -> Void = { [weak self] error in
             guard let self else { return }
             refreshSchedule()
-            if let error { syncError = error.localizedDescription; onFailure(error) }
+            if let error { syncError = error.localizedDescription; onFailure(error); refused?(error) }
             onChange(.storeChanged)
         }
         let current = { (event: CalendarEvent) in self.schedule.events.first { $0.eventID == event.eventID } ?? event }

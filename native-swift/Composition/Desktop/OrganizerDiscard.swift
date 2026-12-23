@@ -26,12 +26,12 @@ extension DesktopOrganizer {
         }
         let undo: () -> Void = { [weak self] in
             guard !state.settled, let self else { return }
-            state.settled = true; hide()
+            state.settled = true; hide(); self.shell?.dropUndo(state.id)
             do { try self.runtime.commands.restore(receipt) }
-            catch { self.shell?.notify("No se pudo deshacer: ya hay otra sesión en curso.") }
+            catch { self.shell?.forgetUndo(); self.shell?.notify("No se pudo deshacer: ya hay otra sesión en curso.") }
             self.render()
         }
-        shell.offerUndo("«\(title)» descartado: no se registró tiempo y el evento del calendario sigue.") { undo() }
+        shell.offerUndo("«\(title)» descartado: no se registró tiempo y el evento del calendario sigue.", id: state.id) { undo() }
         shell.showNotchNotice(ShellNotchNotice(text: Self.discardNotice, fold: "Deshacer",
             onOpen: { [weak self] in hide(); self?.showWindow() }, onFold: { undo() }))
         DispatchQueue.main.asyncAfter(deadline: .now() + visible) { if !state.settled { hide() } }
@@ -49,7 +49,7 @@ extension DesktopOrganizer {
             if let refusal { self?.shell?.notify("No se pudo borrar «\(item.title)»: \(refusal).") }
             var undo: (() -> Void)?
             if refusal == nil, let unitID = stored?.id {
-                undo = { [weak self] in Task { _ = await self?.tasks.undo(unitID: unitID); self?.render() }; return }
+                undo = { [weak self] in self?.shell?.dropUndo(UUID(uuidString: unitID)); Task { _ = await self?.tasks.undo(unitID: unitID); self?.render() }; return }
             }
             settled(refusal.map { "No se pudo borrar: " + $0 }, undo)
             self?.render()
@@ -58,4 +58,4 @@ extension DesktopOrganizer {
 }
 
 /// Whether the discard's «Deshacer» already ran (from the notch, the toast or ⌘Z): it runs once.
-@MainActor final class DiscardUndo { var settled = false }
+@MainActor final class DiscardUndo { let id = UUID(); var settled = false }

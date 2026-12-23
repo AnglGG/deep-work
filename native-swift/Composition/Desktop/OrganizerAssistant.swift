@@ -730,6 +730,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             throw AssistantProblem("nada_que_deshacer", "No hay ningún cambio tuyo que deshacer (se olvidan al cerrar Deep Work). Lo que Ángel hizo a mano se deshace en la app con ⌘Z.")
         }
         if let problem = await receipt.undo() { throw problem }
+        organizer.shell?.dropUndo(receipt.token)
         organizer.render()
         return ["deshecho": receipt.title, "queda_por_deshacer": receipts.last { !$0.undone }?.title, "siguiente": "Todo ha vuelto a como estaba. Para seguir organizando, llama antes a ver_dia."]
     }
@@ -746,10 +747,10 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         keep(receipt)
         let action: () throws -> Void = { [weak organizer] in
             if organizer?.liveUndo?.token == token { organizer?.liveUndo = nil }
-            Task { @MainActor in if let problem = await receipt.undo() { organizer?.shell?.notify(problem.message) }; organizer?.render() }
+            Task { @MainActor in if let problem = await receipt.undo() { organizer?.shell?.forgetUndo(); organizer?.shell?.notify(problem.message) }; organizer?.render() }
         }
         organizer.liveUndo = (token, action, now.addingTimeInterval(120))
-        organizer.shell?.offer(title, button: "Deshacer", seconds: 120, action: action)
+        organizer.shell?.offer(title, button: "Deshacer", seconds: 120, id: token, action: action)
         return receipt
     }
 
@@ -782,7 +783,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     /// Google refused an order after it was given as done: the executor already took all of it back, and Ángel is told.
     func refusedLate(_ order: String, _ reason: String) {
         guard let receipt = receipts.first(where: { $0.order == order }), !receipt.undone else { return }
-        receipt.withdraw()
+        receipt.withdraw(); organizer.shell?.dropUndo(receipt.token)
         if organizer.liveUndo?.token == receipt.token { organizer.liveUndo = nil }
         organizer.shell?.notify("Google no aceptó «\(receipt.title)» (\(reason)).")
         organizer.render()

@@ -1,0 +1,142 @@
+import AppKit
+@testable import DesktopComposition
+import CalendarDomain
+import NativeApp
+import Sessions
+import TasksDomain
+@testable import PlannerUI
+@testable import AppShell
+
+/// ⌘Z takes back the last thing done, a task or a block, however long ago its notice went; again, the one before. What
+/// can no longer be taken back is said, and nothing older is touched in its place.
+@MainActor func organizerUndoChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    try undoOrderChecks(root.appendingPathComponent("order"), check)
+    try undoRefusalChecks(root.appendingPathComponent("refusal"), check)
+    try undoWaitingChecks(root.appendingPathComponent("waiting"), check)
+}
+
+@MainActor private struct UndoDay {
+    let fixture: OrganizerFixture, block: CalendarEvent, practice: String, budget: String
+    var organizer: DesktopOrganizer { fixture.organizer }
+    var shell: ShellHost { fixture.app.shell }
+    var notice: String { shell.view.notice.stringValue }
+    init(_ root: URL, delay: TimeInterval = 0) throws {
+        fixture = try OrganizerFixture(root); _ = try fixture.start()
+        fixture.service.writeDelay = delay
+        block = fixture.event("Informe", fixture.at(16), fixture.at(17))
+        fixture.service.events.append(block)
+        practice = fixture.taskID("t1"); budget = fixture.taskID("t2")
+        fixture.runtime.calendar.refresh(); fixture.organizer.render()
+    }
+    /// ⌘Z, as the window gets it.
+    func undo() {
+        _ = shell.handleKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+            context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)!)
+    }
+    /// The notice of the last change goes.
+    func wait() { fixture.clock.now += 9000; shell.pulse() }
+    func done(_ id: String) -> Bool { fixture.source.items[id]?.completed == true }
+    func complete(_ id: String, _ origin: String) { organizer.complete(id); spin { done(origin) } }
+    /// Where the block starts now, whatever id it has.
+    var hour: Date? { fixture.service.events.first { $0.title == "Informe" }.flatMap { CalendarDates.parse($0.start) } }
+    func move(_ hour: Int, _ minute: Int = 0) {
+        let start = fixture.at(hour, minute), id = fixture.service.events.first { $0.title == "Informe" }!.eventID
+        organizer.changeBlock(id, start: start, end: start.addingTimeInterval(3600))
+    }
+}
+
+@MainActor private func undoOrderChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    // The one that changed Ángel's calendar unseen: a block moved, later a task done, and ⌘Z once its notice was gone.
+    let day = try UndoDay(root.appendingPathComponent("late"))
+    day.move(18); day.wait()
+    day.complete(day.practice, "t1"); day.wait()
+    day.undo()
+    try check("⌘Z once the notice is gone reopens the task just done, and the block moved before stays where it is",
+        spin(timeout: 2) { !day.done("t1") } && day.hour == day.fixture.at(18))
+    try check("…and says what it took back (\(day.notice))", day.notice == "Deshecho: Hecha en Todoist.")
+    day.undo()
+    try check("⌘Z again goes on to the block", spin(timeout: 2) { day.hour == day.fixture.at(16) } && day.notice == "Deshecho: Bloque movido.")
+    day.undo()
+    try check("With nothing left it says so, in plain words (\(day.notice))", day.notice == "No hay nada que deshacer.")
+
+    // Many, tasks and blocks mixed, with the block deleted on the way: back one at a time in the order they were done.
+    let long = try UndoDay(root.appendingPathComponent("long"))
+    long.move(17); long.wait()
+    long.complete(long.practice, "t1")
+    long.move(18)
+    long.complete(long.budget, "t2"); long.wait()
+    long.organizer.deleteBlock(long.block.eventID)
+    func state() -> [String] {
+        [long.hour.map { "\(Calendar.current.component(.hour, from: $0))" } ?? "sin bloque", long.done("t1") ? "1 hecha" : "1", long.done("t2") ? "2 hecha" : "2"]
+    }
+    try check("Five changes are made", state() == ["sin bloque", "1 hecha", "2 hecha"])
+    let back = [["18", "1 hecha", "2 hecha"], ["18", "1 hecha", "2"], ["17", "1 hecha", "2"], ["17", "1", "2"], ["16", "1", "2"]]
+    for (index, expected) in back.enumerated() {
+        long.undo(); spin(timeout: 2) { state() == expected }
+        try check("⌘Z \(index + 1) of 5 takes back one change, the last left: \(expected.joined(separator: ", ")) (\(state().joined(separator: ", ")))", state() == expected)
+    }
+}
+
+@MainActor private func undoRefusalChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    // The block just moved is moved again in Google itself: its «Deshacer» would undo that, so it does nothing.
+    let day = try UndoDay(root.appendingPathComponent("elsewhere"))
+    day.complete(day.practice, "t1")
+    day.move(18); day.wait()
+    let index = day.fixture.service.events.firstIndex { $0.title == "Informe" }!
+    day.fixture.service.events[index].start = CalendarDates.text(day.fixture.at(20)); day.fixture.service.events[index].end = CalendarDates.text(day.fixture.at(21))
+    day.fixture.runtime.calendar.refresh(); day.organizer.render()
+    day.undo()
+    try check("A block changed elsewhere since is left as it is, and it is said (\(day.notice))",
+        day.hour == day.fixture.at(20) && day.notice == "No se ha podido deshacer. El bloque ha cambiado después.")
+    spin(timeout: 0.3) { !day.done("t1") }
+    try check("…and the task done before it stays done", day.done("t1"))
+    day.undo(); spin(timeout: 0.3) { !day.done("t1") }
+    try check("…also with another ⌘Z", day.done("t1") && day.notice == "No hay nada que deshacer.")
+
+    // A series has no way back.
+    let series = try UndoDay(root.appendingPathComponent("series"))
+    series.complete(series.practice, "t1")
+    series.fixture.service.events[0].recurrent = true; series.fixture.service.events[0].seriesID = "s"
+    series.fixture.runtime.calendar.refresh(); series.organizer.render()
+    series.organizer.writeMove(series.block.eventID, start: series.fixture.at(18), end: series.fixture.at(19), scope: .all); series.wait()
+    series.undo(); spin(timeout: 0.3) { !series.done("t1") }
+    try check("After a whole series is moved, ⌘Z says it cannot and leaves the task before it (\(series.notice))",
+        series.done("t1") && series.notice == "No se ha podido deshacer. Un cambio en una serie solo se corrige a mano.")
+
+    // «Bloque reanudado», long after: another session is under way by now, and it is not the one to end.
+    let session = try UndoDay(root.appendingPathComponent("session"))
+    let running = session.fixture.event("Redes", session.fixture.at(13), session.fixture.at(15))
+    session.fixture.service.events.append(running); session.fixture.runtime.calendar.refresh()
+    try session.fixture.finishedSession(from: running, session.fixture.at(13), session.fixture.at(13, 30))
+    session.organizer.render(); session.organizer.resumeBlock(running.eventID)
+    let resumed = session.organizer.openSession?.id
+    try session.fixture.runtime.commands.finish(); session.organizer.startBlock(session.block.eventID); session.wait()
+    let other = session.organizer.openSession?.id
+    try check("A block is resumed, ended, and another started", resumed != nil && other != nil && other != resumed)
+    session.undo()
+    try check("⌘Z never ends a session other than the one it speaks of (\(session.notice))", session.organizer.openSession?.id == other)
+}
+
+@MainActor private func undoWaitingChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    // Google answers later: the order is that of the gestures, not that of the answers.
+    let day = try UndoDay(root.appendingPathComponent("answers"), delay: 0.25)
+    day.move(18)
+    day.organizer.complete(day.practice)
+    day.undo()
+    try check("⌘Z right after completing reopens the task although the block before it is still being saved",
+        spin(timeout: 2) { !day.done("t1") && !day.organizer.blockWrites.values.contains { $0.status == .pending } } && day.hour == day.fixture.at(18))
+    day.undo()
+    try check("…and the next one is the block", spin(timeout: 2) { day.hour == day.fixture.at(16) })
+
+    let twice = try UndoDay(root.appendingPathComponent("twice"), delay: 0.25)
+    twice.move(17); twice.move(18)
+    twice.undo()
+    try check("While the last change is being saved ⌘Z says so and touches nothing (\(twice.notice))",
+        twice.notice == "Aún se está guardando. Prueba en un momento." && twice.hour == twice.fixture.at(18))
+    spin(timeout: 3) { !twice.organizer.blockWrites.values.contains { $0.status == .pending } }
+    twice.undo(); spin(timeout: 2) { twice.hour == twice.fixture.at(17) }
+    try check("A block moved twice in a row goes back one step", twice.hour == twice.fixture.at(17))
+    spin(timeout: 0.6) { false }
+    twice.undo(); spin(timeout: 2) { twice.hour == twice.fixture.at(16) }
+    try check("…and then the other", twice.hour == twice.fixture.at(16))
+}

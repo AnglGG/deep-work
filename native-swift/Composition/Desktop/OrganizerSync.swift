@@ -389,7 +389,7 @@ extension DesktopOrganizer {
         } catch { return .refused(Self.words(error)) }
         answers[order, default: []].append(answer)
         // The calendar keeps one undo, now of this change: ⌘Z on the Mac must not take back what was done elsewhere.
-        organizer.liveUndo = nil; organizer.shell?.notify("")
+        organizer.liveUndo = nil; organizer.shell?.forgetUndo()
         return .done
     }
     /// Google answers a whole order at once: every write is already on its way.

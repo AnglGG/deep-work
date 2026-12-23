@@ -36,6 +36,21 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Notice Undo executes its actual handler once", undone && host.undoAction == nil)
     host.offerUndo("Caduca", action: { undone = false }); clock.now += 8000; host.pulse()
     try checks.expect("Undo expires on the single injected clock", host.undoAction == nil && host.view.undoButton.isHidden)
+    host.handleKey(key("z", window: window.window))
+    try checks.expect("⌘Z still takes back the last change once its notice is gone", !undone && host.view.notice.stringValue == "Deshecho: Caduca")
+    host.handleKey(key("z", window: window.window))
+    var order: [String] = []
+    for name in ["A", "B", "C"] { host.offerUndo(name) { order.append(name) } }
+    host.handleKey(key("z", window: window.window, flags: [.command, .shift]))
+    try checks.expect("⇧⌘Z undoes nothing", order.isEmpty)
+    for _ in 0..<3 { host.handleKey(key("z", window: window.window)) }
+    try checks.expect("⌘Z again and again goes back in the order things were done", order == ["C", "B", "A"])
+    host.handleKey(key("z", window: window.window))
+    try checks.expect("With nothing left to undo it says so plainly", host.view.notice.stringValue == "No hay nada que deshacer.")
+    host.offerUndo("Antes") { order.append("Antes") }; host.offerUndo("Último") { throw CocoaError(.fileWriteUnknown) }
+    host.handleKey(key("z", window: window.window)); let refused = host.view.notice.stringValue
+    host.handleKey(key("z", window: window.window))
+    try checks.expect("What can no longer be undone is said and never jumped over", refused.hasPrefix("No se ha podido deshacer.") && !order.contains("Antes"))
     var marked = 0
     host.offer("Sesión terminada", button: "Marcar hecha", action: { marked += 1 })
     host.view.layoutSubtreeIfNeeded()
