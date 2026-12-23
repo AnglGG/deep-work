@@ -38,10 +38,13 @@ public final class CapturePanel: NSPanel {
             setFrameTopLeftPoint(NSPoint(x: area.midX - frame.width / 2, y: area.maxY - area.height / 4))
         }
         // The whole window comes in, shadow included, as the system's panels do; it leaves at once, for it empties for the next time.
-        animationBehavior = .alertPanel
+        animationBehavior = entrance
         makeKeyAndOrderFront(nil)
         content.focusField()
     }
+
+    /// With «Reducir movimiento» it is simply there.
+    var entrance: NSWindow.AnimationBehavior { Motion.reduced ? .none : .alertPanel }
 
     public func hide() {
         guard isVisible else { return }
