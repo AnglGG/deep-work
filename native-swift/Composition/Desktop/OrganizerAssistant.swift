@@ -321,7 +321,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 "en_marcha": running, "bloques": blocks, "eventos": events,
                 "huecos": gaps.map { ["inicio": clock($0.start), "fin": clock($0.end), "minutos": Int($0.duration / 60)] as [String: Any?] },
                 "tareas": list, "tareas_sin_mostrar": open.count > shown.count ? open.count - shown.count : nil,
-                "avisos": some(notices),
+                "avisos": some(notices), "antes_sin_medir": day.key == today ? lately() : nil,
                 "hecho": ["tareas": done.map { ["tarea": $0.id, "titulo": $0.title] as [String: Any?] },
                           "sesiones": worked.map { ["titulo": $0.title, "inicio": clock($0.start, in: day.range), "minutos": minutes($0)] as [String: Any?] },
                           "trabajado_min": worked.reduce(0) { $0 + minutes($1) }] as [String: Any?],
@@ -399,6 +399,17 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             parts.removeAll { $0.duration < 60 }
             return parts.isEmpty ? nil : (item, parts)
         }
+    }
+    /// The last of the three days before today with blocks that went by without measuring. Only what is known already: nothing waits for it.
+    private func lately() -> [String: Any?]? {
+        let today = calendar.startOfDay(for: now), range = DateInterval(start: calendar.date(byAdding: .day, value: -3, to: today)!, end: today)
+        guard organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status == "ready" else { return nil }
+        let missed = unmeasured(range, organizer.read(range)).map { ($0.item, $0.free, RoutineDays.key($0.item.start, calendar)) }
+        guard let last = missed.map(\.2).max() else { return nil }
+        let own = missed.filter { $0.2 == last }
+        return ["dia": last, "cuantos": own.count,
+                "bloques": own.prefix(12).map { ["bloque": $0.0.id, "titulo": $0.0.title.nilIfEmpty ?? "Sin título", "inicio": clock($0.0.start), "fin": clock($0.0.end)] as [String: Any?] },
+                "siguiente": "Solo si estáis repasando u organizando el día: pregunta una vez cuáles hizo, de los que parezcan trabajo, y cuenta con lo_hice los que diga. En otras preguntas no lo saques."]
     }
     /// What the calendar may lack, in words.
     private func trouble(_ status: String, _ lacks: String?) -> [String] {
@@ -962,7 +973,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         organizer.shell?.dropUndo(receipt.token)
         organizer.render()
         return ["deshecho": receipt.about, "no_vuelve": some(gone), "pendiente": receipt.waiting,
-                "siguiente": !gone.isEmpty ? (receipt.waiting != nil ? "Lo demás aún no ha vuelto en su sitio; Deep Work sigue con ello. " : "Lo demás se ha deshecho. ") + Self.noWayBack(gone) : receipt.waiting != nil ? Self.onItsWay : counted ? "Ese tiempo ya no cuenta. El bloque se verá otra vez cuando el calendario conteste." : "Todo ha vuelto a como estaba. Di qué has quitado, con su nombre. Para seguir organizando, llama antes a ver_dia."]
+                "siguiente": !gone.isEmpty ? (receipt.waiting != nil ? "Lo demás aún no ha vuelto en su sitio; Deep Work sigue con ello. " : "Lo demás se ha deshecho. ") + Self.noWayBack(gone) : receipt.waiting != nil ? Self.onItsWay : counted ? "Ese tiempo ya no cuenta: di de qué era, con su nombre. El bloque se verá otra vez cuando el calendario conteste." : "Todo ha vuelto a como estaba. Di qué has quitado, con su nombre. Para seguir organizando, llama antes a ver_dia."]
     }
 
     /// Those of `ops` that repeat and that this very order did: they went to their next date, and opening them again is not possible. Done before by
