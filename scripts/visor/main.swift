@@ -51,7 +51,7 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
         }),
         ("fila", { [self] in await Hand.move(row("Revisar la campaña")); await photo("fila-puntero"); await Hand.click(row("Revisar la campaña")); await photo("tarea-ficha"); await escape() }),
         ("menu", { [self] in await Hand.context(row("Revisar la campaña")); await photo("tarea-menu"); await escape() }),
-        ("bloque", { [self] in await Hand.move(on("Práctica 4 de Redes")); await photo("bloque-puntero"); await Hand.click(on("Práctica 4 de Redes")); await photo("bloque-ficha") }),
+        ("bloque", { [self] in await Hand.move(on("Práctica 4 de Danza")); await photo("bloque-puntero"); await Hand.click(on("Práctica 4 de Danza")); await photo("bloque-ficha") }),
         ("editor", { [self] in await Hand.key(14, .maskCommand); await photo("bloque-editor"); await escape() }),
         ("bloque-menu", { [self] in await Hand.context(on("Llamar al gestor")); await photo("bloque-menu"); await escape() }),
         ("reunion", { [self] in await Hand.click(on("Reunión diaria")); await photo("reunion-ficha"); await escape() }),
@@ -97,7 +97,7 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
     func rehearse() async {
         sample.launch.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         await wait(2); window.contentView?.layoutSubtreeIfNeeded()
-        let blocks = ["Correos de la tienda", "Reunión diaria", "Conectar pagos", "Práctica 4 de Redes", "Llamar al gestor"].filter { block($0) == nil }
+        let blocks = ["Correos de la tienda", "Reunión diaria", "Conectar pagos", "Práctica 4 de Danza", "Llamar al gestor"].filter { block($0) == nil }
         let found = rows(column).compactMap { $0.accessibilityLabel() }
         print("ensayo: faltan bloques \(blocks), filas \(found), ventanas a la vista \(NSApp.windows.filter(\.isVisible).count)")
         exit(blocks.isEmpty && found.contains { $0.contains("Revisar la campaña") } ? 0 : 1)
