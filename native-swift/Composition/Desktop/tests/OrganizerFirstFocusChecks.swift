@@ -126,6 +126,7 @@ import TasksDomain
         screen.title.focusRingType != .none && screen.title.focusRingMaskBounds == screen.title.bounds && screen.title.shownSize == OrganizerTitle.size)
     // A notice floats over the foot of the list.
     let shell = fixture.app.shell!, column = screen.column
+    shell.notify(""); shell.view.layoutSubtreeIfNeeded()  // The one of the task deleted above.
     column.update(items: (0..<30).map { TaskItem(id: "larga\($0)", origin: .todoist, originID: "larga\($0)", title: "Tarea \($0)", project: "Tienda", due: TaskDue(date: OrganizerFixture.day(fixture.today, 0)), version: "v1") }, today: fixture.today)
     shell.view.layoutSubtreeIfNeeded(); column.layoutSubtreeIfNeeded()
     guard let low = column.orderedRows.last(where: { $0.convert($0.bounds, to: column).maxY <= column.scroll.frame.maxY }), low !== column.orderedRows.last else {
