@@ -78,7 +78,7 @@ final class FlowTests: XCTestCase {
         let made = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bloque de trabajo'")).firstMatch
         XCTAssertTrue(made.appears(within: patience)); XCTAssertTrue(made.label.contains("de 13:00 a 14:00"))
         bar("Tareas"); rows(7); bar("Día")
-        tap("bloque-redes"); app.steppers.firstMatch.buttons.firstMatch.tap(); find("plan-nombre").coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap(); find("plan-nombre").typeText(" y repaso\n"); tap("elegir-c"); picture("bloque-editar"); tap("plan-guardar")
+        tap("bloque-redes"); app.steppers.firstMatch.buttons.firstMatch.tap(); tap("plan-nombre"); XCTAssertTrue(app.keyboards.firstMatch.appears(within: patience)); find("plan-nombre").typeText(" y repaso\n"); tap("elegir-c"); picture("bloque-editar"); tap("plan-guardar")
         wait("bloque-redes", "Práctica 4 de Redes y repaso"); wait("bloque-redes", "de 15:30 a 16:45")
         tap("deshacer"); wait("bloque-redes", "de 15:30 a 17:00")
     }
