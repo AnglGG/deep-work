@@ -1006,8 +1006,8 @@ struct OrganizerState: Codable, Equatable {
         finishOpen()
     }
 
-    /// Something Ángel did on this Mac to go on with the open session (or with a task of its block): he was at it, whatever the iPhone says later of an
-    /// earlier hour. Not ending it: that may be only to close what he had already ended there.
+    /// Something Ángel did on this Mac with the open session (or with a task of its block) that leaves no trace in its hours: he was at it, whatever the
+    /// iPhone says later of an earlier hour. Not pausing nor ending it: that may be only to stop what he had already ended there.
     func stillHere(task: String? = nil) {
         guard let open = openSession else { return }
         if let task { guard let block = runningBlock, checklist(block).contains(task) else { return } }
@@ -1017,7 +1017,6 @@ struct OrganizerState: Codable, Equatable {
     /// «Pausar» and «Seguir» on the running block.
     func pauseBlock(_ id: String) {
         guard let open = openSession, sessionBlock(open) == id else { return }
-        stillHere()
         do { if open.phase == "paused" { try runtime.commands.resume() } else { try runtime.commands.pause() } } catch { shell?.notify(error.localizedDescription) }
         render()
     }
@@ -1057,7 +1056,7 @@ struct OrganizerState: Codable, Equatable {
             guard let self else { return }
             do {
                 try runtime.commands.undoFinish(recordID: record.id)
-                try runtime.commands.resume(); stillHere()
+                try runtime.commands.resume()
                 if let focus { switchFocus(to: focus) }
                 // Replaces any notice about the block (e.g. «ya está terminado»): what it says now is that it goes on.
                 offerUndo("Bloque reanudado.") { [weak self] in

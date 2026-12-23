@@ -36,8 +36,6 @@ public final class ShellHost: NSObject {
     public var applicationActive = false
     public var lifecycleSuspension: (() throws -> Void)?
     public var onShow: () -> Void = {}
-    /// Ángel started, paused or went on with the session here.
-    public var onHand: () -> Void = {}
     public var onHide: () -> Void = {}
     public var onForeground: () -> Void = {}
     public var onError: (Error) -> Void = { _ in }

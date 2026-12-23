@@ -25,7 +25,6 @@ import AppShell
             factories: factories, action: { try route($0) })
         route = { [weak self] in try self?.route($0) }
         organizer.shell = shell
-        shell.onHand = { [weak organizer] in organizer?.stillHere() }
         shell.settingsPanel = { [weak organizer] dismiss in
             guard let organizer else { return NSView() }
             return organizer.settingsPanel(calendar: calendarSettingsView(controller: runtime.calendar, note: DesktopOrganizer.calendarNote, onDismiss: dismiss))

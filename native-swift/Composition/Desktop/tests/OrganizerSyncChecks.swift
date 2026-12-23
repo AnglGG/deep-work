@@ -391,6 +391,23 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: only closed on the Mac later, it ends when he said on the iPhone, and that is told (\(hours("cierre")) s, \(barNotice(fixture)))", abs(hours("cierre") - 1800) <= 4 && barNotice(fixture).contains("como en el iPhone"))
     try ended("roce", "Roce", from: 42, to: 42.5, (42.52, { organizer.stillHere() }), until: 43)
     try check("sync: something done here almost when it ended there changes nothing (\(hours("roce")) s)", abs(hours("roce") - 1800) <= 4 && organizer.openSession == nil)
+    // The usual way: by then he is at another thing on the Mac. The first one ends when he said, and the other goes on.
+    try ended("antes", "Antes", from: 48, to: 48.5, (49, { organizer.finishOpen(); try fixture.runtime.commands.start(objective: "Otra cosa") }), until: 49.2)
+    try check("sync: with another session going on by then, the one ended on the iPhone ends there all the same (\(hours("antes")) s, \(organizer.openSession?.objective ?? "-"))", abs(hours("antes") - 1800) <= 4
+        && organizer.openSession?.objective == "Otra cosa" && organizer.openSession?.phase == "running" && abs(here() - 720) <= 4)
+    try fixture.runtime.commands.finish()
+    // Begun and ended there with this Mac knowing nothing, and begun again here: the one of here is his.
+    stand(at: 51); try again.perform([.createBlock(id: "luego", title: "Luego", span: span(51, 53), tasks: [])]); pass()
+    try again.perform([.startWork(block: "luego", at: hour(51))]); try again.perform([.finishWork(block: "luego", title: "Luego", since: hour(51), at: hour(51.5))])
+    stand(at: 51.9); organizer.anchor = hour(51); organizer.render()
+    if let block = organizer.knownEvents.first(where: { $0.title == "Luego" }) { organizer.startBlock(block, focus: nil) }
+    let begunHere = organizer.openSession?.phase == "running"; stand(at: 52.2); pass(); pass()
+    try check("sync: begun again here after ending it there, it goes on, and both hours count (\(here()) s, \(hours("luego")) s)", begunHere && organizer.openSession?.phase == "running" && abs(here() - 1080) <= 4
+        && again.pending.isEmpty && again.notices.isEmpty && abs((again.picture.work?.done ?? 0) - 1800) <= 4)
+    try fixture.runtime.commands.finish()
+    // Only paused here after that: it may be to stop what he had ended there.
+    try ended("parado", "Parado", from: 54, to: 54.5, (55, { try fixture.runtime.commands.pause() }), until: 55.2)
+    try check("sync: only paused here later, it ends when he said on the iPhone (\(hours("parado")) s)", abs(hours("parado") - 1800) <= 4 && organizer.openSession == nil)
     try ended("dormido", "Dormido", from: 45, to: 45.3, (46, { try fixture.runtime.commands.pause() }), until: 46.2, end: false)
     try check("sync: paused by the Mac itself, a late pause of the iPhone takes away what was of more (\(hours("dormido")) s)", abs(hours("dormido") - 1080) <= 4 && again.picture.work?.running == false)
     if organizer.openSession != nil { try fixture.runtime.commands.finish() }
