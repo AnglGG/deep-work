@@ -170,6 +170,8 @@ extension PlannerView {
         if let task { pendingRowFocus = (id, task) }
         card.window?.makeFirstResponder(card.addTasks.superview != nil ? card.addTasks : card)
     }
+    /// The calendar takes the keyboard when the window opens.
+    public var firstFocus: NSView { grid }
     public var detailShown: Bool { card != nil }
 
     /// BloqueGestos 6: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.

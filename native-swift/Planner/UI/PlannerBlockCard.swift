@@ -359,7 +359,7 @@ final class PlannerBlockCard: NSView {
             self.onOutcome(id, task.done ? .missed : .complete)
         }
         let remove = BlockButton("", style: .icon(.x), label: "Sacar del bloque") { [weak self] in self?.onRemove(id) }
-        remove.keepsFocusWhenHidden = true
+        remove.keepsFocusWhenHidden = true; check.focusRingType = .none
         remove.onDeleteKey = { [weak self] in self?.onRemove(id) }
         for button in [check, remove] { button.onOpenKey = { [weak self] in self?.onOpenRow(id) } }
         for button in [check, remove] { button.onFocusChange = { [weak self] focused in self?.focus(id, focused) } }
@@ -417,7 +417,7 @@ final class PlannerBlockCard: NSView {
         }
         return nil
     }
-    /// The row a focused control belongs to, outlined in the card (`drawFocus`).
+    /// The row a focused control belongs to, outlined in the card (`focusRect`).
     var focusedControl: BlockButton? {
         guard let responder = window?.firstResponder as? BlockButton, responder.superview === body else { return nil }
         return (checks + removes + [task, removeTask]).contains { $0 === responder } ? responder : nil
@@ -642,21 +642,14 @@ final class PlannerBlockCard: NSView {
                 }
             }
         }
-        drawFocus()
+        if let focusRect { KeyboardFocus.outline(focusRect, radius: Self.focusRadius) }
     }
-    /// The keyboard focus: a 2 pt accent outline around the whole focused row (box and title) or around its «×»;
-    /// accent on the popover is ≥ 3:1 in both themes, also with «Aumentar contraste».
-    static let focusWidth: CGFloat = 2
+    /// The keyboard focus on a task's row: around the whole row (box and title), in place of the system's ring around the
+    /// box; accent on the popover is ≥ 3:1, also with «Aumentar contraste». The other buttons have the system's ring.
+    static let focusRadius: CGFloat = 8
     var focusRect: NSRect? {
-        guard let control = focusedControl else { return nil }
-        if control === task { return control.frame.insetBy(dx: -2, dy: -2) }
-        if checks.contains(where: { $0 === control }) { return NSRect(x: control.frame.minX - 6, y: control.frame.minY - 1, width: control.frame.width + 10, height: control.frame.height + 2) }
-        return control.frame.insetBy(dx: 1, dy: 1)
-    }
-    func drawFocus() {
-        guard let rect = focusRect else { return }
-        let path = NSBezierPath(continuousRect: rect.insetBy(dx: Self.focusWidth / 2, dy: Self.focusWidth / 2), radius: 7)
-        path.lineWidth = Self.focusWidth; Theme.accent.setStroke(); path.stroke()
+        guard let control = focusedControl, checks.contains(where: { $0 === control }) else { return nil }
+        return NSRect(x: control.frame.minX - 6, y: control.frame.minY - 1, width: control.frame.width + 10, height: control.frame.height + 2)
     }
     override func cancelOperation(_ sender: Any?) { onClose() }
 }

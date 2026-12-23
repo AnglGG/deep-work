@@ -346,11 +346,12 @@ public final class TaskColumnView: NSView {
         window?.makeFirstResponder(ordered[index + step])
         ordered[index + step].scrollToVisible(ordered[index + step].bounds)
     }
-    /// N opens the capture from anywhere in the column (a focused row passes the key up); Esc leaves the gap.
-    public override func keyDown(with event: NSEvent) {
-        if event.modifierFlags.intersection([.command, .control, .option]).isEmpty, event.charactersIgnoringModifiers?.lowercased() == "n", !newTask.isHidden { onNewTask() }
-        else { super.keyDown(with: event) }
+    /// N opens the capture from anywhere in the column (a focused row passes the key up) or in the window; Esc leaves the gap.
+    public func takesKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty, event.charactersIgnoringModifiers?.lowercased() == "n", !newTask.isHidden else { return false }
+        onNewTask(); return true
     }
+    public override func keyDown(with event: NSEvent) { if !takesKey(event) { super.keyDown(with: event) } }
     public override func cancelOperation(_ sender: Any?) { if filling != nil { onCancelFilling() } else { super.cancelOperation(sender) } }
 
     public override func accessibilityChildren() -> [Any]? {

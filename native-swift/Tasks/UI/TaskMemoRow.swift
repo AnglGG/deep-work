@@ -29,7 +29,7 @@ final class TaskMemoRow: NSView, PointerCursor {
         style.line(when, x: bounds.width - TaskRowView.trailing - width, top: 0, width: width, height: bounds.height, font: font, color: color)
         style.line(memo.title, x: TaskRowView.leading, top: 0, width: bounds.width - TaskRowView.leading - TaskRowView.trailing - width - 12, height: bounds.height,
                    font: TaskRowView.titleFont, color: style.foreground)
-        if window?.firstResponder === self { style.focus(shape) }
+        if window?.firstResponder === self { KeyboardFocus.outline(bounds, radius: TaskRowView.radius) }
     }
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu(); menu.autoenablesItems = false

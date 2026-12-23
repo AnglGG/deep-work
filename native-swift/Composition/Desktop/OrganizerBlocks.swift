@@ -44,6 +44,8 @@ extension DesktopOrganizer {
     }
     /// While the editor is open its keys never reach the planner (esc closes it, ⌘↵ saves).
     func connectKeys() {
+        // The calendar: ↑ ↓, ↵ and C work as the window opens, and ⇥ goes from it to the date.
+        shell?.view.firstFocus = { [weak self] in self?.screen.planner.firstFocus }
         shell?.view.keyFirst = { [weak self] event in
             guard let self else { return false }
             if let editor = screen.blockEditor { return editor.handleKey(event) }

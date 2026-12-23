@@ -246,6 +246,6 @@ public final class TaskRowView: NSView {
             style.line(TaskText.state(state, origin: item.origin), x: Self.textX, top: Self.padding + topHeight + childrenHeight + 2, width: right - Self.textX,
                        height: 16, font: style.font(12), color: highlightInk ?? (state == .pending ? style.muted : style.danger))
         }
-        if focused { style.focus(shape) }
+        if focused { KeyboardFocus.outline(bounds, radius: Self.radius) }
     }
 }

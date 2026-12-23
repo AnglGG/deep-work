@@ -101,7 +101,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         self.state = state; geometry = PlannerGeometry(state: state, width: 0)
         super.init(frame: .zero)
         addSubview(ground); addSubview(overlay)
-        setUpDraft()
+        setUpDraft(); focusRingType = .none
         registerForDraggedTypes([PlannerPasteboard.task])
         setAccessibilityRole(.group); setAccessibilityLabel("Calendario")
     }
@@ -225,9 +225,12 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     // MARK: selection
 
     override var acceptsFirstResponder: Bool { true }
-    /// With the keyboard on the calendar, the focus ring hugs the selected box (or the visible grid with none).
-    override var focusRingMaskBounds: NSRect { selectedID.flatMap { itemViews[$0]?.frame } ?? visibleRect.insetBy(dx: 3, dy: 3) }
-    override func drawFocusRingMask() { NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 14, yRadius: 14).fill() }
+    /// With the keyboard on the calendar, the system's ring hugs the selected box (or the visible grid with none). It has
+    /// the window's first focus and takes it back from its cards: only ⇥ and ↑ ↓ show the ring, never a click or an opening.
+    var showsFocus = false { didSet { if showsFocus != oldValue { focusRingType = showsFocus ? .exterior : .none; noteFocusRingMaskChanged() } } }
+    override func becomeFirstResponder() -> Bool { showsFocus = KeyboardFocus.tabbing; return true }
+    override var focusRingMaskBounds: NSRect { selectedID.flatMap { itemViews[$0]?.frame } ?? visibleRect.insetBy(dx: 4, dy: 4) }
+    override func drawFocusRingMask() { NSBezierPath(continuousRect: focusRingMaskBounds, radius: selectedID.flatMap { itemViews[$0]?.radius } ?? 14).fill() }
     func select(_ id: String?, grip: Bool = true) {
         showGrip(grip ? id : nil)
         guard id != selectedID else { return }

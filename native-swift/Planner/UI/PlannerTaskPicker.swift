@@ -184,7 +184,7 @@ final class PlannerTaskPicker: NSView {
         let title = PlannerText.ellipsized(task.title, width: Self.width - 2 * 20 - doneRoom - 26, font: NSFont.systemFont(ofSize: 13))
         let check = BlockButton(title, style: .check(false), label: Self.accessibleName(task)) { [weak self] in self?.toggle(id) }
         let done = BlockButton("Hecha", style: .check(false), label: "Marcar hecha: " + Self.accessibleName(task)) { [weak self] in self?.toggleDone(id) }
-        done.isHidden = true
+        done.isHidden = true; check.focusRingType = .none
         for button in [check, done] { button.onFocusChange = { [weak self] _ in self?.list.needsDisplay = true } }
         return (check, done)
     }
@@ -262,19 +262,12 @@ final class PickerList: NSView {
                 Theme.line.setFill(); NSRect(x: 8, y: y, width: bounds.width - 16, height: 1).fill()
             }
         }
-        if let rect = focusRect {
-            let path = NSBezierPath(continuousRect: rect.insetBy(dx: PlannerBlockCard.focusWidth / 2, dy: PlannerBlockCard.focusWidth / 2), radius: 7)
-            path.lineWidth = PlannerBlockCard.focusWidth; Theme.accent.setStroke(); path.stroke()
-        }
+        if let focusRect { KeyboardFocus.outline(focusRect, radius: PlannerBlockCard.focusRadius) }
     }
-    /// The keyboard focus, as in the block card: a 2 pt accent outline around the focused row (its check and subtitle)
-    /// or around its «Hecha».
+    /// The keyboard focus, as in the block card: around the focused row (its check and subtitle); «Hecha» has the system's.
     var focusRect: NSRect? {
-        guard let picker, let control = picker.focusedControl else { return nil }
-        if picker.rows.contains(where: { $0.check === control }) {
-            return NSRect(x: 2, y: control.frame.minY - 2, width: bounds.width - 4 - max(4, picker.doneRoom) - 2, height: PlannerTaskPicker.rowHeight - 1)
-        }
-        return control.frame.insetBy(dx: -4, dy: -3)
+        guard let picker, let control = picker.focusedControl, picker.rows.contains(where: { $0.check === control }) else { return nil }
+        return NSRect(x: 2, y: control.frame.minY - 2, width: bounds.width - 4 - max(4, picker.doneRoom) - 2, height: PlannerTaskPicker.rowHeight - 1)
     }
 }
 
