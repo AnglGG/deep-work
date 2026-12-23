@@ -92,6 +92,7 @@ extension PlannerGrid {
         var start = Date(timeIntervalSince1970: (later ? quarter.rounded(.down) + 1 : quarter.rounded(.up) - 1) * step)
         while state.calendar.isDate(start, inSameDayAs: item.start) {
             if let change = arrange(item.id, start: start, end: start.addingTimeInterval(item.end.timeIntervalSince(item.start)), resizing: false),
+               state.calendar.isDate(change.block.end.addingTimeInterval(-1), inSameDayAs: item.start),
                later ? change.block.start > item.start : change.block.start < item.start { return change }
             start.addTimeInterval(later ? step : -step)
         }

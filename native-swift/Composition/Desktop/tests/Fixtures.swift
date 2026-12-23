@@ -56,9 +56,9 @@ final class CalendarServiceFake: CalendarService {
         }
         if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
         let delay = writeDelay, failing = fails || rejectedMoves.contains(expected.title)
-        DispatchQueue.global().async {
-            Thread.sleep(forTimeInterval: delay)
-            DispatchQueue.main.async { [self] in
+        // Answered in the order they were sent, as Google's own queue does.
+        do {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
                 if failing { events.removeAll { $0.eventID == expected.eventID }; events.append(expected); done(.failure(CocoaError(.fileWriteUnknown))) }
                 else {
                     var saved = fields

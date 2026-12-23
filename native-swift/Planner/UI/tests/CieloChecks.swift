@@ -123,6 +123,8 @@ private func keyMoveChecks(_ checks:Checks)throws{
     try checks.check("a day out of view is not reached",!press(124) && hours("redes")==[15.5,17] && alone.isEmpty)
     let held=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[.control,.option],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:true,keyCode:125)!
     try checks.check("held down it does not run away",grid.handleKey(held) && hours("redes")==[15.5,17] && alone.isEmpty)
+    let late=block("tarde","Leer","",22.5,24);view.update(day(23.9,[late]));grid.select("tarde",grip:false);alone=[];plans=[]
+    try checks.check("the end of the day is the end of the way",press(125) && hours("tarde")==[22.5,24] && alone.isEmpty && plans.isEmpty)
     var week=day(11.7,items);week.mode = .week;view.update(week);grid.select("redes",grip:false)
     let there=grid.geometry.dayIndex(at(15.5,day:1)) != nil,arrow:UInt16=there ? 124:123,to=there ? 24.0:-24
     try checks.check("in the week ⌃⌥→ and ⌃⌥← take it to the next day and back, same hours",
