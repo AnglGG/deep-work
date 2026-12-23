@@ -1,4 +1,3 @@
-import SyncDomain
 import AppKit
 import SyncDomain
 import CalendarDomain
