@@ -221,6 +221,7 @@ def main(arguments):
     try: queued = float(os.environ.pop('TURNO_DESDE').replace(',', '.'))
     except (KeyError, ValueError): queued = begun
     own, held = turn(command, queued)
+    for mark in ('TURNO_SOLO', 'TURNO_IPHONE'): os.environ.pop(mark, None)  # Of this turn, not of what it runs: another inside would inherit it.
     lane = 'los dos' if own['alone'] else '1' if held[0].name.endswith(LANES[0]) else '2'
     begun = time.time()
     def leave(number, _):

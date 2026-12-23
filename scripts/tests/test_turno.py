@@ -53,6 +53,12 @@ class TestTurn(unittest.TestCase):
             self.assertTrue(60 <= line['espera'] < 70 and line['trabajo'] < 5)
             self.assertEqual(log.stat().st_mode & 0o777, 0o600)
 
+    def test_what_was_asked_for_a_turn_is_not_passed_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = [sys.executable, str(PROJECT / 'scripts/turno.py'), '5', 'sh', '-c', 'exit ${TURNO_SOLO:-0}${TURNO_IPHONE:-}']
+            env = {**os.environ, 'TURNO_LOG': folder + '/x', 'TURNO_CARPETA': folder, 'TURNO_SOLO': '1', 'TURNO_IPHONE': '1'}
+            self.assertEqual(subprocess.run(script, env=env).returncode, 0)
+
     def test_a_register_that_cannot_be_written_does_not_stop_the_turn(self):
         note({'fin': 1}, Path('/dev/null/registro'))
 
