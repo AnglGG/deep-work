@@ -96,6 +96,8 @@ final class ShellLiveMenu: NSObject, NSMenuDelegate {
     private let items: () -> NSMenu
     init(items: @escaping () -> NSMenu) { self.items = items }
     func menuNeedsUpdate(_ menu: NSMenu) {
+        // AppKit shows a key in one menu only: «Eliminar ⌫» of a task, left in the other, would hide the block's.
+        for other in menu.supermenu?.items.compactMap(\.submenu) ?? [] where other.delegate is ShellLiveMenu { other.removeAllItems() }
         menu.removeAllItems()
         let now = items()
         for item in now.items { now.removeItem(item); menu.addItem(item) }
