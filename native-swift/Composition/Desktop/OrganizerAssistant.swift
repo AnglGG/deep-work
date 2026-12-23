@@ -39,6 +39,8 @@ struct AssistantRequest: Decodable {
     var dia: String?, revision: String?, plan: String?, cambios: [Change]?
     /// The days of `assistant_time`, both of them in.
     var desde: String?, hasta: String?
+    /// Blocks he did without measuring them.
+    var bloques: [String]?
     var texto: String?, titulo: String?, fecha: String?, hora: String?, duracion_min: Int?, proyecto: String?, prioridad: Int?
     var tareas: [String]?, hecha: Bool?, accion: String?, bloque: String?, tarea: String?
     /// The same thing noted twice on purpose.
@@ -174,6 +176,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         case "assistant_note": return json(try await note(request))
         case "assistant_complete": return json(try await complete(request))
         case "assistant_work": return json(try await work(request))
+        case "assistant_claim": return json(try await claim(request))
         case "assistant_undo": return json(try await undo(request))
         default: throw AssistantProblem("unknown_operation", "Operación desconocida.")
         }
@@ -341,7 +344,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         guard first <= last else { throw AssistantProblem("rango_no_valido", first > today ? "Ese día aún no ha llegado: no hay tiempo que contar." : "«desde» va después de «hasta».") }
         let range = DateInterval(start: start(first), end: calendar.date(byAdding: .day, value: 1, to: start(last))!)
         guard calendar.dateComponents([.day], from: range.start, to: range.end).day! <= 31 else { throw AssistantProblem("rango_largo", "Pide como mucho 31 días de una vez.") }
-        let status = await arrived(range).status, reading = organizer.read(range), items = OrganizerPlan.items(reading, now: now)
+        let status = await arrived(range).status, reading = organizer.read(range)
         let events = Dictionary(reading.events.map { ($0.eventID, $0) }, uniquingKeysWith: { a, _ in a })
         // What he marked as his own is not work, measured or not.
         func personal(_ block: String?) -> Bool { block.flatMap { reading.kinds[$0] }.map { ["personal", "hidden"].contains($0) } ?? false }
@@ -361,19 +364,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             // A stretch over midnight is of both days.
             Set(parts.flatMap { [RoutineDays.key($0.start, calendar), RoutineDays.key($0.end.addingTimeInterval(-1), calendar)] }).sorted()
         }
-        let measured = sessions.flatMap(\.1), taken = measured.sorted { $0.start < $1.start }, byHand = minutes(sessions.filter(\.0.manual).flatMap(\.1))
-        // Its hours without what another session has of them: those are counted already.
-        func free(_ item: PlannerItem) -> [DateInterval] {
-            var parts: [DateInterval] = [], cursor = max(item.start, range.start)
-            for span in taken where span.end > cursor && span.start < item.end {
-                if span.start > cursor { parts.append(DateInterval(start: cursor, end: span.start)) }
-                cursor = max(cursor, span.end)
-            }
-            if cursor < min(item.end, range.end) { parts.append(DateInterval(start: cursor, end: min(item.end, range.end))) }
-            return parts.filter { $0.duration >= 60 }
-        }
-        let missed = items.filter { $0.kind == .block && !personal($0.id) && !$0.active && !$0.finished && $0.session == nil && $0.end <= now && $0.end > range.start && $0.start < range.end }
-            .map { ($0, free($0)) }.filter { !$0.1.isEmpty }
+        let measured = sessions.flatMap(\.1), byHand = minutes(sessions.filter(\.0.manual).flatMap(\.1))
+        let missed = unmeasured(range, reading)
         let total = minutes(measured), lost = missed.count, waste = minutes(missed.flatMap(\.1)), trouble = trouble(status)
         func said(_ minutes: Int) -> String { minutes == 0 ? "nada" : OrganizerText.duration(minutes) }
         // With days that could not be read, none is not «ninguno».
@@ -391,6 +383,22 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 "como_contarlo": "Di siempre lo medido y, al lado, cuántos bloques pasaron sin medir. No los sumes ni los des por hechos: pueden ser trabajo sin medir u otra cosa. "
                     + "Las reuniones y lo que se repite no salen, así que lo que falte no es tiempo libre. «proyecto» solo sale cuando lo dicen sus tareas; si agrupas por el título, di que es una suposición tuya.",
                 "problemas": some(trouble + unread())]
+    }
+    /// Past blocks of work with nothing measured, each with its hours but those another session has: counted already.
+    private func unmeasured(_ range: DateInterval, _ reading: OrganizerReading) -> [(item: PlannerItem, free: [DateInterval])] {
+        let taken = OrganizerPlan.sessions(reading, now: now, blockIDs: [:]).flatMap(\.worked).sorted { $0.start < $1.start }
+        return OrganizerPlan.items(reading, now: now).compactMap { item in
+            guard item.kind == .block, !["personal", "hidden"].contains(reading.kinds[item.id] ?? ""), !item.active, !item.finished, item.session == nil,
+                  item.end <= now, item.end > range.start, item.start < range.end else { return nil }
+            var parts: [DateInterval] = [], cursor = max(item.start, range.start)
+            for span in taken where span.end > cursor && span.start < item.end {
+                if span.start > cursor { parts.append(DateInterval(start: cursor, end: span.start)) }
+                cursor = max(cursor, span.end)
+            }
+            if cursor < min(item.end, range.end) { parts.append(DateInterval(start: cursor, end: min(item.end, range.end))) }
+            parts.removeAll { $0.duration < 60 }
+            return parts.isEmpty ? nil : (item, parts)
+        }
     }
     /// What the calendar may lack, in words.
     private func trouble(_ status: String) -> [String] {
@@ -906,6 +914,40 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 "quedan_min": active.flatMap { $0.overtimeFromMs == nil ? Int((snapshot.remainingMs / 60000).rounded(.up)) : nil }, "cambio": receipt?.id, "siguiente": extra]
     }
 
+    /// «Lo de ayer sí lo hice»: past blocks with nothing measured count at their planned hours, as «Lo hice» does. All of them or none.
+    private func claim(_ request: AssistantRequest) async throws -> [String: Any?] {
+        let ids = Array(NSOrderedSet(array: request.bloques ?? [])).compactMap { $0 as? String }
+        guard !ids.isEmpty, ids.count <= 30 else { throw AssistantProblem("falta_bloque", "Di qué bloques en «bloques» (de 1 a 30 valores «bloque» de ver_tiempo o ver_dia).") }
+        let records = organizer.runtime.sessions.records().compactMap(PlannedEvents.event)
+        var left: [(event: CalendarEvent, span: SyncSpan, title: String)] = [], same: [String] = []
+        for id in ids {
+            guard let event = organizer.knownEvents.first(where: { $0.eventID == id }), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > start else {
+                throw AssistantProblem("bloque_desconocido", "No conozco el bloque «\(id)» y no se ha contado ninguno. Usa el valor «bloque» de ver_tiempo, no el título.")
+            }
+            let title = DesktopOrganizer.blockName(event, tasks)
+            guard end <= now else { throw AssistantProblem("aun_no_ha_pasado", "«\(title)» aún no ha acabado y no se ha contado ninguno. Si lo está haciendo ahora, usa bloque_en_marcha.") }
+            // Only what `ver_tiempo` gives: not a whole day, nor what is his own, nor the one under way.
+            let range = DateInterval(start: calendar.startOfDay(for: start), end: end)
+            guard let item = unmeasured(range, organizer.read(range)).first(where: { $0.item.id == id })?.item else {
+                guard organizer.openSession.flatMap(organizer.sessionBlock) != id, records.contains(where: { $0.planKey == event.planKey || $0.eventID == id }) else {
+                    throw AssistantProblem("no_se_cuenta", "«\(title)» no es un bloque de trabajo sin medir y no se ha contado ninguno. Usa solo los de «sin_medir» de ver_tiempo.")
+                }
+                same.append(title); continue
+            }
+            left.append((event, SyncSpan(start: item.start, end: item.end), title))
+        }
+        guard !left.isEmpty else { return ["ya_contados": same, "repetido": true, "siguiente": "Ya tenían su tiempo: no había nada que cambiar."] }
+        let one = left.count == 1 ? left[0].title : "\(left.count) bloques"
+        let (receipt, waiting) = try await run(left.map { .logWork(block: $0.event.eventID, title: $0.title, span: $0.span) },
+            title: left.count == 1 ? "Contado: «\(one)»." : "Contados \(one).", about: one, code: "no_contado")
+        // What was written down, not what was planned: another session may have some of those hours.
+        let made = left.indices.map { index in organizer.runtime.sessions.records().filter { $0.id.hasPrefix(receipt.order + "/\(index)@") } }
+        for (block, records) in zip(left, made) { if let task = OrganizerPlan.taskID(url: block.event.url) { for record in records { organizer.state.sessionTasks[record.id] = task } } }
+        organizer.saveState(); organizer.scheduleLog()
+        return ["contados": zip(left, made).map { ["titulo": $0.title, "dia": RoutineDays.key($0.span.start, calendar), "minutos": Int(($1.reduce(0) { $0 + $1.elapsedMs } / 60000).rounded())] as [String: Any?] },
+                "ya_contados": some(same), "cambio": receipt.id, "pendiente": waiting, "siguiente": "Contados a sus horas previstas, sin las que ya tenía otra sesión. Para volver atrás, deshacer."]
+    }
+
     /// Several threads write at once, and Ángel too: only what that thread did, by the «cambio» it was given, and never «the last one».
     private func undo(_ request: AssistantRequest) async throws -> [String: Any?] {
         guard let id = request.cambio else { throw AssistantProblem("falta_cambio", "No se ha deshecho nada: di qué quitar con «cambio», el valor que te dio la herramienta al hacerlo.") }
@@ -913,11 +955,12 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             throw AssistantProblem("cambio_desconocido", "No se ha deshecho nada: ese «cambio» no existe o Deep Work ya lo ha olvidado (al cerrarse, o tras 20 cambios). Dile a Ángel que lo quite en la app.")
         }
         let gone = receipt.undone ? [] : wentOn(receipt.ops, by: receipt.order).map(\.title)
+        let counted = receipt.ops.contains { if case .logWork = $0 { true } else { false } }
         if let problem = await receipt.undo() { throw problem }
         organizer.shell?.dropUndo(receipt.token)
         organizer.render()
         return ["deshecho": receipt.about, "no_vuelve": some(gone), "pendiente": receipt.waiting,
-                "siguiente": !gone.isEmpty ? (receipt.waiting != nil ? "Lo demás aún no ha vuelto en su sitio; Deep Work sigue con ello. " : "Lo demás se ha deshecho. ") + Self.noWayBack(gone) : receipt.waiting != nil ? Self.onItsWay : "Todo ha vuelto a como estaba. Di qué has quitado, con su nombre. Para seguir organizando, llama antes a ver_dia."]
+                "siguiente": !gone.isEmpty ? (receipt.waiting != nil ? "Lo demás aún no ha vuelto en su sitio; Deep Work sigue con ello. " : "Lo demás se ha deshecho. ") + Self.noWayBack(gone) : receipt.waiting != nil ? Self.onItsWay : counted ? "Ese tiempo ya no cuenta. El bloque se verá otra vez cuando el calendario conteste." : "Todo ha vuelto a como estaba. Di qué has quitado, con su nombre. Para seguir organizando, llama antes a ver_dia."]
     }
 
     /// Those of `ops` that repeat and that this very order did: they went to their next date, and opening them again is not possible. Done before by
