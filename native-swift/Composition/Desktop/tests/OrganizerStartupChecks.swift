@@ -2,17 +2,51 @@ import AppKit
 @testable import DesktopComposition
 import Sessions
 import CalendarDomain
+import TasksDomain
+@testable import TasksUI
 
 /// Startup work that must stay off the main thread: the origins' configuration.
 @MainActor func organizerStartupChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let probe = ConfigurationProbe()
     let fixture = try OrganizerFixture(root.appendingPathComponent("configured"), configured: probe)
-    try check("Before start the origins say they are loading", fixture.organizer.services.origins.first?.off == "cargando configuración…")
+    try check("Before start the origins say they are loading", fixture.organizer.services.origins == nil && fixture.organizer.screen.detail.contains("cargando configuración…"))
     try check("Configured fixture starts", try fixture.start())
     try check("organizer.json and the keychain are read off the main thread at start, then the engine uses their origins",
-        probe.onMain == false && fixture.organizer.services.origins.first?.name == "Todoist" && fixture.organizer.services.createIn?.label == "Todoist"
+        probe.onMain == false && fixture.organizer.services.origins?.first?.name == "Todoist" && fixture.organizer.services.createIn?.label == "Todoist"
             && fixture.organizer.tasks.items.contains { $0.originID == "t1" })
     try check("Startup fixtures stay hidden", !fixture.window.window.isVisible && !NSApp.isActive)
+    try organizerFirstFrameChecks(root, check)
+}
+
+/// What the window says before the keychain and the network have answered.
+@MainActor func organizerFirstFrameChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    func words(_ fixture: OrganizerFixture) -> String? {
+        fixture.app.shell.view.frame.size = NSSize(width: 1200, height: 800); fixture.app.shell.view.layoutSubtreeIfNeeded()
+        return fixture.organizer.screen.column.document.empty
+    }
+    let folder = root.appendingPathComponent("first-frame"), keychain = ConfigurationProbe(locked: true)
+    let first = try OrganizerFixture(folder, configured: keychain)
+    first.source.failPull = true
+    try check("First frame of a new Mac: neither «Nada pendiente» nor «Conecta Todoist» while nothing was read", words(first) == nil)
+    try first.app.start()
+    try check("…nor once open, with the keychain still locked", words(first) == nil && first.organizer.tasks.list == .unread)
+    keychain.open()
+    try check("…and with no connection it says so, not that nothing is pending", spin { first.organizer.tasks.refreshedAt != nil && !first.organizer.refreshing }
+        && words(first) == "No se han podido leer tus tareas")
+    first.source.failPull = false
+    Task { @MainActor in await first.organizer.refresh() }
+    try check("The tasks arrive", spin { first.organizer.screen.column.items.count == 5 })
+
+    let locked = ConfigurationProbe(locked: true), second = try OrganizerFixture(folder, configured: locked)
+    try second.app.start()
+    try check("The next launch shows the saved tasks in its first frame, before the keychain answers", words(second) == nil
+        && second.organizer.screen.column.rows.count == 5 && locked.onMain == nil)
+    second.organizer.complete(second.taskID("t1"))
+    let kept = TaskStore(directory: second.directory)
+    try check("A task completed that early is on disk with the keychain still locked, and nothing is refused", spin { (try? kept.load()) != nil && kept.units.count == 1 }
+        && kept.units[0].status.isPending && locked.onMain == nil)
+    locked.open()
+    try check("…and goes out when the origins are known", spin { second.source.writes.contains { $0.originID == "t1" && $0.change == .complete } })
 }
 
 /// Worked time of an active session comes from its effective segments, not its whole span.

@@ -125,7 +125,7 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
     try JSONSerialization.data(withJSONObject: ["futureKey": 7, "todoist": ["createProjectID": "inbox"]]).write(to: file)
     organizer.projectsFile = file
     let reloads = Counter()
-    var reloaded = OrganizerConfigured(sources: organizer.services.sources, origins: organizer.services.origins,
+    var reloaded = OrganizerConfigured(sources: organizer.services.sources, origins: organizer.services.origins!,
                                        createIn: organizer.services.createIn, notionWorkspaces: ["Personal"])
     reloaded.projectsFile = file
     let reloadedValue = reloaded

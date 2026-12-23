@@ -4,6 +4,7 @@ import NativeApp
 import Sessions
 import CalendarDomain
 import TasksDomain
+import TasksUI
 import RoutinesDomain
 @testable import AppShell
 
@@ -83,7 +84,11 @@ final class TaskSourceFake: TaskSource {
 final class ConfigurationProbe: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Bool?
-    func ran(onMain: Bool) { lock.lock(); value = onMain; lock.unlock() }
+    /// A keychain that does not answer until `open`.
+    let locked: DispatchSemaphore?
+    init(locked: Bool = false) { self.locked = locked ? DispatchSemaphore(value: 0) : nil }
+    func open() { locked?.signal() }
+    func ran(onMain: Bool) { locked?.wait(); lock.lock(); value = onMain; lock.unlock() }
     var onMain: Bool? { lock.lock(); defer { lock.unlock() }; return value }
 }
 
@@ -151,8 +156,8 @@ func seedSessions(_ directory: URL, count: Int) throws {
             refreshInterval: 3600)
         services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
         if let configured {
-            let configuration = OrganizerConfigured(sources: services.sources, origins: services.origins, createIn: services.createIn)
-            services.sources = []; services.origins = [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")]; services.createIn = nil
+            let configuration = OrganizerConfigured(sources: services.sources, origins: services.origins!, createIn: services.createIn)
+            services.sources = []; services.origins = nil; services.createIn = nil
             services.configure = { configured.ran(onMain: Thread.isMainThread); return configuration }
         }
         services.saveToken = { [tokens] in tokens.saved.append(($0, $1)) }
@@ -196,5 +201,12 @@ func seedSessions(_ directory: URL, count: Int) throws {
         organizer.render()
         organizer.screen.planner.scroll(toHour: 8.5)
         try snapshot(app.shell.view, url)
+    }
+}
+
+extension TaskColumnView {
+    /// A list that was read.
+    func update(items: [TaskItem], today: Date, states: [String: TaskRowState] = [:], context: TaskColumnContext = TaskColumnContext()) {
+        update(items: .read(items), today: today, states: states, context: context)
     }
 }

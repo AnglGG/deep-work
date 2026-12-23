@@ -46,6 +46,7 @@ import AppShell
         if action == .undo { try runtime.calendar.undo(); organizer.render() } else { try systemAction(action) }
     }
     public func start() throws {
+        organizer.openSaved()
         try runtime.commands.recoverReview()
         do { try runtime.replay() } catch { runtime.onError(error) }
         runtime.calendar.refresh()

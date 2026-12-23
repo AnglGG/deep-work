@@ -83,3 +83,10 @@ func snapshot(_ view: NSView, _ url: URL) throws {
 }
 
 func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+
+extension TaskColumnView {
+    /// A list that was read.
+    func update(items: [TaskItem], today: Date, states: [String: TaskRowState] = [:], context: TaskColumnContext = TaskColumnContext()) {
+        update(items: .read(items), today: today, states: states, context: context)
+    }
+}

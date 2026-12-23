@@ -56,36 +56,50 @@ import TasksUI
     private(set) var persistError: String?
     private(set) var loadError: String?
     private(set) var refreshedAt: Date?
-    private var loaded = false
+    private var loaded = false, hasRead = false
+    /// What the column shows: «Nada pendiente» needs a list that was read.
+    var list: TaskList {
+        if !items.isEmpty || hasRead { return .read(work) }
+        return refreshedAt == nil ? .unread : sourceErrors.isEmpty ? .read([]) : .failed
+    }
     var onChange: () -> Void = {}
 
     init(engine: TaskSyncEngine) { self.engine = engine }
     var store: TaskStore { engine.store }
 
+    /// The tasks of the last launch, before the window shows: nothing of it waits for the keychain or the network.
+    func loadSaved() {
+        guard !loaded else { return }
+        loaded = true
+        do { try engine.store.load() } catch { loadError = String(describing: error) }
+        publish()
+    }
+
+    /// Until the origins are known operations wait their turn: an engine without them would refuse every write.
+    private var holding = false, release: CheckedContinuation<Void, Never>?
+    func hold() {
+        holding = true
+        tail = Task { await withCheckedContinuation { if holding { release = $0 } else { $0.resume() } } }
+    }
     /// Swaps the engine (same store) once origins are configured; later operations still wait for earlier ones.
-    func replace(_ engine: TaskSyncEngine) { self.engine = engine }
+    func replace(_ engine: TaskSyncEngine) { self.engine = engine; holding = false; release?.resume(); release = nil }
 
     /// Appends `work` after every earlier operation; resolves after the snapshot is published.
     @discardableResult
     func run<T>(settling unit: String? = nil, _ work: @escaping (TaskSyncEngine) async -> T) async -> T {
-        let previous = tail, engine = self.engine, needsLoad = !loaded
-        loaded = true
-        let operation = Task { () -> (T, String?) in
+        loadSaved()
+        let previous = tail
+        let operation = Task { () -> T in
             await previous?.value
-            let error = needsLoad ? await Self.load(engine) : nil
-            return (await Self.perform(engine, work), error)
+            return await Self.perform(engine, work)
         }
         tail = Task { _ = await operation.value }
-        let (result, error) = await operation.value
-        if needsLoad { loadError = error }
+        let result = await operation.value
         if let unit { awaited.removeAll { $0.id == unit } }
         publish()
         return result
     }
 
-    nonisolated private static func load(_ engine: TaskSyncEngine) async -> String? {
-        do { try engine.store.load(); return nil } catch { return String(describing: error) }
-    }
     /// The description of a task, read beside the queue (Notion page body on demand); it changes no state.
     func notes(_ item: TaskItem) async -> String? { await Self.notes(engine, item) }
     nonisolated private static func notes(_ engine: TaskSyncEngine, _ item: TaskItem) async -> String? { await engine.notes(for: item) }
@@ -94,7 +108,7 @@ import TasksUI
     private func publish() {
         items = Self.showing(engine.store.items, engine.store.units.filter { $0.status.isPending } + awaited); units = engine.store.units
         index()
-        sourceErrors = engine.sourceErrors; persistError = engine.persistError
+        hasRead = engine.hasRead; sourceErrors = engine.sourceErrors; persistError = engine.persistError
         onChange()
     }
     private func index() {
@@ -138,6 +152,8 @@ import TasksUI
     }
 
     func confirm(_ unit: TaskWriteUnit) async -> TaskWriteUnit? {
+        // Kept on disk now, also if the app closes before the origins are known.
+        if holding { engine.record([unit]) }
         awaited.append(unit)
         items = Self.showing(items, [unit]); index(); onChange()
         return await run(settling: unit.id) { engine in await engine.confirm(units: [unit]).first }

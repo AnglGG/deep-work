@@ -135,6 +135,8 @@ struct OrganizerState: Codable, Equatable {
     var lastLog: [String: Data] = [:]
     /// The organizer state file has been read: nothing writes it before (it would overwrite the saved links).
     private(set) var stateLoaded = false
+    /// The origins are known too: before it nobody outside is answered.
+    var ready: Bool { stateLoaded && services.origins != nil }
     /// What an AI outside asks over the control channel (`OrganizerAssistant.swift`).
     private(set) lazy var assistant = OrganizerAssistant(self)
     private var timer: Timer?
@@ -166,22 +168,28 @@ struct OrganizerState: Codable, Equatable {
 
     // MARK: Lifecycle
 
-    /// Loads local files and the first refresh off the main thread; the window shows cached data meanwhile.
+    /// What this Mac already knows (state, projects, tasks), read before the window shows so its first frame is true.
+    func openSaved() {
+        state = savedState(); stateLoaded = true
+        if let saved = services.savedProjects?() { (catalog, projectsFile) = saved }
+        if services.configure != nil { tasks.hold() }
+        tasks.loadSaved()
+        applyDestinationChoice()
+    }
+    private func savedState() -> OrganizerState {
+        try? FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
+        guard let data = try? Data(contentsOf: stateURL) else { return OrganizerState() }
+        if let state = try? JSONDecoder().decode(OrganizerState.self, from: data) { return state }
+        // Damaged: a copy stays beside it, as the next change writes over it.
+        try? FileManager.default.copyItem(at: stateURL, to: services.directory.appendingPathComponent("organizer-state-ilegible-\(Int(Date().timeIntervalSince1970)).json"))
+        return OrganizerState()
+    }
+
+    /// The keychain and the first refresh, off the main thread; the window shows what `openSaved` read meanwhile.
     func start() async {
         if let load = services.configure {
             configure(await withCheckedContinuation { done in Self.configuration.async { done.resume(returning: load()) } })
         }
-        let directory = services.directory, stateURL = stateURL
-        state = await Task.detached { () -> OrganizerState in
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            guard let data = try? Data(contentsOf: stateURL) else { return OrganizerState() }
-            if let state = try? JSONDecoder().decode(OrganizerState.self, from: data) { return state }
-            // Damaged: a copy stays beside it, as the next change writes over it.
-            try? FileManager.default.copyItem(at: stateURL, to: directory.appendingPathComponent("organizer-state-ilegible-\(Int(Date().timeIntervalSince1970)).json"))
-            return OrganizerState()
-        }.value
-        stateLoaded = true
-        applyDestinationChoice()
         sessionChanged()
         Theme.watchContrast()
         render()
@@ -443,9 +451,9 @@ struct OrganizerState: Codable, Equatable {
         screen.planner.emptyAction = canPlan ? Self.firstAction("ready") : Self.firstAction(calendarQuery.status)
         screen.planner.update(planner)
         screen.syncBar(); screen.keepsColumn = resultReturn != nil
-        screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
+        screen.column.emptyHint = services.origins?.contains { $0.off == nil } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
         screen.column.projects = columnProjects()
-        screen.column.update(items: workTasks, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
+        screen.column.update(items: tasks.list, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             context: columnContext(now: now))
         renderStatus()
         rendered()
@@ -562,7 +570,8 @@ struct OrganizerState: Codable, Equatable {
     func renderStatus() {
         var lines: [OrganizerStatusLine] = []
         let errors = tasks.sourceErrors
-        for origin in services.origins {
+        if services.origins == nil { lines.append(OrganizerStatusLine(name: "Orígenes", note: "cargando configuración…", tone: .syncing)) }
+        for origin in services.origins ?? [] {
             if let off = origin.off { lines.append(OrganizerStatusLine(name: origin.name, note: off, tone: .off)); continue }
             if let key = origin.cursorKey, let reason = errors[key] {
                 lines.append(OrganizerStatusLine(name: origin.name, note: "no se pudo actualizar: " + reason, tone: .error)); continue

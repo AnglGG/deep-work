@@ -29,6 +29,9 @@ public final class TaskSyncEngine {
 
     // MARK: Reading
 
+    /// Every origin has answered at some time (also before this launch): an empty list is really empty.
+    public var hasRead: Bool { sources.isEmpty ? !store.cursors.isEmpty : sources.allSatisfy { store.cursors[$0.cursorKey] != nil } }
+
     /// The description of `item`: the synced one, or else its source's on-demand read (Notion page body). Touches no
     /// store state, so it may run beside a sync; a failure reads as no description.
     public func notes(for item: TaskItem) async -> String? {
@@ -67,6 +70,13 @@ public final class TaskSyncEngine {
     /// dependency order. Returns the stored units after this pass.
     @discardableResult
     public func confirm(units: [TaskWriteUnit]) async -> [TaskWriteUnit] {
+        record(units)
+        for id in ordered(units.map(\.id)) { await process(unitID: id) }
+        return units.compactMap { unit in store.units.first { $0.id == unit.id } }
+    }
+
+    /// The first half of `confirm`: on disk and nothing sent. What is recorded goes out with `confirm` or `resume`.
+    public func record(_ units: [TaskWriteUnit]) {
         for var unit in units where !store.units.contains(where: { $0.id == unit.id }) {
             unit.confirmedAt = now()
             for index in unit.writes.indices where !unit.writes[index].isCreate {
@@ -79,8 +89,6 @@ public final class TaskSyncEngine {
             store.units.append(unit)
         }
         persist()
-        for id in ordered(units.map(\.id)) { await process(unitID: id) }
-        return units.compactMap { unit in store.units.first { $0.id == unit.id } }
     }
 
     /// Sends what is still pending (after a restart or a lost connection) and pending undos.

@@ -137,8 +137,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     private var tasks: OrganizerTasks { organizer.tasks }
 
     func answer(_ operation: String, _ request: AssistantRequest) async throws -> StoredValue {
-        for _ in 0..<100 where !organizer.stateLoaded || tasks.refreshedAt == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
-        guard organizer.stateLoaded else { throw AssistantProblem("arrancando", "Deep Work se está abriendo. Vuelve a intentarlo en unos segundos.") }
+        for _ in 0..<100 where !organizer.ready || tasks.refreshedAt == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+        guard organizer.ready else { throw AssistantProblem("arrancando", "Deep Work se está abriendo. Vuelve a intentarlo en unos segundos.") }
         switch operation {
         case "assistant_day": return json(try await day(request))
         case "assistant_search": return json(try search(request))
