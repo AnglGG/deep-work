@@ -327,7 +327,7 @@ import WidgetKit
         together(nil) { if let came, let block, Day(block.start, calendar) == came { day = came }; plan = nil }
         came = nil
     }
-    /// The day the block's sheet was came on, once another is chosen in it. Never drawn.
+    /// The day the block's sheet was opened on, once another is chosen in it. Never drawn.
     private var came: Day?
     /// Up to where a block can be taken: the days the Mac knows.
     var lastDay: Day { max(today, known ?? today.adding(13, calendar)) }
@@ -466,7 +466,7 @@ import WidgetKit
         let kept = change(made == nil ? nil : said(), animation: Move.entry, failed: "No se ha podido guardar. Lo que has escrito sigue en la ficha") {
             let before = $0; var mine = plan
             if let block = plan.id.flatMap({ before.block($0) }) { mine = plan.over(before.plan(for: block), from: opened) } else { mine.id = nil }
-            made = $0.save(mine, now: now, calendar); pushed = made.flatMap { [after = $0] made in after.taken(made.id, since: before, now: now, calendar) ?? after.pushed(since: before, by: made.id, calendar) } }
+            made = $0.save(mine, starting: starting, now: now, calendar); pushed = made.flatMap { [after = $0] made in after.taken(made.id, since: before, now: now, calendar) ?? after.pushed(since: before, by: made.id, calendar) } }
         guard kept, let made else {
             keepPlan(); failed = self.plan; planProblem = kept ? "Ahí no cabe: cambia la hora o la duración" : "No se ha podido guardar"
             return false

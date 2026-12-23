@@ -78,8 +78,8 @@ struct BlockSheet: View {
                                 let first = min(model.today, Day(block.start, model.calendar)), last = max(model.lastDay, day)
                                 line {
                                     if let next = model.saved.tomorrow(block, now: model.now, model.calendar) {
-                                        Button(Spanish.tomorrow(next, model.calendar)) { model.close(); model.move(block.id, start: next.same) }.buttonStyle(.borderless).lineLimit(1).minimumScaleFactor(0.8)
-                                            .disabled(model.plan != model.saved.plan(for: block)).accessibilityIdentifier("ficha-Mañana")
+                                        Button(Spanish.tomorrow(next, model.calendar)) { model.close(); model.move(block.id, start: next.same) }.buttonStyle(.borderless).lineLimit(type.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
+                                            .disabled(model.planTouched).accessibilityIdentifier("ficha-Mañana")
                                     } else { Text("Día") }
                                     if !type.isAccessibilitySize { Spacer(minLength: 8) }
                                     DatePicker("Día", selection: Binding { model.plan?.start ?? plan.start } set: { model.replan($0) }, in: first.start(model.calendar)...last.end(model.calendar).addingTimeInterval(-900), displayedComponents: .date).labelsHidden().fixedSize().accessibilityIdentifier("plan-dia")
