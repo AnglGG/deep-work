@@ -10,7 +10,8 @@ extension ShellHostView {
         guard !notice.isHidden else { undoButton.isHidden = true; return }
         notice.font = .systemFont(ofSize: NSFont.systemFontSize(for: .large), weight: .medium); notice.lineBreakMode = .byTruncatingTail
         let action = undoButton.isHidden ? 0 : ceil(undoButton.intrinsicContentSize.width), height: CGFloat = 44
-        let text = min(ceil(notice.intrinsicContentSize.width), bounds.width - 240), line = ceil(notice.intrinsicContentSize.height)
+        // What the cell needs to draw the text whole: its intrinsic size leaves out the cell's own margins, and it was always cut.
+        let text = min(ceil(notice.fittingSize.width), bounds.width - 240), line = ceil(notice.intrinsicContentSize.height)
         let width = 20 + text + (undoButton.isHidden ? 20 : 14 + action + 8)
         toast.frame = NSRect(x: 36, y: bounds.height - 84 - height, width: width, height: height)
         notice.frame = NSRect(x: 20, y: (height - line) / 2, width: text, height: line)
