@@ -477,6 +477,8 @@ public enum SyncResult: Equatable, Sendable {
             }
             // Not left yet: whatever the Mac shows meanwhile, it goes no further.
             if let withdrawn = await host.withdraw(id) { if case let .later(text) = withdrawn { return .later(text) }; continue }
+            // A session that ended or stopped a while ago is not set going again by itself: he has gone on with something else.
+            if why != .done, let at = Self.stopped(order.ops[step]), now().timeIntervalSince(at) > Self.fresh { left = left || order.ops.count > 1; continue }
             func lose() { if let thing = Self.removed(order.ops[step]) { gone.insert(thing) } }
             guard let back = order.ops[step].inverse(at: now()) ?? Self.again(order.ops[step]) else { lose(); left = left || order.ops.count > 1; continue }
             // Of one change alone, changed since by somebody else, there is no other part to speak of.
@@ -497,6 +499,9 @@ public enum SyncResult: Equatable, Sendable {
         return .refused(Self.halfDone(why.reason ?? "Cancelada"))
     }
     private static func ours(_ order: SyncOrder) -> Bool { order.device == "mac" }
+    /// How long after stopping a session it still goes on as if it had not stopped, when the order that stopped it is refused.
+    private static let fresh: TimeInterval = 120
+    private static func stopped(_ op: SyncOp) -> Date? { switch op { case let .pauseWork(_, _, _, at), let .finishWork(_, _, _, at): at; default: nil } }
     /// A task deleted has no «Deshacer» of its own, but whoever deleted it can make it again.
     private static func again(_ op: SyncOp) -> SyncOp? { if case let .deleteTask(id, title, due) = op { .createTask(id: id, title: title, due: due) } else { nil } }
     /// What the order took away is there after all: it came back, or never went.
