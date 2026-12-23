@@ -13,7 +13,24 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   DEEPWORK_UNIT_BUDGET_SECONDS: '5'
 jobs:
+  # Machines with macOS 27 are few: each change asks only for the ones it can break.
+  what:
+    runs-on: ubuntu-latest
+    outputs: { mac: "${{ steps.f.outputs.mac }}", iphone: "${{ steps.f.outputs.iphone }}" }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0 }
+      - id: f
+        run: |
+          base=${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          files=$(git diff --name-only "$base"...HEAD 2>/dev/null) || files=$(git ls-files)
+          echo "$files"
+          has() { echo "$files" | grep -qE "$1" && echo true || echo false; }
+          echo "mac=$(has '^(native-swift|native-entry|scripts|integrations)/|^\.github/workflows/check')" >> "$GITHUB_OUTPUT"
+          echo "iphone=$(has '^ios/|^native-swift/(Day|Capture|Routines|Tasks|Sync)/Domain/|^native-swift/Sync/Adapter/|^\.github/workflows/check')" >> "$GITHUB_OUTPUT"
   mac:
+    needs: what
+    if: needs.what.outputs.mac == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -30,7 +47,8 @@ jobs:
       # and has to pass there. The first list stays in the log, so a check that only passes alone is never hidden.
       - run: |
           set -o pipefail
-          zsh scripts/check.sh --all | tee all.log && exit 0
+          # A pull request: what it can break. A push to main: everything.
+          ${{ github.event_name == 'pull_request' && format('zsh scripts/check.sh --base {0}', github.event.pull_request.base.sha) || 'zsh scripts/check.sh --all' }} | tee all.log && exit 0
           failed=$(sed -n 's/^\([a-z-]*\): FALLO.*/\1/p' all.log)
           [ -n "$failed" ] || exit 1
           echo "::warning::A solas otra vez: $(echo $failed)"
@@ -39,6 +57,8 @@ jobs:
         if: always()
         with: { name: mac-checks, path: build/checks, retention-days: 7 }
   iphone:
+    needs: what
+    if: needs.what.outputs.iphone == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
