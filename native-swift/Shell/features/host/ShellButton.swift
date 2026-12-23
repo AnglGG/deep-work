@@ -1,7 +1,8 @@
 import AppKit
+import MotionSystem
 
 /// The notice's action («Deshacer», «Marcar hecha»): the system's button.
-final class ToastButton: NSButton {
+final class ToastButton: SpokenButton {
     var invoke: () -> Void = {}
     init(_ title: String) {
         super.init(frame: .zero)

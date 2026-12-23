@@ -34,7 +34,7 @@ enum OrganizerStyle {
 }
 
 /// A button of the organizer's own chrome: the system's, with a closure.
-final class OrganizerButton: NSButton {
+final class OrganizerButton: SpokenButton {
     enum Kind: Equatable {
         /// «Reintentar», «Ahora no».
         case plain

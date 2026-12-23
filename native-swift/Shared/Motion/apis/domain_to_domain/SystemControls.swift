@@ -1,8 +1,23 @@
 import AppKit
 
+/// A button that says what it does. AppKit lets the cell speak for it, and the cell only knows the picture: VoiceOver was
+/// given «Circle» where the button had been told «Completar «Práctica 4»», without its role or its value.
+open class SpokenButton: NSButton {
+    open override func isAccessibilityElement() -> Bool { true }
+    open override func accessibilityChildren() -> [Any]? { nil }
+    /// What it was told to be; else what its cell knows it is (a radio, a box, a button that stays down).
+    open override func accessibilityRole() -> NSAccessibility.Role? { super.accessibilityRole().flatMap { $0 == .unknown ? nil : $0 } ?? cell?.accessibilityRole() ?? .button }
+    /// On or off; and of a button named apart from its words («Aviso»), its words («10 min antes»).
+    open override func accessibilityValue() -> Any? {
+        super.accessibilityValue() ?? cell?.accessibilityValue() ?? (title.isEmpty || title == accessibilityLabel() ? nil : title)
+    }
+    open override func accessibilityLabel() -> String? { super.accessibilityLabel() ?? (title.isEmpty ? toolTip : title) }
+    open override func accessibilityPerformPress() -> Bool { guard isEnabled else { return false }; performClick(nil); return true }
+}
+
 /// The system's own controls with the two things the app adds to them: a closure for the press, and word of the focus
 /// leaving (an editor saves when it leaves all of its controls). Their look, sizes, states and animations are AppKit's.
-open class SystemButton: NSButton {
+open class SystemButton: SpokenButton {
     public var handler: () -> Void
     public var onBlur: (() -> Void)?
     /// `symbol`: an SF Symbol before the title, or alone when there is none (then `label` names it).

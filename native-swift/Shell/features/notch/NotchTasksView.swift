@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 /// «Tareas»: today's tasks, open first, a folded «Hechas N» and a «Nueva tarea» field.
 /// Rows are drawn; only the circles are buttons (one per visible row, reused). Every row answers the same without a pointer
@@ -515,7 +516,7 @@ final class NotchField: NSTextField {
 /// VoiceOver reads it as a checkbox, as the block card's: its label names the task (`NotchTasksView.accessibleName`) and
 /// its value is 1 when done, 0 when open. While its press waits for the answer (`saving`) it is drawn not operable: the
 /// state asked for at `savingAlpha`, under a thin arc that turns once a second; with Reduce Motion a still dashed ring.
-final class NotchCheck: NSButton {
+final class NotchCheck: SpokenButton {
     var taskID = ""
     var tint: NSColor = .white { didSet { if oldValue != tint { show() } } }
     var done = false { didSet { if oldValue != done { setAccessibilityValue(NSNumber(value: done ? 1 : 0)); show() } } }

@@ -1,9 +1,10 @@
 import AppKit
+import MotionSystem
 
 /// Controls shared by the block card, the editor, the picker and the repeat dialog: the system's buttons, checkboxes and
 /// radios, with the keys a task's row answers to while it has the focus. Only the colour discs are drawn here (the system
 /// has a colour well, not a row of Google's eleven colours).
-final class BlockButton: NSButton {
+final class BlockButton: SpokenButton {
     enum Style {
         /// The one action of a panel (on ↵, or ⌘↵ in the editor, where ↵ belongs to the text), and any other.
         case primary, accent, bordered

@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 /// «Bloque» in the tabbed notch: a context line (project · planned length), the title, a large clock with «restantes»,
 /// a slim bar of the time worked and one row of controls (Pausar/Reanudar · +15 min, Terminar bloque on the right);

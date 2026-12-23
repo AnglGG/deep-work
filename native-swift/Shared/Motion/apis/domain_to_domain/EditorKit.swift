@@ -184,6 +184,9 @@ public final class EditorChip: NSPopUpButton, NSMenuDelegate {
         get { face.title }
         set { face.title = newValue; synchronizeTitleAndSelectedItem(); invalidateIntrinsicContentSize() }
     }
+    public override func isAccessibilityElement() -> Bool { true }
+    public override func accessibilityRole() -> NSAccessibility.Role? { .popUpButton }
+    public override func accessibilityChildren() -> [Any]? { nil }
     public override func accessibilityValue() -> Any? { title }
     public var mark: Mark { didSet { if mark != oldValue { face.image = mark.image; synchronizeTitleAndSelectedItem(); invalidateIntrinsicContentSize() } } }
     /// nil: it only says something (a project that cannot change here).
