@@ -12,8 +12,8 @@ sudo TZ=Europe/Madrid date 122111422026
 print 'sistema:' $(sw_vers -productVersion) $(date)
 visor() { build/visor/Visor.app/Contents/MacOS/Visor -AppleLanguages '(es)' -AppleLocale es_ES -AppleShowScrollBars $1 & local app=$!; ( sleep 240; kill $app ) 2>/dev/null & wait $app }
 export VISOR_OUT=$PWD/build/visor/fotos
-# Barras que aparecen al desplazar, como con trackpad; y, sin elegir escenas, dos fotos con ellas siempre a la vista, como con ratón.
+# Barras que aparecen al desplazar, como con trackpad; y, sin elegir escenas, dos fotos con ellas siempre a la vista: esa máquina no tiene trackpad.
 visor WhenScrolling || fallo=$?
-[[ -n $VISOR_SCENES ]] || VISOR_OUT=$VISOR_OUT/barras VISOR_SCENES=abrir,estrecha visor Always || fallo=$?
+[[ -n $VISOR_SCENES ]] || VISOR_OUT=$VISOR_OUT/barras VISOR_SCENES=abrir,estrecha visor Automatic || fallo=$?
 sudo date -u $(date -u -r $((real + SECONDS)) +%m%d%H%M%Y.%S)
 exit ${fallo:-0}
