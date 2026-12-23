@@ -162,6 +162,11 @@ func fillingChecks(_ checks: Checks) throws {
     try checks.check("A click or ↵ chooses the task and opens nothing", picked == ["invoice", "gift"] && gift.editor == nil && column.detail == nil && !gift.showsPlay)
     first.checkbox.performClick(nil)
     try checks.check("Its circle chooses it too and never marks it done", picked == ["invoice", "gift", "invoice"] && recorder.completed.isEmpty && recorder.edits.isEmpty)
+    // Every part of a row answers: its circle by keyboard and VoiceOver, its date and its subtasks' circles.
+    let parent = column.orderedRows.first { !$0.childBoxes.isEmpty }!
+    picked = []; key(gift, 49, " "); _ = gift.accessibilityCustomActions()?.first?.handler?(); gift.dateButton.performClick(nil); parent.childBoxes[0].performClick(nil)
+    try checks.check("Space, VoiceOver, the date and a subtask's circle choose the row too, and nothing is done (\(picked))",
+        picked == ["gift", "gift", "gift", parent.item.id] && recorder.completed.isEmpty && recorder.edits.isEmpty && gift.accessibilityCustomActions()?.count == 1)
     column.update(items: dayItems().filter { $0.id != "invoice" }, today: today)
     try checks.check("Then the next one is suggested", column.orderedRows.first?.metaText == "Lo primero, era para ayer")
     column.update(items: dayItems().filter { $0.due == nil }, today: today)
