@@ -72,6 +72,8 @@ extension CalendarController: CalendarSessionSync {
         item.fields["calendarTarget"] = .string(desired.calendarID)
         item.fields["calendarPending"] = .bool(true)
         let attempt = try calendarValue(desired)
+        // It is being written: no longer one that is left as it is.
+        item.fields.removeValue(forKey: "calendarAccepted")
         item.fields["calendarAttempt"] = attempt; try writeMetadata(item, fields: item.fields)
         let separate = plannedEvent(item) == nil
         if let current, sameContent(current, desired) { return .adopt(current, separate: separate) }
