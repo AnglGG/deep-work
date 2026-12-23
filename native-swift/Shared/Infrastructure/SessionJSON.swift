@@ -20,7 +20,11 @@ enum SessionJSON {
     static func decode(_ original: [String: Any]) throws -> SessionRecord {
         guard let id = original["id"] as? String else { return try decodeRecord(original) }
         lock.lock(); defer { lock.unlock() }
-        if let known = decoded[id], same(known.original, original) { return known.record }
+        if let known = decoded[id] {
+            if shared(known.original, original) { return known.record }
+            // Equal but another copy: that one is kept, so the next time there is nothing to walk.
+            if same(known.original, original) { decoded[id]!.original = original; return known.record }
+        }
         let record = try decodeRecord(original)
         if decoded.count >= limit { decoded.removeAll(keepingCapacity: true) }
         decoded[id] = (original, record)
@@ -36,8 +40,16 @@ enum SessionJSON {
     }
     /// Two copies of one dictionary that nobody has written to: Swift copies the storage on the first write, so the same
     /// storage is the same content. A save has 129 of these and walking them was a quarter of the time of a gesture.
-    private static func shared(_ first: [String: Any], _ second: [String: Any]) -> Bool {
+    private static func shared<Value>(_ first: Value, _ second: Value) -> Bool {
         withUnsafeBytes(of: first) { first in withUnsafeBytes(of: second) { first.elementsEqual($0) } }
+    }
+    /// The same object of the document, known without reading it: one object of JSON (they never change once read), or one
+    /// Swift dictionary or array with its storage unwritten. False says nothing: two equal copies are not the same object.
+    static func untouched(_ first: Any, _ second: Any) -> Bool {
+        if type(of: first) is AnyClass { return type(of: second) is AnyClass && identical(first, second) }
+        if type(of: first) == [String: Any].self, type(of: second) == [String: Any].self { return shared(first as! [String: Any], second as! [String: Any]) }
+        if type(of: first) == [Any].self, type(of: second) == [Any].self { return shared(first as! [Any], second as! [Any]) }
+        return false
     }
     private static func identical(_ first: Any, _ second: Any) -> Bool { (first as AnyObject) === (second as AnyObject) }
     /// The same JSON value, type by type: `true` and `1` are different (one decodes, the other is rejected).

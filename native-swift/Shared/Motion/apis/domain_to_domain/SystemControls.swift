@@ -1,8 +1,23 @@
 import AppKit
 
+/// A button that says what it does. AppKit lets the cell speak for it, and the cell only knows the picture: VoiceOver was
+/// given «Circle» where the button had been told «Completar «Práctica 4»», without its role or its value.
+open class SpokenButton: NSButton {
+    open override func isAccessibilityElement() -> Bool { true }
+    open override func accessibilityChildren() -> [Any]? { nil }
+    /// What it was told to be; else what its cell knows it is (a radio, a box, a button that stays down).
+    open override func accessibilityRole() -> NSAccessibility.Role? { super.accessibilityRole().flatMap { $0 == .unknown ? nil : $0 } ?? cell?.accessibilityRole() ?? .button }
+    /// On or off; and of a button named apart from its words («Aviso»), its words («10 min antes»).
+    open override func accessibilityValue() -> Any? {
+        super.accessibilityValue() ?? cell?.accessibilityValue() ?? (title.isEmpty || title == accessibilityLabel() ? nil : title)
+    }
+    open override func accessibilityLabel() -> String? { super.accessibilityLabel() ?? (title.isEmpty ? toolTip : title) }
+    open override func accessibilityPerformPress() -> Bool { guard isEnabled else { return false }; performClick(nil); return true }
+}
+
 /// The system's own controls with the two things the app adds to them: a closure for the press, and word of the focus
 /// leaving (an editor saves when it leaves all of its controls). Their look, sizes, states and animations are AppKit's.
-open class SystemButton: NSButton {
+open class SystemButton: SpokenButton {
     public var handler: () -> Void
     public var onBlur: (() -> Void)?
     /// `symbol`: an SF Symbol before the title, or alone when there is none (then `label` names it).
@@ -24,9 +39,13 @@ open class SystemButton: NSButton {
     }
     /// The one action of a panel: the system's prominent button, on ↵ (or ⌘↵ where ↵ belongs to the text).
     @discardableResult public func prominent(command: Bool = false) -> Self {
-        tintProminence = .primary; keyEquivalent = "\r"; keyEquivalentModifierMask = command ? .command : []
+        isProminent = true; keyEquivalent = "\r"; keyEquivalentModifierMask = command ? .command : []
         return self
     }
+    private var isProminent = false { didSet { tint() } }
+    /// Off, it is grey as any other: AppKit dims the words over a full tint until they cannot be read.
+    open override var isEnabled: Bool { didSet { tint() } }
+    private func tint() { if isProminent { tintProminence = isEnabled ? .primary : .none } }
     /// No bezel until the pointer comes: an action inside a row or a card's bar.
     @discardableResult public func quiet() -> Self { bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; return self }
     @objc private func fire() { handler() }
@@ -52,6 +71,18 @@ public enum KeyboardFocus {
     }
     /// ⇥ or ⇧⇥ is what is moving the focus now (not a click, nor the window or a card opening or closing).
     public static var tabbing: Bool { NSApp.currentEvent.map { $0.type == .keyDown && $0.keyCode == 48 } ?? false }
+}
+
+/// The system's scroll view, which says when the room for its content changes width: a bar that is always in sight (a mouse is
+/// plugged in, or «Mostrar siempre») takes its own, also with everything already laid out.
+public final class SystemScrollView: NSScrollView {
+    public var onRoom: () -> Void = {}
+    private var room: CGFloat = 0
+    public override func tile() {
+        super.tile()
+        guard contentSize.width != room else { return }
+        room = contentSize.width; onRoom()
+    }
 }
 
 /// A view of the app in the system's popover: its glass, its arrow, its way of closing with a click elsewhere or esc.

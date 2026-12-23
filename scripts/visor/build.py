@@ -9,7 +9,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / 'scripts'))
 from swift_targets import build_harness, load, ordered
 
-binary = build_harness(PROJECT, 'DesktopComposition', {'group': 'visor', 'harness': 'scripts/visor'})
+binary = build_harness(PROJECT, 'DesktopComposition', {'group': 'visor', 'harness': 'scripts/visor', 'shows': True})
 folder = PROJECT / 'build/visor'
 contents = folder / 'Visor.app/Contents'
 shutil.rmtree(folder, ignore_errors=True)

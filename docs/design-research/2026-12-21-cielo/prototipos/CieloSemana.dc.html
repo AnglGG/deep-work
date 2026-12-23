@@ -44,11 +44,11 @@ class Component extends DCLogic {
   sobre(h) { const [r, g, b] = this.rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff'; }
   renderVals() {
     const dias = [
-      ['lun', 14, [[8.5, 11.5, 'Práctica 3 de Redes'], [12, 13.5, 'Correos'], [16, 18.5, 'Memoria del TFG'], [21, 22, 'Repaso']]],
+      ['lun', 14, [[8.5, 11.5, 'Práctica 3 de Redes'], [12, 13.5, 'Correos'], [16, 18.5, 'Trabajo de Arte'], [21, 22, 'Repaso']]],
       ['mar', 15, [[9, 13, 'Conectar pagos'], [15.5, 17, 'Práctica 3 de Redes'], [17.5, 19, 'Correos']]],
-      ['mié', 16, [[8, 9.5, 'Repaso'], [10, 12.5, 'Página de planes'], [15, 19.5, 'Memoria del TFG']]],
+      ['mié', 16, [[8, 9.5, 'Repaso'], [10, 12.5, 'Página de planes'], [15, 19.5, 'Trabajo de Arte']]],
       ['jue', 17, [[10, 13.5, 'Presentación'], [16.5, 18, 'Práctica 3 de Redes'], [20, 23, 'Conectar pagos']]],
-      ['vie', 18, [[8.5, 12, 'Memoria del TFG'], [12.5, 14, 'Correos'], [16, 17.5, 'Presentación']]],
+      ['vie', 18, [[8.5, 12, 'Trabajo de Arte'], [12.5, 14, 'Correos'], [16, 17.5, 'Presentación']]],
       ['sáb', 19, [[11, 13, 'Ideas para el blog'], [18, 20.5, 'Deep Work']]],
       ['dom', 20, [[17, 19, 'Repaso'], [21, 22.5, 'Plan de la semana']]]
     ];

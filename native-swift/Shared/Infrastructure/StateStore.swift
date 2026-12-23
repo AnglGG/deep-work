@@ -42,8 +42,9 @@ final class StateStore {
     private let text = EnvelopeText()
 }
 
-/// The document as JSON. A gesture saves it several times and the whole history is in it: the text of each session and each
-/// setting that did not change since the last save is used again, so a save costs what changed.
+/// The document as JSON. A gesture saves it several times and the whole history is in it: the text of each session, each setting
+/// and each entry of a setting (a planned block) that is the same object as in the last save is used again, so a save costs what
+/// changed. Nothing is compared: writing an equal copy again costs less than finding out that it is equal.
 final class EnvelopeText {
     private var kept: [String: (object: Any, text: Data)] = [:], next: [String: (object: Any, text: Data)] = [:]
     /// nil when something in it has no JSON.
@@ -61,7 +62,12 @@ final class EnvelopeText {
                 result.append(UInt8(ascii: "]")); return true
             }
             if key == "settings", let settings = value as? [String: Any] {
-                return try self.object(settings, into: &result) { try self.part($1, named: "settings/" + $0, into: &$2) }
+                return try self.object(settings, into: &result) { key, value, result in
+                    let name = "settings/" + key
+                    // Entries written by the app, not yet the ones read from disk: those are one object until they change.
+                    guard type(of: value) == [String: Any].self else { return try self.part(value, named: name, into: &result) }
+                    return try self.object(value as! [String: Any], into: &result) { try self.part($1, named: name + "/" + $0, into: &$2) }
+                }
             }
             return try self.part(value, named: nil, into: &result)
         }) else { return nil }
@@ -79,7 +85,7 @@ final class EnvelopeText {
         return true
     }
     private func part(_ value: Any, named name: String?, into result: inout Data) throws -> Bool {
-        if let name, let known = kept[name], SessionJSON.same(known.object, value) { result.append(known.text); next[name] = known; return true }
+        if let name, let known = kept[name], SessionJSON.untouched(known.object, value) { result.append(known.text); next[name] = known; return true }
         guard JSONSerialization.isValidJSONObject([value]) else { return false }
         let text = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed])
         result.append(text)

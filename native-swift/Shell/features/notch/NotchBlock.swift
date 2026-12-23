@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 /// «Bloque» in the tabbed notch: a context line (project · planned length), the title, a large clock with «restantes»,
 /// a slim bar of the time worked and one row of controls (Pausar/Reanudar · +15 min, Terminar bloque on the right);
@@ -385,7 +386,7 @@ extension ShellNotchView {
 
     /// ···: a menu with the block's rare actions («Descartar bloque»), so the row keeps only the everyday answers.
     private func buildMore() {
-        let button = NotchMoreButton(frame: .zero)
+        let button = NotchIconButton(frame: .zero); button.symbol = "ellipsis"
         button.setAccessibilityLabel("Más acciones del bloque"); button.toolTip = "Más acciones"
         let handler = NotchHandler { [weak self, weak button] in
             guard let self, let button else { return }
@@ -413,33 +414,4 @@ extension ShellNotchView {
         menu.addItem(discard)
         return menu
     }
-}
-
-/// «···»: the block's other actions, as the system's round button.
-final class NotchMoreButton: NSButton {
-    override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
-    override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
-    override var needsPanelToBecomeKey: Bool { false }
-    override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
-    override init(frame: NSRect) {
-        super.init(frame: frame); title = ""; bezelStyle = .push; borderShape = .circle
-        image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil); imagePosition = .imageOnly
-    }
-    required init?(coder: NSCoder) { fatalError("Unavailable") }
-}
-
-/// A line of quiet text that answers a click («y N más»): no bezel until the pointer comes.
-final class NotchTextButton: NSButton {
-    static let inset: CGFloat = 4
-    var text: String { get { title } set { if title != newValue { title = newValue } } }
-    var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
-    override init(frame: NSRect) {
-        super.init(frame: frame); title = ""; bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; imagePosition = .noImage
-        controlSize = .regular; font = .systemFont(ofSize: 12); contentTintColor = .secondaryLabelColor; alignment = .left
-    }
-    required init?(coder: NSCoder) { fatalError("Unavailable") }
-    override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
-    override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
-    override var needsPanelToBecomeKey: Bool { false }
-    override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
 }

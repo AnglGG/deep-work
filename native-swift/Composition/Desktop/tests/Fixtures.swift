@@ -3,16 +3,25 @@ import Sessions
 import CalendarDomain
 import AppShell
 
-final class Clock: SessionClock { var now = 1792843200000.0 }
+/// Saturday 24 October 2026, 14:00 wherever the Mac is: every check speaks of hours of the day, as a person would.
+final class Clock: SessionClock {
+    static let start = Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 24, hour: 14))!
+    var now = Clock.start.timeIntervalSince1970 * 1000
+}
 final class CalendarServiceFake: CalendarService {
     var permission = CalendarPermission.fullAccess
     var onChange: (CalendarChange) -> Void = { _ in }
     var events: [CalendarEvent] = [], fails = false, requests = 0
     var rejectedCreates: Set<String> = [], rejectedMoves: Set<String> = []
+    /// Titles of the events with guests that were written: Google writes to each guest.
+    var told: [String] = []
     func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { requests += 1; if permission == .unknown { permission = .fullAccess }; completion(permission) }
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     /// A read still on its way, as the first one after launch.
     var loading = false
+    var outdated: String?, gap: CalendarGap?, synced = 0
+    func missing(_ ids: [String]) -> CalendarGap? { gap }
+    func syncNow(force: Bool) { synced += 1 }
     /// A token Google no longer accepts while it is still stored: reads answer «permission» (Reconectar Google) and
     /// writes still queue, as Google's outbox keeps them.
     var readDenied = false
@@ -34,6 +43,7 @@ final class CalendarServiceFake: CalendarService {
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
         if writeDelay > 0 { Thread.sleep(forTimeInterval: writeDelay) }
         if fails || (expected == nil && rejectedCreates.contains(fields.title)) { throw CocoaError(.fileWriteUnknown) }
+        if expected?.hasOtherAttendees == true { told.append(fields.title) }
         var value = fields; value.eventID = expected?.eventID ?? UUID().uuidString
         events.removeAll { $0.eventID == value.eventID }; events.append(value); return value
     }
@@ -50,11 +60,12 @@ final class CalendarServiceFake: CalendarService {
             DispatchQueue.main.async { done(.failure(CalendarFailure.conflict("Conflicto: la ocurrencia cambió. Revísala antes de editar."))) }
             return
         }
+        if expected.hasOtherAttendees { told.append(fields.title) }
         if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
         let delay = writeDelay, failing = fails || rejectedMoves.contains(expected.title)
-        DispatchQueue.global().async {
-            Thread.sleep(forTimeInterval: delay)
-            DispatchQueue.main.async { [self] in
+        // Answered in the order they were sent, as Google's own queue does.
+        do {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
                 if failing { events.removeAll { $0.eventID == expected.eventID }; events.append(expected); done(.failure(CocoaError(.fileWriteUnknown))) }
                 else {
                     var saved = fields
@@ -65,6 +76,18 @@ final class CalendarServiceFake: CalendarService {
                 }
             }
         }
+    }
+    /// Google's delete: gone at once, answered later; a title in `rejectedMoves` is refused and comes back.
+    var deletesLate = false
+    func deleteInBackground(_ expected: CalendarEvent, completion: @escaping (Error?) -> Void) throws -> Bool {
+        guard deletesLate else { return false }
+        events.removeAll { $0.eventID == expected.eventID }
+        let refused = rejectedMoves.contains(expected.title)
+        DispatchQueue.main.asyncAfter(deadline: .now() + writeDelay) { [self] in
+            if refused { events.append(expected) }
+            completion(refused ? CocoaError(.fileWriteUnknown) : nil)
+        }
+        return true
     }
     func delete(_ expected: CalendarEvent) throws { if fails { throw CocoaError(.fileWriteUnknown) }; events.removeAll { $0.eventID == expected.eventID } }
     /// Series writes as Google takes them («Este y los siguientes», «Todos»), recorded with their scope.

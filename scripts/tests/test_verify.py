@@ -8,7 +8,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / 'scripts'))
 import swift_targets
 from swift_targets import compile_once, load, ordered
-from verify import affected, all_groups
+from verify import affected, all_groups, alone, run_suite
 
 
 class TestSelection(unittest.TestCase):
@@ -28,13 +28,61 @@ class TestSelection(unittest.TestCase):
     def test_documents_select_nothing_and_tools_everything(self):
         self.assertEqual(self.groups('AGENTS.md', 'docs/LOCAL-CONTROL.md'), [])
         self.assertEqual(self.groups('integrations/t3/dwt3/report.py'), ['unit'])
+        self.assertEqual(self.groups('ios/Core/Sources/PhoneCore/Sample.swift'), ['unit'])
         self.assertEqual(self.groups('scripts/swift_targets.py'), all_groups(self.modules))
         self.assertEqual(self.groups('native-swift/Gone/module.json'), all_groups(self.modules))
+
+    def test_one_part_alone_only_when_its_group_is_named(self):
+        self.assertIsNone(alone('sync', ['swift-desktop'], self.modules)); self.assertIsNone(alone(None, [], self.modules))
+        for groups in ([], ['swift-desktop', 'unit'], ['swift-shell']): self.assertIn('unset CHECKS_ONLY', alone('sync', groups, self.modules))
 
     def test_dependencies_come_first(self):
         names = ordered(self.modules, ['DesktopComposition'])
         for name in names:
             for dependency in self.modules[name]['dependencies']: self.assertLess(names.index(dependency), names.index(name))
+
+
+class TestTogether(unittest.TestCase):
+    def share(self, part=':', report='$made'):
+        """Two processes over four parts of two checks each, as `inTurns` shares them; `part` is what each one does besides."""
+        with tempfile.TemporaryDirectory() as name:
+            folder, binary = Path(name) / 'grupo', Path(name) / 'programa'
+            folder.mkdir()
+            binary.write_text(f'''#!/bin/zsh
+print -n "uno\ndos\ntres\ncuatro" > $CHECKS_TURNS/partes; made=0; failed=""
+for n in 0 1 2 3; do
+  (set -C; : > $CHECKS_TURNS/$n) 2>/dev/null || continue
+  {part}; echo "parte $n"; made=$((made + 2)); echo 2 > $CHECKS_TURNS/$n.hecha; sleep 0.02
+done
+python3 - $1/native-module${{CHECKS_PART:+-$CHECKS_PART}}.json {report} "$failed" <<'P'
+import json, sys
+checks = [{{'name': str(n), 'passed': True}} for n in range(int(sys.argv[2]))] + ([{{'name': 'la que falla', 'passed': False, 'part': sys.argv[3]}}] if sys.argv[3] else [])
+json.dump({{'checks': checks, 'passed': not sys.argv[3], 'verification': {{'becameActive': False}}, 'windowCountVisible': 0}}, open(sys.argv[1], 'w'))
+P
+''')
+            binary.chmod(0o700)
+            with (folder / 'log.txt').open('w') as log: count = run_suite(binary, folder, log, 2)
+            return count, sorted((folder / 'log.txt').read_text().split('\n')), (folder / 'turnos').exists()
+
+    def fails(self, said, **how):
+        with self.assertRaises(RuntimeError) as raised: self.share(**how)
+        self.assertIn(said, str(raised.exception))
+        return str(raised.exception)
+
+    def test_each_part_is_done_once_and_every_log_is_kept(self):
+        self.assertEqual(self.share(), (8, ['', 'parte 0', 'parte 1', 'parte 2', 'parte 3'], False))
+
+    def test_a_process_that_dies_names_its_part_and_how_to_repeat_it(self):
+        self.assertIn('CHECKS_ONLY=tres zsh scripts/verify.sh grupo', self.fails('[tres] terminó con 7', part='[ $n = 2 ] && exit 7'))
+
+    def test_a_check_that_fails_names_its_part(self):
+        self.assertIn('CHECKS_ONLY=dos ', self.fails('[dos] la que falla', part='[ $n = 1 ] && failed=dos'))
+
+    def test_a_part_left_out_is_not_a_pass(self):
+        self.fails('se hicieron 3 partes de 4; faltan: tres', part='[ $n = 2 ] && exit 0')
+
+    def test_a_report_with_fewer_checks_than_were_made_is_not_a_pass(self):
+        self.fails('hicieron 8 comprobaciones y los informes traen 2', report='1')
 
 
 class TestReuse(unittest.TestCase):

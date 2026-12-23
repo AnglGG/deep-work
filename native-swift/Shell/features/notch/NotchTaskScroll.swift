@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 /// Tareas' rows inside a scroll view, so no loaded task hides behind the room: while the rows fit it never scrolls; with
 /// more rows than room (many open tasks, or an unfolded «Hechas») it scrolls as Bloque's checklist does (`NotchBlockList`):
@@ -106,7 +107,7 @@ final class NotchTaskRows: NSView {
 }
 
 /// «Hechas N»: folds and unfolds the done tasks; brought into view when it takes keyboard focus.
-final class NotchFoldButton: NSButton {
+final class NotchFoldButton: SpokenButton {
     var revealed: (NSRect) -> Void = { _ in }
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()

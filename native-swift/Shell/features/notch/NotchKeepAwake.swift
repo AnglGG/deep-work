@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 /// «Despierto», the notch's third tab (`ShellNotchFeed.keepAwake`): one switch, how long, whether the screen may turn
 /// off, and one line about the lid. The lid is part of «on», never a separate choice. The view owns no power state and
@@ -92,7 +93,7 @@ final class NotchKeepAwakeView: NSView {
 }
 
 /// The tab's on/off: a 44×26 track, green and knob right when on.
-final class NotchSwitch: NSButton {
+final class NotchSwitch: SpokenButton {
     var isOn = false { didSet { if oldValue != isOn { needsDisplay = true; setAccessibilityValue(isOn ? 1 : 0) } } }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
@@ -120,7 +121,7 @@ final class NotchSwitch: NSButton {
 }
 
 /// A duration: a quiet pill; the chosen one is white with black ink while «Mantener despierto» is on, outlined while off.
-final class NotchChip: NSButton {
+final class NotchChip: SpokenButton {
     var caption = "" { didSet { needsDisplay = true } }
     var selected = false { didSet { if oldValue != selected { needsDisplay = true } } }
     var active = false { didSet { if oldValue != active { needsDisplay = true } } }
@@ -156,7 +157,7 @@ final class NotchChip: NSButton {
 }
 
 /// «☐ Dejar que la pantalla se apague»: a rounded box with a check and its words, the whole row pressable.
-final class NotchCheckRow: NSButton {
+final class NotchCheckRow: SpokenButton {
     var isOn = false { didSet { if oldValue != isOn { needsDisplay = true; setAccessibilityValue(isOn ? 1 : 0) } } }
     var caption = "" { didSet { needsDisplay = true; setAccessibilityLabel(caption) } }
     static let font = NSFont.systemFont(ofSize: 13, weight: .medium)

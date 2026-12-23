@@ -181,8 +181,10 @@ extension DesktopOrganizer {
         // Back goes only what this removal took (the row at its place, the url, the old line, the focus): edits made
         // to the block since then stay.
         let removed = before?.firstIndex(where: { $0.taskID == id }).map { (index: $0, entry: before![$0]) }
+        var offered: UUID?
         let restore: () -> Void = { [weak self] in
             guard let self else { return }
+            let blockID = runtime.calendar.currentID(blockID)
             var current = state.blockTasks[blockID] ?? []
             if let removed, !current.contains(where: { $0.taskID == id }) {
                 current.insert(removed.entry, at: min(removed.index, current.count))
@@ -193,7 +195,7 @@ extension DesktopOrganizer {
             if let focusedSession, openSession?.id == focusedSession, focusTask(focusedSession) == nil { switchFocus(to: id) }
         }
         // A late answer redraws (the open card follows the model) but never reopens a card the user has left.
-        func refused() { restore(); render(); shell?.notify("Google Calendar no aceptó el cambio: la tarea sigue en el bloque.") }
+        func refused() { shell?.dropUndo(offered); restore(); render(); shell?.notify("Google Calendar no aceptó el cambio: la tarea sigue en el bloque.") }
         if writes {
             do {
                 let queued = try runtime.calendar.updateInBackground(event, to: fields) { [weak self] error in
@@ -204,15 +206,16 @@ extension DesktopOrganizer {
         }
         render(); screen.planner.showDetail(blockID)
         let title = tasks.item(id: id)?.title ?? "Tarea"
-        offerUndo("«\(title)» fuera del bloque.") { [weak self] in
+        offered = offerUndo("«\(title)» fuera del bloque.") { [weak self] in
             guard let self else { return }
             restore()
+            let blockID = runtime.calendar.currentID(blockID)
             if writes, let current = self.event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }) {
                 var back = current
                 if linked == id { back.url = event.url }
                 if fields.notes != event.notes { back.notes = event.notes }
                 let failed: () -> Void = { [weak self] in
-                    self?.shell?.notify("Google Calendar no aceptó deshacer: el bloque se ve como lo tiene Google."); self?.render()
+                    self?.shell?.forgetUndo(); self?.shell?.notify("Google Calendar no aceptó deshacer: el bloque se ve como lo tiene Google."); self?.render()
                 }
                 do {
                     let queued = try runtime.calendar.updateInBackground(current, to: back) { [weak self] error in
@@ -250,6 +253,7 @@ extension DesktopOrganizer {
         guard undo else { return }
         offerUndo("Tarea añadida al bloque.") { [weak self] in
             guard let self else { return }
+            let blockID = runtime.calendar.currentID(blockID)
             // Only what this gesture added leaves: tasks added to the block since then stay.
             var current = state.blockTasks[blockID] ?? []
             current.removeAll { $0.taskID == id }
@@ -319,15 +323,17 @@ extension DesktopOrganizer {
     func createTaskInBlock(_ blockID: String, title: String, minutes: Int) {
         guard let event = event(blockID), let start = CalendarDates.parse(event.start) else { return }
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
+        let place = shell?.holdUndo()
         Task {
             let (result, steps, id) = await createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil)
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard Self.reached(result), tasks.item(id: id) != nil else { render(); return }
+            guard Self.reached(result), tasks.item(id: id) != nil else { shell?.dropUndo(place); render(); return }
             let before = state.blockTasks[blockID]
             addBlockTask(blockID, task: id, undo: false)
             let linked = (before ?? []).isEmpty ? state.blockTasks[blockID]?.first?.taskID : nil
-            offerUndo("Tarea creada en el bloque.") { [weak self] in
+            offerUndo("\(Self.quoted(title)) creada en el bloque.", place: place) { [weak self] in
                 guard let self else { return }
+                let blockID = runtime.calendar.currentID(blockID)
                 // Only the task it created leaves the list: tasks added meanwhile stay.
                 var current = state.blockTasks[blockID] ?? []
                 current.removeAll { $0.taskID == id }

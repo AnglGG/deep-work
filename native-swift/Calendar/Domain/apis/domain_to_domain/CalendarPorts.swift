@@ -14,6 +14,8 @@ public enum CalendarFailure: Error, LocalizedError {
         }
     }
 }
+/// What keeps this Mac's calendars from being named: macOS does not answer (for a while), or it gives none (until he does something).
+public enum CalendarGap: Sendable { case silent, unavailable }
 public protocol CalendarService: AnyObject {
     var permission: CalendarPermission { get }
     var onChange: (CalendarChange) -> Void { get set }
@@ -33,6 +35,14 @@ public protocol CalendarService: AnyObject {
     var signsIn: Bool { get }
     /// Saved events are on screen while Google is read again (launch): «Sincronizando…».
     var refreshing: Bool { get }
+    /// Why some of the calendars shown are only an old copy that nobody is bringing up to date; nil when none is.
+    var outdated: String? { get }
+    /// Why these chosen calendars, absent from the list, may be there under another id; nil: they are gone.
+    func missing(_ ids: [String]) -> CalendarGap?
+    /// The last read could not have some of what it was asked for, and nobody is bringing it.
+    var lacking: Bool { get }
+    /// Some change of this Mac has not reached the service yet, also one left by an earlier launch.
+    var unsent: Bool { get }
     /// The service sends `saveInBackground` without holding its caller (Google). Others keep the synchronous `save`.
     var savesInBackground: Bool { get }
     /// Same write as `save`, answered later: `completion` runs on the main queue, never inside this call's wait.
@@ -65,6 +75,10 @@ extension CalendarService {
     public var editsOccurrences: Bool { false }
     public var signsIn: Bool { false }
     public var refreshing: Bool { false }
+    public var outdated: String? { nil }
+    public func missing(_ ids: [String]) -> CalendarGap? { nil }
+    public var lacking: Bool { false }
+    public var unsent: Bool { false }
     public var savesInBackground: Bool { false }
     public func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
         completion(Result { try save(fields, replacing: expected) })
@@ -93,5 +107,9 @@ public struct CalendarQuery: Sendable {
     public internal(set) var updatedAt: Date?
     /// Ready with the saved events while Google is read again in the background.
     public internal(set) var syncing = false
+    /// Why some of its events are only an old copy (`CalendarService.outdated`).
+    public internal(set) var outdated: String?
+    /// With «error»: Google was read and what is missing is this Mac's. Its events are good, and the day is not a whole one.
+    public internal(set) var gap: CalendarGap?
     public init() {}
 }

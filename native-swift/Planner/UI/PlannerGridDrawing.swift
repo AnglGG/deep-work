@@ -13,7 +13,12 @@ extension PlannerGrid {
         ground.showLines(lined ? geometry.days.indices.flatMap { index -> [NSRect] in
             let span = geometry.itemSpan(index)
             return (geometry.firstHour...geometry.lastHour).map { NSRect(x: span.x, y: geometry.y(hour: Double($0)), width: span.width, height: 1) }
-        } : [], color: palette.line)
+        } : weekLines, color: lined ? palette.line : palette.line.withAlphaComponent(0.6))
+    }
+    /// Seven days share one column of hours: a line at each of them takes the eye across, under the boxes.
+    var weekLines: [NSRect] {
+        guard state.mode == .week else { return [] }
+        return (geometry.firstHour..<geometry.lastHour).filter { $0 % 2 == 0 }.map { NSRect(x: geometry.columnX(0), y: geometry.y(hour: Double($0)), width: geometry.right - geometry.columnX(0), height: 1) }
     }
     private var groundMarks: [PlannerMark] {
         var marks: [PlannerMark] = []
@@ -50,7 +55,7 @@ extension PlannerGrid {
         var marks = deadlineMarks()
         if let line = nowLine { marks.append(PlannerMark(line, key: "now") { [palette] in palette.now.setFill(); NSBezierPath(roundedRect: line, xRadius: 0.75, yRadius: 0.75).fill() }) }
         if let label = nowLabel {
-            marks.append(PlannerMark(label.rect, key: label.text) { [palette] in (label.text as NSString).draw(at: label.rect.origin, withAttributes: [.font: Self.nowFont, .foregroundColor: palette.now]) })
+            marks.append(PlannerMark(label.rect, key: label.text) { [palette, nowFont] in (label.text as NSString).draw(at: label.rect.origin, withAttributes: [.font: nowFont, .foregroundColor: palette.now]) })
         }
         if let drop = dropMark { marks.append(drop) }
         return marks
@@ -59,7 +64,6 @@ extension PlannerGrid {
     private static let hourSizes = (0...24).map { ("\($0):00" as NSString).size(withAttributes: [.font: PlannerText.labelFont]) }
     var hourLabels: [(hour: Int, rect: NSRect)] {
         let now = nowLabel?.rect.insetBy(dx: 0, dy: -2)
-        guard placing || state.mode != .week else { return [] }
         return (geometry.firstHour..<geometry.lastHour).filter { placing || $0 % 2 == 0 }.compactMap { hour in
             let size = Self.hourSizes[hour]
             let rect = NSRect(x: geometry.labelRight - size.width, y: geometry.y(hour: Double(hour)) - size.height / 2, width: size.width, height: size.height)
@@ -87,7 +91,9 @@ extension PlannerGrid {
 
     // MARK: now
 
-    static let nowFont = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .bold)
+    private static let nowFonts = [14, 12].map { NSFont.monospacedDigitSystemFont(ofSize: $0, weight: .bold) }
+    /// Smaller where the hours have less room (the week, three days in a narrow window): at 14 it touched the window's edge.
+    var nowFont: NSFont { Self.nowFonts[geometry.labelRight < 46 ? 1 : 0] }
     /// The now line across today's column. Inside a box there is none: the block's own level (or its place) tells the hour.
     var nowLine: NSRect? {
         guard let day = geometry.dayIndex(state.now), !placements.contains(where: { $0.day == day && $0.item.kind != .session && $0.item.start <= state.now && state.now < $0.item.occupiedEnd }) else { return nil }
@@ -99,7 +105,7 @@ extension PlannerGrid {
     /// «11:42» in the hours' room, level with now; the hour label it would touch gives way to it.
     var nowLabel: (text: String, rect: NSRect)? {
         guard let day = geometry.dayIndex(state.now) else { return nil }
-        let text = PlannerText.clock(state.now, state.calendar), width = PlannerText.width(text, Self.nowFont), height = ceil(Self.nowFont.ascender - Self.nowFont.descender)
+        let text = PlannerText.clock(state.now, state.calendar), width = PlannerText.width(text, nowFont), height = ceil(nowFont.ascender - nowFont.descender)
         return (text, NSRect(x: geometry.labelRight - width, y: (geometry.y(state.now, day: day) - height / 2).rounded(), width: width, height: height))
     }
 }

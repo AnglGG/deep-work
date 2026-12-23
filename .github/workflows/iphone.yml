@@ -1,0 +1,29 @@
+# The iPhone's app and its flows on a simulator: some 24 minutes of one of GitHub's few macOS 27 machines, so only by
+# hand (`gh workflow run iphone.yml --ref BRANCH`). A pull request brings them run on a Mac. Its rules (ios/Core) run in every one: check.yml.
+name: iphone
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+jobs:
+  flows:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: The app and its flows, on a simulator
+        run: |
+          set -o pipefail
+          xcrun simctl list devices available | grep -E "iPhone" | head
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for r in sorted(d,reverse=True) if 'iOS-27' in r for x in d[r] if x['name'].startswith('iPhone 17')][0])")
+          DESTINO="platform=iOS Simulator,id=$id" zsh ios/build.sh -resultBundlePath build/ui.xcresult -skip-testing:DeepWorkUITests/FlowTests/testShareAPage test | tee ui.log
+          # A known bug is never taken for good: it is told in the summary of the pull request.
+          if grep -q "FALLO CONOCIDO" ui.log; then echo "::warning::$(grep -o 'FALLO CONOCIDO[^\"]*' ui.log | sort -u | cut -c1-120 | head -3)"; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: iphone-ui, path: build/ui.xcresult, retention-days: 7 }

@@ -41,18 +41,16 @@ final class BlockDate: NSDatePicker {
 
 /// BloqueEditor, variant A of «Editores relajados» (Ángel, 21/12/2026): one card of radius 28 over a scrim. Where it is
 /// saved goes first, as pills; the title carries the time in plain words («mañana 17-18»), shown big under it; the
-/// frequent fields are chips (Deep work, calendar, colour, aviso, todo el día, tarea enlazada) and the description a
-/// quiet field; what is rarely used (ubicación, repetición, invitados, Google Meet) waits behind «+ Más». A destination
-/// that cannot keep a filled field says so before saving. It edits a `PlannerBlockDraft` and hands it back on
-/// «Guardar» (⌘↵); «Cancelar» and esc leave nothing written.
+/// fields are chips (Deep work, calendar, aviso, todo el día, repetición, tarea enlazada, Google Meet) and the description
+/// a quiet field. A destination that cannot keep a filled field says so before saving. It edits a `PlannerBlockDraft` and
+/// hands it back on «Guardar» (⌘↵); «Cancelar» and esc leave nothing written. What it does not edit (place, guests,
+/// colour) is not in the draft: the event keeps its own.
 public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     public private(set) var draft: PlannerBlockDraft
     public var onSave: (PlannerBlockDraft) -> Void = { _ in }
     public var onCancel: () -> Void = {}
     /// Tasks offered by «Tarea enlazada» (today's open tasks), already worded.
     public var taskChoices: [PlannerBlockDetail.Task] = []
-    /// Recent guests from cached Google Calendar events, used to autocomplete partial names/emails in `guestInput`.
-    public var recentGuests: [PlannerBlockDraft.Guest] = []
     /// Where a new block can be saved, as `PlannerBlockDraft.destination` values (`google`, `todoist`, `notion`).
     /// An existing block shows only where it is.
     public var destinations: [String] = ["google"] { didSet { rebuildDestinations() } }
@@ -75,25 +73,16 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     var spansDays = false
     /// The exact fields under the big time: shown by a click on it or for a block over two days.
     var whenOpen = false
-    /// «+ Más» opened (or something rare already filled).
-    var moreOpen = false
     var destinationPills: [BlockButton] = []
     lazy var whenButton = BlockButton("", style: .link, label: "Cambiar fecha y hora") { [weak self] in self?.toggleWhen() }
     lazy var deepWork = BlockButton("Deep work", style: .chip(true)) { [weak self] in self?.draft.deep.toggle(); self?.relayout() }
     lazy var calendarButton = BlockButton("", style: .chip(false), label: "Calendario") { [weak self] in self?.chooseCalendar() }
-    lazy var colorButton = BlockButton("Color", style: .chip(false), label: "Color") { [weak self] in self?.chooseColor() }
     lazy var reminderButton = BlockButton("Aviso", style: .chip(false), label: "Aviso") { [weak self] in self?.chooseReminder() }
     lazy var allDay = BlockButton("Todo el día", style: .chip(false)) { [weak self] in self?.toggleAllDay() }
     lazy var changeTask = BlockButton("Tarea enlazada", style: .chip(false), label: "Tarea enlazada") { [weak self] in self?.chooseTask() }
     lazy var removeTask = BlockButton("Quitar", style: .link, label: "Quitar la tarea enlazada") { [weak self] in self?.draft.task = nil; self?.relayout() }
-    lazy var moreButton = BlockButton("", style: .link, label: "Más campos") { [weak self] in self?.toggleMore() }
-    let location = BlockInput("", placeholder: "Ubicación", label: "Ubicación")
     lazy var repeats = BlockButton("", style: .chip(false), label: "Repetición") { [weak self] in self?.chooseRepeat() }
     lazy var meet = BlockButton("Google Meet", style: .chip(false)) { [weak self] in self?.toggleMeet() }
-    let guestInput = BlockInput("", placeholder: "Invitados: nombre o correo", label: "Añadir invitado")
-    var guestRemovers: [BlockButton] = []
-    /// The colour menu's rows also exist as swatch buttons (VoiceOver and tests can press them); hidden in the card.
-    var swatches: [BlockButton] = []
     let notesScroll = NSScrollView(), notes = NSTextView()
     lazy var cancel = BlockButton("Cancelar", style: .bordered) { [weak self] in self?.onCancel() }
     lazy var save = BlockButton("Guardar", style: .accent) { [weak self] in self?.commit() }
@@ -113,33 +102,21 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         title.font = NSFont.systemFont(ofSize: 19, weight: .semibold); title.textColor = EditorTokens.ink
         title.cell?.isScrollable = true; title.cell?.wraps = false; title.setAccessibilityLabel("Título")
         title.delegate = self
-        for view in [title, whenButton, date, start, end, endDate, deepWork, calendarButton, colorButton, reminderButton, allDay, changeTask, removeTask,
-                     notesScroll, moreButton, location, repeats, meet, guestInput, cancel, save] as [NSView] {
+        for view in [title, whenButton, date, start, end, endDate, deepWork, calendarButton, reminderButton, allDay, repeats, changeTask, removeTask,
+                     meet, notesScroll, cancel, save] as [NSView] {
             sheet.addSubview(view)
         }
         spansDays = !draft.allDay && calendar.startOfDay(for: draft.end.addingTimeInterval(-1)) != calendar.startOfDay(for: draft.start)
         showWhen()
-        location.text = draft.location
         for field in [date, start, end, endDate] { field.onChange = { [weak self] in self?.readWhen(); self?.sheet.needsDisplay = true } }
-        location.onEnter = { [weak self] in self?.commit() }
-        location.onChange = { [weak self] text in self?.draft.location = text; self?.refreshLoss() }
         title.target = self; title.action = #selector(confirmTitle)
-        guestInput.onEnter = { [weak self] in self?.addGuest() }
-        calendarButton.chevron = true; colorButton.chevron = true; reminderButton.chevron = true; changeTask.chevron = true; repeats.chevron = true
+        calendarButton.chevron = true; reminderButton.chevron = true; changeTask.chevron = true; repeats.chevron = true
         meet.leading = (.video, Theme.meet)
-        let swatchColors: [(String, NSColor?)] = [("", nil)] + Theme.googleColors.map { ($0.id, $0.color) }
-        for (id, color) in swatchColors {
-            let name = Theme.googleColors.first { $0.id == id }?.name ?? "Color del calendario"
-            let button = BlockButton("", style: .swatch(color, false), label: name) { [weak self] in self?.draft.colorID = id; self?.relayout() }
-            button.toolTip = name; button.isHidden = true; swatches.append(button); sheet.addSubview(button)
-        }
         notesScroll.drawsBackground = false; notesScroll.hasVerticalScroller = false; notesScroll.borderType = .noBorder
         notes.string = draft.notes; notes.font = NSFont.systemFont(ofSize: 13); notes.textColor = EditorTokens.ink; notes.drawsBackground = false
         notes.isRichText = false; notes.textContainerInset = NSSize(width: 8, height: 9); notes.setAccessibilityLabel("Descripción")
         notes.isVerticallyResizable = true; notes.autoresizingMask = [.width]; notes.delegate = self
         notesScroll.documentView = notes
-        // Something rare already filled opens «Más», so nothing the block has is hidden.
-        moreOpen = !draft.location.isEmpty || !draft.recurrence.isEmpty || !draft.guests.isEmpty || draft.addMeet || !draft.meetURL.isEmpty
         sheet.editor = self
         rebuildDestinations()
         relayout()
@@ -169,12 +146,13 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     func rebuildDestinations() {
         destinationPills.forEach { $0.removeFromSuperview() }
         if !shownDestinations.contains(draft.destination) { draft.destination = shownDestinations[0] }
-        destinationPills = shownDestinations.map { id in
+        // With nothing to choose (a block already made, or one place) there is no row: the card says where it is.
+        destinationPills = !isNew || shownDestinations.count < 2 ? [] : shownDestinations.map { id in
             let target = Self.destination(id)
             let pill = BlockButton(target.name, style: .destination(target.color, id == draft.destination), label: "Guardar en \(target.name)") { [weak self] in
                 self?.chooseDestination(id)
             }
-            pill.setAccessibilityRole(.radioButton); pill.isEnabled = isNew
+            pill.setAccessibilityRole(.radioButton)
             sheet.addSubview(pill); return pill
         }
         relayout()
@@ -191,17 +169,14 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     var filledFields: Set<EditorDestination.Field> {
         var fields: Set<EditorDestination.Field> = [.title, .start, .end]
         if draft.allDay { fields.insert(.allDay) }
-        if !draft.colorID.isEmpty { fields.insert(.color) }
         if draft.reminderMinutes != nil { fields.insert(.reminder) }
         if draft.task != nil { fields.insert(.task) }
         if !notes.string.isEmpty { fields.insert(.notes) }
-        if !draft.location.isEmpty { fields.insert(.location) }
         if !draft.recurrence.isEmpty { fields.insert(.repetition) }
-        if !draft.guests.isEmpty { fields.insert(.guests) }
         if draft.addMeet || !draft.meetURL.isEmpty { fields.insert(.meet) }
         return fields
     }
-    /// «Notion no guarda ubicación y Google Meet. Se perderá al guardar aquí.» plus the lossy notes; nil: nothing lost.
+    /// «Notion no guarda repetición y Google Meet. Se perderá al guardar aquí.» plus the lossy notes; nil: nothing lost.
     var lossText: String? {
         let target = Self.destination(draft.destination), filled = filledFields
         var parts: [String] = []
@@ -213,7 +188,6 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         if Set(notes).count > 0 { parts.append(Array(Set(notes)).sorted().joined(separator: " · ") + ".") }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
-    func refreshLoss() { relayout() }
 
     // MARK: Dates
 
@@ -267,33 +241,9 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         }
         relayout()
     }
-    func toggleMore() {
-        moreOpen.toggle(); relayout()
-        if moreOpen { for (index, view) in [location, repeats, meet, guestInput].enumerated() { Motion.showEditorField(view, delay: Double(index) * 0.03) } }
-    }
     func toggleMeet() {
         if draft.meetURL.isEmpty { draft.addMeet.toggle() } else { draft.meetURL = ""; draft.addMeet = false }
         relayout()
-    }
-    func addGuest() {
-        let raw = guestInput.text.trimmingCharacters(in: .whitespaces)
-        guard !raw.isEmpty else { return }
-        var email = raw, name = ""
-        if !raw.contains("@") {
-            let needle = raw.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES"))
-            if let match = recentGuests.first(where: { guest in
-                let hayEmail = guest.email.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES"))
-                let hayName = guest.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES"))
-                return (hayName.hasPrefix(needle) || hayEmail.hasPrefix(needle))
-                    && !draft.guests.contains(where: { $0.email.lowercased() == guest.email.lowercased() })
-            }) {
-                email = match.email; name = match.name
-            }
-        }
-        guard email.contains("@"), email.contains("."), !draft.guests.contains(where: { $0.email.lowercased() == email.lowercased() }) else {
-            guestInput.invalid = true; return
-        }
-        draft.guests.append(.init(email: email, name: name, note: "se le enviará la invitación al guardar")); guestInput.text = ""; relayout()
     }
 
     // MARK: Chip menus
@@ -307,20 +257,6 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
             menu.addItem(item)
         }
         popUp(menu, under: calendarButton)
-    }
-    func chooseColor() { popUp(colorMenu(), under: colorButton) }
-    /// «Color del calendario» and the 11 Google colours.
-    func colorMenu() -> NSMenu {
-        let menu = NSMenu()
-        let own = PlannerMenuItem("Color del calendario", key: "", modifiers: []) { [weak self] in self?.draft.colorID = ""; self?.relayout() }
-        own.image = PlannerMenuItem.swatch(draft.calendar?.color ?? Theme.accent, dashed: true); own.state = draft.colorID.isEmpty ? .on : .off
-        menu.addItem(own)
-        for color in Theme.googleColors {
-            let item = PlannerMenuItem(color.name, key: "", modifiers: []) { [weak self] in self?.draft.colorID = color.id; self?.relayout() }
-            item.image = PlannerMenuItem.swatch(color.color, dashed: false); item.state = draft.colorID == color.id ? .on : .off
-            menu.addItem(item)
-        }
-        return menu
     }
     static let reminderChoices: [(String, Int?)] = [("Sin aviso", nil), ("10 min antes", 10), ("30 min antes", 30), ("1 h antes", 60), ("1 día antes", 1440)]
     func chooseReminder() { popUp(reminderMenu(), under: reminderButton) }
@@ -358,15 +294,12 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         readWhen()
         draft.title = (typedTitle?.title ?? title.stringValue).trimmingCharacters(in: .whitespacesAndNewlines)
         draft.notes = notes.string
-        draft.location = location.text.trimmingCharacters(in: .whitespaces)
-        if !guestInput.text.isEmpty { addGuest() }
         onSave(draft)
     }
-    /// esc closes the open menu, then the editor; ⌘↵ saves; ⌘. opens or closes «Más».
+    /// esc closes the open menu, then the editor; ⌘↵ saves.
     public func handleKey(_ event: NSEvent) -> Bool {
         if event.keyCode == 53 { if panel != nil { closeMenus() } else { onCancel() }; return true }
         if event.keyCode == 36 || event.keyCode == 76, event.modifierFlags.contains(.command) { commit(); return true }
-        if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command, event.charactersIgnoringModifiers == "." { toggleMore(); return true }
         return false
     }
     public override func performKeyEquivalent(with event: NSEvent) -> Bool { handleKey(event) || super.performKeyEquivalent(with: event) }
@@ -396,7 +329,6 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     /// «Repetición personalizada», beside its button.
     public func showCustomRepeat() {
         closeMenus()
-        if !moreOpen { moreOpen = true; relayout() }
         let rule = PlannerRepeat(rules: draft.recurrence) ?? PlannerRepeat(.weekly, weekdays: [PlannerRepeat.weekday(draft.start, calendar)])
         let panel = PlannerRepeatPanel(rule, start: draft.start, calendar: calendar)
         panel.frame.size = PlannerRepeatPanel.size
@@ -414,15 +346,14 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     /// Where each part of the card sits (computed top to bottom; the card grows with what is shown).
     struct Rows {
         var pills: CGFloat = 0, title: CGFloat = 0, when: CGFloat = 0, fields: CGFloat = 0, chips: [CGRect] = [], notes: CGFloat = 0
-        var more: CGFloat = 0, location: CGFloat = 0, repeats: CGFloat = 0, guests: CGFloat = 0, guestList: CGFloat = 0
         var loss: CGFloat = 0, lossHeight: CGFloat = 0, footer: CGFloat = 0, height: CGFloat = 0
     }
-    var chipViews: [BlockButton] { [deepWork, calendarButton, colorButton, reminderButton, allDay, changeTask] }
+    var chipViews: [BlockButton] { [deepWork, calendarButton, reminderButton, allDay, repeats, changeTask, meet].filter { !$0.isHidden } }
     static let lossFont = NSFont.systemFont(ofSize: 12.5)
     var rows: Rows {
         let pad = Self.pad, width = Self.sheetWidth - 2 * pad, gap = EditorTokens.gap
         var r = Rows(), y = pad
-        r.pills = y; y += 30 + gap
+        r.pills = y; if !destinationPills.isEmpty { y += 30 + gap }
         r.title = y; y += 30 + 4
         r.when = y; y += 44
         if whenOpen || spansDays {
@@ -437,14 +368,6 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         }
         y = lineTop + 30 + gap
         r.notes = y; y += 60 + gap
-        if moreOpen {
-            r.location = y; y += 30 + gap
-            r.repeats = y; y += 30 + gap
-            r.guests = y; y += 30
-            r.guestList = y + 6; y += 6 + CGFloat(draft.guests.count) * 30 + gap
-        } else {
-            r.more = y; y += 24 + gap
-        }
         if let loss = lossText {
             let lines = BlockText.lines(loss, width: width - 34, font: Self.lossFont).count
             r.loss = y; r.lossHeight = CGFloat(max(1, lines)) * 17 + 20; y += r.lossHeight + gap
@@ -460,14 +383,7 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         repeats.title = repeatTitle()
         let choice = draft.calendar
         calendarButton.title = choice?.title ?? "Calendario"; calendarButton.dot = choice?.color
-        let colorName = Theme.googleColors.first { $0.id == draft.colorID }?.name
-        colorButton.title = colorName ?? "Color"; colorButton.dot = Theme.googleColor(draft.colorID) ?? choice?.color
         reminderButton.title = Self.reminderTitle(draft.reminderMinutes)
-        for (index, button) in swatches.enumerated() {
-            let id = index == 0 ? "" : Theme.googleColors[index - 1].id
-            button.style = .swatch(index == 0 ? nil : Theme.googleColors[index - 1].color, draft.colorID == id)
-            button.dot = choice?.color
-        }
         allDay.style = .chip(draft.allDay)
         deepWork.style = .chip(draft.deep)
         deepWork.toolTip = draft.deep ? "Bloque de foco: cuenta las distracciones" : "Bloque normal: sin foco ni distracciones"
@@ -478,20 +394,12 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         else { meet.title = draft.addMeet ? "Google Meet · se crea al guardar" : "Añadir Google Meet" }
         // What the destination keeps: a field without equivalent and empty is hidden; one with a value stays and is named.
         let keeps = { (field: EditorDestination.Field) in target.support(field) != .none || self.filledFields.contains(field) }
-        calendarButton.isHidden = !keeps(.calendar); colorButton.isHidden = !keeps(.color); reminderButton.isHidden = !keeps(.reminder)
+        calendarButton.isHidden = !keeps(.calendar); reminderButton.isHidden = !keeps(.reminder)
         deepWork.isHidden = !keeps(.deep); changeTask.isHidden = !keeps(.task)
-        moreButton.title = "Más: ubicación, repetición, invitados, Google Meet"; moreButton.toolTip = "⌘."
-        moreButton.setAccessibilityLabel("Más campos: ubicación, repetición, invitados y Google Meet")
+        repeats.isHidden = !keeps(.repetition); meet.isHidden = !keeps(.meet)
         for field in [date, start, end, endDate] { field.isHidden = !(whenOpen || spansDays) }
         for field in [start, end] where draft.allDay { field.isHidden = true }
         endDate.isHidden = endDate.isHidden || draft.allDay || !spansDays
-        for view in [location, repeats, meet, guestInput] as [NSView] { view.isHidden = !moreOpen }
-        moreButton.isHidden = moreOpen
-        guestRemovers.forEach { $0.removeFromSuperview() }
-        guestRemovers = draft.guests.enumerated().map { index, guest in
-            let button = BlockButton("", style: .icon(.x), label: "Quitar a \(guest.email)") { [weak self] in self?.draft.guests.remove(at: index); self?.relayout() }
-            button.isHidden = !moreOpen; sheet.addSubview(button); return button
-        }
         let height = rows.height
         if sheet.frame.height != height { sheet.frame.size.height = height; onResize(sheetSize) }
         linkKeyLoop()
@@ -501,8 +409,7 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     /// the focus wander into the column or the grid behind it.
     var keyLoop: [NSView] {
         let fields: [NSView] = (whenOpen || spansDays) ? [date] + (draft.allDay ? [] : [start]) + (spansDays && !draft.allDay ? [endDate] : []) + (draft.allDay ? [] : [end]) : []
-        let rare: [NSView] = moreOpen ? [location.field, repeats, meet, guestInput.field] + guestRemovers : [moreButton]
-        return destinationPills.filter(\.isEnabled) + [title, whenButton] + fields + chipViews.filter { !$0.isHidden } + [notes] + rare + [cancel, save]
+        return destinationPills + [title, whenButton] + fields + chipViews + [notes, cancel, save]
     }
     func linkKeyLoop() {
         let loop = keyLoop
@@ -540,16 +447,6 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         for (chip, frame) in zip(chipViews, r.chips) { chip.frame = frame }
         notesScroll.frame = NSRect(x: pad + 1, y: r.notes + 1, width: right - pad - 2, height: 58)
         notes.frame.size.width = notesScroll.contentSize.width
-        moreButton.frame = NSRect(x: pad + 2, y: r.more + 4, width: moreButton.fittingWidth, height: 22)
-        if moreOpen {
-            location.frame = NSRect(x: pad, y: r.location, width: right - pad, height: 30)
-            repeats.frame = NSRect(x: pad, y: r.repeats, width: repeats.fittingWidth, height: 30)
-            meet.frame = NSRect(x: repeats.frame.maxX + EditorTokens.chipGap, y: r.repeats, width: meet.fittingWidth, height: 30)
-            guestInput.frame = NSRect(x: pad, y: r.guests, width: right - pad, height: 30)
-            for (index, button) in guestRemovers.enumerated() {
-                button.frame = NSRect(x: right - 24, y: r.guestList + CGFloat(index) * 30, width: 22, height: 22)
-            }
-        }
         save.frame = NSRect(x: right - save.fittingWidth, y: r.footer, width: save.fittingWidth, height: 30)
         cancel.frame = NSRect(x: save.frame.minX - 8 - cancel.fittingWidth, y: r.footer, width: cancel.fittingWidth, height: 30)
         if let panel, panel.superview === self { panel.frame.origin = NSPoint(x: sheet.frame.maxX + 23, y: 77) }
@@ -557,7 +454,7 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     public override func draw(_ dirtyRect: NSRect) { if !inSheet { Theme.scrim.setFill(); bounds.fill() } }
 }
 
-/// The card's own drawing: the soft card, the big time, the description's field, guest rows, the loss notice.
+/// The card's own drawing: the soft card, the big time, the description's field, the loss notice.
 final class BlockSheet: NSView {
     weak var editor: PlannerBlockEditor?
     override var isFlipped: Bool { true }
@@ -588,17 +485,6 @@ final class BlockSheet: NSView {
         EditorTokens.drawField(NSRect(x: pad, y: rows.notes, width: right - pad, height: 60), focused: typing)
         if editor.notes.string.isEmpty && !typing {
             BlockText.draw("Descripción", at: NSPoint(x: pad + 13, y: rows.notes + 10), font: Self.body, color: EditorTokens.faint)
-        }
-        if editor.moreOpen {
-            for (index, guest) in draft.guests.enumerated() {
-                let top = rows.guestList + CGFloat(index) * 30, name = guest.name.isEmpty ? guest.email : guest.name
-                BlockText.avatar(BlockText.initials(name), center: NSPoint(x: pad + 11, y: top + 11), color: PlannerPalette.avatar(guest.email))
-                BlockText.draw(name, at: NSPoint(x: pad + 30, y: top + 3), font: Self.body, color: EditorTokens.ink)
-                if !guest.note.isEmpty {
-                    let note = PlannerText.ellipsized("  · " + guest.note, width: right - 30 - pad - 30 - PlannerText.width(name, Self.body), font: Self.label)
-                    BlockText.draw(note, at: NSPoint(x: pad + 30 + PlannerText.width(name, Self.body), y: top + 4.5), font: Self.label, color: EditorTokens.muted)
-                }
-            }
         }
         if let loss = editor.lossText {
             let box = NSRect(x: pad, y: rows.loss, width: right - pad, height: rows.lossHeight)

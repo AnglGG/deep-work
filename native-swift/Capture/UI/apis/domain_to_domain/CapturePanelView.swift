@@ -83,8 +83,10 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
-        case #selector(NSResponder.moveDown(_:)): move(1); return true
-        case #selector(NSResponder.moveUp(_:)): move(-1); return true
+        case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+            // With no list under it, a long title's own lines.
+            if lines.isEmpty, titleLines > 1 { return false }
+            move(selector == #selector(NSResponder.moveDown(_:)) ? 1 : -1); return true
         case #selector(NSResponder.insertNewline(_:)): confirm(); return true
         case #selector(NSResponder.insertTab(_:)):
             if let selection, case .pickProject = lines[selection].action { confirm(); return true }
@@ -250,7 +252,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         projectChip.isEnabled = isTask; priorityChip.isEnabled = isTask
         saveButton.isEnabled = canSave
         linkChip.link = link
-        footer.text = showsControls ? "⇥ proyecto · ⌘1–4 prioridad · " + (showsLink ? "⌘L quita el enlace" : "/ busca") + " · esc cerrar" : "↑↓ elegir · ↵ confirmar · esc cerrar"
+        footer.text = showsControls ? (showsLink ? "⌘L quita el enlace" : "/ busca") : "↑↓ elegir · ↵ confirmar · esc cerrar"
         layoutContent()
         light()
     }
@@ -287,11 +289,19 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         footer.style = style; outcomeView.style = style; needsDisplay = true
     }
 
+    /// The lines the title takes: a long one goes on below, so its first words stay in sight. From five on, it scrolls.
+    var titleLines: Int {
+        let text = field.stringValue as NSString, room = NSSize(width: bounds.width - 2 * Self.inset - 8, height: .greatestFiniteMagnitude)
+        let height = text.boundingRect(with: room, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: CaptureStyle.fieldFont]).height
+        return max(1, min(4, Int((height / Self.fieldLine).rounded())))
+    }
+    private static let fieldLine = NSLayoutManager().defaultLineHeight(for: CaptureStyle.fieldFont)
+
     private func layoutContent() {
         applyStyle()
-        let width = bounds.width, inset = Self.inset
-        field.frame = NSRect(x: inset + 2, y: Self.fieldTop, width: width - 2 * inset - 4, height: Self.fieldHeight)
-        var y = Self.fieldTop + Self.fieldHeight
+        let width = bounds.width, inset = Self.inset, tall = Self.fieldHeight + ceil(CGFloat(titleLines - 1) * Self.fieldLine)
+        field.frame = NSRect(x: inset + 2, y: Self.fieldTop, width: width - 2 * inset - 4, height: tall)
+        var y = Self.fieldTop + tall
         let controls = showsControls
         for view in [outcomeView, projectChip, priorityChip, saveButton] as [NSView] { view.isHidden = !controls }
         linkChip.isHidden = !showsLink
@@ -331,13 +341,22 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     }
 }
 
-/// Borderless field whose editor the panel drives with the keyboard.
+/// Borderless field whose editor the panel drives with the keyboard. It wraps, but it is still one title: what is pasted
+/// with several lines comes in as one.
 final class CaptureField: NSTextField {
     override init(frame: NSRect) {
         super.init(frame: frame)
         isBordered = false; isBezeled = false; drawsBackground = false; focusRingType = .none
-        font = CaptureStyle.fieldFont; usesSingleLineMode = true; lineBreakMode = .byTruncatingHead
-        cell?.isScrollable = true; cell?.wraps = false
+        font = CaptureStyle.fieldFont; usesSingleLineMode = false; lineBreakMode = .byWordWrapping
+        cell?.isScrollable = false; cell?.wraps = true
     }
     required init?(coder: NSCoder) { fatalError() }
+    @objc(textView:shouldChangeTextInRange:replacementString:) func textView(_ editor: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
+        guard let text, text.rangeOfCharacter(from: .newlines) != nil else { return true }
+        // Each break is one space, so a line pasted before a word does not join it; ⌥↵ alone writes nothing.
+        if !text.allSatisfy(\.isWhitespace) {
+            editor.insertText(text.replacingOccurrences(of: "\\h*+\\R\\s*", with: " ", options: .regularExpression), replacementRange: range)
+        }
+        return false
+    }
 }

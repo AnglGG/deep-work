@@ -15,7 +15,7 @@ struct TaskSheet: View {
             Form {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Button { model.done(task) } label: { Check(on: task.done).font(.title2) }.buttonStyle(.borderless).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
+                        Button { model.done(task) } label: { Check(on: task.done).font(.body).imageScale(.large) }.buttonStyle(.borderless).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
                         TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.headline).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
                         .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); model.rename(task, title) } }
                     }
@@ -33,7 +33,7 @@ struct TaskSheet: View {
                 Section { Button("Poner hora", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }.accessibilityIdentifier("ficha-Poner hora") }
                 Section { Button("Borrar tarea", role: .destructive) { model.remove(task) }.tint(.red).accessibilityIdentifier("ficha-Borrar") }
             }
-            .navigationTitle("Tarea").toolbarTitleDisplayMode(.inline)
+            .labelStyle(RowLabel()).navigationTitle("Tarea").toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Listo", systemImage: "checkmark") { model.close() }.accessibilityIdentifier("listo") }
             }
@@ -50,6 +50,7 @@ struct TaskSheet: View {
 /// «¿Qué haces a las 13:00?»: a block, new or not, with as many tasks as it takes. The day behind shows where it falls.
 struct BlockSheet: View {
     @Environment(DayModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var type
     @State private var fresh = ""
     @FocusState private var writing: Bool
 
@@ -62,10 +63,12 @@ struct BlockSheet: View {
                         Section {
                             // Read from the model, never from the plan this was drawn with: typing fast, letters were lost.
                             TextField(model.saved.name(for: model.saved.tasks(of: plan)), text: Binding { model.plan?.title ?? "" } set: { model.plan?.title = $0 }).accessibilityIdentifier("plan-nombre").accessibilityLabel("Nombre")
-                            HStack {
+                            // With very large text the length did not fit beside the hour.
+                            let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                            line {
                                 DatePicker("Empieza", selection: Binding { model.plan?.start ?? plan.start } set: { model.plan?.start = $0 }, in: model.day.start(model.calendar)...model.day.end(model.calendar).addingTimeInterval(-900), displayedComponents: .hourAndMinute).labelsHidden().fixedSize().accessibilityIdentifier("plan-empieza")
                                 Stepper(value: Binding { model.plan?.length ?? plan.length } set: { model.plan?.length = $0 }, in: 900...max(900, model.day.end(model.calendar).timeIntervalSince(plan.start)), step: 900) {
-                                    Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).frame(maxWidth: .infinity, alignment: .trailing).accessibilityIdentifier("plan-dura")
+                                    Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: type.isAccessibilitySize ? .leading : .trailing).accessibilityIdentifier("plan-dura")
                                 }.accessibilityLabel("Dura")
                             }
                         }
@@ -74,12 +77,18 @@ struct BlockSheet: View {
                     let choices = model.choices, inside = choices.filter { plan.tasks.contains($0.id) }, live = phase == .running || phase == .paused
                     if !inside.isEmpty { Section("En este bloque") { ForEach(inside) { row($0, on: true, live: live) } } }
                     Section("Añadir") {
-                        Label { TextField("Tarea nueva", text: $fresh).focused($writing).submitLabel(.done).onSubmit { add(); writing = true }.accessibilityIdentifier("plan-nueva") } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(.secondary) }
+                        Label { TextField("Tarea nueva", text: $fresh, axis: .vertical).focused($writing).submitLabel(.done).accessibilityIdentifier("plan-nueva")
+                            // Return as a line, like the title's: a one-line field lets the keyboard go, and the sheet fell to the middle and came back.
+                            .onChange(of: fresh) { old, new in
+                                let (ended, rest) = ReturnKey.read(old, new)
+                                if let ended { fresh = ended; add() }
+                                if fresh != rest { fresh = rest }
+                            } } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(.secondary) }
                         ForEach(choices.filter { !plan.tasks.contains($0.id) && !$0.task.done }) { row($0, on: false, live: live) }
                     }
                     if let block, !live { Section { Button("Quitar del día", role: .destructive) { model.remove(block) }.tint(.red).accessibilityIdentifier("ficha-Quitar") } }
                 }
-                .navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
+                .labelStyle(RowLabel()).navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { model.close() }.accessibilityIdentifier("cancelar") }
                     ToolbarItem(placement: .confirmationAction) { Button(plan.id == nil ? "Poner" : "Guardar", systemImage: "checkmark") { add(); model.savePlan() }.accessibilityIdentifier("plan-guardar") }
@@ -115,7 +124,7 @@ struct BlockSheet: View {
                 if completes { Check(on: task.done) } else { Image(systemName: on ? "minus.circle.fill" : "plus.circle.fill").symbolRenderingMode(.multicolor) }
             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }.buttonStyle(.plain)
-            .swipeActions { if completes { Button("Quitar", systemImage: "minus.circle") { model.pick(task.id) }.tint(.gray) } }
+            .swipeActions { if completes { Button("Quitar", systemImage: "minus.circle") { model.pick(task.id) }.labelStyle(.automatic).tint(.gray) } }
             .accessibilityElement(children: .ignore).accessibilityLabel((completes ? (task.done ? "Desmarcar " : "Completar ") : on ? "Quitar " : "Añadir ") + [task.title, choice.detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityIdentifier("elegir-\(task.id)")
     }

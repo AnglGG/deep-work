@@ -1,5 +1,6 @@
 #!/bin/sh
 # Deep Work para una IA: servidor MCP local por stdio. Ver integrations/mcp/README.md.
+# -B: it runs from inside the signed app, where writing a compiled copy would break the signature.
 # -S and -E: nothing from site-packages or the environment is needed, and it starts in tens of milliseconds.
 case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
-exec /usr/bin/python3 -E -S "$here/server.py" "$@"
+exec /usr/bin/python3 -B -E -S "$here/server.py" "$@"

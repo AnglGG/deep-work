@@ -32,6 +32,8 @@ public final class TaskColumnView: NSView {
 
     // MARK: Actions
     public var onComplete: (String) -> Void = { _ in }
+    /// The circle of a delivery in «Que no se te olvide»; what it shows afterwards is `TaskColumnContext.memoStates`.
+    public var onCompleteMemo: (String) -> Void = { _ in }
     public var onEdit: (String, [TaskChange]) -> Void = { _, _ in }
     public var onStart: (String) -> Void = { _ in }
     public var onKeepMine: (String) -> Void = { _ in }
@@ -60,7 +62,7 @@ public final class TaskColumnView: NSView {
 
     // MARK: Parts
     let style = TaskStyle()
-    let scroll = NSScrollView(), document = TaskDocumentView()
+    let scroll = SystemScrollView(), document = TaskDocumentView()
     let headingView = TaskHeading()
     /// The fades where rows slide under the heading and over the foot.
     let edge = TaskScrollEdge(bottom: false), footEdge = TaskScrollEdge(bottom: true)
@@ -96,6 +98,7 @@ public final class TaskColumnView: NSView {
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder
         scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = document
+        scroll.onRoom = { [weak self] in self?.layoutRows() }
         scroll.contentView.postsBoundsChangedNotifications = true
         scrollToken = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView,
                                                              queue: .main) { [weak self] _ in self?.followDetail(); self?.scrolled() }
@@ -125,6 +128,9 @@ public final class TaskColumnView: NSView {
     /// The tasks in the order shown (other lists of tasks, like a block's picker, follow it).
     public var orderedIDs: [String] { listing.sections.flatMap(\.items).map(\.id) }
 
+    /// The last task that had the keyboard.
+    private var lastFocus: String?
+
     // MARK: Rendering
 
     /// The task put forward for the gap, and why.
@@ -149,14 +155,14 @@ public final class TaskColumnView: NSView {
         filterButton.setAccessibilityLabel("Filtrar por proyecto: " + projects.label)
         newTask.isHidden = emptyHint != nil
 
-        let missing = Set(context.today?.missing.map(\.id) ?? [])
+        let missing = Set(context.today?.missing.map(\.id) ?? []), dueToday = Set(listing.sections.first { $0.kind == .today }?.items.map(\.id) ?? [])
         var visible: [String: TaskRowView] = [:]
         for item in listing.sections.flatMap(\.items) {
             let row = rows[item.id] ?? makeRow(item)
             row.today = today; row.hoverSuspended = scrolling
             var look = TaskRowView.Look()
             look.children = listing.children[item.id] ?? []; look.state = states[item.id]
-            look.active = item.id == context.activeID; look.project = projects.project(item.id)
+            look.active = item.id == context.activeID; look.underToday = dueToday.contains(item.id); look.project = projects.project(item.id)
             look.placeholder = missing.contains(item.id); look.switching = context.switching; look.filling = filling != nil
             // «Universidad · Todoist»: its project, or the list it is in, and its origin.
             let place = look.project?.name ?? item.project
@@ -172,15 +178,29 @@ public final class TaskColumnView: NSView {
         needsDisplay = true
         layoutFrames()
     }
+    /// The task answered with the keyboard on it hands the keyboard over there and then, to the next one still open (or the one
+    /// before, at the end). Nothing is left for later: a sync or a drag never moves the focus.
+    private func answer(_ id: String, _ act: () -> Void) {
+        let held = rows[id].map { window?.firstResponder === $0 } ?? false, wasDone = rows[id]?.item.completed ?? false
+        let order = orderedIDs, at = order.firstIndex(of: id)
+        act()
+        guard held, let at, window?.firstResponder === rows[id] || !(window?.firstResponder is NSView) else { return }
+        let next = (order[(at + 1)...] + order[..<at].reversed()).first { rows[$0].map { wasDone || !$0.item.completed } ?? false }
+        if next.map(focusRow) != true { window?.makeFirstResponder(newTask) }
+    }
 
     private func renderMemos() {
         let memos = emptyHint == nil && filling == nil ? context.memos : [], words = memos.map { TaskText.memo($0, today: today, calendar: calendar) }
-        guard memoRows.map(\.memo) != memos || memoRows.map(\.when) != words else { return }
-        memoRows.forEach { $0.removeFromSuperview() }
+        // The same row while its reminder is there: another one leaving takes neither its circle nor the keyboard from it.
+        var kept = Dictionary(memoRows.map { ($0.memo.id, $0) }, uniquingKeysWith: { a, _ in a })
+        defer { kept.values.forEach { $0.removeFromSuperview() } }
         memoRows = zip(memos, words).map { memo, when in
+            if let row = kept[memo.id], row.memo.yearly == memo.yearly { kept[memo.id] = nil; row.show(memo, when: when, context.memoStates[memo.id]); return row }
             let row = TaskMemoRow(memo, when: when, style: style)
+            row.show(memo, when: when, context.memoStates[memo.id])
             row.onOpen = { [weak self] in self?.onOpen(memo.id) }
             row.onDelete = { [weak self] in self?.onEdit(memo.id, [.delete]) }
+            row.onComplete = { [weak self] in self?.onCompleteMemo(memo.id) }
             document.addSubview(row)
             return row
         }
@@ -199,7 +219,8 @@ public final class TaskColumnView: NSView {
             guard let self else { return }
             if filling != nil { onPick(id) } else if detailID == id { closeDetail() } else if !closedByThisClick(id) { showDetail(id) }
         }
-        row.onFocus = { [weak self] in self?.onFocusTask(id) }
+        row.onFocus = { [weak self] in self?.lastFocus = id; self?.onFocusTask(id) }
+        row.onAnswer = { [weak self] in self?.answer(id, $0) }
         if onPlan != nil { row.onPlan = { [weak self] in self?.onPlan?(id) } }
         row.blockOptions = { [weak self] in self?.context.blocks ?? [] }
         row.onAddToBlock = { [weak self] block in self?.onAddToBlock?(id, block) }
@@ -223,7 +244,7 @@ public final class TaskColumnView: NSView {
     static let inset: CGFloat = 4
     static let headingFont = NSFont.systemFont(ofSize: 40, weight: .bold), headingLine: CGFloat = 44
     static let questionFont = NSFont.systemFont(ofSize: 24, weight: .bold), questionLine: CGFloat = 31
-    static let footHeight: CGFloat = 44, sectionGap: CGFloat = 18, sectionTitle: CGFloat = 22
+    static let footHeight: CGFloat = 44, sectionGap: CGFloat = 10, sectionTitle: CGFloat = 20
     private(set) var headerHeight: CGFloat = 0
 
     private func hour(of date: Date) -> Double { DayColor.hour(of: date, calendar: calendar) }
@@ -259,12 +280,11 @@ public final class TaskColumnView: NSView {
             if y > 0 { y += Self.sectionGap }
             if let title { titles.append((title, y)); y += Self.sectionTitle }
         }
-        parkedToggle.isHidden = true
+        parkedToggle.isHidden = !listing.sections.contains { $0.kind == .parked && $0.title != nil }  // Once: hidden and back, it would lose the keyboard.
         for section in listing.sections {
             open(section.title)
             if section.kind == .parked, let title = section.title {
-                parkedToggle.isHidden = false
-                parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 2, width: inner - 8, height: Self.sectionTitle + 2)
+                parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 4, width: inner - 8, height: Self.sectionTitle + 4)
                 parkedToggle.setAccessibilityLabel(title.dropLast(2) + (parkedOpen ? ", desplegado" : ", plegado"))
             }
             for item in section.items {
@@ -289,7 +309,7 @@ public final class TaskColumnView: NSView {
             for row in memoRows { row.frame = NSRect(x: Self.inset, y: y, width: inner, height: TaskMemoRow.height); y += TaskMemoRow.height }
         }
         document.sections = titles
-        document.frame = NSRect(x: 0, y: 0, width: width, height: max(y + 16, scroll.contentSize.height))
+        document.frame = NSRect(x: 0, y: 0, width: width, height: max(y + 16, scroll.contentSize.height - scroll.contentInsets.bottom))
         document.layoutTitles()
         updateEdges()
     }
@@ -314,8 +334,20 @@ public final class TaskColumnView: NSView {
     public var position: CGFloat {
         get { scroll.contentView.bounds.minY }
         set {
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(newValue, document.bounds.height - scroll.contentSize.height))))
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(newValue, document.bounds.height + scroll.contentInsets.bottom - scroll.contentSize.height))))
             scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+    /// What a notice covers, from the foot of the column up: if it falls on the row with the keyboard the list steps aside, and the last ones
+    /// can be scrolled out from under it. Otherwise nothing moves.
+    public var covered: CGFloat = 0 {
+        didSet {
+            guard covered != oldValue else { return }
+            let seen = scroll.contentView.bounds, foot = max(0, covered - Self.footHeight - 4)
+            scroll.contentInsets.bottom = foot; layoutRows(); position = seen.minY
+            guard foot > 0, let first = window?.firstResponder as? NSView, let row = document.subviews.first(where: { first.isDescendant(of: $0) }),
+                  row.frame.minY < seen.maxY, row.frame.maxY > seen.maxY - foot else { return }
+            row.scrollToVisible(row.bounds)
         }
     }
     /// Scrolls to a task and marks it, even a subtask or one hidden by the filter.
@@ -341,11 +373,40 @@ public final class TaskColumnView: NSView {
     /// The row under the pointer, as the pointer shows it (offscreen renders).
     public func showHover(_ id: String?) { for (key, row) in rows { row.hovered = key == id } }
     var orderedRows: [TaskRowView] { orderedIDs.compactMap { rows[$0] } }
+    /// Where ⇥ stops in the column, from top to bottom: the list once (the last task that had the keyboard, or
+    /// the first; ↑ ↓ go through the rest) and what follows it.
+    public var keyStops: [NSView] {
+        [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows + [parkedToggle, emptyAction, newTask, filterButton].filter { !$0.isHidden }
+    }
+    /// The stop `view` belongs to: any task and its buttons stand for the list. A row being edited has its own round.
+    public func keyStop(of view: NSView) -> NSView? {
+        guard let row = sequence(first: view, next: \.superview).lazy.compactMap({ $0 as? TaskRowView }).first else { return keyStops.first { view.isDescendant(of: $0) } }
+        return row.editor == nil ? keyStops.first { $0 is TaskRowView } : nil
+    }
     private func moveFocus(from row: TaskRowView, by step: Int) {
         let ordered = orderedRows
         guard let index = ordered.firstIndex(where: { $0 === row }), ordered.indices.contains(index + step) else { return }
         window?.makeFirstResponder(ordered[index + step])
         ordered[index + step].scrollToVisible(ordered[index + step].bounds)
+    }
+    /// «Tarea» in the menu bar: the actions of the row with the focus, with their keys, and making a new one.
+    public func taskMenu() -> NSMenu {
+        let row = window?.firstResponder as? TaskRowView, menu = row.flatMap { $0.menu(bar: true) } ?? NSMenu()
+        menu.autoenablesItems = false
+        if let row, !menu.items.isEmpty {
+            let done = row.item.completed
+            // As it was when the menu opened: completed meanwhile somewhere else, it is not opened again.
+            if filling == nil { menu.insertItem(TaskMenuAction(title: done ? "Marcar como pendiente" : "Completar", keyEquivalent: " ") { [weak row] in if row?.item.completed == done { row?.toggleComplete() } }, at: 0) }
+        } else {
+            menu.removeAllItems()
+            let hint = NSMenuItem(title: "Elige una tarea para ver qué puedes hacer", action: nil, keyEquivalent: ""); hint.isEnabled = false; menu.addItem(hint)
+        }
+        if !newTask.isHidden {
+            menu.insertItem(TaskMenuAction(title: "Nueva tarea", keyEquivalent: "n") { [weak self] in self?.onNewTask() }, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
+        for item in menu.items where item.keyEquivalent.count == 1 && item.keyEquivalentModifierMask == .command { item.keyEquivalentModifierMask = [] }
+        return menu
     }
     /// N opens the capture from anywhere in the column (a focused row passes the key up) or in the window; Esc leaves the gap.
     public func takesKey(_ event: NSEvent) -> Bool {

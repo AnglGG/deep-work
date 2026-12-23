@@ -7,7 +7,7 @@ public enum TaskWriteState: Codable, Hashable {
     /// The field changed in the origin since confirmation (or an edit interleaved with the write);
     /// carries the value seen in the origin so the previous value stays visible. Never overwritten.
     case conflict(TaskFieldValue?)
-    /// The target due moment already passed when it was about to be sent.
+    /// Of earlier versions: the target due moment had already passed when it was about to be sent.
     case expired
     /// Per-item error: deleted, forbidden, missing property, revoked token. Not retried.
     case failed(String)
@@ -35,11 +35,17 @@ public struct TaskWrite: Codable, Hashable {
     public var change: TaskChange
     /// Field value seen at confirmation.
     public var before: TaskFieldValue?
+    /// The earlier writes of the same field, or the one that makes the task, still on their way at confirmation: what they leave is Deep Work's own.
+    public var behind: [String]?
+    /// Completing one that repeats: the date it was asked for. Later by the time it leaves, somebody else has done it or put it off.
+    public var asked: TaskDue?
     public var state: TaskWriteState = .pending
     /// Origin id of the task, recorded for creates once known.
     public var originID: String?
     public var appliedVersion: String?
     public var sentAt: Date?
+    /// When its origin was seen to have it: hours after it was first sent, with no network. nil: not yet, or from a version before.
+    public var appliedAt: Date?
     /// The task as read right before the update last left: a target seen after a lost answer is Deep Work's own
     /// only if nothing else moved since.
     public var sentFrom: TaskItem?
@@ -81,6 +87,10 @@ public struct TaskWriteUnit: Codable, Hashable, Identifiable {
         self.id = id; self.title = title; self.writes = writes; self.dependsOn = dependsOn
     }
 
+    /// It completed `task`, which repeats: open again on its next date, and that does not go back.
+    public func movedOn(_ task: String) -> Bool {
+        writes.contains { $0.taskID == task && $0.change == .complete && $0.state == .applied && $0.sentFrom?.repeats != nil }
+    }
     public var status: TaskUnitStatus {
         if !undoBlockedBy.isEmpty { return .undoBlocked(by: undoBlockedBy) }
         let undos = writes.compactMap(\.undo)

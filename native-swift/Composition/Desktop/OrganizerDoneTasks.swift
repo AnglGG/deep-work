@@ -116,6 +116,7 @@ extension DesktopOrganizer {
         let group = PickUndo()
         offerUndo(notice) { [weak self] in
             guard let self else { return }
+            let id = runtime.calendar.currentID(id)
             // Only what this gesture added leaves (tasks added since then stay).
             let added = Set(picks.map(\.id)).subtracting(before?.map(\.taskID) ?? [])
             var current = state.blockTasks[id] ?? []

@@ -10,6 +10,8 @@ struct HoursView: View {
     @State private var scroll = ScrollHandle()
     @State private var viewport: CGFloat = 0
     var day: Day
+    /// What is covered at the bottom: the bar, or half the screen while a block is being made.
+    var foot: CGFloat
 
     private var scale: CGFloat { min(max(type, 0.9), 2) }
     private var hour: CGFloat { 62 * scale }
@@ -23,7 +25,7 @@ struct HoursView: View {
             VStack(spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     Color.clear.background(ScrollFinder(handle: scroll))
-                    labels(first, isToday)
+                    labels(first)
                     empty(first)
                     gaps(first)
                     grid(blocks, first)
@@ -31,12 +33,19 @@ struct HoursView: View {
                     if isToday { nowLine(blocks, first) }
                 }
                 .frame(height: CGFloat(24 - first) * hour + 8).padding(.leading, gutter).padding(.trailing, 16).padding(.top, 10)
-            }.padding(.bottom, model.sheet == .plan ? 460 : 150).accessibilityHidden(model.day != day) // The days at the sides are loaded, not read.
+            }.padding(.bottom, model.sheet == .plan ? max(460, foot + 40) : 150).accessibilityHidden(model.day != day) // The days at the sides are loaded, not read.
         }
         .scrollIndicators(.hidden).scrollEdgeEffectHidden(true, for: .top).scrollPosition($position).scrollDisabled(model.held != nil).scrollClipDisabled(false)
-        .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18); Color.black } }
+        // Under the bar and under a sheet the day goes out, or its words and colours would show through the glass.
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18); Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 36); Color.clear.frame(height: max(0, foot - 18))
+            }.animation(Move.smooth, value: foot)
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
-        .onAppear { go(to: model.target.flatMap { $0.day == day ? $0.hour : nil } ?? model.opening(day), first, animated: false) }
+        // Before it is first drawn: a turn later, the day came in from midnight for a frame.
+        .onAppear { position = ScrollPosition(y: top(model.target.flatMap { $0.day == day ? $0.hour : nil } ?? model.opening(day), first)) }
         .onChange(of: model.target) { if let t = model.target, t.day == day { go(to: t.hour, first, animated: t.animated) } }
         .accessibilityIdentifier(model.day == day ? "horas" : "horas-\(day)")
         }
@@ -45,8 +54,15 @@ struct HoursView: View {
     private func y(_ h: Double, _ first: Int) -> CGFloat { CGFloat(h - Double(first)) * hour }
     /// Leaves that hour 52 pt under the top, like the prototype.
     private func go(to h: Double, _ first: Int, animated: Bool) {
-        let top = max(0, y(h, first) + 10 - 52)
-        DispatchQueue.main.async { withAnimation(animated ? Move.smooth : nil) { position.scrollTo(y: top) } }
+        guard animated else { position = ScrollPosition(y: top(h, first)); return }
+        DispatchQueue.main.async { let top = top(h, first); withAnimation(Move.smooth) { position.scrollTo(y: top) } }
+    }
+    private func top(_ h: Double, _ first: Int) -> CGFloat { whole(max(0, y(h, first) + 10 - 52), first) }
+    /// A little higher if the edge would cut a block or an hour in two; the same place if the block began too long ago.
+    private func whole(_ wanted: CGFloat, _ first: Int) -> CGFloat {
+        let things = model.blocks(day).map { (top: y($0.start.hour, first) + 10, bottom: y($0.start.hour + $0.projectedEnd(at: model.now).timeIntervalSince($0.start) / 3600, first) + 10) }
+            + (first..<24).map { (top: y(Double($0), first) + 2, bottom: y(Double($0), first) + 18) }
+        return EdgeRule.whole(wanted, things: things, most: model.sheet == .plan ? 40 : max(viewport, 400) * 0.3)
     }
 
     /// Always in sight, like the all-day events of Calendar: what did not reach the Mac, birthdays and dates.
@@ -54,34 +70,36 @@ struct HoursView: View {
         let all = dayNotices, dates = all.filter { model.agenda.task($0.id) == nil }, due = all.filter { model.agenda.task($0.id) != nil }
         if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil {
             VStack(alignment: .leading, spacing: 0) {
-                if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6) }
+                if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6).padding(.horizontal, 20) }
                 ForEach(model.failures) { f in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(f.title).font(.subheadline.weight(.semibold))
                         Text("No ha llegado al Mac. \(f.reason)").font(.footnote).foregroundStyle(.orange)
                         HStack { Button("Repetir") { model.answer(f, retry: true) }; Button("Descartar") { model.answer(f, retry: false) } }.buttonStyle(.bordered).controlSize(.small).padding(.vertical, 6)
-                    }.padding(.top, 6)
+                    }.padding(.top, 6).padding(.horizontal, 20)
                 }
                 ForEach(dates) { row($0, symbol: $0.urgent ? "gift" : "bell") }
                 // All that is due that day, in one line that opens the list.
                 if let first = due.first {
                     Button { model.tab = .tasks } label: { row(first, symbol: "checklist", detail: due.count > 1 ? "y \(due.count - 1) más" : nil) }.buttonStyle(.plain).accessibilityIdentifier("vencen")
                 }
-            }.padding(.horizontal, 20).padding(.bottom, 4).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 4).dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
     private var dayNotices: [DayNotice] { model.agenda.notices(on: day, now: model.now, model.calendar) }
     private func row(_ n: DayNotice, symbol: String, detail: String? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label(n.title, systemImage: symbol).lineLimit(1)
+        // On the grid of the day under it: the symbol where the hours end and the words where the blocks' words begin.
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: gutter - 10, alignment: .trailing).accessibilityHidden(true)
+            Text(n.title).lineLimit(1).padding(.leading, 24)
             Spacer(minLength: 8)
             Text(detail ?? n.detail).foregroundStyle(n.urgent ? .orange : .secondary).fixedSize()
-        }.font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine)
+        }.padding(.trailing, 30).font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine)
     }
     /// Twenty-four small texts: one tall drawing would keep three megabytes of empty pixels for each day.
-    private func labels(_ first: Int, _ isToday: Bool) -> some View {
+    private func labels(_ first: Int) -> some View {
         ForEach(first..<24, id: \.self) { h in
-            if !(isToday && abs(Double(h) - model.now.hour) < 0.35) {
+            if !model.nowCovers(day.at(minutes: h * 60, model.calendar)) {
                 Text("\(h):00").font(.system(size: 12 * min(scale, 1.35)).monospacedDigit()).foregroundStyle(Color.quiet)
                     .frame(width: gutter - 22, height: 18, alignment: .trailing).offset(x: 12 - gutter, y: y(Double(h), first) - 9)
             }
@@ -104,7 +122,8 @@ struct HoursView: View {
         }.accessibilityHidden(true)
     }
     private func gaps(_ first: Int) -> some View {
-        ForEach(model.agenda.alone == true ? [] : model.gaps(day), id: \.end) { gap in
+        let all = model.agenda.alone == true ? [] : model.gaps(day)
+        return ForEach(all, id: \.end) { gap in
             let height = max(10, gap.duration / 3600 * hour - 3)
             let hour_ = hour
             // A tap asks what; holding offers the first tasks, and letting go on one puts it there: one gesture.
@@ -113,21 +132,22 @@ struct HoursView: View {
                     ForEach(model.offers) { offer in Button { model.place(offer.task, in: gap) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } } }
                 }
             } label: {
-                Text("\(Spanish.duration(gap.duration)) libre").font(.system(size: 15 * scale)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0)
-                    // A long gap says it where it starts, or it would be off screen.
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: gap.duration > 7200 ? .topLeading : .leading)
+                // The first one says what a gap is; the rest are the same black, and answer to the same touch.
+                // A long gap says it where it starts, or it would be off screen.
+                Color.clear.overlay(alignment: gap.duration > 7200 ? .topLeading : .leading) {
+                    if gap == all.first { Text("\(Spanish.duration(gap.duration)) libre").contentTransition(.identity).font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
+                }
                     .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
             } primaryAction: { model.openPlan(at: gap.start) }
                 .menuStyle(.button).buttonStyle(.plain)
                 .frame(height: min(height, max(44, 2 * hour_)), alignment: .top).offset(y: y(gap.start.hour, first) + 1.5)
-                .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
+                .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityValue("\(Spanish.spokenDuration(gap.duration)) \(gap.duration == 3600 ? "libre" : "libres")").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
                 .transition(.opacity)
         }
     }
     /// Where the block being made falls.
     @ViewBuilder private func ghost(_ first: Int) -> some View {
-        if model.sheet == .plan, let plan = model.plan, Day(plan.start, model.calendar) == day {
+        if model.sheet == .plan, let plan = model.plan, Day(plan.start, model.calendar) == day, plan.id.flatMap({ model.saved.block($0) })?.work == nil {
             let h = min(20, plan.start.hour), height = max(20 * scale, plan.length / 3600 * hour - 3)
             Text("Aquí, \(Spanish.duration(plan.length))").font(.system(size: 15 * scale, weight: .semibold)).foregroundStyle(Color.over(h)).padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, alignment: .leading).frame(height: height)
@@ -141,7 +161,7 @@ struct HoursView: View {
             ForEach(blocks) { block in
                 let place = places[block.id] ?? .init(column: 0, of: 1), width = (room.size.width - CGFloat(place.of - 1) * 3) / CGFloat(place.of)
                 let length = block.projectedEnd(at: model.now).timeIntervalSince(block.start) / 3600
-                BlockView(block: block, height: max(20 * scale, length * hour - 3), scale: scale, hour: hour, scroll: scroll)
+                BlockView(block: block, height: max(20 * scale, length * hour - 3), scale: scale, hour: hour, narrow: place.of > 1, scroll: scroll)
                     .frame(width: width).offset(x: CGFloat(place.column) * (width + 3), y: y(block.start.hour, first) + 1.5)
                     .zIndex(model.held == block.id ? 3 : [.running, .paused].contains(block.phase(at: model.now)) ? 2 : 1)
                     .transition(.asymmetric(insertion: .modifier(active: Fall(on: true), identity: Fall(on: false)), removal: .opacity))

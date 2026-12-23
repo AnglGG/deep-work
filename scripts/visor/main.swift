@@ -1,6 +1,6 @@
 import AppKit
 @testable import AppShell
-import CaptureUI
+@testable import CaptureUI
 @testable import DesktopComposition
 @testable import PlannerUI
 @testable import TasksUI
@@ -51,7 +51,7 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
         }),
         ("fila", { [self] in await Hand.move(row("Revisar la campaña")); await photo("fila-puntero"); await Hand.click(row("Revisar la campaña")); await photo("tarea-ficha"); await escape() }),
         ("menu", { [self] in await Hand.context(row("Revisar la campaña")); await photo("tarea-menu"); await escape() }),
-        ("bloque", { [self] in await Hand.move(on("Práctica 4 de Redes")); await photo("bloque-puntero"); await Hand.click(on("Práctica 4 de Redes")); await photo("bloque-ficha") }),
+        ("bloque", { [self] in await Hand.move(on("Práctica 4 de Danza")); await photo("bloque-puntero"); await Hand.click(on("Práctica 4 de Danza")); await photo("bloque-ficha") }),
         ("editor", { [self] in await Hand.key(14, .maskCommand); await photo("bloque-editor"); await escape() }),
         ("bloque-menu", { [self] in await Hand.context(on("Llamar al gestor")); await photo("bloque-menu"); await escape() }),
         ("reunion", { [self] in await Hand.click(on("Reunión diaria")); await photo("reunion-ficha"); await escape() }),
@@ -65,7 +65,11 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             await wait(0.8); await photo("elegir-tarea"); organizer.stopPicking(); await wait(0.6)
         }),
         ("captura", { [self] in
-            organizer.openCapture(); await wait(0.8); await photo("captura-vacia")
+            organizer.openCapture()
+            // The way in, frame by frame: nothing false on the way.
+            for frame in 1...4 { await photo("captura-entra-\(frame)") }
+            await wait(0.8); await photo("captura-vacia")
+            await Hand.click(Hand.screen(organizer.capture.priorityChip, 0.5, 0.5)); await photo("captura-prioridad"); await Hand.key(53)
             await Hand.type("Llamar a Marta mañana a las 10"); await photo("captura-escrita"); await Hand.key(53); await Hand.key(53)
         }),
         ("semana", { [self] in await Hand.key(19, .maskCommand); await photo("tres-dias"); await Hand.key(20, .maskCommand); await photo("semana"); await Hand.key(18, .maskCommand) }),
@@ -74,6 +78,14 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             sample.notch.view.state.hover(true); sample.notch.view.geometryChanged(); await wait(1); await notchPhoto("notch-abierto")
             if let extend = sample.notch.view.buttons["extend"] { let at = Hand.screen(extend, 0.5, 0.5); await Hand.drag(at, at); await notchPhoto("notch-pulsado"); await Hand.drop(NSPoint(x: at.x, y: at.y - 200)) }
             sample.notch.view.state.hover(false); sample.notch.view.geometryChanged(); await wait(0.6); await notchPhoto("notch-cerrado")
+        }),
+        ("enlace", { [self] in
+            // The task of the running block, which stays in the list: the keyboard on it borders the task and tints the block.
+            guard let task = organizer.tasks.items.first(where: { $0.title == "Conectar pagos" }), let at = sample.calendar.events.firstIndex(where: { $0.title == task.title }) else { return }
+            sample.calendar.events[at].url = OrganizerPlan.taskURL + "//" + task.id
+            organizer.render(); await wait(0.5)
+            if organizer.openSession == nil, let block = block(task.title) { planner.onStart(block.item.id); await wait(1) }
+            column.focusRow(task.id); await wait(0.5); await photo("tarea-y-su-bloque")
         }),
         ("estrecha", { [self] in
             let before = window.frame
@@ -85,7 +97,7 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
     func rehearse() async {
         sample.launch.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         await wait(2); window.contentView?.layoutSubtreeIfNeeded()
-        let blocks = ["Correos de la tienda", "Reunión diaria", "Conectar pagos", "Práctica 4 de Redes", "Llamar al gestor"].filter { block($0) == nil }
+        let blocks = ["Correos de la tienda", "Reunión diaria", "Conectar pagos", "Práctica 4 de Danza", "Llamar al gestor"].filter { block($0) == nil }
         let found = rows(column).compactMap { $0.accessibilityLabel() }
         print("ensayo: faltan bloques \(blocks), filas \(found), ventanas a la vista \(NSApp.windows.filter(\.isVisible).count)")
         exit(blocks.isEmpty && found.contains { $0.contains("Revisar la campaña") } ? 0 : 1)
@@ -94,6 +106,10 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
         NSApp.activate(ignoringOtherApps: true); NSApp.hideOtherApplications(nil)
         await wait(3)
         let screen = window.screen ?? NSScreen.screens[0]
+        // Over a picture, glass and shadows can be seen.
+        if let picture = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: "/System/Library/Desktop Pictures"), includingPropertiesForKeys: nil).filter({ $0.pathExtension == "heic" }).min(by: { $0.path < $1.path }) {
+            try? NSWorkspace.shared.setDesktopImageURL(picture, for: screen)
+        }
         window.setContentSize(NSSize(width: min(1440, screen.visibleFrame.width - 80), height: min(900, screen.visibleFrame.height - 80))); window.center()
         await wait(1.5)
         print("pantalla \(screen.frame) ×\(screen.backingScaleFactor), activa \(NSApp.isActive), clave \(window.isKeyWindow), eventos \(CGPreflightPostEventAccess()), foco \(String(describing: window.firstResponder.map { type(of: $0) }))")

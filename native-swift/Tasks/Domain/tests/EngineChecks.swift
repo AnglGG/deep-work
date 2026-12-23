@@ -5,8 +5,10 @@ func engineChecks(_ checks: Checks, _ root: URL) async throws {
     try await syncChecks(checks, root)
     try await retryChecks(checks, root)
     try await stopChecks(checks, root)
+    try await repeatingChecks(checks, root)
     try await sameFieldChecks(checks, root)
     try await uncertainChecks(checks, root)
+    try await unsentChecks(checks, root)
     try await undoChecks(checks, root)
     try await deleteChecks(checks, root)
     try await restartChecks(checks, root)
@@ -81,6 +83,42 @@ private func sameFieldChecks(_ checks: Checks, _ root: URL) async throws {
                      h.source.remote["d"]!.title == "dos" && h.engine.units.suffix(2).allSatisfy { $0.status == .applied })
     await h.engine.undo(unitID: h.engine.units.last!.id)
     try checks.check("…and undoing it goes back to the first", h.source.remote["d"]!.title == "uno")
+    // The first one left and its answer was lost, whether it got there or not: the second is still Deep Work's own.
+    for got in [false, true] {
+        for title in ["tres", "cuatro"] {
+            h.now += 60; if got { h.source.lostResponses = offline } else { h.source.applyErrors = offline }
+            await h.engine.confirm(units: [unit(title, [TaskWrite(.setTitle(title), taskID: h.local("d").id)])])
+        }
+        h.now += 60; h.source.lostResponses = []; h.source.applyErrors = []; await h.engine.resume()
+        try checks.check("Two changes of one field with the first answer lost (\(got ? "it got there" : "it did not")): the last one stays",
+                         h.source.remote["d"]!.title == "cuatro" && h.engine.units.suffix(2).allSatisfy { $0.status == .applied })
+        h.now += 60; await h.engine.confirm(units: [unit("uno", [TaskWrite(.setTitle("uno"), taskID: h.local("d").id)])])
+    }
+    // Reopened and not heard, and the origin back before anything else is asked: done again, it goes behind and it ends done.
+    h.now += 60; await h.engine.confirm(units: [unit("hecha", [TaskWrite(.complete, taskID: h.local("d").id)])])
+    h.now += 60; h.source.applyErrors = [.network("500"), .network("500"), .network("500")]
+    await h.engine.confirm(units: [unit("reabrir", [TaskWrite(.uncomplete, taskID: h.local("d").id)])])
+    h.now += 60; h.source.applyErrors = []
+    await h.engine.confirm(units: [unit("otra vez", [TaskWrite(.complete, taskID: h.local("d").id)])]); await h.engine.resume()
+    try checks.check("Reopened with no answer and done again once the origin is back: it ends done",
+                     h.source.remote["d"]!.completed && h.engine.units.suffix(2).allSatisfy { $0.status == .applied })
+    h.now += 60; await h.engine.confirm(units: [unit("abierta", [TaskWrite(.uncomplete, taskID: h.local("d").id)])])
+    // Made with no connection, and renamed and done before it was there: it ends as asked, once.
+    h.now += 60; h.source.applyErrors = offline
+    let made = TaskWrite(.create(title: "nueva", due: nil, origin: .todoist, parent: nil))
+    await h.engine.confirm(units: [unit("nueva", [made])])
+    for change in [TaskChange.setTitle("nueva y otra"), .complete] { h.now += 60; h.source.applyErrors = offline; await h.engine.confirm(units: [unit("más", [TaskWrite(change, taskID: made.taskID)])]) }
+    h.now += 60; h.source.applyErrors = []; await h.engine.resume()
+    let there = h.source.remote.values.filter { $0.title.hasPrefix("nueva") }
+    try checks.check("What is said of a task made offline goes behind it (\(h.engine.units.suffix(3).map { "\($0.status)" }))", there.map(\.title) == ["nueva y otra"] && there.first?.completed == true)
+    // What only takes back changes still on their way is known as such; anything else is a change of its own.
+    let item = h.local("d").id
+    h.now += 60; h.source.readErrors = offline; await h.engine.confirm(units: [unit("cinco", [TaskWrite(.setTitle("cinco"), taskID: item)])])
+    let going = h.engine.units
+    try checks.check("The opposite of a change on its way takes it back; another change does not",
+                     TaskSyncEngine.takenBack(by: .setTitle("uno"), of: item, in: going) == [going.last!.id] && TaskSyncEngine.takenBack(by: .setTitle("seis"), of: item, in: going) == nil
+                         && TaskSyncEngine.takenBack(by: .setPriority(4), of: item, in: going) == nil && TaskSyncEngine.takenBack(by: .delete, of: item, in: going) == nil)
+    await h.engine.undo(unitID: going.last!.id); h.source.readErrors = []
     // The phone put back a value an old change of this Mac had left: it is the phone's now.
     let wednesday = TaskDue(date: "2026-11-11"), friday = TaskDue(date: "2026-11-13")
     h.now += 60; await h.engine.confirm(units: [unit("Miércoles", [TaskWrite(.setDue(wednesday), taskID: h.local("d").id)])])
@@ -98,6 +136,41 @@ private func sameFieldChecks(_ checks: Checks, _ root: URL) async throws {
     let done = await h.engine.confirm(units: [unit("Completar", [TaskWrite(.complete, taskID: h.local("c").id)])])
     try checks.check("A status the phone moved is a conflict too, whatever this Mac had left before",
                      done[0].status == .conflict && h.source.remote["c"]!.status == "En curso")
+}
+
+/// Todoist moves a task that repeats to its next date when it is done, and never closes it.
+private func repeatingChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "repeating"), offline: [TaskSourceError] = Array(repeating: .network("offline"), count: 3)
+    h.source.seed("r", title: "Regar", due: TaskDue(date: "2026-11-08")); h.source.edit("r") { $0.repeats = "every day" }
+    await h.engine.refresh()
+    func close() async -> TaskWriteUnit { h.now += 60; return await h.engine.confirm(units: [unit("Hecha", [TaskWrite(.complete, taskID: h.local("r").id)])])[0] }
+    func date() -> String? { h.source.remote["r"]?.due?.date }
+    let done = await close()
+    try checks.check("Done, one that repeats is on its next date: that is no conflict", done.status == .applied && date() == "2026-11-09" && h.local("r").due?.date == "2026-11-09")
+    h.source.lostResponses = offline; let lost = await close()
+    h.source.lostResponses = []; await h.engine.resume()
+    try checks.check("Its answer lost, it is not done again", h.engine.status(of: lost.id) == .applied && date() == "2026-11-10")
+    h.source.readErrors = offline; let first = await close()
+    h.source.readErrors = offline; let again = await close()
+    h.source.readErrors = []; h.now += 60; await h.engine.resume()
+    try checks.check("Pressed twice with no connection, it moves one date", [first, again].allSatisfy { h.engine.status(of: $0.id) == .applied } && date() == "2026-11-11")
+    let next = await close()
+    try checks.check("Done again later, it moves on", next.status == .applied && date() == "2026-11-12")
+    await h.engine.undo(unitID: next.id)
+    try checks.check("Undoing it is not possible, and nobody says it was", h.engine.status(of: next.id) == .undoConflict && date() == "2026-11-12" && h.engine.pending.isEmpty)
+    // Done, its answer lost, and taken back before knowing: it had got there, so it is not undone either.
+    h.source.readErrors = []; h.source.lostResponses = [.network("offline")]; h.source.beforeApply = { h.source.readErrors = offline + offline }
+    let gone = await close()
+    try checks.check("Its answer lost and nothing to read, it waits", gone.status == .pending)
+    h.source.readErrors = []; h.source.lostResponses = []; await h.engine.undo(unitID: gone.id)
+    try checks.check("Undone without knowing that it got there: refused as well", h.engine.status(of: gone.id) == .undoConflict && date() == "2026-11-13")
+    // Asked for with no connection, and done in Todoist meanwhile: it does not skip a date.
+    h.source.readErrors = offline; let late = await close()
+    h.source.readErrors = []; h.source.edit("r") { $0.due = TaskDue(date: "2026-11-14") }; await h.engine.resume()
+    try checks.check("Done there too before it left, it is not done twice", h.engine.status(of: late.id) == .conflict && date() == "2026-11-14")
+    h.source.beforeApply = { h.source.edit("r") { $0.title = "Regar las plantas" } }
+    let edited = await close()
+    try checks.check("Edited elsewhere at the same time, it is still a conflict", edited.status == .conflict)
 }
 
 private func stopChecks(_ checks: Checks, _ root: URL) async throws {
@@ -140,10 +213,9 @@ private func stopChecks(_ checks: Checks, _ root: URL) async throws {
     let ignored = await h.engine.confirm(units: [unit("est", [TaskWrite(.setEstimate(30), taskID: h.local("e").id)])])
     try checks.check("A change the origin accepts but ignores is an error, not a conflict", ignored[0].writes[0].state == .failed("ignored by origin"))
     h.source.ignoreEstimates = false
-    // A due moment that already passed is not sent.
-    let calls2 = h.source.applyCalls
+    // A due moment that already passed is sent all the same.
     let late = await h.engine.confirm(units: [unit("late", [TaskWrite(.setDue(TaskDue(date: "2026-11-07")), taskID: h.local("d").id)])])
-    try checks.check("Past target date expires without writing", late[0].status == .expired && h.source.applyCalls == calls2)
+    try checks.check("A date already past is written too", late[0].status == .applied && h.source.remote["d"]?.due?.date == "2026-11-07")
     // Pre-check failure in a multi-write unit sends nothing.
     h.source.seed("f", title: "f"); h.source.seed("g", title: "g"); await h.engine.refresh()
     let pair = unit("pair", [TaskWrite(.complete, taskID: h.local("f").id), TaskWrite(.setTitle("g2"), taskID: h.local("g").id)])
@@ -163,6 +235,32 @@ private func stopChecks(_ checks: Checks, _ root: URL) async throws {
                      both[0].status == .waiting(on: [first.id]) && h.source.remote["i"]!.title == "i")
     await h.engine.resume()
     try checks.check("Waiting unit is sent once its prerequisite applies", h.engine.status(of: second.id) == .applied && h.engine.status(of: first.id) == .applied)
+    // What is said of a task whose creation has not left yet goes behind it, also through a restart.
+    func born(_ title: String) -> (made: TaskWriteUnit, urgent: TaskWriteUnit) {
+        let create = TaskWrite(.create(title: title, due: nil, origin: .todoist, parent: nil)), made = unit(title, [create])
+        return (made, unit(title, [TaskWrite(.setPriority(1), taskID: create.taskID)], dependsOn: [made.id]))
+    }
+    let call = born("Llamar"), offline = [TaskSourceError.network("x"), .network("x"), .network("x")]
+    h.source.applyErrors = offline
+    _ = await h.engine.confirm(units: [call.made]); h.source.applyErrors = offline; let queued = await h.engine.confirm(units: [call.urgent])
+    _ = try h.restart()
+    let kept = h.engine.status(of: call.urgent.id) == .waiting(on: [call.made.id])
+    await h.engine.resume()
+    try checks.check("The priority of a task still to be created waits behind it, survives a restart and goes with it",
+        queued[0].status == .waiting(on: [call.made.id]) && kept && h.source.remote.values.filter { $0.title == "Llamar" }.map(\.priority) == [1] && h.engine.pending.isEmpty)
+    // The network back when something is said of it: both go at once, the task first.
+    let soon = born("Pronto"); h.source.applyErrors = offline
+    _ = await h.engine.confirm(units: [soon.made]); let together = await h.engine.confirm(units: [soon.urgent])
+    try checks.check("With the network back, what is said of a waiting task takes it along, in order",
+        together[0].status == .applied && h.engine.status(of: soon.made.id) == .applied && h.source.remote.values.filter { $0.title == "Pronto" }.map(\.priority) == [1])
+    // Todoist refuses the task: nothing is left waiting for it.
+    let spam = born("Rechazada")
+    h.source.applyErrors = offline
+    _ = await h.engine.confirm(units: [spam.made]); h.source.applyErrors = offline; _ = await h.engine.confirm(units: [spam.urgent])
+    h.source.applyErrors = [.rejected(status: 403, message: "forbidden")]
+    await h.engine.resume(); await h.engine.resume()
+    try checks.check("A refused creation takes what waited behind it along, and nothing stays pending for ever",
+        h.engine.status(of: spam.made.id) == .failed && h.engine.status(of: spam.urgent.id) == .undone && h.engine.pending.isEmpty && !h.source.remote.values.contains { $0.title == "Rechazada" })
 }
 
 private func uncertainChecks(_ checks: Checks, _ root: URL) async throws {
@@ -182,6 +280,19 @@ private func uncertainChecks(_ checks: Checks, _ root: URL) async throws {
     h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
     try checks.check("Uncertain create found by operation id counts as applied once",
                      h.engine.status(of: found[0].id) == .applied && h.engine.store.items.filter { $0.title == "Notion 2" }.count == 1)
+}
+
+/// Without a network nothing leaves: also Notion's create, which is never sent twice, goes when there is one.
+private func unsentChecks(_ checks: Checks, _ root: URL) async throws {
+    for (name, error) in [("sin red", TaskSourceError.unsent("-1009")), ("429", .retryable(status: 429, retryAfter: 1))] {
+        let h = try Harness(root, "unsent"); h.source.idempotentCreates = false
+        h.source.applyErrors = Array(repeating: error, count: 40)
+        let sent = await h.engine.confirm(units: [unit("Crear", [TaskWrite(.create(title: "Notion", due: nil, origin: .todoist, parent: nil))])])
+        let waiting = sent[0].status == .pending
+        _ = try h.restart(); h.source.applyErrors = []
+        await h.engine.refresh(); await h.engine.resume()
+        try checks.check("A create that never left goes later, once (\(name))", waiting && h.engine.status(of: sent[0].id) == .applied && h.source.remote.count == 1)
+    }
 }
 
 private func undoChecks(_ checks: Checks, _ root: URL) async throws {

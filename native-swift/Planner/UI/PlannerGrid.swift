@@ -135,7 +135,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         geometry = PlannerGeometry(state: state, width: bounds.width, hourHeight: hourHeight)
         let previous = placements
         placements = geometry.placements(shownItems)
-        let pushed = Set(rearrangement?.pushed.map(\.id) ?? []), leaving = Set(rearrangement?.overflow ?? [])
+        let pushed = Set(rearrangement?.pushed.map(\.id) ?? []), stuck = Set(rearrangement?.overflow ?? [])
         var added = false
         var reused: [String: PlannerItemView] = [:]
         for placement in placements {
@@ -152,7 +152,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 view = makeView(placement); added = true
             }
             view.hovered = id == hoveredID; view.selected = id == selectedID; view.next = id == nextID; view.grip = id == gripID
-            view.leaving = leaving.contains(id); view.changing = pushed.contains(id) || (began && gesture?.id == id)
+            view.stuck = stuck.contains(id); view.changing = pushed.contains(id) || (began && gesture?.id == id)
             reused[id] = view
         }
         for (id, view) in itemViews where reused[id] !== view { view.removeFromSuperview() }
@@ -228,7 +228,21 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     /// With the keyboard on the calendar, the system's ring hugs the selected box (or the visible grid with none). It has
     /// the window's first focus and takes it back from its cards: only ⇥ and ↑ ↓ show the ring, never a click or an opening.
     var showsFocus = false { didSet { if showsFocus != oldValue { focusRingType = showsFocus ? .exterior : .none; noteFocusRingMaskChanged() } } }
-    override func becomeFirstResponder() -> Bool { showsFocus = KeyboardFocus.tabbing; return true }
+    override func becomeFirstResponder() -> Bool { showsFocus = KeyboardFocus.tabbing; if showsFocus, selectedID == nil { arrive() }; return true }
+    /// The block that was selected when the keyboard left: ⇥ comes back to it.
+    private var place: String?
+    /// The white border says where the keyboard is: it goes with it.
+    func leave() { if selectedID != nil { place = selectedID; select(nil) } }
+    func forgetPlace() { place = nil; select(nil) }
+    /// ⇥ always lands on something that can be seen: that block, or what comes next.
+    func arrive() {
+        guard let id = place.flatMap({ itemViews[$0] == nil ? nil : $0 }) ?? upcoming?.id else { return }
+        select(id, grip: false)
+        guard let view = itemViews[id] else { return }
+        scrollToVisible(view.frame.insetBy(dx: 0, dy: -24))
+        // Once the window has moved the keyboard, or VoiceOver would only say «Calendario».
+        DispatchQueue.main.async { [weak view] in if let view, view.selected { NSAccessibility.post(element: view, notification: .focusedUIElementChanged) } }
+    }
     override var focusRingMaskBounds: NSRect { selectedID.flatMap { itemViews[$0]?.frame } ?? visibleRect.insetBy(dx: 4, dy: 4) }
     override func drawFocusRingMask() { NSBezierPath(continuousRect: focusRingMaskBounds, radius: selectedID.flatMap { itemViews[$0]?.radius } ?? 14).fill() }
     func select(_ id: String?, grip: Bool = true) {
@@ -243,9 +257,12 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     }
     override func keyDown(with event: NSEvent) { if !handleKey(event) { super.keyDown(with: event) } }
     override func menu(for event: NSEvent) -> NSMenu? {
+        if draft != nil { commitDraft(more: false) }
         let point = convert(event.locationInWindow, from: nil)
         pointerTime = geometry.time(at: point)?.date
         let item = placement(at: point)?.item, own = item.flatMap { $0.kind == .session ? nil : $0 }
+        // The border goes with the keyboard, also with the other button.
+        if own != nil { window?.makeFirstResponder(self) }
         select(own?.id)
         return contextMenu(for: own)
     }

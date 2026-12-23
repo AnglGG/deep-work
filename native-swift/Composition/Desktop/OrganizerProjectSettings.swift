@@ -321,7 +321,7 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
 }
 
 /// A button of Ajustes, the system's: `quiet` has no bezel until the pointer comes (a row's ✕, «Cambiar logo…»).
-final class SettingsLinkButton: NSButton {
+final class SettingsLinkButton: SpokenButton {
     var handler: () -> Void = {}
     init(title: String = "", symbol: String? = nil, label: String, quiet: Bool = true) {
         super.init(frame: .zero)

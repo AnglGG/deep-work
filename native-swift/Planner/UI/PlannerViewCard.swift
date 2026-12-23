@@ -73,6 +73,17 @@ extension PlannerView {
         window.makeFirstResponder(target)
         NSAccessibility.post(element: target, notification: .focusedUIElementChanged)
     }
+    /// One white border at a time, the one of what has the keyboard. With it on the list, its task's block is only tinted; the
+    /// block of an open card or editor keeps its own.
+    func keyboardMoved() {
+        guard let first = window?.firstResponder as? NSView, first !== window?.contentView else { return }
+        if first.isDescendant(of: self) { relatedTask = nil } else if card == nil, taskPicker == nil { grid.leave() }
+    }
+    /// The keyboard on the calendar, on block `id` if it is in sight (its editor closed).
+    public func takeKeyboard(_ id: String?) {
+        window?.makeFirstResponder(grid)
+        if let id, grid.itemViews[id] != nil { grid.select(id, grip: false) }
+    }
     /// The focus was inside the card that closes: back to its block in the calendar (still selected), for VoiceOver too.
     func returnFocusToGrid() {
         guard let window else { return }
@@ -118,7 +129,7 @@ extension PlannerView {
         let focused = card.map { card in (card.window?.firstResponder as? NSView)?.isDescendant(of: card) ?? false } ?? false
         popover?.close(); popover = nil
         card?.removeFromSuperview(); card = nil; pendingRowFocus = nil; closeTaskPicker()
-        if focused { returnFocusToGrid() }
+        if focused { returnFocusToGrid() } else { keyboardMoved() }
     }
     /// Where the card may sit: from 6 pt under the day titles to 6 pt above the calendar's bottom edge.
     var cardRoom: NSRect {
@@ -153,7 +164,11 @@ extension PlannerView {
         picker.arrowRight = !right; picker.arrowY = anchor - y
         window?.makeFirstResponder(picker.search.field)
     }
-    public func closeTaskPicker() { if taskPicker != nil { popover?.close(); popover = nil }; taskPicker?.removeFromSuperview(); taskPicker = nil; taskPickerBlock = nil }
+    public func closeTaskPicker() {
+        guard let picker = taskPicker else { taskPickerBlock = nil; return }
+        popover?.close(); popover = nil; picker.removeFromSuperview(); taskPicker = nil; taskPickerBlock = nil
+        keyboardMoved()
+    }
     /// Cancelar, esc or ✕ on the picker: back to the block's card, the focus on its «+ Añadir tarea».
     func cancelTaskPicker() {
         guard let id = taskPickerBlock else { closeTaskPicker(); return }
@@ -172,6 +187,8 @@ extension PlannerView {
     }
     /// The calendar takes the keyboard when the window opens.
     public var firstFocus: NSView { grid }
+    /// Where ⇥ stops here: the hours and, with nothing in them, the button that makes the first block.
+    public var keyStops: [NSView] { [grid] + (firstBlock.isHidden ? [] : [firstBlock]) }
     public var detailShown: Bool { card != nil }
 
     /// BloqueGestos 6: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.

@@ -71,7 +71,10 @@ public final class TaskSyncEngine {
     @discardableResult
     public func confirm(units: [TaskWriteUnit]) async -> [TaskWriteUnit] {
         record(units)
-        for id in ordered(units.map(\.id)) { await process(unitID: id) }
+        // What waits before them on the same field goes first: after them, it would undo them.
+        let behind = Set(units.flatMap { unit in store.units.first { $0.id == unit.id }?.writes.flatMap { $0.behind ?? [] } ?? [] })
+        let ahead = store.units.filter { $0.status.isPending && $0.writes.contains { $0.undo == nil && behind.contains($0.operationID) } }.map(\.id)
+        for id in ordered(ahead + units.map(\.id)) { await process(unitID: id) }
         return units.compactMap { unit in store.units.first { $0.id == unit.id } }
     }
 
@@ -79,16 +82,35 @@ public final class TaskSyncEngine {
     public func record(_ units: [TaskWriteUnit]) {
         for var unit in units where !store.units.contains(where: { $0.id == unit.id }) {
             unit.confirmedAt = now()
+            // A task made here and not there yet: whatever is said of it goes behind it.
+            for write in unit.writes where !write.isCreate && store.item(id: write.taskID) == nil {
+                let maker = store.units.last { $0.status.isPending && $0.writes.contains { $0.isCreate && $0.taskID == write.taskID && $0.undo == nil } }
+                if let maker, !unit.dependsOn.contains(maker.id) { unit.dependsOn.append(maker.id) }
+            }
             for index in unit.writes.indices where !unit.writes[index].isCreate {
                 if let item = store.item(id: unit.writes[index].taskID) {
                     unit.writes[index].before = observed(unit.writes[index].change, item)
+                } else if let made = beingMade(unit.writes[index].taskID, among: unit.dependsOn) {
+                    unit.writes[index].before = observed(unit.writes[index].change, made)
                 } else {
                     unit.writes[index].state = .failed("unknown task")
                 }
+                let write = unit.writes[index], item = store.item(id: write.taskID)
+                if write.change == .complete, item?.repeats != nil { unit.writes[index].asked = item?.due }
+                let ahead = store.units.filter(\.status.isPending).flatMap(\.writes).filter { $0.taskID == write.taskID && $0.state == .pending && $0.undo == nil && ($0.isCreate || field($0.change, item) == field(write.change, item)) }
+                if !ahead.isEmpty { unit.writes[index].behind = ahead.map(\.operationID) }
             }
             store.units.append(unit)
         }
         persist()
+    }
+    /// A task whose creation still waits to go, as it will be: what is said of it meanwhile (its priority, how long)
+    /// goes behind. The state Notion gives a new page is not known until it is made: `leftByEarlier` takes it for its own.
+    private func beingMade(_ id: String, among units: [String]) -> TaskItem? {
+        store.units.filter { units.contains($0.id) && $0.status.isPending }.flatMap(\.writes).lazy.compactMap { write -> TaskItem? in
+            guard write.taskID == id, case let .create(title, due, origin, _, _, _) = write.change else { return nil }
+            return TaskItem(id: id, origin: origin, originID: "", title: title, due: due, version: "")
+        }.first
     }
     /// Takes back a unit nothing was sent of, at once and on disk; nil: some of it may have left, use `undo`.
     public func withdraw(unitID: String) -> TaskWriteUnit? {
@@ -120,10 +142,17 @@ public final class TaskSyncEngine {
     func process(unitID: String) async {
         guard let unitIndex = index(of: unitID) else { return }
         let unit = store.units[unitIndex]
+        // What it hung from was never made: neither is this.
+        if unit.dependsOn.contains(where: { dependency in [.failed, .expired, .undone].contains(store.units.first { $0.id == dependency }?.status) }) {
+            for index in unit.writes.indices where unit.writes[index].state == .pending { store.units[unitIndex].writes[index].state = .cancelled }
+            store.units[unitIndex].waitingOn = []; persist(); return
+        }
         let waiting = unit.dependsOn.filter { dependency in store.units.first { $0.id == dependency }?.status != .applied }
         store.units[unitIndex].waitingOn = waiting
         persist()
         guard waiting.isEmpty, unit.writes.allSatisfy({ $0.undo == nil }) else { return }
+        let behind = Set(unit.writes.flatMap { $0.behind ?? [] })
+        guard behind.isEmpty || !store.units.contains(where: { $0.id != unitID && $0.status.isPending && $0.writes.contains { $0.state == .pending && behind.contains($0.operationID) } }) else { return }
 
         // Pre-check everything the unit touches; if any write cannot go, nothing of the unit is sent.
         var pendingIndices = unit.writes.indices.filter { unit.writes[$0].state == .pending }
@@ -166,9 +195,20 @@ public final class TaskSyncEngine {
         }
         let merged = store.merge(current, id: write.taskID)
         let value = write.change.value(of: merged)
-        // Two changes of the same field made with no connection: what the first one left is not an edit from elsewhere.
-        if write.sentAt == nil, observed(write.change, merged) != write.before, leftByEarlier(unitID, write, merged) {
+        // Two changes of the same field made with no connection: what the first one left is not an edit from elsewhere. Nor when this one
+        // had tried to leave as well: the first goes again before it.
+        if write.sentAt == nil || write.behind != nil, observed(write.change, merged) != write.before, leftByEarlier(unitID, write, merged) {
             write.before = observed(write.change, merged); update(unitID, index) { $0.before = write.before }
+        }
+        // One that repeats is never read as done. Closed by this write (its answer was lost), or by an earlier one that was still
+        // waiting when this was asked: closing it again would skip a date.
+        if write.change == .complete, write.sentFrom.map({ movedOn(merged, from: $0) }) ?? (merged.repeats != nil && leftByEarlier(unitID, write, merged, closing: true)) {
+            store.ownVersions[merged.id] = merged.version
+            update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }; return .done
+        }
+        if write.change == .complete, write.sentAt == nil, let asked = write.asked, merged.repeats != nil, TaskDates.isLater(merged.due, than: asked) {
+            noteOutsideEdit(merged)
+            update(unitID, index) { $0.state = .conflict(value) }; return .stop
         }
         if value == write.change.target {
             if write.sentAt == nil {
@@ -185,20 +225,21 @@ public final class TaskSyncEngine {
             update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }; return .done
         }
         if observed(write.change, merged) != write.before { update(unitID, index) { $0.state = .conflict(value) }; return .stop }
-        if case let .setDue(due?) = write.change, TaskDates.passed(due, now: now(), calendar: calendar) {
-            update(unitID, index) { $0.state = .expired }; return .stop
-        }
+        // A date already past goes too: it waited here past its day, or it is where he takes the task back to. Late it is seen; unsaid it would be lost.
         noteOutsideEdit(merged)
         return .send
     }
 
     /// An earlier change of the same field was still waiting when this one was confirmed, it left first, and nobody has touched
     /// the task since: its version is the one Deep Work left.
-    private func leftByEarlier(_ unitID: String, _ write: TaskWrite, _ item: TaskItem) -> Bool {
+    /// `closing`: and that one was to complete it.
+    private func leftByEarlier(_ unitID: String, _ write: TaskWrite, _ item: TaskItem, closing: Bool = false) -> Bool {
         guard store.ownVersions[item.id] == item.version, let confirmed = store.units[index(of: unitID)!].confirmedAt else { return false }
         return store.units.prefix { $0.id != unitID }.flatMap(\.writes).contains { earlier in
-            earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (earlier.sentAt ?? .distantPast) >= confirmed
-                && field(earlier.change, item) == field(write.change, item)
+            // It may have left before this one was confirmed and its answer been lost, so its time of leaving says nothing; units of an earlier version do not say more.
+            earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (write.behind?.contains(earlier.operationID) ?? ((earlier.sentAt ?? .distantPast) >= confirmed))
+                // A task just made has what its origin gives a new one (Notion, a state): that is no edit either.
+                && (closing ? earlier.change == .complete : earlier.isCreate || field(earlier.change, item) == field(write.change, item))
         }
     }
 
@@ -253,8 +294,10 @@ public final class TaskSyncEngine {
                 return store.units[self.index(of: unitID)!].writes[index].state == .applied
             } catch let error as TaskSourceError {
                 switch error {
-                case .network, .retryable:
-                    update(unitID, index) { $0.lastError = String(describing: error) }
+                case .network, .unsent, .retryable:
+                    // Never taken by its origin: it is as if it had not been sent, also in the next pass.
+                    let never = switch error { case .unsent, .retryable(429, _): write.sentAt == nil; default: false }
+                    update(unitID, index) { $0.lastError = String(describing: error); if never { $0.sentAt = nil } }
                     guard attempt < maxAttempts else { return false }
                     await sleep(delay(attempt, error))
                 case let .rejected(status, message):
@@ -297,7 +340,7 @@ public final class TaskSyncEngine {
         // Any other field moving means someone edited between the read and the write.
         let moved = expected.map { !sameFields(merged, $0, except: field(write.change, $0)) } ?? false
         let value = write.change.value(of: merged)
-        if value == write.change.target && !moved {
+        if value == write.change.target && !moved || write.change == .complete && (previous.map { movedOn(merged, from: $0) } ?? false) {
             store.ownVersions[merged.id] = merged.version
             update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version; $0.originID = originID }
         } else if !moved, let previous, value == write.change.value(of: previous) {
@@ -306,6 +349,12 @@ public final class TaskSyncEngine {
         } else {
             update(unitID, index) { $0.state = .conflict(value); $0.originID = originID }
         }
+    }
+
+    /// A task that repeats, once done: still open, on a later date and with nothing else changed.
+    func movedOn(_ item: TaskItem, from previous: TaskItem) -> Bool {
+        guard previous.repeats != nil, !previous.completed, !item.completed, TaskDates.isLater(item.due, than: previous.due) else { return false }
+        return sameFields(item, previous, except: "due")
     }
 
     /// Nothing but the written field moved since the read right before the send.
@@ -326,6 +375,21 @@ public final class TaskSyncEngine {
 
     /// Where the origin keeps completion and the someday/waiting buckets in one status (Notion), a change to any
     /// of them is a change to that status: one field for conflicts, read-backs and undo.
+    /// The units still on their way that `change` would only take back, newest first: withdrawing them leaves nothing to send. nil: it is a change of its own.
+    public static func takenBack(by change: TaskChange, of task: String, in units: [TaskWriteUnit]) -> [String]? {
+        let here = units.filter { $0.status.isPending && $0.writes.contains { $0.taskID == task && $0.undo == nil } }
+        let back: [TaskWriteUnit]
+        switch change {
+        case .delete: back = here.contains { $0.writes.contains { $0.isCreate && $0.taskID == task } } ? here : []
+        case .create, .restore: back = here.filter { $0.writes.contains { $0.isDelete && $0.taskID == task } }
+        default:
+            back = here.filter { $0.writes.contains { $0.taskID == task && $0.change.field == change.field } }
+            // One that began from another value, or that carries more changes, is not undone by this one.
+            guard back.allSatisfy({ $0.writes.count == 1 && $0.writes[0].before == change.target }) else { return nil }
+        }
+        return back.isEmpty ? nil : back.reversed().map(\.id)
+    }
+
     func field(_ change: TaskChange, _ item: TaskItem?) -> String {
         guard item?.status != nil else { return change.field }
         switch change {
@@ -390,8 +454,10 @@ public final class TaskSyncEngine {
     @discardableResult
     public func undo(unitID: String) async -> TaskWriteUnit? {
         guard let unitIndex = index(of: unitID) else { return nil }
+        // What was only said of a task made here goes with it.
+        let made = Set(store.units[unitIndex].writes.filter(\.isCreate).map(\.taskID))
         let dependents = store.units.filter { other in
-            other.dependsOn.contains(unitID) && other.writes.contains { $0.state == .applied && $0.undo != .undone }
+            other.dependsOn.contains(unitID) && !other.writes.allSatisfy { made.contains($0.taskID) } && other.writes.contains { $0.state == .applied && $0.undo != .undone }
         }.map(\.id)
         store.units[unitIndex].undoBlockedBy = dependents
         persist()
@@ -465,6 +531,11 @@ public final class TaskSyncEngine {
             update(unitID, index) { $0.state = .failed("deleted"); $0.undo = .failed("deleted") }; return
         }
         let merged = store.merge(current, id: write.taskID)
+        // It got there, though it is open: it repeats.
+        if write.change == .complete, let from = write.sentFrom, movedOn(merged, from: from) {
+            store.ownVersions[merged.id] = merged.version
+            update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version; $0.undo = .failed("repeats") }; return
+        }
         guard write.change.value(of: merged) == write.change.target else {
             update(unitID, index) { $0.state = .cancelled; $0.undo = .undone }; return
         }
@@ -504,6 +575,10 @@ public final class TaskSyncEngine {
                     update(unitID, index) { $0.undo = .failed("deleted") }
                 }
                 return
+            }
+            // One that repeats went to its next date and is open: opening it again changes nothing, and that is not undoing it.
+            if write.change == .complete, let from = write.sentFrom, movedOn(current, from: from) {
+                store.merge(current); update(unitID, index) { $0.undo = .failed("repeats") }; return
             }
             if let restore, sent, restore.value(of: current) == restore.target {
                 // An earlier attempt reached the origin and its answer was lost.
@@ -625,7 +700,7 @@ public final class TaskSyncEngine {
 
     func undoStop(_ unitID: String, _ index: Int, _ error: Error) {
         switch error as? TaskSourceError {
-        case .network?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
+        case .network?, .unsent?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
         case let .rejected(status, message)?: update(unitID, index) { $0.undo = .failed("\(status) \(message)") }
         case .uncertain?: update(unitID, index) { $0.undo = .conflict }
         default: update(unitID, index) { $0.undo = .failed(String(describing: error)) }
@@ -681,7 +756,7 @@ public final class TaskSyncEngine {
 
     func stop(_ unitID: String, _ index: Int, _ error: Error) -> Check {
         switch error as? TaskSourceError {
-        case .network?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
+        case .network?, .unsent?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
         case let .rejected(status, message)?: update(unitID, index) { $0.state = .failed("\(status) \(message)") }
         default: update(unitID, index) { $0.state = .failed(String(describing: error)) }
         }
@@ -693,7 +768,9 @@ public final class TaskSyncEngine {
 
     func update(_ unitID: String, _ index: Int, _ change: (inout TaskWrite) -> Void) {
         guard let unitIndex = self.index(of: unitID) else { return }
+        let before = store.units[unitIndex].writes[index].state
         change(&store.units[unitIndex].writes[index])
+        if before != .applied, store.units[unitIndex].writes[index].state == .applied { store.units[unitIndex].writes[index].appliedAt = now() }
         persist()
     }
 

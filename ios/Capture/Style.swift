@@ -20,6 +20,14 @@ struct UnreadView: View {
     }
 }
 
+/// The system's row, except with very large text: there it sends the second line of a title under the icon.
+struct RowLabel: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var type
+    func makeBody(configuration: Configuration) -> some View {
+        if type.isAccessibilitySize { HStack(alignment: .firstTextBaseline, spacing: 12) { configuration.icon.accessibilityHidden(true); configuration.title.multilineTextAlignment(.leading) } } else { Label(configuration) }
+    }
+}
+
 /// Four moments and no more: pick up, fit, complete, close.
 @MainActor enum Haptic {
     private static let medium = UIImpactFeedbackGenerator(style: .medium), soft = UIImpactFeedbackGenerator(style: .soft), rigid = UIImpactFeedbackGenerator(style: .rigid), notice = UINotificationFeedbackGenerator()

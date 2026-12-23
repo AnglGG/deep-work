@@ -1,9 +1,8 @@
-# Every pull request and every push to main: compiled and checked on GitHub's free macOS runners, several at once. Publishes nothing.
+# By hand (`gh workflow run check.yml --ref main`), on GitHub's free macOS runners. Publishes nothing. Not on every change: there are few macOS 27 machines and the ones that photograph the app (visor.yml) can run nowhere else, while a
+# pull request is checked on a Mac and says in its description on which commit. The iPhone's flows, slow there, are in iphone.yml.
 name: check
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -12,6 +11,7 @@ concurrency:
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   DEEPWORK_UNIT_BUDGET_SECONDS: '5'
+  DEEPWORK_TIMES: 'off'
 jobs:
   # Machines with macOS 27 are few: each change asks only for the ones it can break.
   what:
@@ -22,8 +22,8 @@ jobs:
         with: { fetch-depth: 0 }
       - id: f
         run: |
-          base=${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          files=$(git diff --name-only "$base"...HEAD 2>/dev/null) || files=$(git ls-files)
+          base=${{ github.event.before }}
+          [ -n "$base" ] && files=$(git diff --name-only "$base"...HEAD 2>/dev/null) || files=$(git ls-files)  # By hand there is no base: everything.
           echo "$files"
           has() { echo "$files" | grep -qE "$1" && echo true || echo false; }
           echo "mac=$(has '^(native-swift|native-entry|scripts|integrations)/|^\.github/workflows/check')" >> "$GITHUB_OUTPUT"
@@ -47,12 +47,11 @@ jobs:
       # and has to pass there. The first list stays in the log, so a check that only passes alone is never hidden.
       - run: |
           set -o pipefail
-          # A pull request: what it can break. A push to main: everything.
-          ${{ github.event_name == 'pull_request' && format('zsh scripts/check.sh --base {0}', github.event.pull_request.base.sha) || 'zsh scripts/check.sh --all' }} | tee all.log && exit 0
+          zsh scripts/check.sh --all | tee all.log && exit 0
           failed=$(sed -n 's/^\([a-z-]*\): FALLO.*/\1/p' all.log)
           [ -n "$failed" ] || exit 1
           echo "::warning::A solas otra vez: $(echo $failed)"
-          zsh scripts/verify.sh $failed --jobs 1
+          CHECKS_KEEP_GOING=1 zsh scripts/verify.sh $failed --jobs 1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: mac-checks, path: build/checks, retention-days: 7 }
@@ -60,15 +59,7 @@ jobs:
     needs: what
     if: needs.what.outputs.iphone == 'true'
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - run: swift test --package-path ios/Core --scratch-path build/ios-core
-      - name: The app and its flows, on a simulator
-        run: |
-          xcrun simctl list devices available | grep -E "iPhone" | head
-          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for r in sorted(d,reverse=True) if 'iOS-27' in r for x in d[r] if x['name'].startswith('iPhone 17')][0])")
-          DESTINO="platform=iOS Simulator,id=$id" zsh ios/build.sh -resultBundlePath build/ui.xcresult -skip-testing:DeepWorkUITests/FlowTests/testShareAPage test
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with: { name: iphone-ui, path: build/ui.xcresult, retention-days: 7 }

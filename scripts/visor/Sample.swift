@@ -38,10 +38,10 @@ final class SampleNotch: ShellNotchPreferences { var notchEnabled = true }
             task("webhook", "Webhook de cobros", "Tienda", parent: "pagos", done: true), task("planes", "Página de planes", "Tienda", parent: "pagos"),
             task("correo", "Correo de bienvenida", "Tienda", parent: "pagos"),
             task("pr", "Revisar la campaña de enero", "Tienda", due(0), minutes: 30, priority: 2),
-            task("redes", "Práctica 4 de Redes", "Universidad", due(0, "15:30"), minutes: 90), task("gestor", "Llamar al gestor", "Personal", due(0, "17:30"), minutes: 30),
-            task("so", "Entregar la práctica de Sistemas Operativos", "Universidad", due(1), minutes: 120), task("demo", "Preparar la presentación", "Tienda", due(3), minutes: 60),
-            task("gimnasio", "Pagar la cuota del gimnasio", "Personal", due(4)), task("tfg", "Anonimizar los datos del TFG", "Universidad", due(14)),
-            task("frases", "Guías y bancos de frases", "Tienda"), task("videos", "Comprimir los vídeos antes de subirlos", "Tienda"), task("regalo", "Ideas para el regalo de Marta", "Personal"),
+            task("danza", "Práctica 4 de Danza", "Universidad", due(0, "15:30"), minutes: 90), task("gestor", "Llamar al gestor", "Personal", due(0, "17:30"), minutes: 30),
+            task("so", "Entregar la práctica de Historia de la Moda", "Universidad", due(1), minutes: 120), task("demo", "Preparar la presentación", "Tienda", due(3), minutes: 60),
+            task("gimnasio", "Pagar la cuota del gimnasio", "Personal", due(4)), task("arte", "Corregir la memoria de Danza", "Universidad", due(14)),
+            task("frases", "Fotos y textos de la web", "Tienda"), task("videos", "Preparar los pedidos antes del viernes", "Tienda"), task("regalo", "Ideas para el regalo de Marta", "Personal"),
         ])
         let clock = clock
         let runtime = try NativeRuntime(directory: directory.appendingPathComponent("state"), clock: clock, service: calendar)
@@ -74,10 +74,10 @@ final class SampleNotch: ShellNotchPreferences { var notchEnabled = true }
             return event
         }
         let mail = event("Correos de la tienda", 8, 9), payments = event("Conectar pagos", 10, 13)
-        calendar.events = [mail, event("Reunión diaria", 9.5, 10, own: false, meet: true), payments, event("Comer", 14, 15, own: false), event("Práctica 4 de Redes", 15.5, 17),
+        calendar.events = [mail, event("Reunión diaria", 9.5, 10, own: false, meet: true), payments, event("Comer", 14, 15, own: false), event("Práctica 4 de Danza", 15.5, 17),
             event("Llamar al gestor", 17.5, 18), event("Fútbol", 19, 20, own: false),
-            event("Sistemas Operativos", 9, 11, day: 1), event("Tutoría", 12, 13, day: 1, own: false), event("Presentación", 16, 17.5, day: 1),
-            event("Clase de Redes", 9, 11, day: 2, own: false), event("Revisión de gastos", 11.5, 12.5, day: 2), event("Cena de Navidad", 21, 23, day: 3, own: false),
+            event("Historia de la Moda", 9, 11, day: 1), event("Tutoría", 12, 13, day: 1, own: false), event("Presentación", 16, 17.5, day: 1),
+            event("Clase de Danza", 9, 11, day: 2, own: false), event("Revisión de gastos", 11.5, 12.5, day: 2), event("Cena de Navidad", 21, 23, day: 3, own: false),
             event("Capítulo 4", 10, 11.5, day: 4), event("Planificar la semana", 18, 18.5, day: 6)]
         clock.pinned = at(8.05); try runtime.commands.startPrepared(runtime.calendar.preparedSession(mail))
         clock.pinned = at(8.9); try runtime.commands.finish(); if runtime.sessions.snapshot().active != nil { try runtime.commands.finish() }

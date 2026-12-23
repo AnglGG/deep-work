@@ -15,9 +15,13 @@ zsh scripts/turno.sh python3 scripts/bench.py        # memoria, CPU en reposo y 
 
 - Cómo se ve de verdad (cristal, sombras, menús, foco), que una ventana oculta no enseña: `zsh scripts/visor.sh [escena,…]` abre la app
   con datos de ejemplo en la máquina de GitHub y deja las fotos en `build/visor-fotos`. Escenas: `scripts/visor/main.swift`.
-- `turno.sh` deja un solo trabajo pesado a la vez en este Mac de 16 GB, entre todos los checkouts. Úsalo siempre.
+- `turno.sh` reparte el trabajo pesado de todos los checkouts de este Mac de 16 GB: un carril siempre y dos más (uno si hay un simulador en marcha) si sobra memoria y procesador (con
+  más margen si alguien está usando el Mac). El simulador solo va por el primero (`TURNO_IPHONE=1` si el guion no lo dice), y lo que mide, a solas (`TURNO_SOLO=1`). Lo para a los 25 minutos. Úsalo siempre.
+  No apagues tú el simulador: se queda si otro lo espera. `zsh scripts/turno.sh --resumen [horas]` dice en qué se fue el tiempo.
 - Solo se recompila lo que cambió: tocar el cuerpo de una función recompila ese módulo; tocar lo que otros ven, también a ellos.
   Lo que un checkout compiló, los demás lo copian de `~/Library/Caches/deep-work-swift` (se borra sin miedo; `DEEPWORK_SWIFT_CACHE=off` la apaga).
+- Un límite de milisegundos en una prueba se escribe `inTime(ms, under: 16)`: con `DEEPWORK_TIMES=off` (GitHub, o dos trabajos a la vez) es diez veces mayor. `unit` rechaza los que no lo usan.
+- `swift-desktop` y `swift-calendar-adapter` se reparten por partes entre cuatro procesos. Si falla una, el error dice cuál y cómo repetir solo esa: `CHECKS_ONLY=parte`.
 - Informes, registros y PNG de cada grupo: `build/checks/<grupo>/`. Mira los PNG antes de decir que algo se ve bien.
 - Mientras corriges, usa el grupo del módulo. `--all` una vez, al terminar o antes de integrar o instalar.
 - Una prueba nueva va en `tests/` de su módulo, por su interfaz y solo si detecta un fallo real: datos perdidos o duplicados,
@@ -59,6 +63,8 @@ En `Composition/Desktop`: `OrganizerPlan` (eventos → bloques), `OrganizerBlock
 
 `ios/Core` enlaza (no copia) `Day`, `Capture`, `Routines`, `Tasks` y `Sync` de `native-swift/*/Domain`: si cambias lo que otros ven ahí, pasa también
 `zsh scripts/turno.sh swift test --package-path ios/Core --scratch-path build/ios-core`. El simulador se apaga al acabar.
+Los recorridos del iPhone: `zsh ios/recorridos.sh` (coge turno él solo). Si ya pasaron con este mismo contenido, en cualquier checkout, lo dice y no
+los repite; `--otra-vez` los pasa igual, por ejemplo si quieres sus fotos.
 
 Reglas de módulos: los de tipo `rules` solo importan Foundation; los de interfaz no guardan datos; solo `Composition` conecta
 dominios. Los servicios reales se construyen solo en `DesktopProduction`/`OrganizerProduction`; las pruebas usan dobles.
@@ -71,7 +77,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 | `…/Deep Work/Organizer/organizer-state.json`: vínculos sesión–tarea–bloque | `OrganizerState` |
 | `…/Deep Work/Organizer/tasks.json`: caché de tareas y escrituras pendientes | `TaskStore` |
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
-| `…/Deep Work/Calendar/`: caché de Google y cola de escrituras pendientes | `Calendar/Adapter` |
+| `…/Deep Work/Calendar/`: caché de Google y de los calendarios del Mac, y cola de escrituras pendientes | `Calendar/Adapter` |
 | `~/Developer/t3-workspaces/organizador/omb/registro/`: registro diario; lo lee el informe semanal | `OrganizerFocus` |
 | `~/.config/deep-work/organizer.json`: Notion, destinos y proyectos | `OrganizerConfiguration`, `ProjectSettings` |
 

@@ -30,14 +30,16 @@ enum OrganizerPlan {
     /// Block url: one task can own several blocks, so each carries its own suffix.
     static func blockURL(taskID: String) -> String { taskURL + taskID + "/" + UUID().uuidString.prefix(8).lowercased() }
     static func taskID(url: String) -> String? {
-        guard url.hasPrefix(taskURL) else { return nil }
-        return url.dropFirst(taskURL.count).split(separator: "/").first.map(String.init)
+        // Asked for every event of every reading: byte by byte, since an address read from Google walks slowly letter by letter.
+        guard url.utf8.starts(with: taskURL.utf8) else { return nil }
+        let slash = UInt8(ascii: "/"), id = url.utf8.dropFirst(taskURL.utf8.count).drop { $0 == slash }.prefix { $0 != slash }
+        return id.isEmpty ? nil : String(id)
     }
 
     static func isBlock(_ event: CalendarEvent, kind: String) -> Bool {
         // Time noted as lost on an app is an event, never a work block.
         guard !event.notes.contains(DesktopOrganizer.wasteMarker) else { return false }
-        return taskID(url: event.url) != nil || (event.ownedWithoutGuests && ["deep", "shallow"].contains(kind)
+        return taskID(url: event.url) != nil || (event.ownedEditable && ["deep", "shallow"].contains(kind)
             && !event.hasOtherAttendees && event.isOwn && !event.recurrent && event.eventType != "outOfOffice"
             && OrganizerPlan.isFocus(event))
     }
@@ -67,15 +69,22 @@ enum OrganizerPlan {
         }
     }
 
-    static func sessions(_ reading: OrganizerReading, now: Date, blockIDs: [String: String]) -> [Session] {
-        reading.records.compactMap { record in
+    /// `within`: only what those days can show, with everything their blocks worked, whenever it was; the rest of the history
+    /// is left out before working it out.
+    static func sessions(_ reading: OrganizerReading, now: Date, blockIDs: [String: String], within: DateInterval? = nil) -> [Session] {
+        let blocks = Set(blockIDs.values)
+        return reading.records.compactMap { record in
             guard let start = CalendarDates.parse(record.startedAt) else { return nil }
+            if let within, let ended = record.endedAt.flatMap(CalendarDates.parse), ended <= within.start || start >= within.end,
+               PlannedEvents.event(record).map({ blockIDs[$0.planKey] == nil && !blocks.contains($0.eventID) }) ?? true { return nil }
             let running = record.endedAt == nil && ["running", "paused"].contains(record.phase)
             var end = running ? now : (record.endedAt ?? record.checkpointAt).flatMap(CalendarDates.parse) ?? start
             // A session stops where its work stopped: a pause at the end (still paused, or finished after it) is not session time.
             if let last = worked(record, start: start, end: end, now: now).map(\.end).max(), last > start { end = min(end, last) }
             guard end > start else { return nil }
             let worked = worked(record, start: start, end: end, now: now)
+            // Nothing of it was work (`OrganizerSync.cut`): there is no time of its own to draw.
+            guard !worked.isEmpty else { return nil }
             var blockID: String?, plan: DateInterval?
             if let event = PlannedEvents.event(record) {
                 blockID = blockIDs[event.planKey] ?? event.eventID
@@ -104,7 +113,7 @@ enum OrganizerPlan {
             && end.map { now < $0 } == true && record.deadline.map { at < $0 } ?? true
     }
 
-    static func items(_ reading: OrganizerReading, now: Date) -> [PlannerItem] {
+    static func items(_ reading: OrganizerReading, now: Date, within: DateInterval? = nil) -> [PlannerItem] {
         let tasks = Dictionary(reading.tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var items: [PlannerItem] = [], planKeys: [String: String] = [:]
         for event in reading.events where !event.allDay && !event.isSegment && !event.cancelled && !event.declined {
@@ -116,6 +125,7 @@ enum OrganizerPlan {
                     depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable && !reading.stale, taskID: taskID,
                     source: task.map(OrganizerText.source), project: task.flatMap { $0.project.isEmpty ? nil : $0.project },
                     account: event.meetURL.isEmpty ? nil : "Meet", color: Theme.googleColor(event.colorID)))
+                items[items.count - 1].guests = event.staysPut
                 planKeys[event.planKey] = event.eventID
             } else {
                 items.append(PlannerItem(id: event.eventID, kind: .event, title: event.title, start: start, end: end,
@@ -125,7 +135,7 @@ enum OrganizerPlan {
                     color: reading.stale ? nil : Theme.googleColor(event.colorID), stale: reading.stale))
             }
         }
-        let sessions = sessions(reading, now: now, blockIDs: planKeys)
+        let sessions = sessions(reading, now: now, blockIDs: planKeys, within: within)
         let blockIDs = Set(planKeys.values)
         // Blocks with a session open now, drawable or not yet (just started): no «Empezar» on them.
         let openBlocks = Set(reading.records.compactMap { record -> String? in

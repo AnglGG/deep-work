@@ -5,7 +5,7 @@ import PowerUI
 let app=NSApplication.shared;app.setActivationPolicy(.prohibited)
 let root=URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
 var values:[[String:Any]]=[],errorText=""
-func check(_ name:String,_ ok:Bool){values.append(["name":name,"passed":ok]);if !ok && errorText.isEmpty{errorText="failed: "+name}}
+func check(_ name:String,_ ok:Bool){advanced();values.append(["name":name,"passed":ok]);if !ok && errorText.isEmpty{errorText="failed: "+name}}
 check("durations: five always, «Este bloque» only with a block",KeepAwakeDuration.choices(blockRunning:false).map(\.label) == ["Sin límite","30 min","1 h","2 h","4 h"]
     && KeepAwakeDuration.choices(blockRunning:true).last == .block)
 var cal=Calendar(identifier:.gregorian);cal.timeZone=TimeZone(identifier:"Europe/Madrid")!

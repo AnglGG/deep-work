@@ -29,9 +29,12 @@ public final class CompatibleDocument {
             envelope = initial
             return initial
         }
-        guard let value = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        guard var value = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
         else { throw DocumentFailure.invalidEnvelope }
         try StateSchema.check(value) // a newer, incompatible document is refused before anything reads or writes it
+        // Taken out of the parser's objects once, not again on every read and every save.
+        if let sessions = value["sessions"] as? [[String: Any]] { value["sessions"] = sessions }
+        if let settings = value["settings"] as? [String: Any] { value["settings"] = settings }
         envelope = value
         return value
     }

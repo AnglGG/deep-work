@@ -1,15 +1,15 @@
 import AppKit
+import MotionSystem
 
 /// Controls shared by the block card, the editor, the picker and the repeat dialog: the system's buttons, checkboxes and
-/// radios, with the keys a task's row answers to while it has the focus. Only the colour discs are drawn here (the system
-/// has a colour well, not a row of Google's eleven colours).
-final class BlockButton: NSButton {
+/// radios, with the keys a task's row answers to while it has the focus.
+final class BlockButton: SpokenButton {
     enum Style {
         /// The one action of a panel (on ↵, or ⌘↵ in the editor, where ↵ belongs to the text), and any other.
         case primary, accent, bordered
         case icon(ThemeIcon), link, check(Bool), radio(Bool)
         /// On or off (a week day, «Todo el día»); with `chevron`, a menu.
-        case day(Bool), chip(Bool), destination(NSColor, Bool), swatch(NSColor?, Bool)
+        case day(Bool), chip(Bool), destination(NSColor, Bool)
     }
     var style: Style {
         didSet {
@@ -104,7 +104,7 @@ final class BlockButton: NSButton {
         func toggle(_ on: Bool) { setButtonType(.pushOnPushOff); push(); state = on ? .on : .off }
         switch style {
         case .primary, .accent:
-            setButtonType(.momentaryPushIn); push(); tintProminence = .primary; keyEquivalent = "\r"
+            setButtonType(.momentaryPushIn); push(); keyEquivalent = "\r"
             if case .accent = style { keyEquivalentModifierMask = .command }
         case .bordered: setButtonType(.momentaryPushIn); push()
         case let .icon(icon):
@@ -117,15 +117,17 @@ final class BlockButton: NSButton {
         case let .day(on): toggle(on); borderShape = .circle
         case let .chip(on): if chevron { setButtonType(.momentaryPushIn); push() } else { toggle(on) }
         case let .destination(color, on): toggle(on); image = Self.disc(color); imagePosition = .imageLeading
-        case .swatch: isBordered = false; imagePosition = .noImage
         }
         if let leading { image = leading.icon.image(size: 13).withSymbolConfiguration(.init(paletteColors: [leading.color])); imagePosition = .imageLeading }
         if let dot, case .chip = style { image = Self.disc(dot); imagePosition = .imageLeading }
         if chevron, image == nil { image = ThemeIcon.chevronDown.image(size: 10, weight: .semibold); imagePosition = .imageTrailing }
         // A menu opens on the press, as the system's.
         sendAction(on: chevron ? .leftMouseDown : .leftMouseUp)
-        needsDisplay = true
+        tint(); needsDisplay = true
     }
+    /// Off, it is grey as any other: AppKit dims the words over a full tint until they cannot be read.
+    override var isEnabled: Bool { didSet { tint() } }
+    private func tint() { switch style { case .primary, .accent: tintProminence = isEnabled ? .primary : .none; default: tintProminence = .automatic } }
     private static func disc(_ color: NSColor) -> NSImage {
         NSImage(size: NSSize(width: 10, height: 10), flipped: false) { color.setFill(); NSBezierPath(ovalIn: $0.insetBy(dx: 1, dy: 1)).fill(); return true }
     }
@@ -149,21 +151,7 @@ final class BlockButton: NSButton {
     }
 
     /// Width for the title with the system's margins.
-    var fittingWidth: CGFloat { if case .swatch = style { return 20 }; return ceil(intrinsicContentSize.width) }
-    override func draw(_ dirtyRect: NSRect) {
-        guard case let .swatch(fill, on) = style else { super.draw(dirtyRect); return }
-        let disc = NSRect(x: (bounds.width - 20) / 2, y: (bounds.height - 20) / 2, width: 20, height: 20)
-        if let fill {
-            if on { let ring = NSBezierPath(ovalIn: disc.insetBy(dx: -3, dy: -3)); ring.lineWidth = 2; fill.setStroke(); ring.stroke() }
-            fill.setFill(); NSBezierPath(ovalIn: disc).fill()
-            if on { ThemeIcon.check.draw(in: disc.insetBy(dx: 5, dy: 5), color: Theme.white, weight: .bold) }
-        } else {
-            // The calendar's own colour: dashed ring around its dot.
-            let ring = NSBezierPath(ovalIn: disc.insetBy(dx: 0.75, dy: 0.75)); ring.lineWidth = 1.2; ring.setLineDash([2, 1.6], count: 2, phase: 0)
-            (on ? Theme.text : Theme.lineStrong).setStroke(); ring.stroke()
-            (dot ?? Theme.accent).setFill(); NSBezierPath(ovalIn: disc.insetBy(dx: 6, dy: 6)).fill()
-        }
-    }
+    var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
 }
 
 /// Text helpers for the block views (wrapping at a given width).
@@ -179,9 +167,5 @@ enum BlockText {
         color.setFill(); NSBezierPath(ovalIn: NSRect(x: center.x - 11, y: center.y - 11, width: 22, height: 22)).fill()
         let font = NSFont.systemFont(ofSize: 10, weight: .semibold), width = PlannerText.width(initials, font)
         PlannerText.draw(initials, x: center.x - width / 2, top: center.y - 7, height: 14, font: font, color: Theme.white)
-    }
-    static func initials(_ name: String) -> String {
-        let words = name.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "@" }).prefix(2)
-        return words.map { String($0.prefix(1)).uppercased() }.joined()
     }
 }

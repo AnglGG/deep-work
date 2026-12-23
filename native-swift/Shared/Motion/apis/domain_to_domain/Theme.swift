@@ -153,7 +153,7 @@ public enum Theme {
 /// The system's symbols the app draws itself (what a control shows, the control draws: `NSImage(systemSymbolName:)`).
 public enum ThemeIcon: String {
     case layers = "square.3.layers.3d", chevronDown = "chevron.down", x = "xmark", pencil, copy = "plus.square.on.square", trash
-    case video, users = "person.2", alignLeft = "text.alignleft", link, calendar, fingerprint = "touchid", calendarDays = "calendar.badge.clock"
+    case video, place = "mappin.and.ellipse", users = "person.2", alignLeft = "text.alignleft", link, calendar, fingerprint = "touchid", calendarDays = "calendar.badge.clock"
     case server = "server.rack", check = "checkmark"
 
     private struct Drawn: Hashable { var name: String, size: CGFloat, weight: CGFloat }

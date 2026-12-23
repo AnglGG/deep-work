@@ -30,7 +30,10 @@ import AppShell
             return organizer.settingsPanel(calendar: calendarSettingsView(controller: runtime.calendar, note: DesktopOrganizer.calendarNote, onDismiss: dismiss))
         }
         shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
+        shell.onStartNext = { [weak organizer] in organizer?.startNext() }
         shell.viewMenuItems = { [weak organizer] in organizer?.viewMenuItems() ?? [] }
+        shell.choiceMenus = [("Tarea", { [weak organizer] in organizer?.screen.column.taskMenu() ?? NSMenu() }),
+                             ("Bloque", { [weak organizer] in organizer?.screen.planner.blockMenu() ?? NSMenu() })]
         runtime.drawsFirst = true
         shell.lifecycleSuspension = { [weak runtime] in try runtime?.commands.suspend(); runtime?.settleNow() }
         shell.onForeground = { [weak self] in self?.resumeForeground() }
@@ -43,7 +46,7 @@ import AppShell
         refresh()
     }
     func route(_ action: ShellAction) throws {
-        if action == .undo { try runtime.calendar.undo(); organizer.render() } else { try systemAction(action) }
+        if action == .undo { shell.undoLast() } else { try systemAction(action) }
     }
     public func start() throws {
         organizer.openSaved()

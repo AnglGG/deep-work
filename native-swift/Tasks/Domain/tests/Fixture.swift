@@ -4,7 +4,7 @@ import TasksDomain
 final class Checks {
     var values: [[String: Any]] = []
     func check(_ name: String, _ result: @autoclosure () throws -> Bool) throws {
-        let value = try result(); values.append(["name": name, "passed": value])
+        advanced(); let value = try result(); values.append(["name": name, "passed": value])
         if !value { throw NSError(domain: name, code: 1) }
     }
 }
@@ -74,7 +74,10 @@ final class FakeSource: TaskSource {
         } else {
             guard let id = write.originID, remote[id] != nil else { throw TaskSourceError.rejected(status: 404, message: "not found") }
             switch write.change {
-            case .complete: remote[id]!.completed = true
+            // Todoist takes one that repeats to its next date instead of closing it.
+            case .complete:
+                if remote[id]!.repeats == nil { remote[id]!.completed = true }
+                else { remote[id]!.due = remote[id]!.due.flatMap { nextDay($0) } }
             case .uncomplete: remote[id]!.completed = false
             case let .setDue(due): remote[id]!.due = due
             case let .setTitle(title): remote[id]!.title = title
@@ -96,6 +99,11 @@ final class FakeSource: TaskSource {
             throw error
         }
         return result
+    }
+
+    private func nextDay(_ due: TaskDue) -> TaskDue? {
+        let parts = due.date.split(separator: "-").compactMap { Int($0) }
+        return TaskDue(date: String(format: "%04d-%02d-%02d", parts[0], parts[1], parts[2] + 1), time: due.time)
     }
 
     func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws {

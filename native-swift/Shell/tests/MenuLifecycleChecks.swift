@@ -37,6 +37,21 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     content.addSubview(editor); controller.window.makeFirstResponder(editor)
     _ = host.view.performKeyEquivalent(with: key("z", window: controller.window))
     try checks.expect("Host leaves text undo with the local editor instead of Calendar", !actions.contains(.undo))
+    // «Edición > Deshacer» while writing in the capture, a window of its own over this one.
+    let over = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.borderless], backing: .buffered, defer: true)
+    let writing = NSTextView(frame: NSRect(x: 0, y: 0, width: 180, height: 24)); writing.allowsUndo = true
+    over.contentView!.addSubview(writing); over.makeFirstResponder(writing)
+    controller.window.makeFirstResponder(nil); host.keyWindow = { over }
+    var takenBack = 0; host.offerUndo("Bloque eliminado") { takenBack += 1 }
+    writing.insertText("comprar pan", replacementRange: NSRange(location: 0, length: 0))
+    let undoItem = menu.items.compactMap(\.submenu).flatMap(\.items).first { $0.title == "Deshacer" }!
+    click(undoItem)
+    try checks.expect("Undo while writing in the capture takes back the text, never the block behind", takenBack == 0 && writing.string.isEmpty)
+    over.makeFirstResponder(nil); click(undoItem)
+    try checks.expect("…nor with the capture open and nothing written", takenBack == 0)
+    host.keyWindow = { nil }; click(undoItem)
+    try checks.expect("…and back in the window it undoes the block", takenBack == 1)
+    controller.window.makeFirstResponder(editor)
     host.shortcutsProtected = { true }
     _ = host.view.performKeyEquivalent(with: nativeReturn)
     try checks.expect("A protected editor keeps the session shortcuts", owner.snapshot().active == nil)
@@ -64,6 +79,32 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Reopen and foreground callbacks preserve paused session", shows == 1 && foreground == 1 && owner.snapshot().elapsedMs == elapsed)
     host.handleKey(key(".", window: controller.window))
     try checks.expect("Command period finishes through real owner", owner.records().count == 1 && owner.snapshot().active == nil)
+    // The work's own lines: only when they can be done, and never while the capture or Ajustes have the keyboard.
+    var started = 0; host.onStartNext = { started += 1 }
+    func line(_ titles: String...) -> ShellMenuItem { menu.items[0].submenu!.items.first { titles.contains($0.title) } as! ShellMenuItem }
+    func enabled(_ item: ShellMenuItem) -> Bool { item.validateMenuItem(item) }
+    let next = line("Empezar el bloque siguiente"), pause = line("Pausar", "Reanudar"), finish = line("Terminar")
+    host.keyWindow = { controller.window }
+    let idle = [next, pause, finish].map(enabled), capture = NSPanel(); host.keyWindow = { capture }
+    let elsewhere = enabled(next); host.keyWindow = { controller.window }
+    click(next); try owner.start(objective: "Menú")
+    let working = [next, pause, finish].map(enabled); click(pause); let resumes = enabled(pause) && pause.title == "Reanudar" && owner.snapshot().active?.phase == "paused"
+    host.keyWindow = { capture }
+    let apart = [next, pause, finish].map(enabled)
+    // The capture over another app, with no key window known.
+    host.keyWindow = { nil }; host.active = { false }
+    let behind = [next, pause, finish].map(enabled); host.active = { true }
+    let front = [next, pause, finish].map(enabled); host.keyWindow = { controller.window }
+    try checks.expect("The menu starts, pauses and finishes only what it can, and from the main window (\(idle) \(working) \(apart))", idle == [true, false, false] && !elsewhere && started == 1
+        && working == [false, true, true] && resumes && apart == [false, true, false]
+        && behind == [false, true, false] && front == [false, true, true])
+    // With the capture in front ⌘. is the capture's: the menu leaves it alone. Back in the window it ends the block.
+    host.keyWindow = { capture }
+    let kept = menu.performKeyEquivalent(with: key(".", window: controller.window)), going = owner.snapshot().active != nil
+    host.keyWindow = { controller.window }
+    try checks.expect("A line of the menu that cannot be used leaves its key to who has the keyboard", !kept && going)
+    try checks.expect("…and takes it when it can", menu.performKeyEquivalent(with: key(".", window: controller.window)) && owner.snapshot().active == nil)
+    host.onStartNext = nil
     try checks.expect("Window delegate closes by hiding after persistence", !controller.windowShouldClose(controller.window) && !controller.window.isVisible)
     try checks.expect("Menu and lifecycle fixtures stay inactive with no visible windows", !NSApp.isActive && NSApp.windows.allSatisfy { !$0.isVisible })
 }

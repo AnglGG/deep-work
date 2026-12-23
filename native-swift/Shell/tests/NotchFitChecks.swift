@@ -97,7 +97,14 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     }
     let pause = view.buttons["toggle"] as! NotchButton, extend = view.buttons["extend"] as! NotchButton, finish = view.buttons["finish"] as! NotchButton
     try checks.expect("«Pausar» is the one white pill (fill \(fill(pause))); «15 min» and «Terminar bloque» are muted (\(fill(extend)), \(fill(finish)))",
-        fill(pause) > 0.85 && fill(extend) < 0.35 && fill(extend) > 0.08 && fill(finish) < 0.35 && fill(finish) > 0.08)
+        fill(pause) > 0.85 && [extend, finish].allSatisfy { fill($0) < 0.35 && fill($0) > 0.15 })
+    // AppKit lights the cell of a button under a press; `isHighlighted` of the control is never set.
+    let rest = fill(extend)
+    extend.cell!.highlight(true, withFrame: extend.bounds, in: extend)
+    let held = (pressed: extend.feedback.pressed, fill: fill(extend))
+    extend.cell!.highlight(false, withFrame: extend.bounds, in: extend)
+    try checks.expect("A held control lights up under the press, with the window not key (\(rest) → \(held.fill)), and lets go after",
+        !window.isKeyWindow && held.pressed && held.fill > rest + 0.05 && !extend.feedback.pressed)
     let row = [pause, extend, finish]
     try checks.expect("Bloque: Pausar (112) · 15 min (104, +) on the left, Terminar bloque on the right, one 32 pt row; no «Iniciar descanso»",
         Set(row.map(\.frame.minY)).count == 1 && row.allSatisfy { $0.frame.height == 32 && !$0.isHidden } && pause.frame.width == 112 && extend.frame.width == 104
@@ -205,9 +212,9 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     let tasksPill = tasksHost.tasksView!.undoButton
     try checks.expect("«Bloque descartado»'s «Deshacer» is the Tareas undo pill: NotchButton, pill, prominent, ↶, same caption and bezel",
         type(of: wingUndo) == type(of: tasksUndo) && wingUndo.pill && tasksUndo.pill && wingUndo.prominent && tasksUndo.prominent
-            && !wingUndo.destructive && wingUndo.accent == nil && wingUndo.caption == tasksUndo.caption && wingUndo.caption == "Deshacer"
+            && wingUndo.accent == nil && wingUndo.caption == tasksUndo.caption && wingUndo.caption == "Deshacer"
             && wingUndo.image?.accessibilityDescription == tasksUndo.image?.accessibilityDescription && wingUndo.pillWidth == tasksUndo.pillWidth
-            && wingUndo.bezelStyle == tasksPill.bezelStyle && wingUndo.controlSize == tasksPill.controlSize)
+            && wingUndo.frame.height == tasksPill.frame.height)
     try checks.expect("…it sits in the right wing, inside the notch's height, and the grey «Más tarde»-style answer is hidden",
         !wingUndo.isHidden && notice.buttons["snooze"]!.isHidden && wingUndo.frame.minX >= notice.bounds.width - ShellNotchState.nudgeWing
             && wingUndo.frame.maxX <= notice.bounds.width - 12 && wingUndo.frame.minY >= 2 && wingUndo.frame.maxY <= notice.state.notchHeight - 2

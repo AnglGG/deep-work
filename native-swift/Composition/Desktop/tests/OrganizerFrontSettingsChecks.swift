@@ -5,13 +5,16 @@ import CaptureAdapter
 /// macOS in memory: it answers how each permission stands and notes every question and opening.
 final class PermitsFake: FrontPermitting, @unchecked Sendable {
     var states: [String: FrontPermit] = ["helium": .askable, "mail": .closed, "finder": .refused, FrontSource.accessibility: .askable]
-    var answer = FrontPermit.allowed, asked: [String] = [], opened: [String] = [], reads = 0
+    var answer = FrontPermit.allowed, asked: [String] = [], opened: [String] = []
+    /// Several rows ask at once, each off the main thread: without the lock a read was sometimes not counted.
+    private let lock = NSLock(); private var counted = 0
+    var reads: Int { lock.withLock { counted } }
     func sources() -> [FrontSource] {
         [FrontSource(id: "finder", name: "Finder"), FrontSource(id: "helium", name: "Helium"), FrontSource(id: "mail", name: "Mail"),
          FrontSource(id: FrontSource.accessibility, name: "Twilight y archivos de otras apps", detail: "macOS lo llama Accesibilidad. Lee la ventana de delante.")]
     }
-    func state(of id: String) async -> FrontPermit { reads += 1; return states[id]! }
-    func ask(for id: String) async { asked.append(id); states[id] = answer }
+    func state(of id: String) async -> FrontPermit { lock.withLock { counted += 1; return states[id]! } }
+    func ask(for id: String) async { lock.withLock { asked.append(id); states[id] = answer } }
     @MainActor func openSettings(for id: String) { opened.append(id) }
 }
 
