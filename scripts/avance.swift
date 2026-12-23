@@ -6,3 +6,8 @@ let secondsWithoutAdvance = ProcessInfo.processInfo.environment["CHECKS_LIMIT"].
 /// Antes de esperar a otros procesos de prueba, que llevan su propio tope: la siguiente comprobación vuelve a poner el de este.
 func waitingForOthers() { alarm(0) }
 func advanced() { if secondsWithoutAdvance > 0 { alarm(secondsWithoutAdvance) } }
+
+/// Los límites de tiempo hablan de este Mac sin nadie más trabajando. Con `DEEPWORK_TIMES=off` (GitHub, o dos trabajos a la vez) son diez
+/// veces mayores: un desastre sigue fallando y el trabajo de al lado no.
+let judgesTimes = ProcessInfo.processInfo.environment["DEEPWORK_TIMES"] != "off"
+func inTime(_ taken: Double, under limit: Double) -> Bool { taken < (judgesTimes ? limit : limit * 10) }
