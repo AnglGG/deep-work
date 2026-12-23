@@ -159,7 +159,7 @@ struct HoursView: View {
             ForEach(blocks) { block in
                 let place = places[block.id] ?? .init(column: 0, of: 1), width = (room.size.width - CGFloat(place.of - 1) * 3) / CGFloat(place.of)
                 let length = block.projectedEnd(at: model.now).timeIntervalSince(block.start) / 3600
-                BlockView(block: block, height: max(20 * scale, length * hour - 3), scale: scale, hour: hour, scroll: scroll)
+                BlockView(block: block, height: max(20 * scale, length * hour - 3), scale: scale, hour: hour, narrow: place.of > 1, scroll: scroll)
                     .frame(width: width).offset(x: CGFloat(place.column) * (width + 3), y: y(block.start.hour, first) + 1.5)
                     .zIndex(model.held == block.id ? 3 : [.running, .paused].contains(block.phase(at: model.now)) ? 2 : 1)
                     .transition(.asymmetric(insertion: .modifier(active: Fall(on: true), identity: Fall(on: false)), removal: .opacity))
