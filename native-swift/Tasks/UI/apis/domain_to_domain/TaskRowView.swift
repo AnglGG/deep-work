@@ -141,23 +141,21 @@ public final class TaskRowView: NSView {
     private func rebuild() {
         for view in childBoxes + [keepButton, openButton].compactMap({ $0 }) { view.removeFromSuperview() }
         childBoxes = []; keepButton = nil; openButton = nil
-        let title = item.title, tint = highlightInk
+        let title = item.title, tint = highlightInk, choice = look.filling ? "Poner «\(title)» en el hueco" : nil
         dateWidth = !canDate ? 0 : dateText.map { style.width($0, dateFont) } ?? 22
-        checkbox.changes { checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint }
-        checkbox.setAccessibilityLabel(look.filling ? "Poner «\(title)» en el hueco" : item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»")
-        // It answers a question: neither a box nor checked.
-        checkbox.setAccessibilityRole(look.filling ? .button : .checkBox); checkbox.setAccessibilityValue(look.filling ? nil : item.completed ? 1 : 0)
+        checkbox.changes { checkbox.answers = look.filling; checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint }
+        checkbox.setAccessibilityLabel(choice ?? (item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»"))
         checkbox.isHidden = look.placeholder || editor != nil
         if let hoverButtons { name(hoverButtons) }
-        dateButton.changes { dateButton.title = dateText ?? ""; dateButton.tint = dateColor }
-        dateButton.setAccessibilityLabel(look.filling ? "Poner «\(title)» en el hueco" : item.due == nil ? "Poner fecha a «\(title)»" : "Cambiar la fecha de «\(title)», \(dateText ?? "")")
+        dateButton.changes { dateButton.answers = look.filling; dateButton.title = dateText ?? ""; dateButton.tint = dateColor }
+        dateButton.setAccessibilityLabel(choice ?? (item.due == nil ? "Poner fecha a «\(title)»" : "Cambiar la fecha de «\(title)», \(dateText ?? "")"))
         for child in look.placeholder ? [] : look.children {
             let box = TaskButton(.checkbox(done: child.completed, small: true),
-                                 label: child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»", style: style) { [weak self] in
+                                 label: choice ?? (child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»"), style: style) { [weak self] in
                 if self?.look.filling == true { self?.choose(); return }
                 child.completed ? self?.onEdit(child.id, [.uncomplete]) : self?.onComplete(child.id)
             }
-            box.isHidden = editor != nil; box.tint = tint
+            box.answers = look.filling; box.isHidden = editor != nil; box.tint = tint
             addSubview(box); childBoxes.append(box)
         }
         if look.state == .conflict {
