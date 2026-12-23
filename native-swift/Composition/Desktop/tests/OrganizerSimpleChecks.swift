@@ -314,6 +314,9 @@ import TasksDomain
     organizer.edit(call, [.uncomplete])
     try check("Continuity: a task reopened is open at once, with the origin still to answer",
         spin { organizer.tasks.item(id: call)?.completed == false } && fixture.source.items["t3"]?.completed == true)
+    // Pressed as he would, once the notch shows it open: on one still drawn done, the press means opening it, and it is already open.
+    try check("Continuity: …and the notch draws it open too, with the origin still silent",
+        spin { !surface.view.feed.blockTasks.contains { $0.id == call && $0.done } } && fixture.source.items["t3"]?.completed == true)
     surface.view.events.complete(call); fixture.source.silent = []
     try check("Continuity: pressed again before the answer it ends done, and the notch says so (\(surface.view.feed.undo?.text ?? "no notice"))",
         spin { surface.view.feed.undo?.text == "hecha" } && fixture.source.items["t3"]?.completed == true && organizer.tasks.item(id: call)?.completed == true)

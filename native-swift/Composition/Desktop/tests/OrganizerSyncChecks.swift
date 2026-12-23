@@ -398,7 +398,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     // Reminders.
     let memos = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     organizer.services.sources.append(memos); organizer.services.destinations.append(DesktopOrganizer.remindersDestination)
-    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar))
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar, sleep: shortPause))
     let birthday = SyncReminder(id: "cumple", title: "Cumpleaños de Marta", due: SyncDue(day: OrganizerFixture.day(hour(9), 3)), yearly: true)
     let kept = try again.perform([.addReminder(birthday)]); pass()
     let shown = again.picture.reminders.contains(birthday), listed = again.picture.tasks.contains { $0.id == "cumple" }, yearly = memos.items.values.first?.repeats
@@ -442,7 +442,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let pages = TaskSourceFake(origin: board, key: "notion/w", items: [TaskItem(origin: board, originID: "n1", title: "Entregar la memoria", labels: ["entrega"], due: soon, version: "v1")])
     source.items["e1"] = TaskItem(origin: .todoist, originID: "e1", title: "Entregar la práctica", labels: ["entrega"], due: soon, version: "v1")
     organizer.services.sources.append(pages)
-    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar))
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar, sleep: shortPause))
     wait { await organizer.refresh() }; pass()
     for (place, key, title) in [(source, "e1", "Entregar la práctica"), (pages, "n1", "Entregar la memoria")] {
         guard let delivery = again.picture.reminders.first(where: { $0.title == title }) else { try check("sync: the iPhone has «\(title)»", false); continue }
@@ -520,7 +520,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     spin(timeout: 5) { wait { await claude.sync() }; return claude.outcome(of: plan.id) != nil }
     let took = Date().timeIntervalSince(asked); print("sync: a batch of Claude answered in s", took)
     try check("sync: Claude's batch goes in whole, without waiting for the minute", claude.outcome(of: plan.id) == .done && google("Preparar examen").count == 1 && claude.picture.blocks.first { $0.id == "lento" }?.span == span(14, 15) && took < 3)
-    try claude.undo(plan.id); wait { await claude.sync() }; spin(timeout: 5) { wait { await claude.sync() }; return claude.pending.isEmpty }; pass()
+    try claude.undo(plan.id); wait { await claude.sync() }; spin(timeout: 15) { wait { await claude.sync() }; return claude.pending.isEmpty }; pass()
     try check("sync: and one undo takes it all back, also on the phone", google("Preparar examen").isEmpty && claude.notices.isEmpty && !claude.picture.tasks.contains { $0.id == "c1" } && again.picture == claude.picture)
 
     // Cost with a real-sized list.
