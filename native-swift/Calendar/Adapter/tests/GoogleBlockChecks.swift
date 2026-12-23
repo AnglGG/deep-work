@@ -164,6 +164,7 @@ func googleBlockChecks(_ checks:Checks)throws{
     service.saveInBackground(secondMove,replacing:try shown()!){second=$0}
     wait{answer != nil}
     try checks.check("The first answer keeps the second move on screen",(try shown())?.start==secondMove.start)
+    google.refuse.signal()
     wait{second != nil}
     try checks.check("A refused second move goes back to the first, which Google confirmed",(try? second?.get())==nil
         && (try shown())?.start==firstMove.start && (google.events[block.eventID]?["start"] as? [String:Any])?["dateTime"] as? String==firstMove.start && google.refusals==1)

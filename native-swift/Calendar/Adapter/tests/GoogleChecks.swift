@@ -21,8 +21,12 @@ final class FakeGoogle:GoogleTransport{
     var losePatchAndRead=false,failNextGet=false
     /// Polls (`updatedMin`) find nothing new, as Google with an idle calendar.
     var quiet=false
-    /// A PATCH that starts then is refused, whenever it arrives.
+    /// A PATCH that starts then is refused, once `refuse` lets it: whoever checks what there is before does not race with it.
     var refusedStart:String?,refusals=0
+    let refuse=DispatchSemaphore(value:0)
+    private func start(_ request:URLRequest)->String?{
+        let body=request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]};return (body?["start"] as? [String:Any])?["dateTime"] as? String
+    }
     /// Seconds each PATCH takes to answer, as a slow connection.
     var patchDelay:TimeInterval=0
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
@@ -33,6 +37,7 @@ final class FakeGoogle:GoogleTransport{
         let listed=request.url!.path.components(separatedBy:"/calendars/").last?.components(separatedBy:"/events").first ?? ""
         if lateCalendars.contains(listed){Thread.sleep(forTimeInterval:0.3)}
         if request.httpMethod=="PATCH",patchDelay>0{Thread.sleep(forTimeInterval:patchDelay)}
+        if request.httpMethod=="PATCH",let refusedStart,start(request)==refusedStart{_ = refuse.wait(timeout:.now()+20)}
         return try lock.withLock{try answer(request)}
     }
     func answer(_ request:URLRequest)throws->GoogleResponse{
