@@ -192,7 +192,7 @@ final class OrganizerScreen: NSView {
         // While a free slot asks, the column's heading is the question, not the date.
         title.clear = !week; title.isHidden = !week && column.filling != nil
         // The list leaves with its keyboard: the calendar, which stays, takes it.
-        if week, !column.isHidden, let focused = window?.firstResponder as? NSView, focused.isDescendant(of: column) { window?.makeFirstResponder(planner.grid) }
+        if week, !column.isHidden, let focused = window?.firstResponder as? NSView, focused.isDescendant(of: column) { window?.makeFirstResponder(planner.firstFocus) }
         column.isHidden = week
         column.frame = NSRect(x: Self.columnX, y: Self.titleTop, width: Self.columnWidth, height: max(0, bounds.height - Self.titleTop - Self.bottom))
         let rest = week ? 0 : Self.columnX + Self.columnWidth, dayTop = week ? Self.weekTop : planner.state.mode == .day ? Self.dayTop : Self.rangeTop
@@ -253,10 +253,10 @@ final class OrganizerScreen: NSView {
             return
         }
         window?.makeFirstResponder(next)
-        if next !== planner.grid { next.scrollToVisible(next.bounds) }
+        if next !== planner.firstFocus { next.scrollToVisible(next.bounds) }
     }
     private func keyStop(after view: NSView, by step: Int) -> NSView? {
-        let stops = ([title, notice] as [NSView]).filter { !$0.isHidden } + (column.isHidden ? [] : column.keyStops) + [planner.grid]
+        let stops = ([title, notice] as [NSView]).filter { !$0.isHidden } + (column.isHidden ? [] : column.keyStops) + [planner.firstFocus]
         let at = column.keyStop(of: view) ?? view
         return stops.firstIndex { $0 === at }.map { stops[($0 + step + stops.count) % stops.count] }
     }
