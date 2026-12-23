@@ -28,6 +28,7 @@ extension DesktopOrganizer {
     func rearrange(_ plan: PlannerRearrangement, notice: String = "Bloque movido.", also: (() -> Void)? = nil) {
         guard let event = known(plan.block.id) else { render(); return }
         let same = Self.same(event.start, CalendarDates.text(plan.block.start)) && Self.same(event.end, CalendarDates.text(plan.block.end))
+        if !same, runningBlock?.eventID == event.eventID { stillHere() }
         // A series asks how much of it moves: only «Solo este» also pushes the day (a series has no «Deshacer»).
         guard !same, event.recurrent else { apply(plan, moving: !same, notice: notice, also: also); return }
         withScope(event, verb: "Mover", cancelled: { [weak self] in self?.render() }) { [weak self] scope in

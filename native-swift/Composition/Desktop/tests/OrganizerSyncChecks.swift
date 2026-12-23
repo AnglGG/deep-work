@@ -375,6 +375,25 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 35.7); try again.perform([.pauseWork(block: "pausada", title: "Pausada", since: hour(35), at: hour(35.3))]); pass()
     try check("sync: a late pause leaves the block paused with its minutes (\(hours("pausada")) s, \(organizer.openSession?.phase ?? "-"))", abs(hours("pausada") - 1080) <= 4 && again.picture.work?.block == "pausada" && again.picture.work?.running == false && unsettled().subtracting(settledBefore).isEmpty)
     if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    // Ended on the iPhone with no network, and gone on with on the Mac: what he did here says that he was still at it.
+    func ended(_ id: String, _ title: String, from: Double, to: Double, _ here: (Double, () throws -> Void), until: Double, end: Bool = true) throws {
+        stand(at: from); try again.perform([.createBlock(id: id, title: title, span: span(from, from + 2), tasks: [])]); pass()
+        try again.perform([.startWork(block: id, at: hour(from))]); pass()
+        try again.perform([end ? .finishWork(block: id, title: title, since: hour(from), at: hour(to)) : .pauseWork(block: id, title: title, since: hour(from), at: hour(to))])
+        stand(at: here.0); try here.1(); stand(at: until); pass(); pass()
+    }
+    func here() -> Int { let at = organizer.now(); return Int(organizer.openSession.map { OrganizerPlan.worked($0, start: at, end: at, now: at).reduce(0) { $0 + $1.duration } } ?? -1) }
+    try ended("ambos", "Ambos", from: 36, to: 36.5, (36.8, { organizer.extendRunningBlock() }), until: 37)
+    try check("sync: ended on the iPhone and gone on with on the Mac, its time is kept and it is seen going on (\(here()) s)", abs(here() - 3600) <= 4 && again.picture.work?.block == "ambos"
+        && again.picture.work?.running == true && again.pending.isEmpty && again.notices.isEmpty)
+    try fixture.runtime.commands.finish()
+    try ended("cierre", "Cierre", from: 39, to: 39.5, (40, { organizer.finishOpen() }), until: 40.1)
+    try check("sync: only closed on the Mac later, it ends when he said on the iPhone, and that is told (\(hours("cierre")) s, \(barNotice(fixture)))", abs(hours("cierre") - 1800) <= 4 && barNotice(fixture).contains("como en el iPhone"))
+    try ended("roce", "Roce", from: 42, to: 42.5, (42.52, { organizer.stillHere() }), until: 43)
+    try check("sync: something done here almost when it ended there changes nothing (\(hours("roce")) s)", abs(hours("roce") - 1800) <= 4 && organizer.openSession == nil)
+    try ended("dormido", "Dormido", from: 45, to: 45.3, (46, { try fixture.runtime.commands.pause() }), until: 46.2, end: false)
+    try check("sync: paused by the Mac itself, a late pause of the iPhone takes away what was of more (\(hours("dormido")) s)", abs(hours("dormido") - 1080) <= 4 && again.picture.work?.running == false)
+    if organizer.openSession != nil { try fixture.runtime.commands.finish() }
     stand(at: 23.9)
 
     // Deleted on the iPhone and undone there: the whole task again, not only what the iPhone knew of it.

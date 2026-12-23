@@ -122,6 +122,7 @@ extension ShellHost {
     }
     public func perform(_ intent: ShellAction) {
         do {
+            if intent == .toggle || intent == .pause { onHand() }
             switch intent {
             case .show: onShow()
             case .toggle:
