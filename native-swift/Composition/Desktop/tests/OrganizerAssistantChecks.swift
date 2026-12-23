@@ -424,6 +424,8 @@ extension StoredValue {
     let calendar = door.organizer.runtime.calendar, chosen = calendar.settings.visibleIDs, whole = try door.revision()
     try calendar.configure(enabled: true, visibleIDs: chosen + ["solo-del-mac"]); door.fixture.service.gap = .silent
     let lacking = try door.ask("assistant_plan", ["dia": "hoy", "revision": whole, "cambios": changes])
+    let told = try ["assistant_day", "assistant_time"].map { try door.ask($0).value?["problemas"]?.list.compactMap(\.text).first { $0.hasPrefix("Calendarios del Mac: macOS no contesta") } }
+    try check("Why something is missing is said, and that it may be, in the day and in the time (\(told))", told.allSatisfy { $0?.contains("puede faltar algo, también de Google") == true })
     door.fixture.service.gap = nil; try calendar.configure(enabled: true, visibleIDs: chosen)
     try check("With calendars of this Mac missing nothing is planned, and it says that and not to look at the connection",
         lacking.error == "calendario_no_disponible" && lacking.value?.text?.contains("macOS no contesta") == true && door.hours == before)
