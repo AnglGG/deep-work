@@ -74,6 +74,8 @@ struct OrganizerState: Codable, Equatable {
     private(set) var undoTells = false
     /// The «Deshacer» whose question is on screen.
     private var asked: UndoQuestion?
+    /// The hours a question on screen is about.
+    var proposed: [PlannerRearrangement.Move] = []
     /// Days Google has answered for since launch: a block of one of them that is not among its events was deleted
     /// (elsewhere too), so its tasks are back in the bandeja.
     private(set) var readDays: Set<String> = []
@@ -461,6 +463,7 @@ struct OrganizerState: Codable, Equatable {
             }
         }
         offerLater(&planner.items, planned: planned)
+        for move in proposed { if let index = planner.items.firstIndex(where: { $0.id == move.id }) { planner.items[index].start = move.start; planner.items[index].end = move.end } }
         screen.planner.offersGaps = canPlan
         if let open = openSession, let index = planner.items.firstIndex(where: \.active) {
             planner.items[index].paused = open.phase == "paused"; planner.items[index].countdown = countdown(open)
@@ -1200,7 +1203,7 @@ struct OrganizerState: Codable, Equatable {
             if let replanned { offerUndo("Bloque movido.", telling: { CalendarTelling(events: [id]) }) { [weak self] in replanned(); self?.render() } }
             return
         }
-        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
+        withScope(event, verb: "Mover", to: fields, showing: [.init(id: id, start: start, end: end)], cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
     }
     /// Writes one block's new hours: in the background with Google, or at once with a store that only writes synchronously.
     func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope, tells: Bool = false) {

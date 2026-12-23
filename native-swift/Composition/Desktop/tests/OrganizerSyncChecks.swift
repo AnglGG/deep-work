@@ -492,6 +492,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 57.5); let untouched = !atIt(); organizer.shell?.undoLast(); let undoing = atIt()
     planner.scopeDialog?.answer(.alertSecondButtonReturn)
     try check("sync: so is taking it back, also cancelled", moved && untouched && undoing && google("Visita").first.flatMap { CalendarDates.parse($0.end) } == hour(59.5) && service.told.count == 1)
+    stand(at: 57.55); let still = !atIt(); organizer.recolorBlock(visit.eventID, "5")
+    try check("sync: and giving it another colour", still && atIt() && google("Visita").first?.colorID == "5" && service.told.count == 1)
     // And his end of before on the iPhone, that comes now, does not stop it.
     try again.perform([.finishWork(block: seen.id, title: "Visita", since: hour(57), at: hour(57.1))]); stand(at: 57.6); pass(); pass()
     try check("sync: and an end of before on the iPhone does not stop it (\(here()) s)", organizer.openSession?.phase == "running" && abs(here() - 2160) <= 4 && again.pending.isEmpty)
@@ -584,6 +586,29 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try again.dismiss(byOrder.id); try again.dismiss(opposite.id)
     organizer.finishOpen(); stand(at: 22.2)
     service.events.removeAll { $0.title == "Con Luis" }; organizer.render(); pass()
+    // Lent to the timer, and nobody is in the block by the time he takes it back: it goes back from the timer alone, and its hours were never others.
+    service.events.append(fixture.event("Con Marta", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")), guests: true))
+    func marta(_ comes: Bool) {
+        let place = service.events.firstIndex { $0.title == "Con Marta" }!
+        service.events[place].hasOtherAttendees = comes; service.events[place].attendees = comes ? [CalendarAttendee(email: "marta@example.com", name: "Marta")] : []; organizer.render(); pass()
+    }
+    marta(true); let hers = again.picture.blocks.first { $0.title == "Con Marta" }!
+    stand(at: 34.5); try again.perform([.startWork(block: hers.id, at: hour(34.5))]); pass()
+    let atFirst = organizer.openSession.map { organizer.secondsLeft($0) } ?? 0
+    func lentTo(_ more: Double) -> Bool { organizer.openSession.map { abs(organizer.secondsLeft($0) - atFirst - more) < 1 } == true }
+    for (name, from, to) in [("the hours it had left", span(34, 35.25), hers.span), ("the Mac's", hers.span, span(34, 34.75))] {
+        marta(true); try again.perform([.changeBlock(id: hers.id, from: hers.span, to: span(34, 35.25))]); pass(); let more = lentTo(900)
+        marta(false); let undone = try again.perform([.changeBlock(id: hers.id, from: from, to: to)]); pass()
+        try check("sync: a quarter lent goes back though nobody is invited any more, over \(name) (\(again.outcome(of: undone.id)?.reason ?? "-"))", more && lentTo(0) && again.outcome(of: undone.id) == .done
+            && google("Con Marta").first.flatMap { CalendarDates.parse($0.end) } == hour(35) && service.told.isEmpty)
+    }
+    // Paused and gone on with several times with no network: what ends sooner comes with a pause, and there is nothing to complain of.
+    marta(true); stand(at: 34.6)
+    let several = try again.perform([.changeBlock(id: hers.id, from: hers.span, to: span(34, 34.9)), .pauseWork(block: hers.id, title: "Con Marta", since: hour(34.5), at: hour(34.6))]); pass()
+    try check("sync: a block with guests paused with an earlier end is just paused (\(again.outcome(of: several.id)?.reason ?? "-"))", again.outcome(of: several.id) == .done && organizer.openSession?.phase == "paused" && lentTo(-360)
+        && google("Con Marta").first.flatMap { CalendarDates.parse($0.end) } == hour(35))
+    organizer.finishOpen(); stand(at: 22.2)
+    service.events.removeAll { $0.title == "Con Marta" }; organizer.render(); pass()
 
     // Deliveries. The iPhone's «Hecho» goes as `removeReminder`, also from one still queued by an older app.
     let board = TaskOrigin.notion(workspace: "w", database: "d"), soon = TaskDue(date: OrganizerFixture.day(hour(9), 2))

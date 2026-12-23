@@ -417,6 +417,8 @@ import TasksDomain
 
     day.drag(id, by: 1)
     try check("asked: moving it says who is told, and nothing is written yet", asks("Mover «Reunión»", "Se avisará a 2 invitados.", ["Mover y avisar", "Cancelar"]) && day.hours(id) == [12, 13] && service.told.isEmpty)
+    organizer.render()
+    try check("asked: it is seen where it would go, also if the day is drawn again meanwhile", day.shown(id)?.start == day.at(13) && day.hours(id) == [12, 13])
     try check("asked: ↵ never writes to anybody; esc leaves", planner.scopeDialog?.alert.buttons.map(\.keyEquivalent) == ["", "\u{1b}"])
     planner.scopeDialog?.answer(.alertSecondButtonReturn); spin(timeout: 0.2) { false }
     try check("asked: Cancelar leaves it as it was", day.shown(id)?.start == day.at(12) && day.hours(id) == [12, 13] && service.told.isEmpty)
@@ -439,7 +441,7 @@ import TasksDomain
     // Eva is invited with the question on screen: he has not agreed to that, neither to move it nor to take it back.
     let all = service.events.first { $0.eventID == id }!.attendees
     day.drag(id, by: 1); edit { $0.attendees.append(CalendarAttendee(email: "eva@example.com")) }; yes()
-    try check("asked: somebody invited with the question open, it asks again", asks("Mover «Reunión»", "Se avisará a 3 invitados.", ["Mover y avisar", "Cancelar"]) && day.hours(id) == [12, 13] && service.told.count == 2)
+    try check("asked: somebody invited with the question open, it asks again", asks("Mover «Reunión»", "Se avisará a 3 invitados.", ["Mover y avisar", "Cancelar"]) && day.shown(id)?.start == day.at(13) && day.hours(id) == [12, 13] && service.told.count == 2)
     yes()
     try check("asked: and then it moves", spin { day.notice == "Bloque movido." && day.hours(id) == [13, 14] } && service.told.count == 3)
     day.shell.undoLast(); edit { $0.attendees.append(CalendarAttendee(email: "leo@example.com")) }; yes()
@@ -536,6 +538,12 @@ import TasksDomain
     day.drag(booked, by: 0.5)
     let straight = planner.scopeDialog == nil && spin { day.hours(booked) == [10.5, 11.5] && day.notice == "Bloque movido." }; day.shell.undoLast()
     try check("asked: with only a room nothing is asked, nor to take it back", straight && planner.scopeDialog == nil && spin { day.hours(booked) == [10, 11] } && service.told.count == 4)
+    // Deleted and brought back: neither its room nor the link of its video call are the ones it had.
+    service.events[service.events.firstIndex { $0.eventID == booked }!].meetURL = "https://meet.google.com/abc-defg-hij"; organizer.render()
+    organizer.deleteBlock(booked); _ = spin { !service.events.contains { $0.title == "Sala" } }; day.shell.undoLast()
+    try check("asked: brought back without its room, its video call is spoken of too (\(day.notice))", spin { service.events.contains { $0.title == "Sala" } }
+        && day.notice == "«Sala» ha vuelto sin su sala: resérvala otra vez en Google Calendar. El enlace del Meet puede ser nuevo.")
+    service.events.removeAll { $0.title == "Sala" }; organizer.render()
     spin(timeout: 0.3) { false }
 
     // Google answers with the question on screen: one «Deshacer», not two; and none if it refuses.
