@@ -64,6 +64,26 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Reopen and foreground callbacks preserve paused session", shows == 1 && foreground == 1 && owner.snapshot().elapsedMs == elapsed)
     host.handleKey(key(".", window: controller.window))
     try checks.expect("Command period finishes through real owner", owner.records().count == 1 && owner.snapshot().active == nil)
+    // The work's own lines: only when they can be done, and never while the capture or Ajustes have the keyboard.
+    var started = 0; host.onStartNext = { started += 1 }
+    func line(_ titles: String...) -> ShellMenuItem { menu.items[0].submenu!.items.first { titles.contains($0.title) } as! ShellMenuItem }
+    func enabled(_ item: ShellMenuItem) -> Bool { item.validateMenuItem(item) }
+    let next = line("Empezar el bloque siguiente"), pause = line("Pausar", "Reanudar"), finish = line("Terminar")
+    host.keyWindow = { controller.window }
+    let idle = [next, pause, finish].map(enabled), capture = NSPanel(); host.keyWindow = { capture }
+    let elsewhere = enabled(next); host.keyWindow = { controller.window }
+    click(next); try owner.start(objective: "Menú")
+    let working = [next, pause, finish].map(enabled); click(pause); let resumes = enabled(pause) && pause.title == "Reanudar" && owner.snapshot().active?.phase == "paused"
+    host.keyWindow = { capture }
+    let apart = [next, pause, finish].map(enabled)
+    // The capture over another app, with no key window known.
+    host.keyWindow = { nil }; host.active = { false }
+    let behind = [next, pause, finish].map(enabled); host.active = { true }
+    let front = [next, pause, finish].map(enabled); host.keyWindow = { controller.window }
+    try checks.expect("The menu starts, pauses and finishes only what it can, and from the main window (\(idle) \(working) \(apart))", idle == [true, false, false] && !elsewhere && started == 1
+        && working == [false, true, true] && resumes && apart == [false, true, false]
+        && behind == [false, true, false] && front == [false, true, true])
+    click(finish); host.onStartNext = nil
     try checks.expect("Window delegate closes by hiding after persistence", !controller.windowShouldClose(controller.window) && !controller.window.isVisible)
     try checks.expect("Menu and lifecycle fixtures stay inactive with no visible windows", !NSApp.isActive && NSApp.windows.allSatisfy { !$0.isVisible })
 }

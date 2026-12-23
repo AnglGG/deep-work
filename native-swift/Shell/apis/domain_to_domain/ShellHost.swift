@@ -36,6 +36,14 @@ public final class ShellHost: NSObject {
     public var toggleNotch: () -> Void = {}
     /// ⌘K, when a content offers a command panel (the organizer's capture). nil leaves the key unhandled.
     public var onCommandK: (() -> Void)?
+    /// ⌘↵ with nothing under way: the content starts what comes next. nil: a session without a name.
+    public var onStartNext: (() -> Void)?
+    /// The window with the keyboard (seam for the hidden checks).
+    var keyWindow: () -> NSWindow? = { NSApp.keyWindow }
+    var active: () -> Bool = { NSApp.isActive }
+    /// The capture, Ajustes and the editors keep their own ⌘↵ and ⌘.: the menu's are the main window's. With no window known
+    /// to have the keyboard they are the menu's only while the app is in front (⌥Space opens the capture over another one).
+    var ownsKeyboard: Bool { keyWindow().map { $0 === view.window } ?? active() }
     /// The single screen's «Visualización» menu (navigation and view), from the content; nil: no menu.
     public var viewMenuItems: (() -> [NSMenuItem])?
     /// The view Ajustes shows; its closure closes the popover.
