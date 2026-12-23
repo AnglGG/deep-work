@@ -736,6 +736,46 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try check("kept: damaged, it is set aside", !FileManager.default.fileExists(atPath: file().path) && folder.contains { $0.hasPrefix("tasks-en-camino.ilegible") })
 }
 
+/// Nothing is lost in silence with the app closed in between: the day of a task goes where Google left its block, and what its list refused is said until read.
+@MainActor func organizerLateChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    var story = try MacStory(0, root.appendingPathComponent("start"), calm: true), ears: [TodoistDouble.Ear] = []
+    defer { story.close(); ears.forEach { $0.shut = false } }
+    let today = Calendar.current.startOfDay(for: story.now), busy: () -> (applied: Bool, status: Int)? = { (false, 503) }
+    func hour(_ day: Int, _ h: Double) -> Date { Calendar.current.date(byAdding: .day, value: day, to: today)!.addingTimeInterval(h * 3600) }
+    func day(_ n: Int) -> String { OrganizerFixture.day(story.now, n) }
+    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; ears.append(story.todoist.ear) }
+    func there(_ title: String) -> [TaskItem] { story.todoist.items.values.filter { $0.title == title } }
+    func start(_ id: String) -> Date? { (story.google.events[id]?["start"] as? [String: Any]).flatMap { $0["dateTime"] as? String }.flatMap(CalendarDates.parse) }
+    func quiet() -> Bool { !story.organizer.refreshing && story.organizer.tasks.moving.isEmpty && story.organizer.tasks.orphans.isEmpty }
+    func look() { story.app.shell.windowVisible = true; story.app.shell.applicationActive = true; story.organizer.render() }
+    /// «Bloque 1» is of «Tarea 2», for today.
+    func link() throws {
+        let id = story.organizer.tasks.items.first { $0.originID == "t2" }!.id
+        story.google.edit("block1") { $0["extendedProperties"] = ["private": ["deepworkURL": OrganizerPlan.blockURL(taskID: id)]] }
+        story.runtime.calendar.syncNow(force: true); try story.wait("el bloque de la tarea") { story.organizer.render(); return OrganizerPlan.taskID(url: story.organizer.event("block1")?.url ?? "") == id }
+    }
+
+    for (name, fate, moves, block, task) in [("taken", { nil }, [1], hour(1, 13), 1), ("twice", { nil }, [1, 2], hour(2, 13), 2), ("refused", { (false, 400) }, [1], hour(0, 13), 0)] as [(String, () -> (applied: Bool, status: Int)?, [Int], Date, Int)] {
+        try begin("day-\(name)"); try link(); story.google.fate = busy
+        for to in moves { story.organizer.anchor = hour(to - 1, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(to, 13), end: hour(to, 15)) }
+        let died = try story.moment(), before = there("Tarea 2").first?.due?.date
+        story.google.fate = fate; try story.revive(died); spin(timeout: 10) { story.organizer.render(); return start("block1") == block && quiet() && there("Tarea 2").first?.due?.date == day(task) }; spin(timeout: 0.2) { false }
+        try check("late: dead before Google answered, the task is where its block is (\(name): \(there("Tarea 2").first?.due?.date ?? "-"))", before == day(0) && start("block1") == block && there("Tarea 2").first?.due?.date == day(task) && quiet())
+    }
+
+    // Written down with its list silent, and refused once open again.
+    try begin("silent"); story.todoist.mute = true
+    var noted = CaptureTask(title: "Apuntada", destination: CaptureDestination(id: "todoist", label: "Todoist")); noted.priority = 1; story.organizer.createTask(noted)
+    let gone = try story.moment(); story.todoist.fate = { (false, .rejected(status: 403, message: "no")) }; try story.revive(gone); story.organizer.refusalSeconds = 60
+    spin(timeout: 10) { quiet() && !story.organizer.tasks.refused.isEmpty }; let unseen = story.app.shell.notice; look(); let said = story.app.shell.notice
+    try check("late: a task its list refused after opening again is said when he is looking (\(said))", unseen.isEmpty && said.hasPrefix("Todoist no creó «Apuntada»: ") && there("Apuntada").isEmpty)
+    story.close(); try story.open(); story.organizer.refusalSeconds = 60; look()
+    try check("late: …and again if it was closed before it was read", story.app.shell.notice == said)
+    story.todoist.fate = { nil }; story.app.shell.undoNotice(); spin(timeout: 10) { quiet() && there("Apuntada").count == 1 }
+    try check("late: «Reintentar» makes it again, as it was", there("Apuntada").map(\.priority) == [1] && story.organizer.tasks.refused.isEmpty)
+    story.close(); try story.open(); look(); try check("late: and it is not said twice", story.app.shell.notice.isEmpty)
+}
+
 /// What the app does not read of an event (its room, attachments, other reminders, visibility, the call of another company) is
 /// Google's: no gesture on the Mac takes it away.
 @MainActor func organizerRoomChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {

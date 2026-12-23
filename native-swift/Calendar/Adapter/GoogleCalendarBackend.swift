@@ -1444,6 +1444,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
     func keepRefusal(_ id: String, for steps: [String]) { outbox.keepRefusal(id, for: steps) }
+    func waits(_ eventID: String) -> Bool { outbox.snapshotAll().contains { $0.eventID == eventID } }
 
     /// `spared`: what was not made because this was refused (`refuseInFlight`).
     private func finishOutboxOpFailure(_ op: GoogleOutboxOp, error: Error, spared: [GoogleOutboxOp] = []) {
