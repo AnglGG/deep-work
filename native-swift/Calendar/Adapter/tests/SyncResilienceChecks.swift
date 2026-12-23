@@ -332,8 +332,8 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("410 Gone triggers automatic clean resync without losing events",
         calls410.contains { $0.status == 410 } && ctrl.events(in: weekRange).events.contains { $0.title == "Tras 410 Gone" })
 
-    // Wait for cache v2 flush (0.5 s debounce) and verify warm restart runs ONLY delta syncToken (0 N+1)
-    RunLoop.current.run(until: Date().addingTimeInterval(0.65))
+    // Once the copy on disk has the last change, a warm restart runs ONLY delta syncToken (0 N+1).
+    settle(10) { (try? String(contentsOf: cacheDir.appendingPathComponent("google-calendar-cache.json"), encoding: .utf8))?.contains("Tras 410 Gone") == true }
     google.resetCalls()
     let warmService = makeGoogleCalendarService(store: creds, transport: google, local: { nil }, pollInterval: nil,
                                                 background: true, cacheDirectory: cacheDir, coalesceDelay: 0.08)
@@ -483,7 +483,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
             && google.rawByCal["cal"]?["ev0"]?.json["summary"] as? String == "Versión móvil ganadora")
 
     // 6e. Revoked Google token (permission == .unknown): create queues durably, undo cancels it, and reconnect drains pending creates!
-    let savedCreds = creds.load()!
+    let savedCreds = creds.value!
     creds.remove()
     try checks.check("Revoked token drops calendar permission to unknown", restartedSvc.permission == .unknown)
     let cancelledEv = CalendarEvent(calendarID: "cal", title: "Deshecho sin sesión", start: CalendarDates.text(bStart), end: CalendarDates.text(bEnd))
