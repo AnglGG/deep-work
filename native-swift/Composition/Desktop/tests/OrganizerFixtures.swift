@@ -49,7 +49,10 @@ final class TaskSourceFake: TaskSource {
     var losesNext = false
     /// While down, nothing even leaves this Mac.
     var unsent = false
+    /// Seconds each write takes to answer.
+    var delay = 0.0
     func apply(_ write: TaskSourceWrite) async throws -> String? {
+        if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
         if down || gone { throw unsent ? TaskSourceError.unsent("offline") : TaskSourceError.network("offline") }
         writes.append(write)
         if let doubt, case .create = write.change {

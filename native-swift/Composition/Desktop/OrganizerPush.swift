@@ -65,7 +65,7 @@ extension DesktopOrganizer {
             let kept = steps.filter { refused[$0.event.eventID] == nil }
             followed = kept.first { $0.event.eventID == plan.block.id }.flatMap { self.followDay($0.event, start: $0.start) { [weak self] in
                 // Only while this change's notice is the one on screen.
-                guard let self, let withTask, !undone, let live = liveUndo, live.token == place, now() < live.deadline else { return }
+                guard let self, let withTask, !undone, shell?.shows(place) == true else { return }
                 offerUndo(withTask, place: place, action: back)
             } }
             if !refused.isEmpty, kept.isEmpty { also?() }

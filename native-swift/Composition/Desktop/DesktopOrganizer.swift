@@ -1148,8 +1148,8 @@ struct OrganizerState: Codable, Equatable {
                 guard blockWrites[id]?.token == token else {
                     // A newer move of the same block took its notice (⌃⌥→ twice): its task still goes with it, a step at a time.
                     if error != nil { shell?.dropUndo(place) }
-                    else if !undone, scope == .this, let ticket, let back = followDay(event, start: start) {
-                        shell?.fillUndo(place, "Bloque y tarea movidos.") { [weak self] in try self?.undoCalendar(ticket); replanned?(); back(); self?.render() }
+                    else if !undone, scope == .this, let ticket, let back = followDay(event, start: start, landed: { [weak self] in self?.shell?.fillUndo(place, "Bloque y tarea movidos.") }) {
+                        shell?.fillUndo(place, "Bloque movido.") { [weak self] in try self?.undoCalendar(ticket); replanned?(); back(); self?.render() }
                     }
                     return
                 }
@@ -1207,13 +1207,16 @@ struct OrganizerState: Codable, Equatable {
 
     /// After a block moved: a task's block taken to another day moves the task's day too; «Deshacer» undoes both.
     func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?, ticket: CalendarUndoTicket, place: UUID?) {
-        let back = followDay(event, start: start)
-        offerUndo(back == nil ? "Bloque movido." : "Bloque y tarea movidos.", place: place) { [weak self] in
-            try self?.undoCalendar(ticket); replanned?(); back?(); self?.render()
+        var back: (() -> Void)?
+        let undo: () throws -> Void = { [weak self] in try self?.undoCalendar(ticket); replanned?(); back?(); self?.render() }
+        let token = offerUndo("Bloque movido.", place: place, action: undo)
+        // The task is named once its origin has the new day, and only over this change's own notice.
+        back = followDay(event, start: start) { [weak self] in
+            if self?.shell?.shows(token) == true { self?.offerUndo("Bloque y tarea movidos.", place: token, action: undo) }
         }
     }
     /// The task of a block taken to another day goes with it when it was due that day. Returns the way back.
-    /// `landed`: its origin has the new day. One Todoist repeats stays: it would refuse it (`TodoistSource`).
+    /// `landed`: its origin has the new day. One Todoist repeats stays, it would refuse it (`TodoistSource`).
     func followDay(_ event: CalendarEvent, start: Date, landed: (() -> Void)? = nil) -> (() -> Void)? {
         guard let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), !item.completed, item.repeats == nil || item.origin != .todoist, let old = CalendarDates.parse(event.start),
               !calendar.isDate(old, inSameDayAs: start), (dueOnItsWay[taskID]?.day ?? item.due?.date) == RoutineDays.key(old, calendar) else { return nil }
@@ -1230,7 +1233,11 @@ struct OrganizerState: Codable, Equatable {
             render(); if unit?.status == .applied { landed?() }; return unit?.id
         }
         dueOnItsWay[item.id] = (due.date, write)
-        return { [weak self] in Task { if let id = await write.value { await self?.undoUnits([.unit(id)]) } } }
+        // What never reached its origin has nothing to take back.
+        return { [weak self] in Task {
+            guard let id = await write.value, let self, let unit = self.tasks.units.first(where: { $0.id == id }), Self.reached(unit) else { return }
+            await self.undoUnits([.unit(id)])
+        } }
     }
 
     /// A block with sessions is drawn with the plan they keep (`plannedEvent`), running or finished, so moving,

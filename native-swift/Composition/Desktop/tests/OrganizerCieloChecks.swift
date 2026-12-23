@@ -165,6 +165,8 @@ import TasksDomain
     service.events.removeAll { $0.eventID == taken }; day.organizer.render()
     // Tomorrow, with its task.
     let source = day.fixture.source, today = OrganizerFixture.day(day.fixture.today), tomorrow = OrganizerFixture.day(day.fixture.today, 1)
+    // An origin that does not answer is tried again at once.
+    day.organizer.tasks.replace(TaskSyncEngine(store: day.organizer.tasks.store, sources: day.organizer.services.sources, now: day.organizer.now, calendar: day.organizer.calendar, sleep: { _ in }))
     source.items["t4"]?.due = TaskDue(date: today); Task { await day.organizer.refresh() }
     try check("later: (its task is due today)", spin { day.organizer.tasks.item(id: task)?.due?.date == today })
     tap(thesis)
@@ -172,15 +174,41 @@ import TasksDomain
     try fixtureShot(day, folder.appendingPathComponent("mover-4-manana.png"))
     // The notice says only what has happened: not the task while its origin does not answer, nor one Todoist repeats, which it would refuse.
     try day.shell.undoAction?(); spin(timeout: 0.3) { false }
+    func unit() -> TaskWriteUnit? { day.organizer.tasks.units.last }
+    var tried = source.writes.count
     source.offline = ["t4"]; tap(thesis)
-    let said = spin { day.notice == "Movido a mañana a las 10:00." }; spin(timeout: 0.3) { false }
-    try check("later: with Todoist not answering, the notice names only the block", said && day.notice == "Movido a mañana a las 10:00." && source.items["t4"]?.due?.date == today)
-    try day.shell.undoAction?(); source.offline = []; spin(timeout: 0.3) { false }
+    let said = spin { day.notice == "Movido a mañana a las 10:00." && source.writes.count > tried }; spin(timeout: 0.3) { false }
+    try check("later: with Todoist not answering, the notice names only the block", said && unit()?.status.isPending == true && day.notice == "Movido a mañana a las 10:00." && source.items["t4"]?.due?.date == today)
+    day.shell.undoNotice(); source.offline = []
+    try check("later: taken back before it answered, the task is left on today", spin { unit()?.status == .undone && day.hours(thesis) == [9.5, 12.5] } && source.items["t4"]?.due?.date == today)
+    // Dragged to another day it is the same: the task is named once it is there, over its own notice only, and a refusal says nothing about it.
+    func drag() { day.planner.onChangeBlock(thesis, on(1, 10), on(1, 13)) }
+    source.delay = 0.3; drag()
+    let first = spin { day.notice == "Bloque movido." } && source.items["t4"]?.due?.date == today
+    try check("later: dragged, the notice names the task once its origin has it", first && spin { day.notice == "Bloque y tarea movidos." } && source.items["t4"]?.due?.date == tomorrow)
+    day.shell.undoNotice(); _ = spin { day.hours(thesis) == [9.5, 12.5] && source.items["t4"]?.due?.date == today }
+    for (name, move, notice) in [("dragged", drag, "Bloque movido."), ("moved", { tap(thesis) }, "Movido a mañana a las 10:00.")] as [(String, () -> Void, String)] {
+        spin(timeout: 0.3) { false }; move()
+        let own = spin { day.notice == notice }; day.shell.notify("Otra cosa")
+        try check("later: \(name), a late answer does not cover what was said after", own && spin { source.items["t4"]?.due?.date == tomorrow && unit()?.status == .applied } && !spin(timeout: 0.3) { day.notice != "Otra cosa" })
+        day.shell.undoLast(); _ = spin { day.hours(thesis) == [9.5, 12.5] && source.items["t4"]?.due?.date == today }
+    }
+    source.delay = 0; spin(timeout: 0.3) { false }
+    source.rejected = ["t4"]; tried = source.writes.count
+    let steps = day.shell.undoSteps.count; drag()
+    let refused = spin { day.notice == "Bloque movido." && source.writes.count > tried && unit()?.status.isPending == false }; spin(timeout: 0.2) { false }
+    let quiet = day.notice == "Bloque movido."; day.shell.undoNotice()
+    try check("later: a date its origin refuses is not promised, and «Deshacer» does not say it failed", refused && quiet && spin { day.hours(thesis) == [9.5, 12.5] }
+        && !spin(timeout: 0.4) { day.notice.hasPrefix("No se") } && day.shell.undoSteps.count == steps && source.items["t4"]?.due?.date == today)
+    source.rejected = []
     source.items["t4"]?.repeats = "every day"; Task { await day.organizer.refresh() }
     try check("later: (it repeats)", spin { day.organizer.tasks.item(id: task)?.repeats != nil && day.organizer.tasks.item(id: task)?.due?.date == today } && spin { day.hours(thesis) == [9.5, 12.5] })
     let sent = source.writes.count
     tap(thesis); spin(timeout: 0.3) { false }
     try check("later: a task Todoist repeats is neither asked to move nor promised", day.notice == "Movido a mañana a las 10:00." && source.writes.count == sent)
+    day.shell.undoNotice(); _ = spin { day.hours(thesis) == [9.5, 12.5] }; spin(timeout: 0.3) { false }
+    drag(); let alone = spin { day.notice == "Bloque movido." }; spin(timeout: 0.3) { false }
+    try check("later: nor when it is dragged", alone && day.notice == "Bloque movido." && source.writes.count == sent)
     try day.shell.undoAction?(); source.items["t4"]?.repeats = nil; Task { await day.organizer.refresh() }
     try check("later: (and no more)", spin { day.organizer.tasks.item(id: task)?.repeats == nil && day.hours(thesis) == [9.5, 12.5] })
     tap(thesis); spin { source.items["t4"]?.due?.date == tomorrow && day.notice.hasPrefix("Bloque y tarea") }
@@ -225,6 +253,17 @@ import TasksDomain
     try check("later: and takes it there", spin { day.notice == "Movido a hoy a las 19:00." } && day.hours(old) == [19, 20] && day.planner.grid.itemViews[old] == nil)
     try day.shell.undoAction?()
     try check("later: and back", spin { day.hours(old) == [-14, -13] })
+    // Its task was due yesterday at 9: today at 9 is over, and it goes with its block all the same, as any date already past.
+    spin(timeout: 0.3) { false }
+    let past = TaskDue(date: OrganizerFixture.day(day.fixture.today, -1), time: "09:00")
+    service.events[service.events.firstIndex { $0.eventID == old }!].url = OrganizerPlan.blockURL(taskID: task)
+    source.items["t4"]?.due = past; Task { await day.organizer.refresh() }
+    try check("later: (its task was due yesterday at 9)", spin { day.organizer.tasks.item(id: task)?.due == past } && { day.organizer.render(); return box(old).move?.title == "Mover a hoy 19:00" }())
+    let order = day.shell.undoSteps.count, new = TaskDue(date: OrganizerFixture.day(day.fixture.today), time: "09:00")
+    tap(old)
+    try check("later: an hour already past on the new day goes too", spin { day.notice == "Bloque y tarea movidos a hoy a las 19:00." } && source.items["t4"]?.due == new)
+    day.shell.undoNotice()
+    try check("later: and «Deshacer» brings both back without a complaint", spin { day.hours(old) == [-14, -13] && source.items["t4"]?.due == past } && !spin(timeout: 0.4) { day.notice.hasPrefix("No se") } && day.shell.undoSteps.count == order)
 }
 
 /// The whole flow with the pointer and the keyboard, one picture per step (`hueco-*.png`).
