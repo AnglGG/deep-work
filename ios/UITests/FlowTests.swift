@@ -136,16 +136,7 @@ final class FlowTests: XCTestCase {
             start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: hour * hours)), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         drag(0.3, 1.25); wait("bloque-redes", "de 16:45 a 18:15"); wait("bloque-gestor", "de 18:15 a 18:45")
-        tap("deshacer")
-        let undone = NSPredicate(format: "label CONTAINS 'de 15:30 a 17:00'")
-        if XCTWaiter.wait(for: [expectation(for: undone, evaluatedWith: block)], timeout: patience) != .completed {
-            // A bug of the app, not of this machine: now and then the block is back in its hour and the screen does not hear of it.
-            // Only that is expected, and told. Were it not undone in what the app reads on opening, it fails as anything else.
-            let seen = block.label; picture("deshacer-no-vuelve")
-            app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.launch()
-            wait("bloque-redes", "de 15:30 a 17:00"); away()
-            XCTExpectFailure("FALLO CONOCIDO: «Deshacer» no se ve hasta reabrir") { XCTFail("en pantalla seguía «\(seen)»") }
-        }
+        tap("deshacer"); wait("bloque-redes", "de 15:30 a 17:00")
         wait("bloque-gestor", "de 17:30 a 18:00")
         drag(0.93, 0.5); wait("bloque-redes", "de 15:30 a 17:30")
     }
