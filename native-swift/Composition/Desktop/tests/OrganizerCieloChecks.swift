@@ -205,6 +205,13 @@ import TasksDomain
     organizer.render(); day.planner.onStart(run)
     day.setClock(21 + 2 / 60.0); organizer.render()
     try check("midnight: working past its end moves what has room, takes nothing out and says it (\(day.notice))", spin { day.hours(next) == [21.25, 21.75] && day.notice.contains("«Repaso» no cabe y se queda a las 21:30.") } && !spin(timeout: 0.3) { day.hours(late) != [21.5, 23.9] })
+    // «+15 min» over one with no room: the timer grows, it is said, and it is taken back.
+    let tight = try Day(state.appendingPathComponent("tight"), hour: 20), only = tight.add("Conectar pagos", 20, 21.5), last = tight.add("Repaso", 21.5, 23.9)
+    tight.organizer.render(); tight.planner.onStart(only); tight.planner.onExtend(only)
+    try check("midnight: «+15 min» over a block with no room leaves it there and says it (\(tight.notice))", tight.shown(only)?.countdown == .running(until: tight.at(21.75))
+        && spin { tight.notice.contains("«Repaso» no cabe y se queda a las 21:30.") } && tight.hours(last) == [21.5, 23.9])
+    try tight.shell.undoAction?()
+    try check("midnight: …and «Deshacer» takes the minutes back", spin { tight.shown(only)?.countdown == .running(until: tight.at(21.5)) })
     // The next day, a block that ends in the one after.
     let first = day.fixture.event("Primero", day.at(9).addingTimeInterval(86400), day.at(10).addingTimeInterval(86400)); service.events.append(first)
     let second = day.fixture.event("Segundo", day.at(10).addingTimeInterval(86400), day.at(11).addingTimeInterval(86400)); service.events.append(second)

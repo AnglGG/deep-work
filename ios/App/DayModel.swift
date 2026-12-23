@@ -201,19 +201,21 @@ import SwiftUI
 
     // MARK: Measuring
 
-    /// What it pushes, or comes over, is said.
+    /// What it pushes, or comes over, is said. Without «Deshacer»: the blocks would go back, not the session the Mac already has.
     func start(_ id: String) {
         close(); var others: String?
-        change(others) { let before = $0; $0.start(id, now: now, calendar); others = $0.pushed(since: before, by: id, calendar) }
+        let kept = change(others, undoable: false) { let before = $0; $0.start(id, now: now, calendar); others = $0.pushed(since: before, by: id, calendar) }
+        if kept, others == nil { toast = nil }
         Haptic.settle()
     }
     func togglePause() {
         let running = saved.running(at: now), paused = running?.openPause != nil
         var others: String?
-        change(others) { a in
+        let kept = change(others, undoable: false) { a in
             let before = a
             if paused { a.resume(now: now, calendar); others = running.flatMap { a.pushed(since: before, by: $0.id, calendar) } } else { a.pause(now: now, calendar) }
         }
+        if kept, others == nil { toast = nil }
         Haptic.pick(light: true)
     }
     /// What was not done is back in the list, and it is said.

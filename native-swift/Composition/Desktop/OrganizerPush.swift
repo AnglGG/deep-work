@@ -67,7 +67,8 @@ extension DesktopOrganizer {
             render()
             let aside = kept.filter { $0.event.eventID != plan.block.id }
             let said = [refused.isEmpty ? notice : Self.refusal(steps.map(\.event), refused), refused.isEmpty ? stepped(aside) : nil, refused.count < steps.count || steps.isEmpty ? stuck(staying) : nil].compactMap { $0 }.joined(separator: " ")
-            guard !kept.isEmpty else { shell?.dropUndo(place); shell?.notify(said); return }
+            // «+15 min» with nobody to move is taken back all the same.
+            guard !kept.isEmpty || also != nil && refused.isEmpty else { shell?.dropUndo(place); shell?.notify(said); return }
             offerUndo(said, place: place, action: back)
         }
         coalescingRenders {
@@ -167,6 +168,7 @@ extension DesktopOrganizer {
         guard let open = openSession, open.phase == "running", let block = runningBlock, let end = CalendarDates.parse(block.end), now() >= end, !reading.stale else { return }
         let quarter = Date(timeIntervalSince1970: (floor(now().timeIntervalSince1970 / 900) + 1) * 900)
         guard overtimePushed[open.id].map({ $0 < quarter }) ?? true else { return }
+        if overtimePushed[open.id] == nil { overtimeStuck = [] }
         overtimePushed = [open.id: quarter]
         if let wall = shared(from: quarter.addingTimeInterval(-900), to: quarter) { shell?.notify("Sigues con «\(block.title)» y pisa «\(wall.title)»: \(staying(wall)) y no se mueve.") }
         guard var plan = pushAfterRunning(from: end, until: quarter) else { return }

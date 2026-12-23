@@ -21,7 +21,7 @@ final class PlannerItemView: NSView {
     var showsGrip: Bool {
         grip && item.editable && item.kind == .block && !(item.finished && !item.active) && bounds.height >= 24
     }
-    /// The drag under way pushes this block out of the day: it goes back to the list when the pointer lets go.
+    /// The drag under way comes over this block and there is no room for it later: it stays at its hour.
     var stuck = false { didSet { if stuck != oldValue { refresh() } } }
     /// The drag under way changes this block's hours: a narrow column says them too.
     var changing = false { didSet { if changing != oldValue { needsDisplay = true } } }
