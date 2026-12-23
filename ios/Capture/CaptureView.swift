@@ -53,12 +53,17 @@ struct CaptureView: View {
     private func keep() { if about == nil { Self.forget(draft, nil) }; save(text) }
     private var waiting: String? {
         guard let about else { return draft?.string(forKey: Self.key) }
-        let kept = draft?.stringArray(forKey: Self.shared); return kept?.first == about ? kept?.last : nil
+        return draft?.dictionary(forKey: Self.shared)?[about] as? String
     }
     private func wait(_ text: String) {
-        if let about { draft?.set([about, text], forKey: Self.shared) } else { draft?.set(text.isEmpty ? nil : text, forKey: Self.key) }
+        guard !text.isEmpty else { return Self.forget(draft, about) }
+        guard let about else { draft?.set(text, forKey: Self.key); return }
+        var all = draft?.dictionary(forKey: Self.shared) ?? [:]; all[about] = text; draft?.set(all, forKey: Self.shared)
     }
-    static func forget(_ draft: UserDefaults?, _ about: String?) { draft?.removeObject(forKey: about == nil ? key : shared) }
+    static func forget(_ draft: UserDefaults?, _ about: String?) {
+        guard let about else { draft?.removeObject(forKey: key); return }
+        var all = draft?.dictionary(forKey: shared) ?? [:]; all[about] = nil; draft?.set(all.isEmpty ? nil : all, forKey: shared)
+    }
     private func chip(_ page: SharedLink) -> some View {
         HStack {
             Label(page.title, systemImage: "link").font(.subheadline).lineLimit(1)

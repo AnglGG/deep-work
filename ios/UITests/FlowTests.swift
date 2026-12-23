@@ -290,7 +290,7 @@ final class FlowTests: XCTestCase {
         // Pulled down with something written, it is there when the same page is shared again.
         _ = still(save)
         for letter in ["l", "e", "e", "r"] { let key = still(sheet.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch); at(key.midX, key.midY).tap() }
-        let written = field.value as? String ?? ""; XCTAssertEqual(written.lowercased(), "leer")
+        XCTAssertTrue(field.soon(patience) { (field.value as? String)?.lowercased() == "leer" }, "\(field.value ?? "")"); let written = field.value as? String
         let top = still(save); at(safari.frame.midX, top.midY).press(forDuration: 0.05, thenDragTo: at(safari.frame.midX, safari.frame.maxY - 20))
         XCTAssertTrue(save.leaves(within: patience), "no se ha bajado")
         if !share.appears(within: 3) { press(menu) }
