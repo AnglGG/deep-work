@@ -75,9 +75,14 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     click(next); try owner.start(objective: "Menú")
     let working = [next, pause, finish].map(enabled); click(pause); let resumes = enabled(pause) && pause.title == "Reanudar" && owner.snapshot().active?.phase == "paused"
     host.keyWindow = { capture }
-    let apart = [next, pause, finish].map(enabled); host.keyWindow = { controller.window }
+    let apart = [next, pause, finish].map(enabled)
+    // The capture over another app, with no key window known.
+    host.keyWindow = { nil }; host.active = { false }
+    let behind = [next, pause, finish].map(enabled); host.active = { true }
+    let front = [next, pause, finish].map(enabled); host.keyWindow = { controller.window }
     try checks.expect("The menu starts, pauses and finishes only what it can, and from the main window (\(idle) \(working) \(apart))", idle == [true, false, false] && !elsewhere && started == 1
-        && working == [false, true, true] && resumes && apart == [false, false, false])
+        && working == [false, true, true] && resumes && apart == [false, true, false]
+        && behind == [false, true, false] && front == [false, true, true])
     click(finish); host.onStartNext = nil
     try checks.expect("Window delegate closes by hiding after persistence", !controller.windowShouldClose(controller.window) && !controller.window.isVisible)
     try checks.expect("Menu and lifecycle fixtures stay inactive with no visible windows", !NSApp.isActive && NSApp.windows.allSatisfy { !$0.isVisible })

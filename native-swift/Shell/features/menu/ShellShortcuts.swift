@@ -44,9 +44,10 @@ extension ShellHost {
             return active() == nil && onStartNext != nil
         }
         let pause = ShellMenuItem("Pausar", key: "p") { [weak self] in self?.pauseOrResume() }
-        pause.enabledWhen = { [weak self, weak pause] in
+        pause.enabledWhen = { [weak pause] in
             pause?.title = active()?.phase == "paused" ? "Reanudar" : "Pausar"
-            return self?.ownsKeyboard == true && ["running", "paused"].contains(active()?.phase)
+            // Nobody else uses ⌘P: it works from a block's card and the notch too.
+            return ["running", "paused"].contains(active()?.phase)
         }
         let finish = ShellMenuItem("Terminar", key: ".") { [weak self] in self?.perform(.finish) }
         finish.enabledWhen = { [weak self] in self?.ownsKeyboard == true && active() != nil }
