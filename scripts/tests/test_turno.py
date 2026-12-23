@@ -176,7 +176,7 @@ class TestLanes(unittest.TestCase):
         self.assertEqual(seen, [[], None])
 
     def test_asking_where_the_sdk_is_is_no_simulator(self):
-        for said, kind in (('xcodebuild -sdk macosx -find swiftc', 'otro'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador')):
+        for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador')):
             process = subprocess.Popen(['/bin/bash', '-c', f'exec -a "{said}" sleep 5']); self.addCleanup(process.wait); self.addCleanup(process.kill)
             time.sleep(0.2); self.assertEqual(turno.doing(process.pid), kind)
 
