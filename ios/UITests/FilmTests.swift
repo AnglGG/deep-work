@@ -9,7 +9,10 @@ final class FilmTests: XCTestCase {
     private func mark(_ name: String) { let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); picture.name = name; picture.lifetime = .keepAlways; add(picture) }
     private func launch(_ data: String = "ejemplo") {
         app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]
-        app.launch(); _ = app.tabBars.firstMatch.waitForExistence(timeout: 20); still(1.2)
+        app.launch(); _ = app.tabBars.firstMatch.waitForExistence(timeout: 20)
+        // Right after installing, the system may have opened it by itself, without these arguments.
+        if !app.staticTexts["Lunes 21"].firstMatch.waitForExistence(timeout: 3) { app.terminate(); app.launch(); _ = app.tabBars.firstMatch.waitForExistence(timeout: 20) }
+        still(1.2)
         mark("listo"); still(0.5)
     }
     private func still(_ seconds: Double = 1.2) { Thread.sleep(forTimeInterval: seconds) }
