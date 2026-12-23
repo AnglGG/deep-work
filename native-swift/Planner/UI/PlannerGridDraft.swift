@@ -231,7 +231,7 @@ final class PlannerMenuItem: NSMenuItem {
     }
     required init(coder: NSCoder) { fatalError() }
     @objc func invoke() { run() }
-    /// The colour dot of «Color ▸» (dashed ring for the calendar's own colour).
+    /// A calendar's colour dot.
     static func swatch(_ color: NSColor, dashed: Bool) -> NSImage {
         NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
             let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))

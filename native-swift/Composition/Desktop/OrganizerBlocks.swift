@@ -8,7 +8,7 @@ import PlannerUI
 import MotionSystem
 
 /// Blocks like Google Calendar (BloquePopover, BloqueEditor, BloqueGestos): the planner's card, editor, shortcuts,
-/// copy/paste, colour, delete with «Deshacer» and the repeat dialog, written through the calendar runtime
+/// copy/paste, delete with «Deshacer» and the repeat dialog, written through the calendar runtime
 /// (`create(_:)`, `update(_:to:scope:)`, `remove(_:scope:)`). Only own events are written.
 extension DesktopOrganizer {
     func connectBlocks() {
@@ -110,6 +110,7 @@ extension DesktopOrganizer {
         if openSession?.phase == "paused" { detail.switchTitle = "Reanudar y cambiar" }
         detail.canRetryMove = detail.editable && done?.writeStatus == .failed && retryMoves[id]?.original == event
         detail.blockTasks = focusRows(id, blockTaskRows(id)); detail.closable = start <= now()
+        detail.place = event.location.nilIfEmpty
         // One list: the linked task is a row of it, not a card of its own as well.
         if detail.blockTasks.contains(where: { $0.id == detail.task?.id }) { detail.task = nil }
         detail.doneTasks = Self.doneTasks(event.notes).map { linkedTask($0.id) ?? .init(id: $0.id, title: $0.title, subtitle: "", logo: nil) }
@@ -147,11 +148,10 @@ extension DesktopOrganizer {
     }
     func draft(_ event: CalendarEvent) -> PlannerBlockDraft? {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
-        let guests = event.attendees.filter { !$0.isSelf }.map { PlannerBlockDraft.Guest(email: $0.email, name: $0.name, note: $0.organizer ? "organizador" : "") }
         return PlannerBlockDraft(id: event.eventID, title: event.title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
-            calendarID: event.calendarID, calendars: calendarChoices, colorID: event.colorID, meetURL: event.meetURL, addMeet: false,
-            guests: guests, task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes,
-            deep: runtime.calendar.workKind(event) != "shallow", location: event.location, reminderMinutes: event.reminderMinutes)
+            calendarID: event.calendarID, calendars: calendarChoices, meetURL: event.meetURL, addMeet: false,
+            task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes,
+            deep: runtime.calendar.workKind(event) != "shallow", reminderMinutes: event.reminderMinutes)
     }
     func editBlock(_ id: String) {
         guard !reading.stale, !refusesWorked(id), let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
@@ -160,24 +160,11 @@ extension DesktopOrganizer {
     func openEditor(_ draft: PlannerBlockDraft) {
         let editor = PlannerBlockEditor(draft, calendar: calendar)
         editor.taskChoices = tasks.items.filter { !$0.completed }.prefix(40).compactMap { linkedTask($0.id) }
-        editor.recentGuests = recentGuests()
         editor.onCancel = { [weak self] in self?.closeEditor() }
         editor.onSave = { [weak self] draft in self?.saveDraft(draft) }
         editor.today = now()
         editor.destinations = blockDestinations()
         screen.blockEditor = editor
-    }
-    /// Unique recent non-self guests from cached Google events for quick autocomplete in BloqueEditor.
-    func recentGuests() -> [PlannerBlockDraft.Guest] {
-        var seen: Set<String> = [], result: [PlannerBlockDraft.Guest] = []
-        for ev in reading.events + googleCache {
-            for guest in ev.attendees where !guest.isSelf && !guest.email.isEmpty {
-                let key = guest.email.lowercased()
-                guard seen.insert(key).inserted else { continue }
-                result.append(.init(email: guest.email, name: guest.name))
-            }
-        }
-        return result
     }
     /// Opens an inline block draft on the next real free slot of the visible day (⌘N anywhere or `c` on the calendar).
     func quickCreateBlock() {
@@ -267,19 +254,17 @@ extension DesktopOrganizer {
         screen.blockEditor = nil
         if let id = planReturnID { planReturnID = nil; screen.column.focusRow(id) }
     }
-    /// The draft as Google fields over `base` (the event itself, or a new one in the chosen calendar).
+    /// The draft as Google fields over `base` (the event itself, or a new one in the chosen calendar). What the editor does
+    /// not show (guests, place, colour) is written as `base` has it.
     func fields(_ draft: PlannerBlockDraft, over base: CalendarEvent?) -> CalendarEvent {
         var fields = base ?? CalendarEvent(calendarID: draft.calendarID, title: draft.title, start: "", end: "")
         fields.calendarID = draft.calendarID; fields.title = draft.title
         fields.start = CalendarDates.text(draft.start); fields.end = CalendarDates.text(draft.end); fields.allDay = draft.allDay
-        fields.recurrence = draft.recurrence; fields.colorID = draft.colorID; fields.notes = draft.notes
-        fields.location = draft.location; fields.reminderMinutes = draft.reminderMinutes
+        fields.recurrence = draft.recurrence; fields.notes = draft.notes; fields.reminderMinutes = draft.reminderMinutes
         fields.addMeet = draft.addMeet && draft.meetURL.isEmpty; fields.meetURL = draft.meetURL
-        let kept = Dictionary((base?.attendees ?? []).map { ($0.email.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
-        let own = base?.attendees.filter(\.isSelf) ?? []
-        fields.attendees = own + draft.guests.map { kept[$0.email.lowercased()] ?? CalendarAttendee(email: $0.email, name: $0.name) }
-        // Known from here on, not when Google answers: nothing moves it meanwhile.
-        fields.hasOtherAttendees = !draft.guests.isEmpty
+        // The editor does not show the guests: they stay as they are, and the block counts as shared from here on, not when Google
+        // answers: nothing moves it meanwhile.
+        fields.hasOtherAttendees = fields.hasOtherAttendees || fields.attendees.contains { !$0.isSelf }
         let linked = base.flatMap { OrganizerPlan.taskID(url: $0.url) }
         if draft.task?.id != linked { fields.url = draft.task.map { OrganizerPlan.blockURL(taskID: $0.id) } ?? "" }
         return fields

@@ -20,7 +20,7 @@ paneles, etiquetas ni IA dentro.
    ilumina lo entendido y se dice dónde irá.
 7. **Los controles son los del sistema** (Ángel, 22/12/2026): botones, menús, casillas, interruptores, campos, fechas, popovers,
    hojas, alertas, símbolos SF, cristal y flecha del ratón. Propio solo lo que macOS no tiene: la rejilla del día y sus bloques,
-   el notch, las filas de tareas y los discos de color de Google. Los botones del notch los dibuja uno solo, `NotchControl`,
+   el notch y las filas de tareas. Los botones del notch los dibuja uno solo, `NotchControl`,
    con las formas del sistema: su ventana no toma el teclado y macOS pinta apagados los suyos. Lo que no se ve no se crea: un botón con borde pesa decenas de KB.
 8. **Lista:** atrasadas, hoy, próximas y «Sin fecha»; a igual fecha, por prioridad.
 9. **Movimiento** solo con los muelles de `Motion`; «Reducir movimiento» lo quita. Contraste ≥ 4,5:1. Todo con teclado y VoiceOver.

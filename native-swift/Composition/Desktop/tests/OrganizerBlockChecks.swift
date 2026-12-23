@@ -38,24 +38,23 @@ import TasksDomain
     } ?? false && find("Leer artículo") == nil)
     try check("The editor lists writable calendars only", editor?.draft.calendars.map(\.id) == ["work"])
     var draft = editor!.draft
-    draft.colorID = "5"; draft.notes = "Capítulo 3"; draft.guests = [.init(email: "ana@example.com", name: "Ana")]; draft.addMeet = true
+    draft.notes = "Capítulo 3"; draft.addMeet = true
     draft.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO"]
     editor!.onSave(draft)
     let saved = find("Leer artículo")
-    try check("Saving a new block writes colour, description, guests, Meet and rule", saved.map {
-        $0.colorID == "5" && $0.notes == "Capítulo 3" && $0.attendees.map(\.email) == ["ana@example.com"] && $0.addMeet
+    try check("Saving a new block writes description, Meet and rule, with no guests, place or colour", saved.map {
+        $0.colorID.isEmpty && $0.location.isEmpty && $0.attendees.isEmpty && $0.notes == "Capítulo 3" && $0.addMeet
             && $0.recurrence == ["RRULE:FREQ=WEEKLY;BYDAY=MO"]
     } ?? false)
     try check("Saving closes the editor", organizer.screen.blockEditor == nil)
 
-    // Editores relajados: place and reminder go to Google; a new block can be saved in Todoist as a task on its day and time.
+    // Editores relajados: the reminder goes to Google; a new block can be saved in Todoist as a task on its day and time.
     planner.onCreateBlock(fixture.at(18), fixture.at(19, 30), "Examen Redes", true)
     try check("A new block offers Google and the connected task origin", organizer.screen.blockEditor?.destinations == ["google", "todoist"])
     var placed = organizer.screen.blockEditor!.draft
-    placed.location = "Laboratorio AC"; placed.reminderMinutes = 1440
+    placed.reminderMinutes = 1440
     organizer.screen.blockEditor!.onSave(placed)
-    try check("Saving writes the place and the reminder to Google", find("Examen Redes").map {
-        $0.location == "Laboratorio AC" && $0.reminderMinutes == 1440 } ?? false)
+    try check("Saving writes the reminder to Google", find("Examen Redes")?.reminderMinutes == 1440)
     planner.onCreateBlock(fixture.at(20), fixture.at(21), "Repasar apuntes", true)
     var asTask = organizer.screen.blockEditor!.draft
     asTask.destination = "todoist"
@@ -98,24 +97,44 @@ import TasksDomain
     organizer.screen.blockEditor!.onSave(edit)
     try check("Saving an edit updates the same Google event", service.events.contains { $0.eventID == own.eventID && $0.title == "Repasar redes (tema 4)" })
 
-    // Duplicate, copy/paste, colour.
+    // Guests, place and colour put from Google: nothing here edits them and every write carries them as they were.
+    var dressed = fixture.event("Comida con Ana", fixture.at(13), fixture.at(14))
+    dressed.location = "Calle Mayor 3, Madrid"; dressed.colorID = "6"; dressed.hasOtherAttendees = true
+    dressed.attendees = [CalendarAttendee(email: "leo@example.com", name: "Leo", status: "tentative"),
+                         CalendarAttendee(email: "yo@example.com", name: "Yo", status: "accepted", organizer: true, isSelf: true), CalendarAttendee(email: "ana@example.com", name: "Ana", status: "accepted")]
+    service.events.append(dressed); organizer.render()
+    func kept(_ title: String, _ start: Date) -> Bool {
+        find(title).map { CalendarDates.parse($0.start) == start && $0.location == dressed.location && $0.colorID == "6" && $0.attendees == dressed.attendees } ?? false
+    }
+    try check("The card of a block tells its place and who goes", organizer.blockDetail(dressed.eventID).map { $0.place == dressed.location && $0.guests.count == 3 } ?? false)
+    planner.onEdit(dressed.eventID)
+    var renamed = organizer.screen.blockEditor!.draft
+    renamed.title = "Comida con Ana y Leo"; renamed.start = fixture.at(13, 15)
+    organizer.screen.blockEditor!.onSave(renamed)
+    try check("Editing a block keeps its guests with their answers, its place and its colour", kept("Comida con Ana y Leo", fixture.at(13, 15)))
+    shell.undoNotice()
+    try check("…and so does undoing the edit", kept("Comida con Ana", fixture.at(13)))
+    planner.onChangeBlock(dressed.eventID, fixture.at(13, 30), fixture.at(14, 30))
+    try check("…and moving it", kept("Comida con Ana", fixture.at(13, 30)))
+    try check("The planner draws the block in its Google colour", planner.state.items.first { $0.id == dressed.eventID }?.color == Theme.googleColor("6"))
+
+    // Duplicate, copy/paste.
     let count = service.events.count
     planner.onDuplicate(own.eventID)
     let copy = service.events.last!
     try check("⌘D duplicates right after the original with its length", service.events.count == count + 1 && copy.eventID != own.eventID
         && CalendarDates.parse(copy.start) == fixture.at(16) && CalendarDates.parse(copy.end) == fixture.at(17) && copy.title == "Repasar redes (tema 4)")
-    let withGuests = find("Leer artículo")!
+    let withGuests = find("Comida con Ana")!
     planner.onCopy(withGuests.eventID)
     try check("⌘C keeps the block for ⌘V", planner.canPaste())
     planner.onPaste(fixture.at(20))
     let pasted = service.events.last!
-    try check("⌘V pastes at the pointer with its length, without guests, Meet or rule", pasted.eventID != withGuests.eventID
+    try check("⌘V pastes at the pointer with its length, place and colour, without inviting anybody again", pasted.eventID != withGuests.eventID
         && CalendarDates.parse(pasted.start) == fixture.at(20) && CalendarDates.parse(pasted.end) == fixture.at(21)
-        && pasted.attendees.isEmpty && !pasted.addMeet && pasted.recurrence.isEmpty && pasted.colorID == "5")
+        && pasted.attendees.isEmpty && !pasted.addMeet && pasted.recurrence.isEmpty && pasted.colorID == "6" && pasted.location == dressed.location)
+
     planner.onColor(own.eventID, "11")
-    try check("Choosing a colour writes the Google colour id", service.events.first { $0.eventID == own.eventID }?.colorID == "11")
-    organizer.render()
-    try check("The planner draws the chosen Google colour", planner.state.items.first { $0.id == own.eventID }?.color == Theme.googleColor("11"))
+    try check("Choosing a colour in the block's menu writes the Google colour id", service.events.first { $0.eventID == own.eventID }?.colorID == "11")
 
     // Delete with «Deshacer».
     planner.onDelete(copy.eventID)
