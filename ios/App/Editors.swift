@@ -15,7 +15,7 @@ struct TaskSheet: View {
             Form {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Button { model.done(task) } label: { Check(on: task.done).font(.title2) }.buttonStyle(.borderless).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
+                        Button { model.done(task) } label: { Check(on: task.done).font(.body).imageScale(.large) }.buttonStyle(.borderless).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
                         TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.headline).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
                         .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); model.rename(task, title) } }
                     }
@@ -113,7 +113,7 @@ struct BlockSheet: View {
                 }
             } icon: {
                 if completes { Check(on: task.done) } else { Image(systemName: on ? "minus.circle.fill" : "plus.circle.fill").symbolRenderingMode(.multicolor) }
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            }.labelStyle(RowLabel()).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }.buttonStyle(.plain)
             .swipeActions { if completes { Button("Quitar", systemImage: "minus.circle") { model.pick(task.id) }.tint(.gray) } }
             .accessibilityElement(children: .ignore).accessibilityLabel((completes ? (task.done ? "Desmarcar " : "Completar ") : on ? "Quitar " : "Añadir ") + [task.title, choice.detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
