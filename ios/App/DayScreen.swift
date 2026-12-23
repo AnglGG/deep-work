@@ -103,7 +103,7 @@ private struct DayCell: View {
                 Text("\(day.day)").font(.title3.weight(on ? .semibold : .regular))
                     .foregroundStyle(on ? (today ? Color.over(hour) : .black) : today ? .hour(max(8, min(20, hour))) : .primary)
                     .frame(width: 36, height: 36).background(on ? (today ? Color.hour(hour) : .white) : .clear, in: .circle)
-            }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect)
+            }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect).animation(Move.smooth, value: on)
         }.buttonStyle(.plain)
             .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? "Libre" : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")
             .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("dia-\(day)")

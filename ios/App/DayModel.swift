@@ -156,8 +156,9 @@ import SwiftUI
     var next: String? { saved.running(at: now) == nil ? saved.blocks(on: today, calendar).first { [.planned, .due].contains($0.phase(at: now)) }?.id : nil }
     func show(_ day: Day) {
         Haptic.pick(light: true)
-        withAnimation(Move.smooth) { self.day = day }
-        target = Target(day: day, hour: opening(day), animated: day == self.day)
+        // The title and the page change at once: animating the day, the new title came in cut, and the hours slid while the page did.
+        let same = day == self.day
+        together(nil) { self.day = day; target = Target(day: day, hour: opening(day), animated: same) }
         // A new block follows to that day, at the same hour or the first free one.
         if sheet == .plan, let old = plan, old.id == nil {
             let same = day.at(minutes: Int((old.start.hour * 60).rounded()), calendar)
@@ -324,8 +325,10 @@ import SwiftUI
         guard change(where_?.saved, animation: Move.entry, failed: "No se ha podido guardar. Lo que has escrito sigue en +", { where_ = $0.capture(what, now: now, calendar) }) else { Place.shared?.set(text, forKey: "borrador"); return }
         Haptic.settle()
         if let day = where_?.day {
-            withAnimation(Move.smooth) { self.day = day }
-            if case .hour(let hour)? = where_?.tint { target = Target(day: day, hour: hour) }
+            together(nil) {
+                self.day = day
+                if case .hour(let hour)? = where_?.tint { target = Target(day: day, hour: hour) }
+            }
         }
         if where_?.tint == .dated || where_?.tint == .remember { askForNotices() }
     }
