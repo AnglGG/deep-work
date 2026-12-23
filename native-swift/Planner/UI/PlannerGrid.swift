@@ -240,7 +240,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         select(id, grip: false)
         guard let view = itemViews[id] else { return }
         scrollToVisible(view.frame.insetBy(dx: 0, dy: -24))
-        NSAccessibility.post(element: view, notification: .focusedUIElementChanged)
+        // Once the window has moved the keyboard, or VoiceOver would only say «Calendario».
+        DispatchQueue.main.async { [weak view] in if let view, view.selected { NSAccessibility.post(element: view, notification: .focusedUIElementChanged) } }
     }
     override var focusRingMaskBounds: NSRect { selectedID.flatMap { itemViews[$0]?.frame } ?? visibleRect.insetBy(dx: 4, dy: 4) }
     override func drawFocusRingMask() { NSBezierPath(continuousRect: focusRingMaskBounds, radius: selectedID.flatMap { itemViews[$0]?.radius } ?? 14).fill() }
@@ -256,6 +257,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     }
     override func keyDown(with event: NSEvent) { if !handleKey(event) { super.keyDown(with: event) } }
     override func menu(for event: NSEvent) -> NSMenu? {
+        if draft != nil { commitDraft(more: false) }
         let point = convert(event.locationInWindow, from: nil)
         pointerTime = geometry.time(at: point)?.date
         let item = placement(at: point)?.item, own = item.flatMap { $0.kind == .session ? nil : $0 }

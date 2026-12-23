@@ -97,9 +97,17 @@ import AppKit
         try check("With a card open, ⌘T leaves it its block", grid.selectedID == other)
         screen.planner.closeDetail(); window.makeFirstResponder(screen.column.orderedRows.first)
         let view = grid.itemViews[other]!
-        _ = grid.menu(for: NSEvent.mouseEvent(with: .rightMouseDown, location: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil), modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        let rightClick = NSEvent.mouseEvent(with: .rightMouseDown, location: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        _ = grid.menu(for: rightClick)
         try check("The other button takes the keyboard to the block it marks", window.firstResponder === grid && bordered().map(\.item.id) == [other])
+        // What is being written on the calendar is made, as with a click.
+        let create = grid.onCreateBlock; var made: [String] = []
+        grid.onCreateBlock = { _, _, title, _ in made.append(title) }
+        grid.beginDraft(fixture.at(12), fixture.at(13)); grid.draftTitle = "Preparar clase"
+        _ = grid.menu(for: rightClick)
+        try check("The other button makes the block being written", made == ["Preparar clase"] && grid.draft == nil && window.firstResponder === grid)
+        grid.onCreateBlock = create
     } else { try check("The day has two blocks", false) }
     fixture.service.events = one; fixture.organizer.render(); screen.layoutSubtreeIfNeeded()
 
