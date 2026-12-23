@@ -87,6 +87,12 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             if organizer.openSession == nil, let block = block(task.title) { planner.onStart(block.item.id); await wait(1) }
             column.focusRow(task.id); await wait(0.5); await photo("tarea-y-su-bloque")
         }),
+        ("aviso", { [self] in
+            // The last task that fits, with the keyboard, and a notice that falls on it.
+            guard let low = column.orderedRows.last(where: { $0.convert($0.bounds, to: column).maxY <= column.bounds.height - 48 }) else { return }
+            column.focusRow(low.item.id); await wait(0.5); await photo("aviso-antes")
+            organizer.shell?.offerUndo("Bloque movido") {}; await wait(0.8); await photo("aviso-tarea")
+        }),
         ("estrecha", { [self] in
             let before = window.frame
             window.setContentSize(NSSize(width: 960, height: 600)); await wait(0.6); await photo("estrecha"); window.setFrame(before, display: true)
