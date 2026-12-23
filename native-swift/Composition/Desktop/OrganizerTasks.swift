@@ -94,6 +94,7 @@ import TasksUI
         let previous = tail
         let operation = Task { () -> T in
             await previous?.value
+            began = Date(); defer { began = nil }
             return await Self.perform(engine, work)
         }
         tail = Task { _ = await operation.value }
@@ -134,8 +135,12 @@ import TasksUI
         let last = units.last { unit in unit.writes.contains { $0.taskID == id && $0.state == .applied && [.complete, .uncomplete].contains($0.change) } }
         return last?.movedOn(id) == true ? last : nil
     }
-    /// Until the last one has its answer, or is waiting for the origin: then `units` has them all.
-    func landed() async { while !awaited.isEmpty { await run { _ in } } }
+    /// Until those of that task have their answer, or wait for the origin: then `units` has them all.
+    func landed(_ task: String) async { while awaited.contains(where: { $0.writes.contains { $0.taskID == task } }) { await run { _ in } } }
+    /// When what the engine does now began: behind it wait all the others.
+    private var began: Date?
+    /// An origin took it and does not answer: whoever has other things to do goes on with them.
+    func stuck(for patience: TimeInterval) -> Bool { began.map { Date().timeIntervalSince($0) > patience } ?? false }
     /// `items` with what is on its way already in them: a date, a title or a new task shows in the next frame, not when Todoist
     /// or Notion answer, and stays while there is no connection (its row says «Pendiente de guardar»). If
     /// the origin refuses, the snapshot that follows is the truth again and the row says why.
@@ -165,9 +170,11 @@ import TasksUI
     }
 
     func refresh(now: Date) async {
-        await run { engine in await engine.refresh(); await engine.resume() }
+        await run { engine in await engine.refresh() }
+        // Read: what was left to send goes now, and nobody waits for it to know what there is.
         refreshedAt = now
         onChange()
+        await run { engine in await engine.resume() }
     }
 
     func confirm(_ unit: TaskWriteUnit) async -> TaskWriteUnit? {

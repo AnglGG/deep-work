@@ -37,6 +37,8 @@ import Foundation
     func withdraw(_ step: String) async -> SyncResult?
     /// After the last change of an order: `.refused` if any was refused in the end. A refusal that comes later is told with `refuse`.
     func finish(_ order: String) async -> SyncResult
+    /// Something of it was asked for, was given as `.later` and is still being done: why it waits. Until then it is not asked again.
+    func sending(_ order: String) -> String?
 }
 extension SyncHost {
     public func unready(for ops: [SyncOp]) -> String? { nil }
@@ -50,6 +52,7 @@ extension SyncHost {
     public func waits(_ step: String) -> Bool { false }
     public func withdraw(_ step: String) async -> SyncResult? { nil }
     public func finish(_ order: String) async -> SyncResult { .done }
+    public func sending(_ order: String) -> String? { nil }
 }
 
 public struct SyncStep: Sendable {
@@ -148,7 +151,7 @@ public enum SyncResult: Equatable, Sendable {
     /// Transports whose photo is not the last one.
     private var behind: Set<String>
     /// A pass is under way: whoever asks for one now joins it and does not wait for it.
-    private(set) var syncing = false
+    public private(set) var syncing = false
     private var again = false, applying = false
     /// Orders of the Mac whose answer has not been given yet: it says by itself that they were refused.
     private var answering: Set<String> = []
@@ -348,7 +351,7 @@ public enum SyncResult: Equatable, Sendable {
             }
             if !(held[device] ?? []).isDisjoint(with: header.touches) { hold("Espera a otra orden anterior"); continue }
             guard header.needs <= SyncVersion.current, let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { hold(Self.updateText); continue }
-            if let unready = host.unready(for: order.ops) { hold(unready); continue }
+            if let unready = host.sending(order.id) ?? host.unready(for: order.ops) { hold(unready); continue }
             // Undoing something that never happened.
             if let target = order.undoes, let entry = log.entries[target], entry.outcome != .done { try settle(item, .done); continue }
             let died = log.applying == order.id

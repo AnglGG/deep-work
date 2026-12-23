@@ -298,8 +298,8 @@ public final class TaskSyncEngine {
                     // Never taken by its origin: it is as if it had not been sent, also in the next pass.
                     let never = switch error { case .unsent, .retryable(429, _): write.sentAt == nil; default: false }
                     update(unitID, index) { $0.lastError = String(describing: error); if never { $0.sentAt = nil } }
-                    guard attempt < maxAttempts else { return false }
-                    await sleep(delay(attempt, error))
+                    guard attempt < maxAttempts, let wait = delay(attempt, error) else { return false }
+                    await sleep(wait)
                 case let .rejected(status, message):
                     update(unitID, index) { $0.state = .failed("\(status) \(message)") }; return false
                 case .uncertain:
@@ -602,8 +602,8 @@ public final class TaskSyncEngine {
                 }
             } catch let error as TaskSourceError where error.isRetryable {
                 update(unitID, index) { $0.lastError = String(describing: error) }
-                guard attempt < maxAttempts else { return } // «deshaciendo…»; the next pass reads first
-                await sleep(delay(attempt, error)); continue
+                guard attempt < maxAttempts, let wait = delay(attempt, error) else { return } // «deshaciendo…»; the next pass reads first
+                await sleep(wait); continue
             } catch {
                 undoStop(unitID, index, error); return
             }
@@ -649,8 +649,8 @@ public final class TaskSyncEngine {
                                                                   localID: write.taskID))
             } catch let error as TaskSourceError where error.isRetryable {
                 update(unitID, index) { $0.lastError = String(describing: error) }
-                guard attempt < maxAttempts else { return }
-                await sleep(delay(attempt, error)); continue
+                guard attempt < maxAttempts, let wait = delay(attempt, error) else { return }
+                await sleep(wait); continue
             } catch {
                 undoStop(unitID, index, error); return
             }
@@ -743,14 +743,17 @@ public final class TaskSyncEngine {
         while true {
             attempt += 1
             do { return try await work() } catch let error as TaskSourceError {
-                guard attempt < maxAttempts, error.isRetryable else { throw error }
-                await sleep(delay(attempt, error))
+                guard attempt < maxAttempts, error.isRetryable, let wait = delay(attempt, error) else { throw error }
+                await sleep(wait)
             }
         }
     }
 
-    func delay(_ attempt: Int, _ error: TaskSourceError) -> TimeInterval {
-        if case let .retryable(_, retryAfter?) = error { return retryAfter }
+    /// The longest an origin is waited for with everything else behind it.
+    static let longestWait: TimeInterval = 10
+    /// nil: it asks for longer than that. What was to be sent stays here, and goes with the next reading.
+    func delay(_ attempt: Int, _ error: TaskSourceError) -> TimeInterval? {
+        if case let .retryable(_, retryAfter?) = error { return (0...Self.longestWait).contains(retryAfter) ? retryAfter : nil }
         return baseDelay * pow(2, Double(attempt - 1))
     }
 

@@ -120,11 +120,14 @@ private final class TodoistDouble: TaskSource, @unchecked Sendable {
     func handles(_ origin: TaskOrigin) -> Bool { origin == .todoist }
     /// Nothing gets there, not even to read.
     var deaf: () -> Bool = { false }
+    /// It takes what is sent and does not answer until this is over.
+    @MainActor var mute = false
+    private func hear() async { while await mute { try? await Task.sleep(nanoseconds: 3_000_000) } }
     func pull(cursor: String?) async throws -> TaskPull { if deaf() { throw TaskSourceError.network("sin red") }; return TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true) }
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if deaf() { throw TaskSourceError.network("sin red") }; return items[originID] }
     func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
     func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws { try lock.withLock { let fate = fate(); if let fate, !fate.applied { throw fate.error }; kept[originID] = nil; if let fate { throw fate.error } } }
-    func apply(_ write: TaskSourceWrite) async throws -> String? { try lock.withLock { let fate = fate(); if let fate, !fate.applied { throw fate.error }; let id = try make(write); if let fate { throw fate.error }; return id } }
+    func apply(_ write: TaskSourceWrite) async throws -> String? { await hear(); return try lock.withLock { let fate = fate(); if let fate, !fate.applied { throw fate.error }; let id = try make(write); if let fate { throw fate.error }; return id } }
     private func make(_ write: TaskSourceWrite) throws -> String? {
         if let id = answered[write.operationID] { return id }
         count += 1
@@ -401,7 +404,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     func notice() -> String { story.app.shell.notice }
     func there(_ id: String) -> Date? { (story.google.events[id]?["start"] as? [String: Any]).flatMap { $0["dateTime"] as? String }.flatMap(CalendarDates.parse) }
     func shown(_ id: String) -> Date? { story.organizer.event(id).flatMap { CalendarDates.parse($0.start) } }
-    func round() throws { for _ in 0..<2 { try story.run("los dos") { await story.phone.sync(); await story.organizer.sync!.desk.sync(); await story.phone.sync() } } }
+    func round() throws { for _ in 0..<2 { try story.run("los dos") { await story.phone.sync(); await story.pass(); await story.phone.sync() } } }
     /// The Mac takes the order back by itself, and a pass asked for meanwhile joins the one under way without waiting for its photo: the iPhone looks
     /// again until it hears, and once more, for it is said once.
     func hear() throws { for _ in 0..<40 where story.phone.notices.isEmpty { try round(); spin(timeout: 0.05) { false } }; try round() }
@@ -546,6 +549,67 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let queue = String(decoding: try Data(contentsOf: story.root.appendingPathComponent("Calendar/google-calendar-outbox.json")), as: UTF8.self)
     try check("with Google signed out nothing is refused: the change waits on disk and the bar asks him to sign in", story.organizer.screen.barNotice == .reconnect
         && notice().isEmpty && queue.contains("\"block1\"") && !queue.contains("\"refused\"") && there("block1") == hour(13))
+}
+
+/// Todoist takes a change and does not answer: the blocks and the other orders go on, the iPhone knows at once which are in, and nothing is given as done
+/// nor lost.
+@MainActor func organizerSlowListChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    var story = try MacStory(0, root.appendingPathComponent("start"), calm: true); defer { story.todoist.mute = false; story.line.cut(); story.close() }
+    let day = Calendar.current.startOfDay(for: story.now)
+    func span(_ a: Double) -> SyncSpan { SyncSpan(start: day.addingTimeInterval(a * 3600), end: day.addingTimeInterval((a + 1) * 3600)) }
+    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; story.organizer.sync!.listPatience = 0.3; try round() }
+    func round() throws { try story.run("los dos") { await story.phone.sync(); await story.pass(); await story.phone.sync() } }
+    func starts(_ title: String) -> [Date] { story.google.live.filter { $0["summary"] as? String == title }.compactMap { ($0["start"] as? [String: Any])?["dateTime"] as? String }.compactMap(CalendarDates.parse) }
+    func there(_ title: String) -> [TaskItem] { story.todoist.items.values.filter { $0.title == title } }
+    func task(_ n: Int) -> SyncTask { story.phone.picture.tasks.first { $0.title == "Tarea \(n)" }! }
+    let list = "Tus listas tardan en contestar"
+    /// A task with its block, a date, a block alone and a task done, one after the other.
+    func ask() throws -> [SyncOrder] {
+        let date = task(1), done = task(3)
+        return [try story.ask([.createTask(id: "nueva", title: "Nueva", due: nil), .createBlock(id: "nuevab", title: "Nueva", span: span(22), tasks: [SyncBlockTask(id: "nueva", title: "Nueva")])]),
+                try story.ask([.setDue(task: date.id, from: date.due, to: SyncDue(day: OrganizerFixture.day(story.now, 3)))]),
+                try story.ask([.changeBlock(id: "block3", from: SyncSpan(start: span(19).start, end: span(20).end), to: SyncSpan(start: span(20).start, end: span(21).end))]),
+                try story.ask([.completeTask(id: done.id, done: true)])]
+    }
+    func waiting(_ orders: [SyncOrder]) -> [Bool] { orders.map { order in story.phone.pending.contains { $0.id == order.id } } }
+    func whole(_ orders: [SyncOrder]) -> Bool {
+        waiting(orders) == [false, false, false, false] && story.phone.notices.isEmpty && there("Nueva").count == 1 && starts("Nueva") == [span(22).start] && starts("Bloque 3") == [span(20).start]
+            && there("Tarea 1").first?.due?.date == OrganizerFixture.day(story.now, 3) && there("Tarea 3").first?.completed == true
+    }
+
+    try begin("answers"); story.todoist.mute = true
+    var orders = try ask(), from = Date(); try round()
+    let took = Date().timeIntervalSince(from), first = waiting(orders), why = story.phone.waiting
+    try check("lists: a silent one holds nobody else: the blocks are in Google and the iPhone knows it (\(Int(took * 1000)) ms, \(first), \(why.values.sorted()))",
+              took < 3 && first == [true, true, false, true] && starts("Nueva") == [span(22).start] && starts("Bloque 3") == [span(20).start] && [0, 1, 3].allSatisfy { why[orders[$0].id] == list })
+    from = Date(); try round(); try round()
+    try check("lists: …nor is anything given as done for asking again (\(Int(Date().timeIntervalSince(from) * 1000)) ms)", waiting(orders) == first && story.phone.notices.isEmpty && there("Nueva").isEmpty)
+    story.todoist.mute = false
+    // Nobody asks: the Mac goes on by itself as soon as it answers.
+    let alone = spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; try story.run("el iPhone") { await story.phone.sync() }
+    try check("lists: …and as soon as it answers all of it goes in by itself, once (\(waiting(orders)))", alone && whole(orders))
+
+    // It answers no: the block goes with its task, and he is told.
+    try begin("refuses"); story.todoist.mute = true; orders = try ask(); try round()
+    let placed = starts("Nueva").count == 1; story.todoist.fate = { (false, .rejected(status: 403, message: "no")) }; story.todoist.mute = false
+    spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; try round()
+    try check("lists: refused after a while, it is said and nothing of it stays (\(story.phone.notices.count), \(waiting(orders)))", placed && waiting(orders) == [false, false, false, false]
+        && Set(story.phone.notices.map(\.id)) == Set([0, 1, 3].map { orders[$0].id }) && starts("Nueva").isEmpty && starts("Bloque 3") == [span(20).start] && there("Nueva").isEmpty)
+
+    // Taken back on the iPhone while it is silent.
+    try begin("undone"); story.todoist.mute = true
+    let made = try story.ask([.createTask(id: "ida", title: "Ida", due: nil)]); try round()
+    let back = try story.ask([.deleteTask(id: "ida", title: "Ida", due: nil)]); try round(); try round()
+    let held = waiting([made, back]) == [true, true]; story.todoist.mute = false
+    spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; try round()
+    try check("lists: taken back while it was silent, in the end there is none and nobody is told off (\(story.phone.notices.map(\.reason)))",
+              held && waiting([made, back]) == [false, false] && story.phone.notices.isEmpty && there("Ida").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Ida" })
+
+    // Closed meanwhile: it was on disk, and what the first one sent may still get there.
+    try begin("closed"); story.todoist.mute = true; orders = try ask(); try round()
+    story.close(); story.todoist.mute = false; try story.open(); story.organizer.sync!.listPatience = 0.3
+    for _ in 0..<3 { try round() }
+    try check("lists: closed while it was silent, nothing is lost nor twice (\(waiting(orders)), \(there("Nueva").count), \(story.phone.notices.map(\.reason)))", whole(orders))
 }
 
 /// What the app does not read of an event (its room, attachments, other reminders, visibility, the call of another company) is
