@@ -23,7 +23,7 @@ final class TaskMemoRow: NSView, PointerCursor {
 
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(continuousRect: bounds, radius: TaskRowView.radius)
-        feedback.fill(shape)
+        style.hover.withAlphaComponent(feedback.amount).setFill(); shape.fill()
         let near = memo.daysLeft <= 3, font = style.font(13, near ? .semibold : .regular), width = style.width(when, font)
         let color = memo.daysLeft < 0 ? style.overdue : near ? style.dueToday : style.muted
         style.line(when, x: bounds.width - TaskRowView.trailing - width, top: 0, width: width, height: bounds.height, font: font, color: color)

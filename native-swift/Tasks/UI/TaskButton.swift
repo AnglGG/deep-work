@@ -26,12 +26,12 @@ final class TaskButton: NSButton {
     override var title: String { didSet { if title != oldValue { configure() } } }
     var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
 
-    /// A date sits on its task's line, 2 pt under the middle of its 24 pt; the bezel stays where it is.
+    /// A date's words share their task's baseline, wherever the bezel is.
     override class var cellClass: AnyClass? { get { DateCell.self } set {} }
     private final class DateCell: NSButtonCell {
         override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in view: NSView) -> NSRect {
             var frame = frame
-            if case .date? = (view as? TaskButton)?.kind { frame.origin.y += view.isFlipped ? 2 : -2 }
+            if case .date? = (view as? TaskButton)?.kind, let font { frame.origin.y = TaskRowView.dateBaseline - font.ascender }
             return super.drawTitle(title, withFrame: frame, in: view)
         }
     }
@@ -55,8 +55,7 @@ final class TaskButton: NSButton {
         switch kind {
         case let .checkbox(done, small):
             isBordered = false; setButtonType(.momentaryChange)
-            let ink = tint ?? style.foreground
-            symbol(done ? "checkmark.circle.fill" : "circle", small ? 15 : 19, .light, colors: done ? [tint == nil ? style.onForeground : style.background, ink] : [tint ?? style.control])
+            symbol(done ? "checkmark.circle.fill" : "circle", small ? 15 : 19, .light, colors: done ? [tint == nil ? style.foreground : style.background, tint ?? style.done] : [tint ?? style.control])
             setAccessibilityRole(.checkBox); setAccessibilityValue(done ? 1 : 0)
         case .play: isBordered = false; symbol("play.circle.fill", 19, colors: [style.onForeground, style.foreground])
         case .switchTask: isBordered = false; symbol("arrow.left.arrow.right.circle.fill", 19, colors: [style.foreground, style.soft])
