@@ -534,6 +534,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         var events: [CalendarEvent]
         var etags: [String: String]
         var changed: Bool = true
+        /// The token it asked from; nil: it read everything.
+        var began: String?
     }
 
     /// Runs incremental `syncToken` delta if available (handling 410 Gone with clean full resync),
@@ -574,7 +576,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 }
                 let exoticMap = exotic.mapValues(\.events)
                 let mat = GoogleCalendarRecurrence.materialize(raw: raw, exotic: exoticMap, rangeStart: range.start, rangeEnd: range.end)
-                return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, exotic: exotic, events: mat.events, etags: mat.etags, changed: true)
+                return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, exotic: exotic, events: mat.events, etags: mat.etags, changed: true, began: syncToken)
             } catch HTTPError.gone {
                 // 410 Gone: discard expired syncToken and run a clean full sync (atomic swap on caller).
                 return try fetchFull(calendarID: calendarID, range: range)
@@ -648,6 +650,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// `since`: the own writes there were when it began.
     private func applyFetchResult(_ id: String, _ result: FetchResult, range: CalendarRange, checked: Date, since: Int) {
+        var putBack = false
         if let token = result.syncToken { syncTokens[id] = token }
         if !result.changed {
             touchingChecks = true
@@ -657,10 +660,18 @@ final class GoogleCalendarBackend: CalendarBackend {
             return
         }
         if var raw = result.raw {
+            var found: [String: GoogleRawRecord?] = [:]
             for own in ownWrites where own.number > since && own.calendarID == id {
-                // One it does bring in another version was changed after: Google tells that one, and will not again.
-                if own.record == nil || raw[own.eventID]?.etag == own.was { raw[own.eventID] = own.record }
+                let there = raw[own.eventID], removed = own.record?.event.cancelled ?? true
+                // One it brings in another version was changed after; Google's own hole in a series says more than ours.
+                guard removed ? there?.event.cancelled != true : there?.etag == own.was else { continue }
+                if found.index(forKey: own.eventID) == nil { found.updateValue(there, forKey: own.eventID) }
+                raw[own.eventID] = own.record
             }
+            // Something of here over what it brings: it may be what somebody changed after, and with its token Google would not tell it again.
+            // The next one asks from where this one did; if this one read everything, everything is read again.
+            putBack = found.contains { raw[$0.key] != $0.value }
+            if putBack { syncTokens[id] = result.began }
             rawByCalendar[id] = raw
             for (mid, ex) in result.exotic { exoticInstances[id, default: [:]][mid] = ex }
             // Re-materialize with full exotic cache so untouched exotic masters stay populated.
@@ -672,6 +683,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         } else {
             publish(id, Window(range: range, events: result.events, checked: checked), result.etags)
         }
+        if putBack, result.began == nil { refreshCalendarInBackground(id) }
     }
 
     func publish(_ id: String, _ window: Window, _ versions: [String: String]) {
@@ -712,8 +724,9 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let range = currentWindows[id]?.range ?? self.defaultRange(covering: self.clock(), end: self.clock())
 
                 // Path A: Incremental syncToken mode (real Google Calendar API v3)
-                if let tok = currentTokens[id], let raw = currentRaw[id] {
-                    guard let res = try? self.fetchOrDelta(calendarID: id, range: range, syncToken: tok, existingRaw: raw) else { return }
+                // (its token left aside: everything again).
+                if let raw = currentRaw[id] {
+                    guard let res = try? self.fetchOrDelta(calendarID: id, range: range, syncToken: currentTokens[id], existingRaw: raw) else { return }
                     let now = self.clock()
                     resultsLock.withLock {
                         if res.changed { updates.append((id, res, range, now)) }
@@ -1209,7 +1222,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             case .delete:
                 let path = "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))"
                 do { _ = try writeRaw("DELETE", path, nil, etag: currentTag) } catch HTTPError.gone {} // Already so: an answer that got lost, or removed there.
-                return .done(event: nil, newTag: nil, rawUpdated: [(op.calendarID, nil)], refreshCalIDs: [])
+                return .done(event: nil, newTag: nil, rawUpdated: [(op.calendarID, Self.hole(op.event))], refreshCalIDs: [])
 
             case .saveSeries:
                 guard let occ = op.expected, let scope = op.scope.flatMap(CalendarScope.init(rawValue:)) else {
@@ -1241,6 +1254,13 @@ final class GoogleCalendarBackend: CalendarBackend {
         } catch {
             return .permanentFailure(error)
         }
+    }
+
+    /// What is left of a removed day of a series, as Google keeps it: without it the rule draws the day again. nil: not one of a series.
+    private static func hole(_ day: CalendarEvent) -> GoogleRawRecord? {
+        guard !day.originalStart.isEmpty, !day.seriesID.isEmpty, day.seriesID != day.eventID else { return nil }
+        var day = day; day.cancelled = true; day.recurrence = []
+        return GoogleRawRecord(event: day, etag: nil, timeZone: nil)
     }
 
     /// Google has what this change asked for.
