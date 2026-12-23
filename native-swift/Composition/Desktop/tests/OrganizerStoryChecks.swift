@@ -82,8 +82,10 @@ private final class TodoistDouble: TaskSource, @unchecked Sendable {
     var items: [String: TaskItem] { lock.withLock { kept } }
     func edit(_ id: String, _ change: (inout TaskItem?) -> Void) { lock.withLock { var item = kept[id]; change(&item); count += 1; item?.version = "v\(count)"; kept[id] = item } }
     func handles(_ origin: TaskOrigin) -> Bool { origin == .todoist }
-    func pull(cursor: String?) async throws -> TaskPull { TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true) }
-    func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { items[originID] }
+    /// Nothing gets there, not even to read.
+    var deaf: () -> Bool = { false }
+    func pull(cursor: String?) async throws -> TaskPull { if deaf() { throw TaskSourceError.network("sin red") }; return TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true) }
+    func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if deaf() { throw TaskSourceError.network("sin red") }; return items[originID] }
     func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
     func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws { try lock.withLock { let fate = fate(); if let fate, !fate.applied { throw fate.error }; kept[originID] = nil; if let fate { throw fate.error } } }
     func apply(_ write: TaskSourceWrite) async throws -> String? { try lock.withLock { let fate = fate(); if let fate, !fate.applied { throw fate.error }; let id = try make(write); if let fate { throw fate.error }; return id } }
@@ -110,7 +112,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 
 /// The Mac as it is, over its files, with Google and Todoist in memory, and the iPhone's orders arriving.
 @MainActor private final class MacStory {
-    let clock = Clock(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), root: URL, calm: Bool
+    let clock = Clock(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), root: URL, calm: Bool, undoing: Bool
     var dice: Dice, runtime: NativeRuntime!, app: DesktopApplication!, phone: SyncClient!, log: [String] = [], rough = true, serial = 0, stats: [String: Int] = [:]
     /// What the phone wrote, and what somebody took away or renamed on purpose.
     var lastBlock = "", written: [String] = [], binned = Set<String>()
@@ -119,10 +121,16 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     var organizer: DesktopOrganizer { app.organizer! }
     var now: Date { Date(timeIntervalSince1970: clock.now / 1000) }
 
-    /// `calm`: the network fails, but nobody refuses anything nor touches the Mac.
-    init(_ seed: Int, _ root: URL, calm: Bool) throws {
+    /// Minds only the undoing ones, and has its own dice: the other stories stay the ones their seeds always told.
+    var fickle: Dice, away = false, deaf = false
+    /// What the iPhone asked for, one gesture after another: what Todoist must end up with.
+    var wished = SyncPicture(days: SyncSpan(start: .distantPast, end: .distantPast)), undoable: (order: SyncOrder, before: SyncPicture)?
+
+    /// `calm`: the network fails, but nobody refuses anything nor touches the Mac. `undoing`: calm, Todoist goes for a while, and what was
+    /// just done is taken back, often before it ever left.
+    init(_ seed: Int, _ root: URL, calm: Bool, undoing: Bool = false) throws {
         self.root = root.appendingPathComponent("story"); try? FileManager.default.removeItem(at: self.root)
-        dice = Dice(seed); self.calm = calm
+        dice = Dice(seed); fickle = Dice(seed &+ 555_555); self.calm = calm; self.undoing = undoing
         let starts = ["2026-12-21T09:00:00+01:00", "2026-12-21T21:40:00+01:00", "2027-03-28T00:20:00+01:00", "2027-10-31T00:50:00+02:00"]
         clock.now = CalendarDates.parse(starts[seed % 4])!.timeIntervalSince1970 * 1000
         let day = Calendar.current.startOfDay(for: now)
@@ -132,10 +140,12 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         // Decided before each write, off the main thread but one at a time.
         let fates = NSLock(); var luck = Dice(seed &+ 77_777)
         google.fate = { [unowned self] in fates.withLock { guard rough else { return nil }; if !calm, luck.chance(5) { return (false, 400) }; return luck.chance(18) ? (luck.chance(50), 503) : nil } }
-        todoist.fate = { [unowned self] in fates.withLock { guard rough else { return nil }; if !calm, luck.chance(5) { return (false, .rejected(status: 403, message: "no")) }; return luck.chance(18) ? (luck.chance(50), .network("sin red")) : nil } }
+        todoist.fate = { [unowned self] in fates.withLock { guard rough else { return nil }; if away { return (false, .network("sin red")) }; if !calm, luck.chance(5) { return (false, .rejected(status: 403, message: "no")) }; return luck.chance(18) ? (luck.chance(50), .network("sin red")) : nil } }
+        todoist.deaf = { [unowned self] in fates.withLock { rough && away && deaf } }
         shelf.fault = { [unowned self] in guard rough, dice.chance(20) else { return .none }; return [.lost, .answerLost, .partial][dice.roll(3)] }
         phone = try SyncClient(transport: shelf, queue: Paper(), photo: Paper(), now: { [unowned self] in now })
         try open()
+        wished.tasks = organizer.sync!.picture().tasks
     }
     /// The app opens over what is on disk.
     func open() throws {
@@ -207,12 +217,27 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         return end
     }
     func desk() throws { try run("el Mac") { [self] in await organizer.sync!.desk.sync() } }
+    func change() throws {
+        if fickle.chance(25) { away.toggle(); deaf = fickle.chance(50); note(away ? "sin Todoist" : "vuelve Todoist") }
+        guard fickle.chance(35), let (order, before) = undoable else { return }
+        // As the app does: the opposite, one more gesture.
+        let back = order.undoing(at: now) ?? order.ops.compactMap { if case let .deleteTask(id, title, due) = $0 { SyncOp.createTask(id: id, title: title, due: due) } else { nil } }
+        for text in written where "\(order.ops)".contains("\"\(text)\"") { binned.insert(text) }
+        try phone.perform(back); if fickle.chance(40) { try run("el iPhone") { [self] in await phone.sync() }; try desk() }
+        // And sometimes again: the last one stands.
+        if fickle.chance(30), !order.ops.contains(where: { if case .createTask = $0 { true } else { false } }) { try phone.perform(order.ops); note("otra vez"); return undoable = nil }
+        wished = before; undoable = nil; stats["deshacer", default: 0] += 1; note("deshacer \(order.ops)".replacingOccurrences(of: "SyncDomain.", with: ""))
+    }
     func step() throws {
+        if undoing { try change() }
         clock.now += Double(dice.chance(5) ? 3600 * (1 + dice.roll(8)) : 30 + dice.roll(900)) * 1000
         switch dice.roll(12) {
         case 0...4:
             let ops = gesture(); guard !ops.isEmpty else { return }
-            try phone.perform(ops); note("\(ops)".replacingOccurrences(of: "SyncDomain.", with: "")); stats["órdenes", default: 0] += 1
+            let before = wished, order = try phone.perform(ops); order.ops.forEach { wished.apply($0, at: now) }
+            // The newest only: under it, the others would no longer be as they left them.
+            undoable = order.ops.contains { switch $0 { case .completeTask, .setDue, .setTitle, .setPriority, .deleteTask, .createTask, .createBlock: false; default: true } } ? nil : (order, before)
+            note("\(ops)".replacingOccurrences(of: "SyncDomain.", with: "")); stats["órdenes", default: 0] += 1
             if dice.chance(60) { try run("el iPhone") { [self] in await phone.sync() } }
         case 5, 6: try run("el iPhone") { [self] in await phone.sync() }
         case 7, 8, 9: try desk(); note("el Mac")
@@ -262,6 +287,10 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         }.sorted { $0.0.start < $1.0.start }
         for (a, b) in zip(parts, parts.dropFirst()) { try need(b.0.start.timeIntervalSince(a.0.end) > -2, fail("la misma hora contada dos veces: \(a) \(b)")) }
         guard calm else { return }
+        if undoing {
+            let end = wished.tasks.map { "\($0.title) \($0.done) \($0.priority) \($0.due?.day ?? "-")" }.sorted()
+            try need(there == end, fail("Todoist no acaba como se pidió: sobra \(Set(there).subtracting(end).sorted()), falta \(Set(end).subtracting(there).sorted())"))
+        }
         try need(notices.isEmpty, fail("solo, nada se rechaza: \(notices.map { "\($0.title): \($0.reason) \($0.order!.ops)" }) \(organizer.tasks.units.filter { unit in notices.contains { unit.id.hasPrefix($0.id) } }.map { "\($0.id.suffix(3)) \($0.status) \($0.writes.map { "\($0.change) \($0.state) \(String(describing: $0.undo)) \($0.lastError ?? "")" })" })"))
         var sum = 0.0, until = Date.distantPast
         for part in worked.sorted(by: { $0.start < $1.start }) where part.end > until { sum += part.end.timeIntervalSince(max(until, part.start)); until = part.end }
@@ -273,19 +302,20 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 
 @MainActor func organizerStoryChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let environment = ProcessInfo.processInfo.environment, seeds = environment["SYNC_SEEDS"].flatMap(Int.init) ?? 8, from = environment["SYNC_FROM"].flatMap(Int.init) ?? 0
-    for calm in [true, false] {
+    for (calm, undoing) in [(true, false), (false, false), (true, true)] {
         var failures: [String] = [], stats: [String: Int] = [:]
         for seed in from..<from + seeds { advanced()
             do {
-                let story = try MacStory(seed, root, calm: calm); defer { story.close() }
+                let story = try MacStory(seed, root, calm: calm, undoing: undoing); defer { story.close() }
                 for _ in 0..<30 { try story.step() }
                 try story.settle(); try story.verify(); stats.merge(story.stats, uniquingKeysWith: +)
-            } catch { failures.append("semilla \(seed) \(calm ? "solo" : "con todo"): \((error as NSError).domain)") }
+            } catch { failures.append("semilla \(seed) \(undoing ? "deshaciendo" : calm ? "solo" : "con todo"): \((error as NSError).domain)") }
             if failures.count > 3 { break }
         }
+        if undoing, stats["deshacer"] == nil { failures.append("ninguna deshizo nada") }
         if !failures.isEmpty { fputs(failures.map { String($0.prefix(9000)) }.joined(separator: "\n\n") + "\n", stderr) }
-        print("mac stories", calm, stats)
-        try check(calm ? "\(seeds) stories of the iPhone's orders on the real organizer with Google, Todoist and the network failing: nothing lost, nothing twice, the hours once"
+        print("mac stories", undoing ? "undoing" : "\(calm)", stats)
+        try check(undoing ? "\(seeds) stories that take back what was just done, with Todoist away for a while: it ends as asked" : calm ? "\(seeds) stories of the iPhone's orders on the real organizer with Google, Todoist and the network failing: nothing lost, nothing twice, the hours once"
                        : "\(seeds) stories with refusals and changes on the Mac, in Google and in Todoist: nothing lost without saying it", failures.isEmpty)
     }
 }
