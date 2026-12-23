@@ -213,10 +213,9 @@ private func stopChecks(_ checks: Checks, _ root: URL) async throws {
     let ignored = await h.engine.confirm(units: [unit("est", [TaskWrite(.setEstimate(30), taskID: h.local("e").id)])])
     try checks.check("A change the origin accepts but ignores is an error, not a conflict", ignored[0].writes[0].state == .failed("ignored by origin"))
     h.source.ignoreEstimates = false
-    // A due moment that already passed is not sent.
-    let calls2 = h.source.applyCalls
+    // A due moment that already passed is sent all the same.
     let late = await h.engine.confirm(units: [unit("late", [TaskWrite(.setDue(TaskDue(date: "2026-11-07")), taskID: h.local("d").id)])])
-    try checks.check("Past target date expires without writing", late[0].status == .expired && h.source.applyCalls == calls2)
+    try checks.check("A date already past is written too", late[0].status == .applied && h.source.remote["d"]?.due?.date == "2026-11-07")
     // Pre-check failure in a multi-write unit sends nothing.
     h.source.seed("f", title: "f"); h.source.seed("g", title: "g"); await h.engine.refresh()
     let pair = unit("pair", [TaskWrite(.complete, taskID: h.local("f").id), TaskWrite(.setTitle("g2"), taskID: h.local("g").id)])

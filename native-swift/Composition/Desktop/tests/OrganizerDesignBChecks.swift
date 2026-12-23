@@ -67,8 +67,8 @@ import MotionSystem
 
     // 2. One list by date, the undated last.
     organizer.render()
-    try check("One list: by date (overdue, today, coming), then «Sin fecha»", column.listing.sections.map(\.title) == [nil, "Sin fecha"]
-        && column.listing.sections.map { $0.items.map(\.originID) } == [["t2", "t3", "t1", "t4"], ["t5"]])
+    try check("One list: by date (overdue, today, coming), then «Sin fecha»", column.listing.sections.map(\.title) == ["Atrasado", "Hoy", "Próximos días", "Sin fecha"]
+        && column.listing.sections.map { $0.items.map(\.originID) } == [["t2"], ["t3", "t1"], ["t4"], ["t5"]])
     let all = column.listing.sections.flatMap(\.items).map(\.id)
     try check("No task is listed twice in the Bandeja", all.count == Set(all).count)
     try render("bandeja-unica.png")

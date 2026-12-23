@@ -23,6 +23,7 @@ do{
             ("historias-google",{try outboxStoryChecks(root,checks,calm:[false])}),
             ("sync-resilience",{try syncResilienceChecks(root,checks)}),
             ("google",{try googleChecks(checks)}),
+            ("mac-calendars",{try backgroundCalendarsChecks(root,checks)}),
             ("background-writes",{try backgroundWriteChecks(root,checks)}),
             ("background-blocks",{try backgroundBlockChecks(root,checks)}),
             ("background-undo-chain",{try backgroundUndoChainChecks(root,checks)}),

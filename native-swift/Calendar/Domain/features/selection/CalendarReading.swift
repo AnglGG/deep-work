@@ -21,7 +21,17 @@ extension CalendarController {
             result.warning = ids.count == settings.visibleIDs.count ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
             result.events = try service.read(start: range.start, end: range.end, calendarIDs: ids)
                 .filter { ids.contains($0.calendarID) }.sorted { $0.start < $1.start }
-            result.status = "ready"; result.updatedAt = clock(); result.syncing = service.refreshing
+            // Without this Mac's list one of the chosen may be anything, also one of Google's by its id here. What is known is shown, never
+            // one that he did not choose, and the day is not a whole one: nothing is planned on it nor goes to the iPhone.
+            let gap = ids.count < settings.visibleIDs.count ? service.missing(settings.visibleIDs.filter { !available.contains($0) }) : nil
+            if gap != nil || service.lacking {
+                result.status = "error"; result.updatedAt = clock()
+                result.error = gap == .unavailable ? "sin acceso a ellos no se sabe cuáles elegiste: vuelve a elegirlos en Ajustes"
+                    : ids.isEmpty ? "macOS no contesta: no se sabe qué calendarios elegiste" : "macOS no contesta: faltan calendarios que elegiste"
+                result.outdated = result.error; result.gap = gap ?? .silent; result.syncing = service.refreshing
+                return result
+            }
+            result.status = "ready"; result.updatedAt = clock(); result.syncing = service.refreshing; result.outdated = service.outdated
         } catch CalendarFailure.loading {
             result.status = "loading"
         } catch CalendarFailure.permission where service.signsIn {

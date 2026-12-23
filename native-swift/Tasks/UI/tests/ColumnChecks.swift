@@ -60,6 +60,18 @@ func columnChecks(_ checks: Checks) throws {
     let built = column.rows.values.flatMap(\.subviews).filter { $0 is TaskButton }.map(\.subviews.count)
     try checks.check("A row's buttons are drawn, not built of views (\(built.reduce(0, +)) in \(built.count) buttons)", !built.isEmpty && built.allSatisfy { $0 == 0 })
 
+    let bare = column.rows["gestor"]!, soon = column.rows["later"]!
+    try checks.check("Under «Hoy» a row says only its hour, and nothing without one; VoiceOver still hears the day",
+        essay.shownDate == "9:30" && bare.shownDate == nil && bare.dateText == "hoy" && bare.dateButton.isHidden && bare.dateButton.accessibilityLabel()?.contains("hoy") == true && soon.shownDate == soon.dateText)
+    window.makeFirstResponder(bare)
+    column.update(items: dayItems(), today: calendar.date(byAdding: .day, value: 1, to: today)!, states: dayStates, context: context)
+    try checks.check("Midnight: the task with the keyboard goes to «Atrasado» and keeps it", window.firstResponder === bare && column.rows["gestor"] === bare
+        && column.listing.sections.contains { $0.title == "Atrasado" && ids($0).contains("gestor") } && bare.shownDate == "de ayer"
+        && column.rows["practice"]?.dateButton.title == "del domingo")
+    window.makeFirstResponder(nil); column.update(items: dayItems(), today: today, states: dayStates, context: context)
+    let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+    let headings = read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }, titles = column.listing.sections.filter { $0.kind != .parked }.compactMap(\.title)
+    try checks.check("The groups' names are headings, in their place (\(headings) for \(titles))", titles.contains("Hoy") && Array(headings.prefix(titles.count)) == titles)
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }

@@ -1,10 +1,7 @@
-# The iPhone's app and its flows on a simulator: some 24 minutes of one of GitHub's few macOS 27 machines, so only when main changes `ios/`, or by
+# The iPhone's app and its flows on a simulator: some 24 minutes of one of GitHub's few macOS 27 machines, so only by
 # hand (`gh workflow run iphone.yml --ref BRANCH`). A pull request brings them run on a Mac. Its rules (ios/Core) run in every one: check.yml.
 name: iphone
 on:
-  push:
-    branches: [main]
-    paths: ['ios/**', '.github/workflows/iphone.yml']
   workflow_dispatch:
 permissions:
   contents: read

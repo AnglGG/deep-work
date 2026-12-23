@@ -30,8 +30,29 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     func wait(_ work: @escaping @MainActor () async -> Void) { var over = false; Task { await work(); over = true }; spin(timeout: 20) { over } }
     func round() { wait { await phone.sync(); await organizer.sync!.desk.sync(); await phone.sync(); await organizer.sync!.desk.sync() } }
     func title(_ id: String) -> String { source.items.values.filter { $0.title == id }.map(\.title).joined(separator: ",") }
+    // macOS says nothing of this Mac's calendars and one of the chosen is not known: Google's day is seen, and it is not a whole one.
+    let chosen = organizer.runtime.calendar.settings.visibleIDs
+    try organizer.runtime.calendar.configure(enabled: true, visibleIDs: chosen + ["solo-del-mac"]); service.gap = .silent
+    organizer.render()
     try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 2
     round()
+    var early: Data?; wait { early = try? await shelf.photo() }
+    try check("sync: a day that lacks calendars of this Mac does not go to the iPhone nor is planned on, and it says why", early == nil && organizer.sync!.unready != nil && !organizer.canPlan
+        && organizer.calendarQuery.events.contains { $0.title == "Conectar pagos" } && organizer.screen.detail.contains("faltan calendarios que elegiste") && organizer.screen.planner.emptyAction == nil)
+    // What was read of Google can be used, and what cannot be done says the true reason instead of opening Ajustes, where there is nothing to set.
+    var opened = 0; let settings = organizer.screen.onSettings; organizer.screen.onSettings = { opened += 1 }
+    let ready = organizer.event(plain.eventID).flatMap { try? organizer.runtime.calendar.prepareStart($0) }
+    organizer.calendarSetup(); organizer.screen.onSettings = settings
+    try check("sync: its blocks can be started meanwhile, and planning says why it cannot", ready?.objective == "Conectar pagos" && opened == 0 && shellNotice(fixture).contains("macOS no contesta"))
+    func dayWhole(_ yes: Bool) throws { service.gap = yes ? nil : .silent; try organizer.runtime.calendar.configure(enabled: true, visibleIDs: chosen + (yes ? [] : ["solo-del-mac"])); organizer.render() }
+    try dayWhole(true); round()
+    // It happens later too: what the iPhone asks waits, and is done when macOS answers.
+    try dayWhole(false)
+    let waited = try phone.perform([.createBlock(id: "espera", title: "Espera", span: span(21, 22), tasks: [])]); round()
+    let waits = phone.pending.count == 1 && phone.notices.isEmpty && !service.events.contains { $0.title == "Espera" }
+    try dayWhole(true); round()
+    try check("sync: a block from the iPhone waits while calendars of this Mac are missing, and is made after", waits && phone.pending.isEmpty && phone.notices.isEmpty && phone.outcome(of: waited.id) == .done && service.events.contains { $0.title == "Espera" })
+    try phone.undo(waited.id); round()
     var photo = Data(); wait { photo = (try? await shelf.photo()) ?? Data() }
     let text = String(decoding: photo, as: UTF8.self)
     try check("sync: the photo has the open tasks and the day", phone.picture.tasks.count == 5 && phone.picture.tasks.first { $0.title == "Preparar demo" }?.due == SyncDue(day: next)
@@ -124,6 +145,28 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         all("Dentista").map(\.priority) == [1] && all("Llamar al seguro").map(\.priority) == [1] && all("Otra").isEmpty && phone.outcome(of: dated.id) == .done && phone.notices.isEmpty)
     try phone.undo(dated.id); wait { await organizer.undoUnits(mac!.1) }; round()
     try check("sync: and undoing takes each away whole", all("Dentista").isEmpty && all("Llamar al seguro").isEmpty && !service.events.contains { $0.title == "Dentista" })
+    // Written down, deleted and brought back before Todoist had it: it is there once.
+    source.down = true
+    let vaiven = SyncOp.createTask(id: "vaiven", title: "Vaivén", due: nil)
+    try phone.perform([vaiven]); round(); round()
+    try phone.perform([.deleteTask(id: "vaiven", title: "Vaivén", due: nil)]); try phone.perform([vaiven]); round(); round()
+    source.down = false; for _ in 0..<2 { wait { await organizer.refresh() }; round() }
+    try check("sync: a task deleted before it left and brought back is not lost (\(all("Vaivén").count), \(phone.pending.count) waiting, \(phone.notices.map(\.reason)))", all("Vaivén").count == 1 && phone.pending.isEmpty && phone.notices.isEmpty)
+    // Brought back when Todoist is there again but nobody has read it yet: once, not also the one that was being taken back.
+    source.down = true
+    let otra = SyncOp.createTask(id: "vaiven2", title: "Ida y vuelta", due: nil)
+    try phone.perform([otra]); round(); round()
+    try phone.perform([.deleteTask(id: "vaiven2", title: "Ida y vuelta", due: nil)]); round()
+    source.down = false; try phone.perform([otra]); round(); for _ in 0..<2 { wait { await organizer.refresh() }; round() }
+    try check("sync: brought back before Todoist is read again, it is there once (\(all("Ida y vuelta").count), \(phone.pending.count) waiting, \(phone.notices.map(\.reason)))", all("Ida y vuelta").count == 1 && phone.pending.isEmpty && phone.notices.isEmpty)
+    // Put off and taken back to the day it had, already past.
+    source.items["tarde"] = TaskItem(origin: .todoist, originID: "tarde", title: "Con retraso", due: TaskDue(date: "2026-01-02"), version: "v1"); wait { await organizer.refresh() }; round()
+    let overdue = fixture.taskID("tarde"), was = SyncDue(day: "2026-01-02")
+    try phone.perform([.setDue(task: overdue, from: was, to: SyncDue(day: day))]); round()
+    let off = source.items["tarde"]?.due?.date
+    try phone.perform([.setDue(task: overdue, from: SyncDue(day: day), to: was)]); round()
+    try check("sync: a task put off goes back to its day, though it is past (\(phone.notices.map(\.reason)))", off == day && source.items["tarde"]?.due?.date == "2026-01-02" && phone.notices.isEmpty)
+    source.items["tarde"] = nil; source.items = source.items.filter { !["Vaivén", "Ida y vuelta"].contains($0.value.title) }; wait { await organizer.refresh() }; round()
     // One that repeats is never read as done: the order knows it did it, and the date moves once.
     source.items["rep"] = TaskItem(origin: .todoist, originID: "rep", title: "Regar", due: TaskDue(date: day), version: "v1"); source.items["rep"]!.repeats = "every day"
     wait { await organizer.refresh() }; round()

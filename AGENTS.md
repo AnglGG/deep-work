@@ -77,7 +77,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 | `…/Deep Work/Organizer/organizer-state.json`: vínculos sesión–tarea–bloque | `OrganizerState` |
 | `…/Deep Work/Organizer/tasks.json`: caché de tareas y escrituras pendientes | `TaskStore` |
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
-| `…/Deep Work/Calendar/`: caché de Google y cola de escrituras pendientes | `Calendar/Adapter` |
+| `…/Deep Work/Calendar/`: caché de Google y de los calendarios del Mac, y cola de escrituras pendientes | `Calendar/Adapter` |
 | `~/Developer/t3-workspaces/organizador/omb/registro/`: registro diario; lo lee el informe semanal | `OrganizerFocus` |
 | `~/.config/deep-work/organizer.json`: Notion, destinos y proyectos | `OrganizerConfiguration`, `ProjectSettings` |
 

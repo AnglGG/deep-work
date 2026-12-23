@@ -9,7 +9,7 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
                                       pollInterval: TimeInterval? = 30, background: Bool = false,
                                       cacheDirectory: URL? = nil,
                                       adaptive: Bool = false,
-                                      coalesceDelay: TimeInterval = 0, clock: @escaping () -> Date = Date.init) -> EventKitCalendarService {
+                                      coalesceDelay: TimeInterval = 0, names: URL? = nil, clock: @escaping () -> Date = Date.init) -> EventKitCalendarService {
     let session = GoogleSession(store: store, transport: transport ?? URLSessionGoogleTransport(), clock: clock)
     let service = EventKitCalendarService(
         authorization: { session.permission },
@@ -21,12 +21,27 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
             google.coalesceDelay = coalesceDelay
             if let cacheDirectory { google.restore(from: GoogleCalendarCache(directory: cacheDirectory)) }
             if let pollInterval { google.startPolling(interval: pollInterval, adaptive: adaptive) }
-            let other = local.map { $0() } ?? (EventKitCalendarService.systemPermission() == .fullAccess ? EventKitBackend() : nil)
-            return CombinedCalendarBackend(google: google, local: other)
+            let names = names ?? cacheDirectory?.appendingPathComponent(CombinedCalendarBackend.names)
+            if let local { return CombinedCalendarBackend(google: google, local: local(), names: names) }
+            guard EventKitCalendarService.systemPermission() == .fullAccess else {
+                BackgroundCalendars.clear(cacheDirectory)
+                return CombinedCalendarBackend(google: google, local: nil, names: names)
+            }
+            let file = cacheDirectory?.appendingPathComponent(BackgroundCalendars.name)
+            return CombinedCalendarBackend(google: google, local: BackgroundCalendars(file: file, clock: clock, permitted: { EventKitCalendarService.systemPermission() == .fullAccess }) { EventKitBackend() }, names: names)
         })
     service.signsIn = true
     session.onSilence = { [weak service] in DispatchQueue.main.asyncAfter(deadline: .now() + GoogleSession.patience + 1) { service?.changed() } }
     return service
+}
+
+/// Without an account nothing saved stays, unless a write still waits. A keychain that does not answer is not «no account».
+func forgetCopies(in directory: URL, access: GoogleAccess) {
+    guard access == .absent, GoogleCalendarOutbox(directory: directory).isEmpty else { return }
+    GoogleCalendarCache(directory: directory).clear()
+    GoogleCalendarOutbox(directory: directory).clear()
+    BackgroundCalendars.clear(directory)
+    try? FileManager.default.removeItem(at: directory.appendingPathComponent(CombinedCalendarBackend.names))
 }
 
 /// Production entry: Google is used once the OAuth client file exists (kept outside Git) or a
@@ -36,10 +51,7 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
 public func makeGoogleCalendarService(clientFile: URL, cacheDirectory: URL? = nil, open: @escaping (URL) -> Void) -> EventKitCalendarService? {
     let store = KeychainGoogleCredentialStore()
     let client = GoogleClient.load(from: clientFile)
-    if store.read() == .absent, let cacheDirectory, GoogleCalendarOutbox(directory: cacheDirectory).isEmpty {
-        GoogleCalendarCache(directory: cacheDirectory).clear()
-        GoogleCalendarOutbox(directory: cacheDirectory).clear()
-    }
+    if let cacheDirectory { forgetCopies(in: cacheDirectory, access: store.read()) }
     guard client != nil || store.read() != .absent else { return nil }
     var active: GoogleSignIn?
     return makeGoogleCalendarService(store: store, signIn: { completion in

@@ -20,7 +20,7 @@ import TasksDomain
     let fixture: OrganizerFixture, block: CalendarEvent, practice: String, budget: String
     var organizer: DesktopOrganizer { fixture.organizer }
     var shell: ShellHost { fixture.app.shell }
-    var notice: String { shell.view.notice.stringValue }
+    var notice: String { shellNotice(fixture) }
     init(_ root: URL, delay: TimeInterval = 0) throws {
         fixture = try OrganizerFixture(root); _ = try fixture.start()
         fixture.service.writeDelay = delay
@@ -262,3 +262,6 @@ import TasksDomain
             spin(timeout: 2) { !late.done("t1") } && late.fixture.service.events.map(\.title) == ["Informe"] && late.fixture.service.events[0].colorID.isEmpty)
     }
 }
+
+/// What the bar is saying.
+@MainActor func shellNotice(_ fixture: OrganizerFixture) -> String { fixture.app.shell.view.notice.stringValue }

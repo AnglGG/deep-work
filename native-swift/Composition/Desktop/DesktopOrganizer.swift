@@ -167,7 +167,7 @@ struct OrganizerState: Codable, Equatable {
         connectActions()
         connectProjects()
         connectCapture()
-        screen.onRetry = { [weak self] in Task { await self?.refresh() } }
+        screen.onRetry = { [weak self] in self?.runtime.calendar.syncNow(force: true); Task { await self?.refresh() } }
         screen.onSettings = { [weak self] in self?.settingsTab = .calendars; self?.shell?.showCalendarSettings() }
         screen.onDate = { [weak self] in self?.toggleWeek() }
     }
@@ -462,7 +462,7 @@ struct OrganizerState: Codable, Equatable {
         // Planning while Google asks to sign in again works (the block waits on disk): the empty day says so.
         // Only until there is any history: past sessions of other days are not among these items, and they always hid it.
         let started = reading.records.contains { record in record.endedAt.map { $0 > record.startedAt } ?? true }
-        screen.planner.emptyAction = started ? nil : canPlan ? Self.firstAction("ready") : Self.firstAction(calendarQuery.status)
+        screen.planner.emptyAction = started ? nil : canPlan ? Self.firstAction("ready") : calendarQuery.gap != nil ? nil : Self.firstAction(calendarQuery.status)
         screen.planner.update(planner)
         screen.syncBar(); screen.keepsColumn = resultReturn != nil
         screen.column.emptyHint = services.origins?.contains { $0.off == nil } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
@@ -606,8 +606,12 @@ struct OrganizerState: Codable, Equatable {
             lines.append(OrganizerStatusLine(name: origin.name, note: tasks.refreshedAt == nil ? "actualizando…" : "al día",
                                              tone: tasks.refreshedAt == nil ? .syncing : .ok))
         }
-        let google = runtime.calendar.queryText(calendarQuery)
-        lines.append(OrganizerStatusLine(name: "Google Calendar", note: google, tone: calendarQuery.syncing ? .syncing : Self.tone(calendarQuery.status)))
+        // What is missing is the Mac's, with its own line: Google was read.
+        let missing = calendarQuery.gap != nil
+        let google = missing ? calendarQuery.syncing ? "Sincronizando…" : "al día" : runtime.calendar.queryText(calendarQuery)
+        lines.append(OrganizerStatusLine(name: "Google Calendar", note: google, tone: calendarQuery.syncing ? .syncing : missing ? .ok : Self.tone(calendarQuery.status)))
+        if !calendarQuery.warning.isEmpty, calendarQuery.outdated == nil { lines.append(OrganizerStatusLine(name: "Calendarios", note: calendarQuery.warning, tone: .off)) }
+        if let outdated = calendarQuery.outdated { lines.append(OrganizerStatusLine(name: "Calendarios del Mac", note: outdated, tone: .error)) }
         if let gestorProblem { lines.append(OrganizerStatusLine(name: "Gestor", note: "lista de hoy no válida: " + gestorProblem, tone: .off)) }
         if let list = gestorToday, list.day < RoutineDays.key(now(), calendar) {
             lines.append(OrganizerStatusLine(name: "Gestor", note: "sin lista de hoy; sigue la del \(list.day)", tone: .off))
@@ -981,7 +985,7 @@ struct OrganizerState: Codable, Equatable {
     /// ⌘↵ with nothing under way: today's next block that is still to be done, whatever day is on screen.
     func startNext() {
         // Unread is not empty.
-        guard calendarQuery.status == "ready" || reading.stale else { shell?.notify("Aún no se ha leído el calendario. Prueba en un momento.", expiresAfter: 8); return }
+        guard calendarQuery.status == "ready" || calendarQuery.gap != nil || reading.stale else { shell?.notify("Aún no se ha leído el calendario. Prueba en un momento.", expiresAfter: 8); return }
         let next = todayItems(now()).filter { $0.kind == .block && !$0.done && !$0.finished && $0.end > now() }.min { $0.start < $1.start }
         guard let id = next?.id, let event = event(id) ?? knownEvents.first(where: { $0.eventID == id }) else {
             shell?.notify("Hoy no queda ningún bloque. Pulsa una hora libre para poner uno.", expiresAfter: 8); return
