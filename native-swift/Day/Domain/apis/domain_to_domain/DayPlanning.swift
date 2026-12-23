@@ -39,6 +39,10 @@ public enum DayPush {
         let new = min(max(end, slot.start.addingTimeInterval(minimum)), wall, dayEnd)
         return arrange(DaySlot(id: id, start: slot.start, end: new), slots, still, dayEnd)
     }
+    /// «En 15 min»: after its hour, or after now if it has gone by, on a five-minute mark.
+    public static func later(than start: Date, now: Date) -> Date {
+        max(start.addingTimeInterval(900), Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + 900) / 300).rounded() * 300))
+    }
     static func isStill(_ slot: DaySlot, _ now: Date) -> Bool { slot.fixed || slot.start <= now }
     static func firstFit(from: Date, lasting: TimeInterval, avoiding: [DaySlot]) -> Date {
         var place = from

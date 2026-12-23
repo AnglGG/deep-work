@@ -29,6 +29,9 @@ func dayChecks(_ checks: Checks) throws {
     try checks.check("dropped on a meeting it lands after it", hours(move("redes", 19.5), "redes") == [20.5, 22])
     try checks.check("a pushed block jumps the meeting", hours(move("redes", 17), "gestor") == [18.5, 19])
     try checks.check("never before now", hours(move("gestor", 8), "gestor") == [13, 13.5])
+    /// Minutes after ten.
+    func later(_ start: Double, _ now: Double) -> Double { DayPush.later(than: at(10).addingTimeInterval(start * 60), now: at(10).addingTimeInterval(now * 60)).timeIntervalSince(at(10)) / 60 }
+    try checks.check("«En 15 min»: after its hour, or after now when it is pressed late", later(0, 0) == 15 && later(0, 1) == 15 && later(0, 20) == 35 && later(5, 5) == 20)
     let late = move("redes", 22)
     try checks.check("what no longer fits stays at its hour, and it is said", late?.overflow == ["tfg"] && hours(late, "tfg") == [21.25, 22.75] && late?.pushed == [])
     try checks.check("a block that fits nowhere does not move", move("redes", 23.5) == nil)

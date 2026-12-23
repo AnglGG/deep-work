@@ -264,14 +264,14 @@ final class PhoneCoreTests: XCTestCase {
     // MARK: Notifications
 
     func testNoticePlan() {
-        let plan = NoticePlan.make(sample, now: at(8), calendar)
-        XCTAssertEqual(plan.prefix(2).map(\.id), ["practica-2026-12-21", "vence-b"]); XCTAssertEqual(plan.first?.minutes, 540)
+        let plan = NoticePlan.make(sample, now: at(8), calendar).filter { $0.block == nil }
+        XCTAssertEqual(plan.prefix(2).map(\.id), ["practica-2026-12-21", "vence-b"]); XCTAssertEqual(plan.first?.at, at(9))
         let gift = plan.first { $0.offer != nil }
         XCTAssertEqual(gift?.title, "Marta cumple en 3 días"); XCTAssertEqual(gift?.offer?.title, "Comprar el regalo de Marta")
         var a = sample; a.tasks.append(gift!.offer!)
         XCTAssertNil(NoticePlan.make(a, now: at(8), calendar).first { $0.offer?.id == gift!.offer!.id }, "it does not ask twice")
         let many = Agenda(tasks: (0..<100).map { TaskEntry(title: "\($0)", due: today.adding($0 + 1, calendar)) })
-        XCTAssertEqual(NoticePlan.make(many, now: now, calendar).count, 60)
+        XCTAssertEqual(NoticePlan.make(many, now: now, calendar).count, 64)
     }
     func testLeapBirthday() {
         let r = Reminder(title: "Cumpleaños de Ana", day: Day(year: 2024, month: 2, day: 29), yearly: true)

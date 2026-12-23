@@ -6,16 +6,16 @@ enum Capturing {
     /// Says where it went, or nil if there was nothing to write.
     static func save(_ text: String, link: SharedLink? = nil) async throws -> String? {
         var said: String?
-        let agenda = try Place.store.update { a in
+        try Place.store.update { a in
             a.settle(now: Place.now, Place.calendar)
             let what = reader.read(text, link: link, now: Place.now, calendar: Place.calendar, projects: a.projects)
             guard what.target != .nothing else { return }
             let card = a.capture(what, now: Place.now, Place.calendar)
             said = what.title + ". " + card.saved
-            // Only the app can ask for permission: it does when it opens.
-            if card.tint == .dated || card.tint == .remember { Place.shared?.set(true, forKey: "avisar") }
+            // Only the app can ask for the notices: it does with the first thing he does in it.
+            if card.tint != .list { Place.shared?.set(true, forKey: "avisar") }
         }
-        if said != nil { Place.changed(); await Notices.shared.schedule(agenda) }
+        if said != nil { Place.changed(); await Notices.shared.schedule() }
         return said
     }
 }

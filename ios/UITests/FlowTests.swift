@@ -21,8 +21,8 @@ final class FlowTests: XCTestCase {
     private let patience: TimeInterval = 20
 
     override func setUp() { continueAfterFailure = false }
-    private func launch(_ data: String = "ejemplo", _ more: [String] = []) {
-        app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"] + more
+    private func launch(_ data: String = "ejemplo", _ more: [String] = [], asks: Bool = false) {
+        app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", asks ? "-preguntar" : "-sinPermisos", "YES"] + more
         app.terminate(); app.launch()
         // Right after installing, the system may have opened it by itself, without these arguments.
         // With its bar up and another day in it, waiting longer brings nothing.
@@ -31,6 +31,10 @@ final class FlowTests: XCTestCase {
     }
     private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func tap(_ id: String) { let e = find(id); XCTAssertTrue(e.appears(within: patience), id); e.tap() }
+    /// To the end of a panel. The first swipe may only open it whole, and what is further down is not there until it is near.
+    private func down(to id: String) {
+        XCTAssertTrue(find("plan-guardar").appears(within: patience)); for _ in 0..<6 where !find(id).exists { app.swipeUp(); _ = find(id).appears(within: 1) }
+    }
     private func wait(_ id: String, _ text: String) {
         wait(id, NSPredicate(format: "label CONTAINS %@", text))
     }
@@ -81,6 +85,86 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Llamar al banco'")).firstMatch.appears(within: patience))
     }
     private func picture(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+    private var question: XCUIElement { app.alerts["¿Te aviso cuando sea la hora?"] }
+    private func write(_ text: String) {
+        bar("Apuntar"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience)); find("campo").typeText(text); tap("guardar")
+    }
+    /// The notices are offered when something gets an hour or a block is used, not before, and only once.
+    func testNoticesAreOfferedOnce() {
+        launch(asks: true)
+        bar("Tareas"); tap("completar-b"); XCTAssertFalse(question.waitForExistence(timeout: 2), "completing something is no reason")
+        write("Dentista el viernes a las 7"); XCTAssertTrue(question.waitForExistence(timeout: patience)); picture("pregunta")
+        question.buttons["Ahora no"].tap(); XCTAssertTrue(question.waitForNonExistence(timeout: patience))
+        write("Correr el sábado a las 10"); XCTAssertFalse(question.waitForExistence(timeout: 2), "answered, it does not come back")
+        // Said to Siri: with the first thing he does here, not on opening.
+        launch("ejemplo", ["-avisar", "YES"], asks: true); XCTAssertFalse(question.waitForExistence(timeout: 2)); bar("Tareas"); tap("completar-b"); XCTAssertTrue(question.waitForExistence(timeout: patience))
+        // Wanted from a panel that opens another: when both are gone.
+        launch(asks: true); bar("Tareas"); tap("tarea-c")
+        app.switches.firstMatch.switches.firstMatch.tap(); XCTAssertTrue(find("tarea-fecha").waitForNonExistence(timeout: patience)); app.switches.firstMatch.switches.firstMatch.tap(); wait("tarea-fecha", "hoy")
+        app.swipeUp(); tap("ficha-Poner hora"); XCTAssertFalse(question.waitForExistence(timeout: 2)); tap("cancelar"); XCTAssertTrue(question.waitForExistence(timeout: patience))
+        // Planned on the Mac and only used here: ending a block, and looking at one.
+        launch(asks: true); XCTAssertFalse(question.exists); tap("terminar"); XCTAssertTrue(question.waitForExistence(timeout: patience))
+        launch(asks: true); tap("bloque-danza"); XCTAssertTrue(find("plan-nueva").waitForExistence(timeout: patience)); XCTAssertFalse(question.exists, "never over a panel")
+        tap("cancelar"); XCTAssertTrue(question.waitForExistence(timeout: patience))
+    }
+    /// What iOS says it has, a moment from now.
+    private func system(_ rule: String, _ words: String...) { wait("avisos-de-ios", NSPredicate(format: rule, argumentArray: words)) }
+    /// «Ahora no» leaves the app its place in Ajustes, and nothing is scheduled.
+    func testSayingNoGivesNothing() throws {
+        launch("ejemplo", ["-verAvisos", "YES"], asks: true); system("label BEGINSWITH 'permiso'")
+        // iOS remembers it, also when the app is deleted.
+        try XCTSkipIf(find("avisos-de-ios").label.hasPrefix("permiso 2"), "allowed before in this simulator")
+        tap("terminar"); XCTAssertTrue(question.waitForExistence(timeout: patience)); question.buttons["Ahora no"].tap()
+        system("label BEGINSWITH 'permiso 3, cartel 1, bloqueo 1' AND label CONTAINS 'esperan 0:'")
+        write("Correr el sábado a las 10"); Thread.sleep(forTimeInterval: 2); system("label CONTAINS 'esperan 0:'")
+    }
+    /// Answers «Avisarme», and iOS's own question the first time in each simulator.
+    private func allow() {
+        tap("terminar"); XCTAssertTrue(question.waitForExistence(timeout: patience)); question.buttons["Avisarme"].tap()
+        let yes = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.matching(NSPredicate(format: "label IN {'Permitir', 'Allow'}")).firstMatch
+        if yes.waitForExistence(timeout: 5) { yes.tap() }
+        system("label BEGINSWITH 'permiso 2'")
+    }
+    /// The app asks and is allowed; it goes on, with what iOS answers to each notice.
+    func testSayingYesIsHeard() {
+        launch("ejemplo", ["-verAvisos", "YES"], asks: true); allow(); XCTAssertFalse(question.exists)
+        system("label CONTAINS 'gestor=' OR label CONTAINS 'Source is not authorized'"); XCTAssertEqual(app.state, .runningForeground)
+    }
+    /// With the notices really allowed: they are scheduled, follow every change and are there when the app is opened again.
+    func testSayingYesGivesThem() throws {
+        launch("ejemplo", ["-verAvisos", "YES"], asks: true); allow()
+        system("label CONTAINS 'gestor=' OR label CONTAINS 'rechazado'")
+        // iOS 27.2's simulator says it is allowed and refuses them all until it is started again (a bare app too): there is nothing to follow, only what the app says of it.
+        let said = find("avisos-de-ios").label
+        if said.contains("rechazado") {
+            XCTAssertTrue(said.contains("Source is not authorized"), said)
+            XCTAssertTrue(app.staticTexts["Los avisos no están saliendo."].firstMatch.waitForExistence(timeout: patience)); picture("no-salen")
+            print("FALLO CONOCIDO: este simulador rechaza los avisos hasta reiniciarlo con el permiso dado; no se ha comprobado que se programen")
+            throw XCTSkip("this simulator refuses them until it is started again with the permission given")
+        }
+        XCTAssertFalse(app.staticTexts["Los avisos no están saliendo."].exists)
+        system("label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=15:30:00", "Llamar al gestor=17:30:00", "Preparar la presentación de Estudio=09:00:00")
+        write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
+        let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        let hour = block.frame.height / 1.5, start = block.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3))
+        start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: hour * 1.25)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        wait("bloque-danza", "de 16:45 a 18:15"); system("label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=16:45:00", "Llamar al gestor=18:15:00")
+        tap("bloque-gestor"); down(to: "ficha-Quitar"); tap("ficha-Quitar"); system("NOT (label CONTAINS %@)", "Llamar al gestor=")
+        tap("accion-danza"); wait("bloque-danza", "en marcha"); system("NOT (label CONTAINS %@)", "Práctica 4 de Danza=")
+        // From nothing, with what the last time left.
+        app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T11:50:00", "-verAvisos", "YES"]; app.launch()
+        system("label BEGINSWITH 'permiso 2' AND label CONTAINS %@ AND label CONTAINS %@ AND NOT (label CONTAINS 'gestor')", "Trabajo de Arte=21:15:00", "Dentista=19:00:00"); XCTAssertFalse(question.exists)
+    }
+    /// Over the app he has, with its data, its permission and its notices (`ios/upgrade.sh` leaves them there).
+    func testOpensOverTheOlderApp() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["OVER_THE_OLDER_APP"] == nil, "only from ios/upgrade.sh")
+        app.launchArguments = ["-verAvisos", "YES"]; app.launch()
+        system("label BEGINSWITH 'permiso 2' AND label CONTAINS 'esperan 2:' AND label CONTAINS %@ AND label CONTAINS %@", "Pagar la luz=09:00:00", "Dentista=19:00:00")
+        XCTAssertFalse(question.exists); bar("Tareas"); XCTAssertTrue(app.buttons["Completar Pagar la luz"].firstMatch.waitForExistence(timeout: patience)); picture("tras-actualizar")
+        // Changed with the new one, they follow.
+        write("Correr mañana a las 10"); system("label CONTAINS 'esperan 3:'"); XCTAssertFalse(question.waitForExistence(timeout: 2)); app.terminate(); app.launch(); system("label CONTAINS 'esperan 3:'")
+    }
     /// One block for several things: from the list and written there. Then changed, and undone.
     func testABlockWithSeveralTasks() {
         launch()
@@ -89,6 +173,8 @@ final class FlowTests: XCTestCase {
         tap("elegir-f"); tap("elegir-b"); XCTAssertTrue(find("elegir-b").isSelected); picture("bloque-nuevo")
         find("plan-nueva").tap(); find("plan-nueva").typeText("Llamar al banco\n")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Quitar Llamar al banco'")).firstMatch.appears(within: patience))
+        // Written with return, the keyboard goes and comes back, and the panel with it: pressed on the way, it misses.
+        var place = CGRect.null, quiet = 0; _ = find("plan-guardar").soon(patience) { let now = find("plan-guardar").frame; quiet = now == place ? quiet + 1 : 0; place = now; return quiet > 4 }
         tap("plan-guardar")
         let made = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bloque de trabajo'")).firstMatch
         XCTAssertTrue(made.appears(within: patience)); XCTAssertTrue(made.label.contains("de 13:00 a 14:00"))

@@ -333,6 +333,12 @@ import SyncDomain
             tasks.append(task)
         }
         let reminders = picture.reminders.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } }
-        return Agenda(tasks: tasks, blocks: blocks + beyond, reminders: reminders)
+        var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: reminders)
+        agenda.mac = picture.alerts?.map { MacNotice(block: $0.block, start: $0.start, given: $0.given) }
+        if let work = picture.work, let since = work.since, !picture.blocks.contains(where: { $0.id == work.block }) {
+            // One that only counts up says no end: three hours, so that a Mac gone quiet does not silence the day.
+            agenda.macWorksUntil = since.addingTimeInterval(work.target.map { Double($0 - work.done) } ?? 3 * 3600)
+        }
+        return agenda
     }
 }

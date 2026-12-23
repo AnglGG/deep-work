@@ -109,6 +109,14 @@ public struct SyncDone: Codable, Hashable, Sendable, Identifiable {
         self.id = id; self.title = title; self.project = project; self.at = syncSecond(at); self.due = due; self.priority = priority
     }
 }
+/// The notice of a block the Mac keeps for itself: the iPhone, that gives them all on the hour, holds its own two minutes. It names the hour the block had: moved,
+/// it says nothing about it.
+public struct SyncAlert: Codable, Hashable, Sendable {
+    public var block: String, start: Date
+    /// The Mac has shown it, or needed not to (he was already working there): the iPhone takes its own away.
+    public var given: Bool
+    public init(block: String, start: Date, given: Bool = false) { self.block = block; self.start = syncSecond(start); self.given = given }
+}
 /// A day as somebody read it, to act on it only if it is still so.
 public struct SyncReading: Codable, Hashable, Sendable {
     public var span: SyncSpan, day: String, version: String
@@ -125,9 +133,11 @@ public struct SyncPicture: Codable, Equatable, Sendable {
     public var reminders: [SyncReminder]
     /// Done today, in the order it was done. `completeTask(done: false)` reopens one.
     public var doneToday: [SyncDone]
+    /// nil: none, or a Mac that does not know of them.
+    public var alerts: [SyncAlert]?
     public init(days: SyncSpan, tasks: [SyncTask] = [], blocks: [SyncBlock] = [], work: SyncWork? = nil, reminders: [SyncReminder] = [],
-                doneToday: [SyncDone] = []) {
-        self.doneToday = doneToday
+                doneToday: [SyncDone] = [], alerts: [SyncAlert]? = nil) {
+        self.doneToday = doneToday; self.alerts = alerts
         self.days = days; self.tasks = tasks; self.blocks = blocks; self.work = work; self.reminders = reminders
     }
 

@@ -17,10 +17,18 @@ struct DeepWorkApp: App {
                                         "local.angel.deepwork.control" as CFString, nil, .deliverImmediately)
         #endif
         opening.open()
+        Place.notices = { await Notices.shared.schedule() }
+    }
+    @ViewBuilder private var root: some View {
+        #if DEBUG || MEDIR
+        RootView().overlay(alignment: .center) { if NoticeWindow.on { NoticeWindow() } }
+        #else
+        RootView()
+        #endif
     }
     var body: some Scene {
         WindowGroup {
-            Group { if let model = opening.model { RootView().environment(model) } else { UnreadView(retry: opening.wake) } }
+            Group { if let model = opening.model { root.environment(model) } else { UnreadView(retry: opening.wake) } }
                 .environment(\.locale, Place.calendar.locale!).preferredColorScheme(.dark).tint(.ink)
                 .onOpenURL { if $0.host() == "apuntar" { opening.model?.openCapture() } }
                 .onChange(of: phase, initial: true) { if phase == .active { opening.wake() } }
@@ -28,9 +36,29 @@ struct DeepWorkApp: App {
     }
 }
 
+/// A moment more from iOS, for what is on its way out. Given back also when it runs out: iOS closes the app that does not.
+@MainActor final class Moment {
+    private var id = UIBackgroundTaskIdentifier.invalid
+    init() { id = UIApplication.shared.beginBackgroundTask { [self] in over() } }
+    func over() { if id != .invalid { UIApplication.shared.endBackgroundTask(id); id = .invalid } }
+}
 final class Delegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Notices.shared.begin()
+        Notices.shared.sync = {
+            // Asked for now: answered the notice, iOS may stop the app before the task begins.
+            let time = Moment()
+            return Task { await Opening.shared.model?.synced(); time.over() }
+        }
+        Notices.shared.active = { UIApplication.shared.applicationState == .active }
+        Notices.shared.open = { notice, join in
+            if let model = Opening.shared.model {
+                let day = Day(notice.start, model.calendar), same = day == model.day
+                Telling.together { model.close(); model.tab = .day; model.day = day; model.scroll(to: notice.start, animated: same) }
+            }
+            // The call needs no agenda.
+            if join, let call = notice.join { application.open(call) }
+        }
         if Place.cloud != nil { application.registerForRemoteNotifications() }
         return true
     }
