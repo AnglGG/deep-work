@@ -220,14 +220,14 @@ extension StoredValue {
     door.fixture.clock.now += 30 * 60000
     try check("A plan whose first hour went by is refused", try door.apply(late.value).error == "hora_pasada")
 
-    // Late at night nothing fits: what is pushed out goes back to the list, never lost.
+    // Late at night nothing fits: what is there stays at its hour, and it is said. Only «quitar» takes a block away.
     door.fixture.service.events = [door.fixture.event("Lectura", door.fixture.at(23), door.fixture.at(23, 45))]
     let full = try door.plan([["accion": "crear", "titulo": "Entrega", "inicio": "23:00", "duracion_min": 45]])
     _ = try door.apply(full.value)
-    try check("What no longer fits before midnight becomes a task for that day", door.hours == ["23:00–23:45 Entrega"]
-        && door.fixture.source.items.values.contains { $0.title == "Lectura" && $0.due?.date == OrganizerFixture.day(door.fixture.today) })
+    try check("What no longer fits before midnight stays, and it is said (\(full.value?["choques"]?.list.compactMap(\.text) ?? []))", door.hours == ["23:00–23:45 Entrega", "23:00–23:45 Lectura"]
+        && full.value?["choques"]?.list.compactMap(\.text).contains { $0.contains("«Lectura»") && $0.contains("se queda a su hora") } == true && !door.fixture.source.items.values.contains { $0.title == "Lectura" })
     _ = try door.ask("assistant_undo")
-    try check("…and undo brings the block back and takes that task away", door.hours == ["23:00–23:45 Lectura"] && !door.fixture.source.items.values.contains { $0.title == "Lectura" })
+    try check("…and undo takes away only the new one", door.hours == ["23:00–23:45 Lectura"])
 }
 
 @MainActor private func failureChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
