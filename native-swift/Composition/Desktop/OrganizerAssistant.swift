@@ -653,7 +653,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let (receipt, waiting) = try await run(ops, title: span == nil ? "Apuntada en \(place)." : "Apuntado en el calendario.")
         let answer: [String: Any?] = ["apuntado": name, "donde": span == nil ? "lista · " + place : listed ? "calendario y lista · " + place : "calendario", "fecha": day ?? "sin fecha", "horas": span.map { hours($0) },
             "tarea": made, "choques": some(clash), "pendiente": waiting, "cambio": receipt.id,
-            "siguiente": clash.isEmpty ? "Hecho. Para quitarlo, deshacer." : "Hecho, pero coincide con algo: dilo y, si Ángel quiere, muévelo con organizar."]
+            "siguiente": waiting != nil ? "Guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas."
+                : clash.isEmpty ? "Hecho. Para quitarlo, deshacer." : "Hecho, pero coincide con algo: dilo y, si Ángel quiere, muévelo con organizar."]
         noted.append((key, now, receipt, answer))
         return answer
     }
