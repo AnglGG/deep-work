@@ -37,6 +37,8 @@ extension DesktopOrganizer {
         var kept: [String: Kept] = [:]
         /// «+15 min» already in the timer of a block whose hours do not change, by step: the same order comes again after a cut, and nothing else would say so.
         var grown: [String: Date]?
+        /// Tasks' changes that had not left yet when their order was given as done, by step.
+        var owed: [String]?
     }
     static let days = 14
     /// Marks of what a client created, in the event's private url: they find it again if the app died right after.
@@ -53,10 +55,15 @@ extension DesktopOrganizer {
     /// Tasks of the blocks that go to the clients as events: there they are in the list.
     private var withGuests: Set<String> = []
     private let local: [FolderSyncTransport]
+    /// How many times it has looked at what waits, for the checks.
+    private(set) var passes = 0
     private var pending = false, timer: Timer?, stopped = false
     /// Google's answers still to come, by order.
     @MainActor private final class Answer { var error: Error?, came = false, given = false }
     private var answers: [String: [Answer]] = [:], refusals: [String: String] = [:]
+    /// What a task made by an order could not keep, by order.
+    private var lacking: [String: String] = [:]
+    func lacks(_ order: String) -> String? { lacking.removeValue(forKey: order) }
 
     init(_ organizer: DesktopOrganizer, transports: [String: SyncTransport]) throws {
         self.organizer = organizer; local = transports.values.compactMap { $0 as? FolderSyncTransport }
@@ -79,13 +86,52 @@ extension DesktopOrganizer {
     func stop() { stopped = true; timer?.invalidate(); timer = nil }
     /// After every render of the organizer, a push or a new local order. Several in a row are one pass.
     func changed() {
-        guard timer != nil, !pending, !stopped else { return }
+        if !landed.isEmpty { Task { [weak self, weak organizer] in if let self, let organizer, !stopped { await tellLanded(); withExtendedLifetime(organizer) {} } } }
+        // Without a phone to answer there is still what waits here (Claude's orders).
+        guard timer != nil || desk.inboxCount > 0, !pending, !stopped else { return }
         pending = true
+        // Trying again what waits renders, and a render asks for a pass: with an origin down that is every few seconds, not without end.
+        let pause: UInt64 = desk.inboxCount > 0 ? 5_000_000_000 : 500_000_000
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            try? await Task.sleep(nanoseconds: pause)
             guard let self, !stopped else { return }
-            pending = false
+            pending = false; passes += 1
             await desk.sync()
+        }
+    }
+
+    /// Of those owed, the ones whose origin has already answered.
+    private var landed: [String] {
+        guard let owed = memory.owed, !owed.isEmpty, unready == nil else { return [] }
+        let going = Set(organizer.tasks.units.filter { $0.status.isPending || $0.status == .uncertain }.map(\.id))
+        return owed.filter { !going.contains($0) }
+    }
+    /// One that its origin refused in the end goes the way of a late refusal of Google. Not one that is as it was asked: done on the phone
+    /// meanwhile, it is a conflict for the engine and nothing for Ángel.
+    private func tellLanded() async {
+        for id in landed {
+            let order = String(id.prefix { $0 != "/" })
+            if let unit = organizer.tasks.units.first(where: { $0.id == id }), [.failed, .expired, .conflict, .unconfirmed].contains(unit.status), !unit.writes.allSatisfy(Self.asAsked), desk.stands(order) {
+                let source = unit.writes.first.flatMap { organizer.tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
+                // Only what the task was to keep, its priority or its length: the task is there.
+                if id.hasSuffix("/detail") { organizer.shell?.notify("«\(unit.title)» está guardada, pero \(source) no guardó \(Self.lost(unit)).") }
+                // Changed there meanwhile: what Ángel did stays, and so does the rest of the order.
+                else if unit.status == .conflict { organizer.shell?.notify("«\(unit.title)» cambió en \(source): se queda como está allí.") }
+                else { try? desk.refuse(order, reason: DesktopOrganizer.refusal(unit, source: source) ?? "\(source) no lo aceptó") }
+            }
+            memory.owed?.removeAll { $0 == id }; try? store.save(SyncCoding.encode(memory))
+        }
+        await desk.sync()
+    }
+    private static func lost(_ unit: TaskWriteUnit) -> String {
+        unit.writes.filter { $0.state != .applied }.map { write -> String in if case .setPriority = write.change { return "su prioridad" }; return "su duración" }.joined(separator: " ni ")
+    }
+    private static func asAsked(_ write: TaskWrite) -> Bool {
+        switch write.state {
+        case .applied: true
+        case let .conflict(value): value == write.change.target
+        case .failed("deleted"): write.change == .complete || write.change == .delete
+        default: false
         }
     }
 
@@ -312,13 +358,21 @@ extension DesktopOrganizer {
             }
             guard let destination else { return .refused("Conecta Todoist, Notion o Recordatorios en el Mac") }
             var made = await create(id, title, due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id)
-            let more = [detail?.minutes.map { TaskChange.setEstimate($0) }, detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }].compactMap { $0 }
+            // The length goes last: a base with nowhere to keep it (Notion) stops there.
+            let more = [detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }, detail?.minutes.map { TaskChange.setEstimate($0) }].compactMap { $0 }
             if made == .done, !more.isEmpty {
                 // The task may still wait to go (seen here, not yet in its origin): this goes behind it, by itself, and the rest of
                 // the order (its block) does not wait for it.
                 let waits = organizer.tasks.units.contains { $0.id == step.id && $0.status.isPending }
                 made = await confirm(step.id + "/detail", title, more.map { TaskWrite($0, taskID: id) }, destination.label, after: waits ? step.id : nil)
-                if waits, case .later = made { made = .done }
+                switch made {
+                case .later: if waits { made = .done }
+                case .conflict, .refused:
+                    // The task is there: it stays, with the rest of the order, and what it lacks is said.
+                    lacking[step.order] = "\(destination.label) no ha guardado " + (organizer.tasks.units.first { $0.id == step.id + "/detail" }.map(Self.lost) ?? "todo")
+                    made = .done
+                case .done: break
+                }
             }
             result = made
         case let .completeTask(id, done): result = await complete(id, done, step)
@@ -391,7 +445,9 @@ extension DesktopOrganizer {
     private static func result(_ stored: TaskWriteUnit, _ source: String) -> SyncResult {
         switch stored.status {
         case .applied: return .done
-        case .pending, .partial, .waiting, .uncertain: return .later("\(source) no responde")
+        case .pending, .partial, .waiting: return .later("\(source) no responde")
+        // It may be there: it is looked for in a few minutes, never sent twice.
+        case .uncertain: return .later("\(source) no ha dicho si lo tiene; se comprueba en unos minutos")
         case .conflict: return .conflict("La tarea cambió en \(source)")
         case .expired: return .refused("Esa hora ya había pasado")
         default: return .refused(DesktopOrganizer.refusal(stored, source: source) ?? "\(source) no aceptó el cambio")
@@ -452,7 +508,8 @@ extension DesktopOrganizer {
                 answers[order] = nil
                 guard let reason = refusals.removeValue(forKey: order) else { return }
                 try? desk.refuse(order, reason: reason)
-                Task { await self.desk.sync() }
+                // This pass outlives the answer: what it looks at stays until it ends.
+                Task { [organizer] in await self.desk.sync(); withExtendedLifetime(organizer) {} }
             })
             if !queued { answer.came = true }
         } catch { return .refused(Self.words(error)) }
@@ -469,8 +526,15 @@ extension DesktopOrganizer {
         if answers[order]!.isEmpty { answers[order] = nil }
         if let error = list.lazy.compactMap(\.error).first { return .refused(Self.words(error)) }
         list.forEach { $0.given = true }
+        let steps = organizer.tasks.units.filter { $0.status.isPending && $0.id.hasPrefix(order + "/") && !$0.id.hasSuffix("/back") }.map(\.id)
+        let new = steps.filter { memory.owed?.contains($0) != true }
+        if !new.isEmpty { memory.owed = (memory.owed ?? []) + new; try? store.save(SyncCoding.encode(memory)) }
         return .done
     }
+    /// Something of it is only on this Mac: its origin has not taken it yet.
+    func onItsWay(task id: String) -> Bool { organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == id } } }
+    /// Anything of it, asked for a while ago: it waits, or part of it has not got to its place.
+    func going(_ order: String) -> Bool { desk.asked(order) != nil || onItsWay(order) || organizer.tasks.moving.contains { $0.id.hasPrefix(order + "/") } }
     /// Given as done, and Google has not said so yet.
     func onItsWay(_ order: String) -> Bool { answers[order]?.contains { !$0.came } ?? false }
     private static func words(_ error: Error) -> String { error.localizedDescription }

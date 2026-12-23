@@ -33,6 +33,8 @@ public protocol CalendarService: AnyObject {
     var signsIn: Bool { get }
     /// Saved events are on screen while Google is read again (launch): «Sincronizando…».
     var refreshing: Bool { get }
+    /// Some change of this Mac has not reached the service yet, also one left by an earlier launch.
+    var unsent: Bool { get }
     /// The service sends `saveInBackground` without holding its caller (Google). Others keep the synchronous `save`.
     var savesInBackground: Bool { get }
     /// Same write as `save`, answered later: `completion` runs on the main queue, never inside this call's wait.
@@ -65,6 +67,7 @@ extension CalendarService {
     public var editsOccurrences: Bool { false }
     public var signsIn: Bool { false }
     public var refreshing: Bool { false }
+    public var unsent: Bool { false }
     public var savesInBackground: Bool { false }
     public func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
         completion(Result { try save(fields, replacing: expected) })

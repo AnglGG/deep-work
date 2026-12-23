@@ -27,7 +27,11 @@ final class TaskSourceFake: TaskSource {
     var ignoresLength = false
     /// A Notion base without a property for the length: it refuses it.
     var refusesLength = false
-    var idempotentCreates: Bool { true }
+    var refusesCreates = false
+    /// Notion's way: a create without an answer is in doubt, and nobody sends it again. `.kept`: it had got there.
+    enum Doubt { case lost, kept }
+    var doubt: Doubt?
+    var idempotentCreates: Bool { doubt == nil }
     init(origin: TaskOrigin = .todoist, key: String = "todoist", items: [TaskItem]) {
         self.origin = origin; cursorKey = key
         for item in items { self.items[item.originID] = item }
@@ -41,9 +45,15 @@ final class TaskSourceFake: TaskSource {
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if gone { throw TaskSourceError.network("offline") }; return items[originID] }
     /// No write gets there, not even a create, though it can be read; `gone`: nothing at all, no network.
     var down = false, gone = false
+    /// While down, nothing even leaves this Mac.
+    var unsent = false
     func apply(_ write: TaskSourceWrite) async throws -> String? {
-        if down || gone { throw TaskSourceError.network("offline") }
+        if down || gone { throw unsent ? TaskSourceError.unsent("offline") : TaskSourceError.network("offline") }
         writes.append(write)
+        if let doubt, case .create = write.change {
+            if doubt == .kept { let id = try make(write); lock.withLock { answered[write.operationID] = id } }
+            throw TaskSourceError.uncertain("500")
+        }
         while let id = write.originID, silent.contains(id) { try await Task.sleep(nanoseconds: 2_000_000) }
         // Todoist answers a command id it has already seen with what it answered then, and makes nothing.
         if let id = write.originID, offline.contains(id) || rejected.contains(id) {} else if let done = lock.withLock({ answered[write.operationID] }) { return done }
@@ -56,6 +66,7 @@ final class TaskSourceFake: TaskSource {
         if let id = write.originID, offline.contains(id) { throw TaskSourceError.network("offline") }
         if let id = write.originID, rejected.contains(id) { throw TaskSourceError.rejected(status: 403, message: "forbidden") }
         if case let .create(title, due, origin, _, place, link) = write.change {
+            if refusesCreates { throw TaskSourceError.rejected(status: 400, message: "no") }
             created += 1
             let id = "new-\(created)"
             items[id] = TaskItem(origin: origin, originID: id, title: title, due: due, version: "v1")
@@ -97,7 +108,7 @@ final class TaskSourceFake: TaskSource {
         if down { throw TaskSourceError.network("offline") }
         items[originID] = nil
     }
-    func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
+    func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { lock.withLock { answered[operationID] }.flatMap { items[$0] } }
 }
 
 /// Where `OrganizerServices.configure` ran.

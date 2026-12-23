@@ -3,6 +3,7 @@ import Foundation
 public final class CalendarController {
     let storage: any CalendarSettingsStorage
     let service: any CalendarService
+    public var unsent: Bool { service.unsent }
     let reading: any SessionsReading
     let metadata: any SessionCalendarMetadata
     let deletions: any CalendarDeletionStorage
