@@ -30,7 +30,7 @@ func dayChecks(_ checks: Checks) throws {
     try checks.check("a pushed block jumps the meeting", hours(move("redes", 17), "gestor") == [18.5, 19])
     try checks.check("never before now", hours(move("gestor", 8), "gestor") == [13, 13.5])
     let late = move("redes", 22)
-    try checks.check("what no longer fits goes back to the list", late?.overflow == ["tfg"] && hours(late, "tfg") == nil)
+    try checks.check("what no longer fits stays at its hour, and it is said", late?.overflow == ["tfg"] && hours(late, "tfg") == [21.25, 22.75] && late?.pushed == [])
     try checks.check("a block that fits nowhere does not move", move("redes", 23.5) == nil)
     try checks.check("fixed and unknown are refused", move("comer", 16) == nil && move("nadie", 16) == nil)
     try checks.check("order given is kept", pushed?.slots.map(\.id) == today.map(\.id))
@@ -46,8 +46,8 @@ func dayChecks(_ checks: Checks) throws {
     try checks.check("never shorter than the minimum", hours(DayPush.resize("redes", to: at(15), in: today, now: at(11.7), dayEnd: at(24)), "redes") == [15.5, 15.75])
     for id in ["redes", "gestor", "tfg"] { for q in stride(from: 11.75, to: 23.5, by: 0.25) {
         guard let r = move(id, q) else { continue }
-        let s = r.slots.sorted { $0.start < $1.start }
-        try checks.check("no overlap moving \(id) to \(q)", zip(s, s.dropFirst()).allSatisfy { $0.end <= $1.start } && r.slots.count + r.overflow.count == today.count)
+        let s = r.slots.filter { !r.overflow.contains($0.id) }.sorted { $0.start < $1.start }
+        try checks.check("no overlap moving \(id) to \(q)", zip(s, s.dropFirst()).allSatisfy { $0.end <= $1.start } && r.slots.count == today.count)
     } }
 
     // Gaps

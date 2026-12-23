@@ -32,7 +32,7 @@ import XCTest
         let mac = Mac(SyncPicture(days: SyncSpan(start: at(0), end: today.adding(14, calendar).start(calendar)),
             tasks: [SyncTask(id: "luz", title: "Mirar la factura", due: SyncDue(day: "2026-12-18", time: "10:00")), SyncTask(id: "k1", title: "Página de planes")],
             blocks: [SyncBlock(id: "pagos", title: "Conectar pagos", span: span(10, 13), tasks: [SyncBlockTask(id: "k0", title: "Webhook", done: true), SyncBlockTask(id: "k1", title: "Página de planes")]),
-                     SyncBlock(id: "comer", title: "Comer", span: span(14, 15), own: false, meet: "https://meet.example.com/x"), SyncBlock(id: "redes", title: "Redes", span: span(15.5, 17))]))
+                     SyncBlock(id: "comer", title: "Comer", span: span(14, 15), own: false, meet: "https://meet.example.com/x"), SyncBlock(id: "danza", title: "Danza", span: span(15.5, 17))]))
         try await mac.work(clock)
         let store = MemoryAgendaStore(), phone = try Connection(store: store, transport: mac.transport, folder: folder, calendar: calendar) { [unowned self] in clock }
         await phone.sync()
@@ -48,7 +48,7 @@ import XCTest
 
     func testTheMacsDayArrives() async throws {
         let (_, store, _) = try await pair(), a = store.read()
-        XCTAssertEqual(a.blocks.map(\.id), ["pagos", "comer", "redes"]); XCTAssertEqual(a.pending(at: clock).map(\.id), ["luz"])
+        XCTAssertEqual(a.blocks.map(\.id), ["pagos", "comer", "danza"]); XCTAssertEqual(a.pending(at: clock).map(\.id), ["luz"])
         XCTAssertEqual(a.task("k0")?.done, true); XCTAssertEqual(a.block("comer")?.isEvent, true)
         XCTAssertEqual(a.block("comer")?.join?.host(), "meet.example.com")
     }
@@ -95,17 +95,17 @@ import XCTest
     func testPlaceMoveAndCaptureTravelAndUndo() async throws {
         let (mac, store, phone) = try await pair(), before = store.read()
         store.update { a in
-            a.place("luz", in: DateInterval(start: at(13), end: at(14))); a.move("redes", to: at(18), now: clock, calendar)
+            a.place("luz", in: DateInterval(start: at(13), end: at(14))); a.move("danza", to: at(18), now: clock, calendar)
             a.capture(CaptureParserReader().read("Cumpleaños de Luis el 14 de marzo", now: clock, calendar: calendar, projects: []), now: clock, calendar)
-            a.setDue("k1", today); a.tasks.append(TaskEntry(id: "mvp", title: "Correos", project: "CutMax", priority: 1, link: URL(string: "https://example.com/a")))
+            a.setDue("k1", today); a.tasks.append(TaskEntry(id: "mvp", title: "Correos", project: "Tienda", priority: 1, link: URL(string: "https://example.com/a")))
         }
         let after = store.read()
         try await settle(mac, store, phone)
-        XCTAssertEqual(mac.picture.blocks.first { $0.id == "redes" }?.span.start, at(18)); XCTAssertEqual(mac.picture.reminders.first?.due.day, "2027-03-14")
-        XCTAssertEqual(mac.picture.tasks.first { $0.id == "mvp" }?.project, "CutMax"); XCTAssertEqual(mac.picture.tasks.first { $0.id == "mvp" }?.link, "https://example.com/a")
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == "danza" }?.span.start, at(18)); XCTAssertEqual(mac.picture.reminders.first?.due.day, "2027-03-14")
+        XCTAssertEqual(mac.picture.tasks.first { $0.id == "mvp" }?.project, "Tienda"); XCTAssertEqual(mac.picture.tasks.first { $0.id == "mvp" }?.link, "https://example.com/a")
         XCTAssertEqual(store.read().task("mvp")?.link?.absoluteString, "https://example.com/a")
         store.update { AgendaUndo(before: before, after: after).apply(to: &$0) }; try await settle(mac, store, phone)
-        XCTAssertEqual(mac.picture.blocks.map(\.id), ["pagos", "comer", "redes"]); XCTAssertEqual(mac.picture.reminders, [])
+        XCTAssertEqual(mac.picture.blocks.map(\.id), ["pagos", "comer", "danza"]); XCTAssertEqual(mac.picture.reminders, [])
     }
     /// Removed and brought back once the Mac had it: its steps, also the one already done.
     func testUndoingARemovalBringsItsStepsBack() async throws {
@@ -140,10 +140,10 @@ import XCTest
         let yesterday = mac.picture.blocks
         mac.picture.days = SyncSpan(start: day.start(calendar), end: today.adding(15, calendar).start(calendar)); mac.picture.blocks = []
         try await mac.work(clock); await phone.sync()
-        store.update { $0.move("redes", to: nine, now: clock, calendar) }; await phone.sync(); await phone.sync()
-        XCTAssertEqual(store.read().block("redes")?.start, nine)
+        store.update { $0.move("danza", to: nine, now: clock, calendar) }; await phone.sync(); await phone.sync()
+        XCTAssertEqual(store.read().block("danza")?.start, nine)
         mac.picture.blocks = yesterday; try await mac.work(clock); await phone.sync()
-        XCTAssertEqual(store.read().block("redes")?.start, nine); XCTAssertEqual(store.read().blocks.filter { $0.id == "redes" }.count, 1)
+        XCTAssertEqual(store.read().block("danza")?.start, nine); XCTAssertEqual(store.read().blocks.filter { $0.id == "danza" }.count, 1)
     }
     /// Started, paused and resumed on the Mac, and ended here.
     func testEndingAMacsSessionDoesNotCountItsPause() async throws {
@@ -171,9 +171,9 @@ import XCTest
         try await settle(mac, store, phone)
         XCTAssertEqual(Double(mac.picture.blocks[0].worked), 0.75 * 3600, accuracy: 1)
         // Begun and ended before anything left: it is not «Lo hice» at its old hour, but at the one it was done.
-        clock = at(17.5); store.update { $0.start("redes", now: clock, calendar) }; clock = at(18); store.update { $0.finish(now: clock, calendar) }
+        clock = at(17.5); store.update { $0.start("danza", now: clock, calendar) }; clock = at(18); store.update { $0.finish(now: clock, calendar) }
         try await settle(mac, store, phone)
-        XCTAssertEqual(mac.picture.blocks.first { $0.id == "redes" }?.span.start, at(17.5)); XCTAssertEqual(mac.picture.blocks.first { $0.id == "redes" }?.worked, 1800)
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == "danza" }?.span.start, at(17.5)); XCTAssertEqual(mac.picture.blocks.first { $0.id == "danza" }?.worked, 1800)
     }
     /// Ended by mistake, undone six seconds later without network, and the block closed by itself: both stretches count.
     func testUndoingAnEndBeforeItLeavesKeepsWhatCameAfter() async throws {
@@ -201,11 +201,11 @@ import XCTest
         let (mac, store, phone) = try await pair()
         mac.picture.tasks[0].due = SyncDue(day: "2026-12-28"); mac.picture.blocks[2].span = SyncSpan(start: at(20), end: at(21)); try await mac.work(clock)
         var calls = 0
-        mac.transport.fault = { [unowned self] in calls += 1; if calls == 1 { store.update { $0.setDue("luz", self.today); $0.move("redes", to: self.at(18), now: self.clock, self.calendar) } }; return .none }
+        mac.transport.fault = { [unowned self] in calls += 1; if calls == 1 { store.update { $0.setDue("luz", self.today); $0.move("danza", to: self.at(18), now: self.clock, self.calendar) } }; return .none }
         await phone.sync(); await phone.sync()
         let ops = try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }.flatMap(\.ops)
         XCTAssertTrue(ops.contains(.setDue(task: "luz", from: SyncDue(day: "2026-12-18", time: "10:00"), to: SyncDue(day: "2026-12-21"))), "\(ops)")
-        XCTAssertTrue(ops.contains(.changeBlock(id: "redes", from: SyncSpan(start: at(15.5), end: at(17)), to: SyncSpan(start: at(18), end: at(19.5)))), "\(ops)")
+        XCTAssertTrue(ops.contains(.changeBlock(id: "danza", from: SyncSpan(start: at(15.5), end: at(17)), to: SyncSpan(start: at(18), end: at(19.5)))), "\(ops)")
     }
     /// The Mac may say that another session has those hours: what was done with them is not taken back for it.
     func testLoHiceGoesByItself() {

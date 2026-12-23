@@ -171,7 +171,7 @@ private func pushChecks(_ folder:URL,_ checks:Checks)throws{
     view.update(day(11.7,items));drag("redes",by:0.75,edge:true)
     try checks.check("stretching pushes too",plans.last?.block == .init(id:"redes",start:at(15.5),end:at(17.75)) && plans.last?.pushed==[.init(id:"gestor",start:at(17.75),end:at(18.25))])
     view.update(day(11.7,items));drag("redes",by:6.5,drop:false)
-    try checks.check("what no longer fits is told before letting go",grid.rearrangement?.overflow==["tfg"] && grid.itemViews["tfg"]!.trailing=="Vuelve a la lista")
+    try checks.check("what no longer fits is told before letting go",grid.rearrangement?.overflow==["tfg"] && grid.itemViews["tfg"]!.trailing=="No cabe: se queda")
     grid.cancel()
     view.update(day(20.7,[bd,daily,pagos(),comer,redes,gestor,futbol,tfg]));alone=[];plans=[]
     drag("bd",by:0.5)
