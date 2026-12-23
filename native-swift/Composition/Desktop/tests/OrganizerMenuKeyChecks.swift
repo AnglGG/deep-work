@@ -5,11 +5,13 @@ import CalendarDomain
 @testable import CaptureUI
 import NativeApp
 @testable import PlannerUI
+@testable import TasksUI
 @testable import AppShell
 
 /// ⌘↵, ⌘P and ⌘. are the menu's only where the menu can use them: in the capture, in Ajustes and in the block's editor they
 /// reach whoever has the keyboard. Each key goes as AppKit takes it: the window in front, then the menu, then who has the focus.
 @MainActor func organizerMenuKeyChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    try eachMenuItsKeysChecks(root.appendingPathComponent("menus"), check)
     let fixture = try OrganizerFixture(root); _ = try fixture.start()
     let organizer = fixture.organizer, shell = fixture.app.shell!, menu = shell.makeMenu(), main = fixture.window.window
     enum Taken: String { case window, menu, focus }
@@ -61,4 +63,24 @@ import NativeApp
     try check("In the window ⌘P goes on", running())
     press(".", 47, in: main)
     try check("…and ⌘. ends the block", idle())
+}
+
+/// «Tarea» and «Bloque» each show all their keys, whatever was open before. AppKit shows a key in one menu only, so none of theirs may be in another.
+@MainActor private func eachMenuItsKeysChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let fixture = try OrganizerFixture(root); _ = try fixture.start()
+    let organizer = fixture.organizer, column = organizer.screen.column, planner = organizer.screen.planner
+    let block = fixture.event("Informe", fixture.at(16), fixture.at(17)); fixture.service.events.append(block)
+    fixture.runtime.calendar.refresh(); organizer.render()
+    let bar = fixture.app.shell!.makeMenu()
+    func menu(_ title: String) -> NSMenu { bar.items.compactMap(\.submenu).first { $0.title == title }! }
+    // As a finger goes along the bar: the next one is made before the last has closed.
+    for (turn, title) in ["Tarea", "Bloque", "Tarea", "Bloque"].enumerated() {
+        if title == "Tarea" { fixture.window.window.makeFirstResponder(column.orderedRows[0]) } else { planner.select(block.eventID) }
+        let own = menu(title); own.delegate?.menuNeedsUpdate?(own)
+        let others = bar.items.compactMap(\.submenu).filter { $0 !== own }.flatMap(\.items)
+        let hidden = own.items.filter { line in !line.keyEquivalent.isEmpty && others.contains { $0.keyEquivalent == line.keyEquivalent && $0.keyEquivalentModifierMask == line.keyEquivalentModifierMask } }
+        // «Copiar» and «Pegar» are said in «Edición», which is always there.
+        try check("«\(title)» shows all its keys, opened after the other (\(turn + 1), hidden: \(hidden.map(\.title)))",
+            own.items.contains { $0.title.hasPrefix("Eliminar") && $0.keyEquivalent == "\u{8}" } && Set(hidden.map(\.title)).isSubset(of: ["Copiar", "Pegar"]))
+    }
 }
