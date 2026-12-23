@@ -1,16 +1,21 @@
 """The turn is given back: a command that hangs is stopped with everything it started."""
+import collections
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / 'scripts'))
-from turno import run
+import turno
+from turno import note, run, summary
 
 
 def alive(pid):
@@ -32,6 +37,111 @@ class TestTurn(unittest.TestCase):
                 if not alive(child): break
                 time.sleep(0.02)
             self.assertFalse(alive(child))
+
+    def test_what_it_worked_on_is_counted_by_kind(self):
+        spent = collections.Counter()
+        self.assertEqual(run(['sh', '-c', 'sh -c "sleep 0.5; : /checks/uno"'], 5, spent=spent, every=0.1), 0)
+        self.assertGreater(spent['pruebas'], 0.1)
+
+    def test_each_turn_leaves_who_how_long_it_waited_and_its_code(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'registro/turno.jsonl'
+            result = subprocess.run([sys.executable, str(PROJECT / 'scripts/turno.py'), '5', 'sh', '-c', 'exit 7'], cwd=folder,
+                                    env={**os.environ, 'TURNO_LOG': str(log), 'TURNO_CARPETA': folder, 'TURNO_DESDE': str(time.time() - 60)})
+            line = json.loads(log.read_text())
+            self.assertEqual((result.returncode, line['codigo'], line['orden'], line['carpeta']), (7, 7, 'sh -c exit 7', Path(folder).name))
+            self.assertTrue(60 <= line['espera'] < 70 and line['trabajo'] < 5)
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+
+    def test_a_register_that_cannot_be_written_does_not_stop_the_turn(self):
+        note({'fin': 1}, Path('/dev/null/registro'))
+
+    def test_the_summary_says_where_the_time_went(self):
+        lines = [{'fin': 1000, 'espera': 600, 'trabajo': 300, 'en': {'compilar': 60, 'pruebas': 240}, 'carpeta': 'uno'},
+                 {'fin': 1600, 'espera': 60, 'trabajo': 300, 'en': {'simulador': 300}, 'carpeta': 'dos'}, {'fin': 1, 'espera': 0, 'trabajo': 1, 'en': {}, 'carpeta': 'viejo'}]
+        text = summary(lines, 1600, 0.25)
+        self.assertIn('2 turnos, 10 min de trabajo (ocupado el 67 %) · espera: mediana 5.5 min, peor 10.0', text)
+        self.assertLess(text.index('simulador'), text.index('compilar'))
+        self.assertNotIn('viejo', text)
+
+
+class TestLanes(unittest.TestCase):
+    MAC, PHONE, ALONE = ({'phone': False, 'alone': False}, {'phone': True, 'alone': False}, {'phone': False, 'alone': True})
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
+        patch = mock.patch.object(turno, 'FOLDER', Path(folder.name)); patch.start(); self.addCleanup(patch.stop)
+        self.held = []; self.addCleanup(lambda: [self.leave(each) for each in list(self.held)])
+
+    def go(self, own, before=(), room=True):
+        locks = turno.grant(own, list(before), lambda: room)
+        if locks: self.held.append(locks)
+        return locks
+
+    def leave(self, locks):
+        for file in locks: file.close()
+        self.held.remove(locks)
+
+    def test_two_at_once_only_if_there_is_room_and_never_three(self):
+        first = self.go(self.MAC); self.assertTrue(first)
+        self.assertIsNone(self.go(self.MAC, room=False))
+        self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
+        self.leave(first); self.assertTrue(self.go(self.MAC, room=False))
+
+    def test_a_simulator_only_in_the_first_lane_so_never_two(self):
+        first = self.go(self.MAC); self.assertIsNone(self.go(self.PHONE))
+        self.leave(first); self.assertTrue(self.go(self.PHONE)); self.assertIsNone(self.go(self.PHONE)); self.assertTrue(self.go(self.MAC))
+
+    def test_first_come_first_served(self):
+        self.assertIsNone(self.go(self.MAC, before=[self.MAC])); self.assertIsNone(self.go(self.PHONE, before=[self.MAC]))
+        # The one that waits for the simulator's lane is not overtaken in it; in the other, that it cannot use, it loses nothing.
+        second = self.go(self.MAC, before=[self.PHONE]); self.assertTrue(second[0].name.endswith(turno.LANES[1]))
+        self.assertTrue(self.go(self.PHONE))
+
+    def test_what_measures_runs_alone_and_nobody_slips_in_before_it(self):
+        first = self.go(self.MAC); self.assertIsNone(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC, before=[self.ALONE]))
+        self.assertIsNone(self.go(self.MAC, before=[{'phone': True, 'alone': True}]))
+        self.leave(first); self.assertTrue(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC))
+
+    def test_a_refusal_keeps_no_lock(self):
+        second = self.go(self.MAC, before=[self.PHONE]); self.assertIsNone(self.go(self.ALONE))
+        self.assertTrue(self.go(self.PHONE)); self.leave(second); self.assertTrue(self.go(self.MAC))
+
+    def test_it_respects_the_old_script(self):
+        old = subprocess.Popen(['/usr/bin/lockf', '-k', str(turno.FOLDER / turno.LANES[0]), 'sleep', '5'])
+        self.addCleanup(lambda: (old.terminate(), old.wait()))
+        for _ in range(100):
+            probe = turno.take(turno.FOLDER / turno.LANES[0])
+            if not probe: break
+            probe.close(); time.sleep(0.02)
+        self.assertIsNone(self.go(self.MAC, room=False)); self.assertIsNone(self.go(self.PHONE)); self.assertTrue(self.go(self.MAC))
+
+    def test_what_it_needs_is_read_in_the_scripts_it_calls_too(self):
+        inner, outer = turno.FOLDER / 'inner.sh', turno.FOLDER / 'outer.zsh'
+        inner.write_text('zsh ios/build.sh test'); outer.write_text(f'cd x\nzsh "{inner}"')
+        self.assertEqual(turno.needs(['zsh', str(outer)]), self.PHONE); self.assertEqual(turno.needs(['python3', 'scripts/bench.py']), self.ALONE)
+        self.assertEqual(turno.needs(['zsh', str(PROJECT / 'scripts/check.sh'), '--all']), self.MAC)
+        outer.write_text(f'U={turno.FOLDER}\nzsh $U/inner.sh'); self.assertEqual(turno.needs(['zsh', str(outer)]), self.PHONE)
+        outer.write_text(f'python3 {PROJECT}/scripts/verify.py unit'); self.assertEqual(turno.needs(['zsh', str(outer)]), self.MAC)
+        with mock.patch.dict(os.environ, {'TURNO_IPHONE': '1'}): self.assertEqual(turno.needs(['true']), self.PHONE)
+
+    def test_a_ticket_left_behind_holds_nobody_even_if_its_number_is_someone_else_now(self):
+        folder = turno.FOLDER / 'deep-work-cola'; folder.mkdir()
+        (folder / f'{os.getpid()}-1.json').write_text(json.dumps({'since': 0, **self.MAC}))
+        own, locks = turno.turn(['true'], 1, room=lambda: True); self.held.append(locks)
+        self.assertEqual((own, len(locks), list(folder.iterdir())), (self.MAC, 1, []))
+
+    def test_a_ticket_is_never_seen_without_its_lock(self):
+        seen, rename = [], Path.rename
+        def renamed(path, target):
+            seen.append(turno.queue()); rename(path, target); seen.append(turno.take(target))
+        with mock.patch.object(Path, 'rename', renamed): self.held.append(turno.turn(['true'], 1, room=lambda: True)[1])
+        self.assertEqual(seen, [[], None])
+
+    def test_one_that_starts_a_simulator_in_the_second_lane_is_stopped(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(run(['sh', '-c', 'exec -a simctl sleep 20'], 30, grace=0.2, spent=collections.Counter(), every=0.1, forbidden='simulador'), 124)
+        self.assertIn('TURNO_IPHONE=1', said.getvalue())
 
 
 if __name__ == '__main__': unittest.main()
