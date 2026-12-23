@@ -20,19 +20,31 @@ SEED = {'version': 1, 'settings': {'minutes': 30, 'unknown': {'x': [True, None, 
 FUTURE = '{"version":2,"readableBy":2,"settings":{"minutes":50},"sessions":[],"active":null}'
 
 
-def build_probe(tree, output):
+def tools(tree):
+    """The compiler tools of that tree, not of this one: each version is built as it was."""
     sys.path.insert(0, str(tree / 'scripts'))
+    known = sys.modules.pop('swift_targets', None)
     try:
-        from swift_targets import build
-        from swift_registry import load, ordered
-        build(tree, output, module='Infrastructure')
-        names = ordered(load(tree), ['Infrastructure'])
+        import swift_targets
+        return swift_targets
     finally:
         sys.path.pop(0)
-        for name in ('swift_targets', 'swift_registry', 'swift_sources', 'swift_harness_sources'): sys.modules.pop(name, None)
+        sys.modules.pop('swift_targets', None)
+        if known: sys.modules['swift_targets'] = known
+
+
+def libraries(tree, module='Infrastructure'):
+    """Where that tree left the module compiled (as libraries, like the checks), and the names to link."""
+    swift = tools(tree)
+    return swift.build_modules(tree, [module]), swift.ordered(swift.load(tree), [module])
+
+
+def build_probe(tree, output):
+    folder, names = libraries(tree)
+    output.mkdir(parents=True, exist_ok=True)
     probe = output / 'state-probe'
-    subprocess.run(['xcrun', 'swiftc', '-O', '-I', str(output), '-L', str(output), *('-l' + name for name in names),
-                    '-Xlinker', '-rpath', '-Xlinker', str(output), str(PROJECT / 'scripts/state_probe/main.swift'),
+    subprocess.run(['xcrun', 'swiftc', '-O', '-I', str(folder), '-L', str(folder), *('-l' + name for name in names),
+                    '-Xlinker', '-rpath', '-Xlinker', str(folder), str(PROJECT / 'scripts/state_probe/main.swift'),
                     '-o', str(probe)], check=True)
     return probe
 
@@ -57,14 +69,17 @@ def main():
     state = work / 'state'
     state.mkdir(exist_ok=True)
     (state / 'state.json').write_text(json.dumps(SEED))
-    steps, failures = [], []
+    steps, failures, written = [], [], ['old']
 
     def step(name, probe, expect_minutes, *action):
-        result = run(probe, state, *action)
+        result, before = run(probe, state, *action), steps[-1]['result'] if steps else None
+        if action[0] == 'write': written.append('s' + action[1])
         document = json.loads((state / 'state.json').read_text())
         steps.append({'step': name, 'result': result, 'version': document.get('version'), 'readableBy': document.get('readableBy')})
-        if not (result.get('ok') and result.get('minutes') == expect_minutes and result.get('sessions') == ['old']
-                and document.get('unknownRoot') == 42 and document['sessions'][0].get('oldField') == 'retained'):
+        if not (result.get('ok') and result.get('minutes') == expect_minutes and result.get('sessions') == written and not result.get('active')
+                # A reading is the other version's writing, value by value: every plan, setting and session.
+                and (action[0] == 'write' or result == before) and all(f'"día/{n[1:]}"'.replace('/', '\\/') in result['settings'] for n in written[1:])
+                and document.get('unknownRoot') == 42 and [session.get('oldField') for session in document['sessions'] if session['id'] == 'old'] == ['retained']):
             failures.append(name)
 
     step('N writes', old, 31, 'write', '31')
