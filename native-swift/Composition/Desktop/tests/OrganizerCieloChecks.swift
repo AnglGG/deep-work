@@ -538,6 +538,12 @@ import TasksDomain
     day.drag(booked, by: 0.5)
     let straight = planner.scopeDialog == nil && spin { day.hours(booked) == [10.5, 11.5] && day.notice == "Bloque movido." }; day.shell.undoLast()
     try check("asked: with only a room nothing is asked, nor to take it back", straight && planner.scopeDialog == nil && spin { day.hours(booked) == [10, 11] } && service.told.count == 4)
+    // Deleted and brought back: neither its room nor the link of its video call are the ones it had.
+    service.events[service.events.firstIndex { $0.eventID == booked }!].meetURL = "https://meet.google.com/abc-defg-hij"; organizer.render()
+    organizer.deleteBlock(booked); _ = spin { !service.events.contains { $0.title == "Sala" } }; day.shell.undoLast()
+    try check("asked: brought back without its room, its video call is spoken of too (\(day.notice))", spin { service.events.contains { $0.title == "Sala" } }
+        && day.notice == "«Sala» ha vuelto sin su sala: resérvala otra vez en Google Calendar. El enlace del Meet puede ser nuevo.")
+    service.events.removeAll { $0.title == "Sala" }; organizer.render()
     spin(timeout: 0.3) { false }
 
     // Google answers with the question on screen: one «Deshacer», not two; and none if it refuses.

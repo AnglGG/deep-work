@@ -568,7 +568,7 @@ extension DesktopOrganizer {
                     try undoCalendar(ticket)
                     restore(runtime.calendar.restoredEventID ?? id)
                     // Google frees the room with the event: the one made again has none.
-                    if event.hasRoom { shell?.notify("\(title) ha vuelto sin su sala: resérvala otra vez en Google Calendar.") }
+                    if event.hasRoom { shell?.notify("\(title) ha vuelto sin su sala: resérvala otra vez en Google Calendar." + (event.meetURL.isEmpty ? "" : " El enlace del Meet puede ser nuevo.")) }
                 }
             } catch { shell?.notify(error.localizedDescription) }
         }
