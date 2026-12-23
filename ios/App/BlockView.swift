@@ -25,11 +25,11 @@ struct BlockView: View {
     /// Height in the prototype's points: what fits does not depend on the text size.
     private var room: CGFloat { height / scale }
     private var tight: Bool { room < 34 }
-    private var big: Bool { live && room > 96 }
-    /// With height to spare, a long title is read whole. Not while it runs: its lines step aside for the level.
-    private var wraps: Bool { !live && steps.isEmpty && room > 76 }
-    /// With very large text, or half the width, the countdown goes under the title instead of beside it.
-    private var stacked: Bool { big && (scale > 1.4 || narrow) }
+    private var big: Bool { live && room > 96 && !narrow }
+    /// With height to spare, a long title is read whole. Not while it runs the whole width: its lines step aside for the level.
+    private var wraps: Bool { (!live || narrow) && steps.isEmpty && room > 76 + foot }
+    /// With very large text the countdown goes under the title instead of beside it.
+    private var stacked: Bool { big && scale > 1.4 }
     private var steps: [TaskEntry] {
         guard live || phase == .done, room > 150, block.tasks.count > 1 else { return [] }
         return Array(block.tasks.compactMap { model.agenda.task($0) }.prefix(Int((room - 59 - 8) / 34)))
@@ -101,15 +101,15 @@ struct BlockView: View {
                     if !big, !under, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.transition(.identity) }
                 }.frame(minHeight: 22 * scale, maxHeight: wraps ? nil : 22 * scale).layoutPriority(1).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil && !below ? actionWidth : small ? 98 : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
-                else if !line.isEmpty && room >= 48 { Text(line).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : below ? actionWidth : 0).offset(y: lift[1]) }
+                else if !line.isEmpty && room >= 48 { Text(line).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : below && room < 50 + foot ? actionWidth : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
-            }.contentTransition(.identity).frame(maxHeight: wraps ? height - 18 * scale : nil, alignment: .top).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
+            }.contentTransition(.identity).frame(maxHeight: wraps ? height - (18 + foot) * scale : nil, alignment: .top).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
             if big && !stacked && clock { corner }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 HStack(spacing: 11) {
                     Check(on: step.done, ring: ink, fill: ink).font(.system(size: 19 * scale))
                     Text(step.title).font(.system(size: 15 * scale)).lineLimit(1)
-                }.frame(height: 34 * scale).padding(.leading, 14).padding(.trailing, i == steps.count - 1 || room - 59 - 34 * CGFloat(i + 1) < 50 ? 124 : 14).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2])
+                }.frame(height: 34 * scale).padding(.leading, 14).padding(.trailing, !narrow && (i == steps.count - 1 || room - 59 - 34 * CGFloat(i + 1) < 50) ? 124 : 14).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2])
             }
         }.foregroundStyle(ink).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).accessibilityHidden(true)
     }
@@ -126,8 +126,9 @@ struct BlockView: View {
     /// An hour, the usual length: the buttons go beside the text, not under it.
     private var small: Bool { live && !big && room > 40 && !narrow }
     /// Beside those buttons the title has little room: the time left goes under it, or the title was cut.
-    private var under: Bool { (small || narrow && !big) && room >= 48 }
-    private var line: String { [under ? detail : "", about].filter { !$0.isEmpty }.joined(separator: " · ") }
+    private var under: Bool { (small || narrow) && room >= 48 }
+    /// Beside a button at the foot only the hour fits.
+    private var line: String { [under ? detail : "", below && room < 50 + foot ? "" : about].filter { !$0.isEmpty }.joined(separator: " · ") }
     /// While it runs, until when; else its project, or what is in it.
     private var about: String {
         let own = model.agenda.subtitle(of: block)
@@ -135,7 +136,7 @@ struct BlockView: View {
         case .running:
             let several = block.tasks.count > 1 && steps.isEmpty
             // With the time left before it there is no room for the project too, and until when was cut.
-            return [several ? own : under ? "" : block.project, "hasta las \(block.end.clock)"].filter { !$0.isEmpty }.joined(separator: " · ")
+            return [several ? own : under ? "" : block.project, (narrow ? "hasta " : "hasta las ") + block.end.clock].filter { !$0.isEmpty }.joined(separator: " · ")
         case .paused: return "En pausa"
         default: return steps.isEmpty ? own : block.project
         }
@@ -155,8 +156,10 @@ struct BlockView: View {
         if let call = block.call(at: now) { return ("Unirse", { open(call) }) }
         return held ? nil : phase == .due || model.next == block.id ? ("Empezar", { model.start(block.id) }) : phase == .missed ? ("Lo hice", { model.didIt(block.id) }) : nil
     }
-    /// Half the width: its button goes to the foot, or the title had room for three letters.
+    /// Half the width: its buttons go to the foot, or the title had room for three letters. The words end above them.
     private var below: Bool { narrow && action != nil && room >= 56 }
+    private var feet: Bool { narrow && live && room > 120 }
+    private var foot: CGFloat { below ? 26 : feet ? 52 : 0 }
     private var actionWidth: CGFloat { (phase == .missed ? 72 : 84) * scale }
     @ViewBuilder private func controls(_ lift: [CGFloat]) -> some View {
         ZStack(alignment: .topLeading) {
@@ -172,7 +175,7 @@ struct BlockView: View {
                     .padding(.trailing, 124).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2])
                     .accessibilityLabel((step.done ? "Desmarcar " : "Completar ") + step.title).accessibilityAddTraits(step.done ? .isSelected : []).accessibilityIdentifier("paso-\(step.id)")
             }
-            if big || small {
+            if big || small || feet {
                 HStack(spacing: 8) {
                     Button(phase == .paused ? "Seguir" : "Pausar", systemImage: phase == .paused ? "play.fill" : "pause.fill") { model.togglePause() }.contentTransition(.symbolEffect(.replace)).accessibilityIdentifier("pausar")
                     Button("Terminar", systemImage: "stop.fill") { model.finish() }.accessibilityIdentifier("terminar")
