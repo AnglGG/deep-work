@@ -63,6 +63,8 @@ En `Composition/Desktop`: `OrganizerPlan` (eventos → bloques), `OrganizerBlock
 
 `ios/Core` enlaza (no copia) `Day`, `Capture`, `Routines`, `Tasks` y `Sync` de `native-swift/*/Domain`: si cambias lo que otros ven ahí, pasa también
 `zsh scripts/turno.sh swift test --package-path ios/Core --scratch-path build/ios-core`. El simulador se apaga al acabar.
+Los recorridos del iPhone: `zsh ios/recorridos.sh` (coge turno él solo). Si ya pasaron con este mismo contenido, en cualquier checkout, lo dice y no
+los repite; `--otra-vez` los pasa igual, por ejemplo si quieres sus fotos.
 
 Reglas de módulos: los de tipo `rules` solo importan Foundation; los de interfaz no guardan datos; solo `Composition` conecta
 dominios. Los servicios reales se construyen solo en `DesktopProduction`/`OrganizerProduction`; las pruebas usan dobles.
