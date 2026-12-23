@@ -34,6 +34,15 @@ import XCTest
         XCTAssertEqual(sent, 0); do { try await reply.start(notice) { saved += 1 }; XCTFail("taken for begun") } catch { XCTAssertTrue(error is Full) }
         XCTAssertEqual(sent, 1, "only what it asked first"); XCTAssertEqual(saved, 0)
     }
+    /// Begun again from nothing, its block is not there: it is said, and the Mac is asked for the day. Taken away by him, there is nothing to say.
+    func testABlockThatIsNotKnownYetIsSaid() async throws {
+        let notice = BlockNotice(block("a", 10, 11)); var a = Agenda(); a.alone = true; let store = MemoryAgendaStore(a); var sent = 0, saved = 0
+        let reply = NoticeReply(store, now: { self.at(10) }, calendar) { sent += 1; return Task {} }
+        do { _ = try await reply.later(notice) { saved += 1 }; XCTFail("taken for moved") } catch { XCTAssertTrue(error is NoticeReply.Unknown) }
+        do { try await reply.start(notice) { saved += 1 }; XCTFail("taken for begun") } catch { XCTAssertTrue(error is NoticeReply.Unknown) }
+        XCTAssertEqual(sent, 2); XCTAssertEqual(saved, 0); store.update { $0.blocks = [self.block("a", 10, 11)]; $0.removeBlock("a") }
+        let full = try await reply.later(notice) { saved += 1 }; XCTAssertNil(full); XCTAssertEqual(saved, 1)
+    }
     /// It opens the app: what the Mac did meanwhile is respected, and a Mac that does not answer does not stop it.
     func testStartListensToTheMacForAMoment() async throws {
         let store = MemoryAgendaStore(Agenda(blocks: [block("a", 10, 11)])), notice = BlockNotice(store.read().blocks[0])

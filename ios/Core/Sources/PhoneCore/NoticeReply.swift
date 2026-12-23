@@ -6,12 +6,15 @@ import Foundation
     /// `sync`: to the Mac and back. It goes on by itself, whoever waits for it or not.
     public init(_ store: any AgendaStore, now: @escaping () -> Date, _ calendar: Calendar, sync: @escaping () -> Task<Void, Never>) { self.store = store; self.now = now; self.calendar = calendar; self.sync = sync }
 
+    /// The file began again from nothing and the Mac's day has not come back: of that block nothing is known, nor can it be moved.
+    struct Unknown: Error {}
     /// «Empezar» opens the app: first, what the Mac may have done with it meanwhile, if it is known within two seconds.
     public func start(_ notice: BlockNotice, saved: () async -> Void) async throws {
         let first = sync(); var over = false
         Task { await first.value; over = true }
         for _ in 0..<20 where !over { try? await Task.sleep(for: .milliseconds(100)) }
-        try store.update { $0.start(notice, now: now(), calendar) }
+        let agenda = try store.update { $0.start(notice, now: now(), calendar) }
+        guard agenda.knows(notice.id) else { throw Unknown() }
         await saved(); _ = sync()
     }
     /// «En 15 min» does not open it: he puts the phone away, and iOS may stop the app as soon as this ends, or before. So it is in the file before anything else,
@@ -19,7 +22,8 @@ import Foundation
     public func later(_ notice: BlockNotice, saved: () async -> Void) async throws -> Agenda? {
         var fits = true
         let agenda = try store.update { fits = $0.postpone(notice, now: now(), calendar) }
-        _ = sync(); await saved()
+        _ = sync(); guard agenda.knows(notice.id) else { throw Unknown() }
+        await saved()
         return !fits && agenda.stands(notice, now: now()) ? agenda : nil
     }
 }

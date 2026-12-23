@@ -44,6 +44,14 @@ import XCTest
         // Read again, it goes on from there.
         try mode(0o600, url); await desk.place(store, now: now, calendar, counts: true); XCTAssertEqual(centre.touched, asked); XCTAssertNil(try store.read().block(notice.id)?.work)
     }
+    /// A file begun again by the version he has now, that says `lost` and knows of no `alone`: the first time this one looks, the notices there are stay.
+    func testTheNoticesOfAFileBegunAgainByAnOlderVersionStay() async throws {
+        let store = FileAgendaStore(url: url); try store.update { $0 = Agenda(tasks: [TaskEntry(id: "pan", title: "Comprar pan")]); $0.lost = true }
+        XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("alone")); XCTAssertEqual(try store.read().alone, true)
+        XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
+        let phone = try Connection(store: store, transport: MemorySyncTransport(), folder: folder.appendingPathComponent("Sync"), calendar: calendar) { [now] in now }
+        await phone.sync(); let read = try store.read(); XCTAssertNil(read.lost); XCTAssertEqual(read.alone, true, "also after the first pass, that brought nothing"); XCTAssertFalse(read.knows("aviso de antes")); XCTAssertTrue(read.knows("pan"))
+    }
     /// A folder that takes no more files, as a full disk: the block that ended is closed on the screen, and the file stays whole.
     func testWithoutRoomToWriteItIsStillRead() throws {
         let store = FileAgendaStore(url: url), sample = Agenda.sample(now: now, calendar), night = now.addingTimeInterval(9 * 3600)
