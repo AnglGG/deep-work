@@ -84,7 +84,7 @@ final class CalendarConflictsView: NSView {
         let deleted = conflict.deleting ? "Lo borraste en Deep Work. " : ""
         switch conflict.finding {
         case .unread: return deleted + "No se ha podido leer ese día en Google."
-        case .taken: return "Su bloque de Google ya tiene las horas de otra sesión."
+        case .taken: return deleted + "Su bloque de Google ya tiene las horas de otra sesión."
         case .gone: return deleted + "Su evento no está en su calendario a la hora que tenía."
         case .guests: return deleted + "Su evento de Google tiene invitados o sala, o no es tuyo: Deep Work no lo cambia."
         case .there:

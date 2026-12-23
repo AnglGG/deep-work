@@ -23,6 +23,11 @@ extension CalendarController: CalendarSessionSync {
                         }
                         if item.fields["calendarConflict"] != nil { continue }
                         if item.fields["calendarAccepted"] == .bool(true), item.fields["calendarPending"] != .bool(true) { continue }
+                        // Kept as it is in Google, and nothing of what it would write there has changed since: T3's summary, for one.
+                        if item.fields["calendarAccepted"] == .bool(true), item.fields["calendarRestore"] != .bool(true),
+                           let kept = item.fields["calendarAttempt"].flatMap({ try? eventValue($0) }), sameContent(kept, desiredEvent(item)) {
+                            item.fields["calendarPending"] = .bool(false); try writeMetadata(item, fields: item.fields); continue
+                        }
                         try startLedgerSave(&item)
                     } catch { failures.append(error) }
                 }
@@ -51,7 +56,7 @@ extension CalendarController: CalendarSessionSync {
             guard let current else { throw CalendarFailure.conflict("El evento previsto ya no existe; no se creará un duplicado.") }
             // A repeating block is never rewritten (one occurrence would leave its series): its stretches go apart.
             // The block keeps everything of its own (colour, Meet, reminder): only its hours and notes become the stretch's.
-            if current.ownedWithoutGuests && !current.recurrent { var block = current; block.start = desired.start; block.end = desired.end
+            if current.ownedWithoutGuests && !current.recurrent { var block = current; block.start = desired.start; block.end = desired.end; block.allDay = false
                 block.title = plan.title
                 block.notes = (plan.notes.isEmpty ? "" : plan.notes + "\n\n") + "Previsto: " + plan.start + " – " + plan.end + "\n" + desired.notes + "\ndeepwork-session:" + item.record.id
                 desired = block }
@@ -59,7 +64,7 @@ extension CalendarController: CalendarSessionSync {
         } else if let current {
             // The rest of it is his: colour, place, reminder.
             var own = current; own.calendarID = desired.calendarID; own.url = desired.url
-            own.title = desired.title; own.notes = desired.notes; own.start = desired.start; own.end = desired.end
+            own.title = desired.title; own.notes = desired.notes; own.start = desired.start; own.end = desired.end; own.allDay = false
             desired = own
         }
         if let current, sameContent(current, desired) && item.fields["calendarPending"] != .bool(true) { return .skip }
@@ -80,11 +85,13 @@ extension CalendarController: CalendarSessionSync {
     }
     /// Another session gave this one's block its hours, or is on its way to: the block is there, at those, and holds one.
     func held(_ item: CalendarLedgerItem) -> Bool {
-        guard let plan = plannedEvent(item), item.fields["calendarEvent"]?.object["writtenStart"] == nil, item.fields["calendarAttempt"] == nil else { return false }
+        guard let plan = plannedEvent(item), item.fields["calendarEvent"]?.object["writtenStart"] == nil,
+              item.fields["calendarAttempt"] == nil || item.fields["calendarConflict"] != nil else { return false }
         return (reading.records() + (reading.snapshot().active.map { [$0] } ?? [])).contains { other in
             other.id != item.record.id && other.calendarSync?.values["plannedEvent"]?.object["eventID"]?.string == plan.eventID && ledgerItems(other).contains { one in
-                // Its attempt counts too: closed before Google answered, only that says so. One that was left as it is gave nothing.
-                guard one.fields["calendarAccepted"] != .bool(true), one.fields["calendarEvent"]?.object["writtenStart"] != nil || one.fields["calendarAttempt"] != nil || inFlight.contains(one.key),
+                // Its attempt counts too: closed before Google answered, only that says so. Not the one of a conflict, left as it is or not.
+                let trying = one.fields["calendarAttempt"] != nil && one.fields["calendarAccepted"] != .bool(true) && one.fields["calendarConflict"] == nil
+                guard one.fields["calendarEvent"]?.object["writtenStart"] != nil || trying || inFlight.contains(one.key),
                       let its = plannedEvent(one) else { return false }
                 return its.eventID == plan.eventID && its.calendarID == plan.calendarID
             }

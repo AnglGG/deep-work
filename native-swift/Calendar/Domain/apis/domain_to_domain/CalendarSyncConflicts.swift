@@ -38,7 +38,7 @@ extension CalendarController {
             do {
                 event = try findLedgerEvent(item, desired: desiredEvent(item))
                 // First whose hours it has: it may be found, and with another session's.
-                finding = !deleting && held(item) ? .taken : event.map { $0.ownedWithoutGuests ? .there : .guests } ?? .gone
+                finding = held(item) ? .taken : event.map { $0.ownedWithoutGuests ? .there : .guests } ?? .gone
             } catch {}
             return CalendarSyncConflict(sessionID: record.id, index: item.index, message: message, event: event,
                 deleting: deleting, operationID: operationID, finding: finding,
@@ -91,7 +91,7 @@ extension CalendarController {
         if !keepCalendar, let current {fields["calendarEvent"] = reference(current, separate: fields["calendarEvent"]?.object["separate"]?.string == "true")}
         fields["calendarAccepted"] = .bool(keepCalendar); fields["calendarPending"] = .bool(!keepCalendar)
         fields.removeValue(forKey: "calendarConflict")
-        if keepCalendar { fields["calendarAttempt"] = try calendarValue(desiredEvent(item)) }
+        if keepCalendar { fields["calendarAttempt"] = try calendarValue(desiredEvent(item)); fields.removeValue(forKey: "calendarRestore") }
         else { fields.removeValue(forKey: "calendarAttempt") }
         try writeMetadata(item, fields: fields)
     }
