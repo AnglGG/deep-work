@@ -2,6 +2,7 @@ import AppKit
 @testable import DesktopComposition
 @testable import AppShell
 @testable import PlannerUI
+@testable import TasksUI
 
 /// The window opened with the focus, and its ring, on the date. The window stays hidden: AppKit's own choice of the first
 /// focus is asked for as it does just before a window shows; the system's ring itself is only drawn on screen.
