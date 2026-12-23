@@ -37,6 +37,8 @@ extension ShellHost {
         noticeDeadline = seconds.map { clock.now + $0 * 1000 }; undoAction = nil; noticeUndoes = true; noticeStep = nil
         view.notice.stringValue = text; view.undoButton.isHidden = true; view.needsLayout = true
         reconcilePulse()
+        // It is on screen a few seconds and nothing takes the focus there: VoiceOver is told.
+        if !text.isEmpty { NotchAnnouncer.announce(text, from: view) }
     }
     /// What the notice says now, and whether it (or ⌘Z) still offers something.
     public var notice: String { view.notice.stringValue }
