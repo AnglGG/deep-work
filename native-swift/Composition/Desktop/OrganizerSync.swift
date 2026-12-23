@@ -282,20 +282,22 @@ extension DesktopOrganizer {
     }
     func unready(for ops: [SyncOp]) -> String? {
         for op in ops {
-            let span: SyncSpan
+            let span: SyncSpan, block: String?
             switch op {
-            case let .createBlock(_, _, new, _): span = new
-            case let .changeBlock(_, from, _): span = from
-            case let .editBlock(_, at, _, _): span = SyncSpan(start: at, end: at)
-            case let .removeBlock(_, _, old, _): span = old
+            case let .createBlock(_, _, new, _): (span, block) = (new, nil)
+            case let .changeBlock(id, from, _): (span, block) = (from, id)
+            case let .editBlock(id, at, _, _): (span, block) = (SyncSpan(start: at, end: at), id)
+            case let .removeBlock(id, _, old, _): (span, block) = (old, id)
             default: continue
             }
             let day = organizer.visibleRange(mode: .day, anchor: span.start)
             switch organizer.runtime.calendar.events(in: CalendarRange(start: day.start, end: day.end)).status {
             case "loading": return "El Mac está leyendo ese día de Google Calendar"
             case "error": return "Google Calendar no responde"
-            default: continue
+            default: break
             }
+            // Before comparing its hours: with those of the session still in it, they would not be the ones the client saw.
+            if let block, case let .later(why)? = held(block, span.start) { return why }
         }
         return nil
     }
@@ -683,7 +685,7 @@ extension DesktopOrganizer {
                     organizer.shell?.notify("«\(event.title)» no ha vuelto a las \(clock.string(from: place.start)): Google no lo ha cambiado."); organizer.render()
                 }
             }
-            do { if try !runtime.calendar.updateInBackground(event, to: fields, done: answered) { try runtime.calendar.update(event, to: fields, scope: .this) } } catch { continue }
+            do { if try !runtime.calendar.updateInBackground(event, to: fields, done: answered) { try runtime.calendar.update(event, to: fields, scope: .this) } } catch { organizer.shell?.notify("«\(event.title)» no ha vuelto a las \(clock.string(from: place.start)): \(error.localizedDescription)"); continue }
             done.append((event.title, place.start))
             remember {
                 $0.aside?[id]?.places.append(.init(span: there, until: now)); $0.aside?[id]?.now = place
