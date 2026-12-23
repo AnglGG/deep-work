@@ -19,6 +19,8 @@ final class FakeGoogle:GoogleTransport{
     var calendarItems:[[String:Any]]=[["id":"cal","summary":"Deep Work pruebas","accessRole":"owner","primary":true]],failPatches=0
     /// The next PATCH applies but its answer is lost, and the GET right after it fails too.
     var losePatchAndRead=false,failNextGet=false
+    /// It answers before making the video call it was asked for: there is no link yet.
+    var slowMeet=false
     /// Polls (`updatedMin`) find nothing new, as Google with an idle calendar.
     var quiet=false
     /// A PATCH that starts then is refused, whenever it arrives.
@@ -72,6 +74,8 @@ final class FakeGoogle:GoogleTransport{
             if request.value(forHTTPHeaderField:"If-Match") != current["etag"] as? String{return reply(412,[:])}
             if method=="DELETE"{events[id]=nil;deleted.insert(id);return GoogleResponse(status:204,body:Data())}
             var merged=current;body.forEach{merged[$0.key]=$0.value}
+            // Without its video call there is no link either.
+            if body["conferenceData"] is NSNull{merged["hangoutLink"]=nil}
             if method=="PATCH",losePatchAndRead{losePatchAndRead=false;failNextGet=true;store(id,merged);return reply(503,[:])}
             return reply(200,store(id,merged))
         default:return reply(400,[:])
@@ -79,7 +83,7 @@ final class FakeGoogle:GoogleTransport{
     }
     @discardableResult func store(_ id:String,_ body:[String:Any])->[String:Any]{
         var value=body;value["id"]=id;value["iCalUID"]=id+"@google.com";value["status"]="confirmed"
-        if let conference=value["conferenceData"] as? [String:Any],conference["createRequest"] != nil{
+        if !slowMeet,let conference=value["conferenceData"] as? [String:Any],conference["createRequest"] != nil{
             value["conferenceData"]=["entryPoints":[["entryPointType":"video","uri":"https://meet.google.com/abc-defg-hij"]]];value["hangoutLink"]="https://meet.google.com/abc-defg-hij"
         }
         if value["recurrence"] != nil{masters.insert(id)}

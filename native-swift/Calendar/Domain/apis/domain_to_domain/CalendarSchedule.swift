@@ -88,8 +88,14 @@ extension CalendarController {
             var copy = schedule.events.first { $0.eventID == id } ?? after; copy.eventID = id; return copy
         }
         catch CalendarFailure.loading { throw CalendarFailure.unavailable("El calendario aún se está leyendo.") }
-        guard let now = events.first(where: { $0.eventID == id }) else { throw CalendarFailure.conflict("El bloque ha cambiado de sitio o ya no está.") }
+        guard var now = events.first(where: { $0.eventID == id }) else { throw CalendarFailure.conflict("El bloque ha cambiado de sitio o ya no está.") }
+        // Google makes the video call after answering: asked for and not seen yet, it is there or on its way.
+        if after.addMeet, now.meetURL.isEmpty { now.addMeet = true }
         return now
+    }
+    /// What Google answered, with the video call it was asked for and does not show yet.
+    private static func asked(_ saved: CalendarEvent, by fields: CalendarEvent) -> CalendarEvent {
+        var saved = saved; if fields.addMeet, saved.meetURL.isEmpty { saved.addMeet = true }; return saved
     }
     /// What a change from `before` to `after` touched, back as it was; the rest as it is in `now`.
     private static func back(_ before: CalendarEvent, from after: CalendarEvent, over now: CalendarEvent) throws -> CalendarEvent {
@@ -102,8 +108,8 @@ extension CalendarController {
         try give(\.title); try give(\.start, sameTime); try give(\.end, sameTime); try give(\.allDay)
         try give(\.notes, sameText); try give(\.location, sameText); try give(\.url); try give(\.colorID)
         try give(\.reminderMinutes); try give(\.attendees, sameGuests); try give(\.calendarID)
-        if after.addMeet || before.meetURL != after.meetURL { fields.meetURL = before.meetURL }
-        fields.addMeet = false
+        // Any other change leaves the video call as it is, also the one still on its way.
+        if before.addMeet != after.addMeet || before.meetURL != after.meetURL { fields.meetURL = before.meetURL; fields.addMeet = false }
         return fields
     }
     /// Creating is taken back by deleting: never with something added since.
@@ -196,7 +202,7 @@ extension CalendarController {
             guard !expected.recurrent || service.editsOccurrences else { throw CalendarFailure.invalid("Los cambios de serie se hacen en Calendario de macOS.") }
             let saved = try service.save(fields, replacing: expected)
             // An event that became a series has no undo, like any series change.
-            undoReceipt = saved.recurrent && !expected.recurrent ? nil : CalendarUndo(before: expected, after: saved)
+            undoReceipt = saved.recurrent && !expected.recurrent ? nil : CalendarUndo(before: expected, after: Self.asked(saved, by: fields))
             conflict = nil; refreshSchedule(); return saved
         } catch let error as CalendarFailure {
             if case .conflict = error { conflict = CalendarEditConflict(message: error.localizedDescription, expected: expected, fields: fields, deleting: false) }
@@ -222,7 +228,7 @@ extension CalendarController {
             switch result {
             case .success(let saved):
                 if !startsSeries && !(saved.recurrent && !expected.recurrent) {
-                    undoReceipt = CalendarUndo(before: expected, after: saved)
+                    undoReceipt = CalendarUndo(before: expected, after: Self.asked(saved, by: fields))
                 } else { undoReceipt = nil }
                 conflict = nil; refreshSchedule(); done(nil)
             case .failure(let error):

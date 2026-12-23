@@ -513,6 +513,26 @@ import TasksDomain
     let link = asks("Deshacer «Revisión»", "Se avisará a 2 invitados.", ["Deshacer y avisar", "Cancelar"]); yes()
     try check("asked: a video call added is taken back", link && spin { service.events.first { $0.eventID == id }?.meetURL == "" } && service.told.count == 2)
     spin(timeout: 0.3) { false }
+    // Taken back before its link comes: it may be there already, and with it their email. Cancelled, it is still asked for.
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.addMeet = true; organizer.screen.blockEditor!.onSave(draft); yes()
+    _ = spin { day.notice == "Guardado en Google Calendar." }
+    planner.onEdit(id); let shows = organizer.screen.blockEditor!.draft.addMeet; organizer.closeEditor()
+    let wrote = service.told.count; day.shell.undoLast()
+    let unsure = asks("Deshacer «Revisión»", "Se avisará a 2 invitados.", ["Deshacer y avisar", "Cancelar"]) && !day.notice.hasPrefix("Deshecho"); yes()
+    try check("asked: one asked for and not seen yet, too", shows && unsure && spin { service.events.first { $0.eventID == id }?.addMeet == false } && service.told.count == wrote + 1)
+    // Its link comes with the editor open: what he saves is a name, and the call is the same.
+    for before in [true, false] {
+        edit { $0.addMeet = before; $0.meetURL = "" }; planner.onEdit(id); draft = organizer.screen.blockEditor!.draft
+        edit { $0.addMeet = false; $0.meetURL = "https://meet.google.com/abc-defg-hij" }
+        draft.title = before ? "Con enlace" : "Revisión"; organizer.screen.blockEditor!.onSave(draft); yes()
+        try check("asked: a link that comes with the editor open stays (\(before))", spin { title() == draft.title } && service.events.first { $0.eventID == id }.map { $0.meetURL.hasSuffix("abc-defg-hij") && !$0.addMeet } == true)
+        spin(timeout: 0.3) { false }
+    }
+    // Unless he takes it away there: the link that came goes too.
+    edit { $0.addMeet = true; $0.meetURL = "" }; planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.addMeet = false
+    edit { $0.addMeet = false; $0.meetURL = "https://meet.google.com/abc-defg-hij" }; organizer.screen.blockEditor!.onSave(draft); yes()
+    try check("asked: taken away in the editor, it goes though its link came meanwhile", spin { service.events.first { $0.eventID == id }.map { $0.meetURL.isEmpty && !$0.addMeet } == true })
+    service.told = Array(service.told.prefix(2)); spin(timeout: 0.3) { false }
     let solo = day.add("Lectura", 16, 17); organizer.render(); day.drag(solo, by: 1)
     _ = spin { day.notice == "Bloque movido." }
     service.events[service.events.firstIndex { $0.eventID == solo }!].hasOtherAttendees = true; organizer.render()

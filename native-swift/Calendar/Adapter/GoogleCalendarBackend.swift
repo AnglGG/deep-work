@@ -836,9 +836,11 @@ final class GoogleCalendarBackend: CalendarBackend {
                 return entry
             }
         }
-        if value.addMeet && value.meetURL.isEmpty {
+        // Asked for by the change before, it may be there or not: another request would be another link, and to have none it is taken away.
+        let asked = expected?.addMeet == true
+        if value.addMeet && value.meetURL.isEmpty, !asked {
             body["conferenceData"] = ["createRequest": ["requestId": makeID(), "conferenceSolutionKey": ["type": "hangoutsMeet"]]]
-        } else if value.meetURL.isEmpty, expected?.meetURL.isEmpty == false { body["conferenceData"] = NSNull() }
+        } else if value.meetURL.isEmpty, !value.addMeet, asked || expected?.meetURL.isEmpty == false { body["conferenceData"] = NSNull() }
         if let rule { body["recurrence"] = rule }
         if let expected, expected.reminderMinutes != value.reminderMinutes { body["reminders"] = Self.reminders(value.reminderMinutes) }
         return body
@@ -1281,7 +1283,8 @@ final class GoogleCalendarBackend: CalendarBackend {
                 if bodyDict.isEmpty { json = try existing(path) } else {
                 do { json = try writeRaw("PATCH", path, Self.whole(bodyDict, over: existing(path)), etag: currentTag, query: q) } catch CalendarFailure.conflict(let text) {
                     // Sent before and its answer lost: the version that changed is this one's own.
-                    guard op.attempts > 0, !startsSeries, case let there = try existing(path), let now = snapshot(there, calendarID: op.calendarID), Self.same(now, op.event) else { throw CalendarFailure.conflict(text) }
+                    guard op.attempts > 0, !startsSeries, case let there = try existing(path), let now = snapshot(there, calendarID: op.calendarID), Self.same(now, op.event),
+                          has(there, bodyDict.filter { $0.key == "conferenceData" }) else { throw CalendarFailure.conflict(text) }
                     json = there
                 }
                 }
@@ -1748,7 +1751,8 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let counted = rules.contains { $0.hasPrefix("RRULE:") && $0.contains("COUNT=") }
                 next.recurrence = try Self.following(rules, before: counted ? occurrences(of: occurrence, before: oldStart) : 0)
             }
-            next.meetURL = ""; next.addMeet = !occurrence.meetURL.isEmpty || fields.addMeet
+            // Another series, another link; none if he takes it away.
+            next.meetURL = ""; next.addMeet = !fields.meetURL.isEmpty || fields.addMeet
             next.attendees = fields.attendees.filter { !$0.isSelf }
             var nextBody = self.body(next, replacing: nil, rule: next.recurrence.isEmpty ? nil : next.recurrence)
             nextBody["id"] = contID
