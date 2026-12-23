@@ -28,6 +28,18 @@ import CalendarDomain
     service.loading = false
     organizer.render()
 
+    // The Mac's other calendars are only an old copy: its own line says so, and goes with it.
+    service.outdated = "macOS no contesta"
+    organizer.render()
+    let old = screen.detail
+    service.outdated = nil
+    organizer.render()
+    try check("An old copy of the Mac's calendars has its line in the sync detail while it lasts",
+        old.contains("Calendarios del Mac") && old.contains("macOS no contesta") && !screen.detail.contains("Calendarios del Mac"))
+    let synced = service.synced
+    screen.onRetry()
+    try check("«Reintentar» asks the calendar again too", service.synced == synced + 1)
+
     // The token is revoked: Google's store forgets it and the service loses access.
     service.permission = .unknown
     organizer.render()

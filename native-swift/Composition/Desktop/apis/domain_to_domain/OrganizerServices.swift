@@ -28,6 +28,8 @@ public struct OrganizerServices {
     public var calendar: Calendar
     /// Seconds between task refreshes while the app runs.
     public var refreshInterval: TimeInterval
+    /// How a write waits before it is tried again; shorter in fixtures, whose origins answer at once.
+    var pause: (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
     /// Where ⌘K creates tasks; nil when no origin is connected.
     public var createIn: OrganizerDestination?
     /// Every place new tasks can go (Ajustes › «Las tareas nuevas van a»); `createIn` is one of them.

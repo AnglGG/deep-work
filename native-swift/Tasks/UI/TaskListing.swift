@@ -1,18 +1,18 @@
 import Foundation
 
 struct TaskSection: Equatable {
-    enum Kind: Equatable { case suggestion, running, pending, parked, done }
+    enum Kind: Equatable { case suggestion, running, pending, today, parked, done }
     var kind: Kind
     var title: String?
     var items: [TaskItem]
 }
 
 /// The list, top to bottom: the suggestion while filling a gap, «En curso» (the block in progress), every open task with a
-/// day (overdue, today, coming), «Sin fecha», «Más adelante» (waiting or someday, folded) and today's done ones. A task
+/// day, «Atrasado», «Hoy» and «Próximos días» (named only when there is more than one, or under «En curso»), «Sin fecha», «Más adelante» (waiting or someday, folded) and today's done ones. A task
 /// waiting in a block that has not ended (`context.planned`) is in the calendar, not here: it comes back by itself if its
 /// block ends undone. A subtask whose parent is listed goes inside the parent's row; yearly reminders are memos.
 struct TaskListing {
-    static let parkedTitle = "Más adelante", runningTitle = "En curso", undatedTitle = "Sin fecha"
+    static let lateTitle = "Atrasado", todayTitle = "Hoy", comingTitle = "Próximos días", parkedTitle = "Más adelante", runningTitle = "En curso", undatedTitle = "Sin fecha"
     var sections: [TaskSection] = []
     var children: [String: [TaskItem]] = [:]
 
@@ -40,7 +40,11 @@ struct TaskListing {
         add(.suggestion, nil, open.filter { $0.id == suggestion })
         if !filling { add(.running, Self.runningTitle + (context.runningLabel.map { " · " + $0 } ?? ""), running) }
         let pending = TaskOrder.byDay((open.filter { !isParked($0) } + missing).filter { $0.id != suggestion }, first: first)
-        add(.pending, running.isEmpty || filling ? nil : "Después", pending.filter { $0.due != nil })
+        let dated = pending.filter { $0.due != nil }
+        let groups: [(TaskSection.Kind, String, [TaskItem])] = [(.pending, Self.lateTitle, dated.filter { $0.due!.date < key }), (.today, Self.todayTitle, dated.filter { $0.due!.date == key }),
+            (.pending, Self.comingTitle, dated.filter { $0.due!.date > key })].filter { !$0.2.isEmpty }
+        // The question of a gap has the top for itself, and one group alone needs no name.
+        if filling || groups.count == 1 && running.isEmpty { add(.pending, nil, dated) } else { for (kind, title, items) in groups { add(kind, title, items) } }
         add(.pending, Self.undatedTitle, pending.filter { $0.due == nil })
         let parked = open.filter(isParked)
         if !parked.isEmpty {

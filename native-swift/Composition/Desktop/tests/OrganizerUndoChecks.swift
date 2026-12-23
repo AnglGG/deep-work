@@ -20,7 +20,7 @@ import TasksDomain
     let fixture: OrganizerFixture, block: CalendarEvent, practice: String, budget: String
     var organizer: DesktopOrganizer { fixture.organizer }
     var shell: ShellHost { fixture.app.shell }
-    var notice: String { shell.view.notice.stringValue }
+    var notice: String { shellNotice(fixture) }
     init(_ root: URL, delay: TimeInterval = 0) throws {
         fixture = try OrganizerFixture(root); _ = try fixture.start()
         fixture.service.writeDelay = delay
@@ -178,6 +178,21 @@ import TasksDomain
     day.undo(); spin { day.fixture.source.items["t1"]?.due?.date != next }; spin(timeout: 0.3) { false }
     try check("⌘Z brings both back (\(day.notice))", start() == day.fixture.at(20) && day.fixture.source.items["t1"]?.due?.date == OrganizerFixture.day(day.fixture.today))
 
+    // ⌃⌥→ twice before Google answers the first: the task goes two days with its block, and comes back a day at a time.
+    let two = try UndoDay(root.appendingPathComponent("two-days"), delay: 0.2)
+    let walked = two.fixture.event("Práctica 4 de Redes", two.fixture.at(20), two.fixture.at(21), url: OrganizerPlan.blockURL(taskID: two.practice))
+    two.fixture.service.events.append(walked); two.fixture.runtime.calendar.refresh(); two.organizer.render()
+    func evening(_ days: Int) -> Date { Calendar.current.date(byAdding: .day, value: days, to: two.fixture.at(20))! }
+    func place() -> Date? { two.fixture.service.events.first { $0.eventID == walked.eventID }.flatMap { CalendarDates.parse($0.start) } }
+    func due() -> String? { two.fixture.source.items["t1"]?.due?.date }
+    for days in 1...2 { two.organizer.changeBlock(walked.eventID, start: evening(days), end: evening(days).addingTimeInterval(3600)) }
+    spin { due() == OrganizerFixture.day(two.fixture.today, 2) }
+    try check("Two days in two quick presses: the block and its task are together (\(due() ?? "-"))", place() == evening(2) && due() == OrganizerFixture.day(two.fixture.today, 2))
+    two.wait(); two.undo(); spin { due() == OrganizerFixture.day(two.fixture.today, 1) }
+    try check("⌘Z brings both back one day (\(two.notice))", place() == evening(1) && due() == OrganizerFixture.day(two.fixture.today, 1))
+    two.undo(); spin { due() == OrganizerFixture.day(two.fixture.today) }
+    try check("…and the next one, the other", place() == evening(0) && due() == OrganizerFixture.day(two.fixture.today))
+
     // «+15 min» on the block under way: ⌘Z takes the minutes, not the change before.
     let more = try UndoDay(root.appendingPathComponent("more"))
     let running = more.fixture.event("Redes", more.fixture.at(13, 30), more.fixture.at(15))
@@ -210,10 +225,30 @@ import TasksDomain
     var draft = PlannerBlockDraft(title: "Pintar la valla", start: fence.fixture.at(20), end: fence.fixture.at(21), calendarID: "work", calendars: []); draft.destination = "todoist"
     fence.organizer.saveBlockAsTask(draft)
     func painted() -> Bool { fence.fixture.source.items.values.contains { $0.title == "Pintar la valla" } }
-    spin { fence.notice.hasPrefix("Guardado") }
-    try check("A task made without its length is said to be there (\(fence.notice))", painted() && fence.notice == "Guardado en Todoist como tarea, sin su duración.")
+    spin { fence.notice.contains("guardado") }
+    try check("A task made without its length is said to be there (\(fence.notice))", painted() && fence.notice == "«Pintar la valla» guardado en Todoist como tarea, sin su duración.")
     fence.wait(); fence.undo()
     try check("…and ⌘Z takes it away, not the block moved before", spin(timeout: 2) { !painted() } && fence.hour == fence.fixture.at(18))
+
+    // Two in a row: the button of the first goes as the second is made, and each notice says whose it is.
+    let pair = try UndoDay(root.appendingPathComponent("pair"))
+    func there(_ title: String) -> Bool { pair.fixture.source.items.values.contains { $0.title == title } }
+    pair.organizer.createFromColumn(title: "Comprar pan", due: nil); spin { there("Comprar pan") && pair.notice == "«Comprar pan» creada en Todoist." }
+    let first = !pair.shell.view.undoButton.isHidden
+    pair.organizer.createFromColumn(title: "Llamar a Marta para confirmar la reserva del sábado", due: nil)
+    try check("With the second on its way there is no button that undoes the first", first && pair.shell.view.undoButton.isHidden && pair.notice.isEmpty)
+    pair.shell.undoNotice(); spin { !pair.shell.view.undoButton.isHidden }
+    try check("Its notice says which one, a long title cut short (\(pair.notice))", there("Comprar pan") && pair.notice == "«Llamar a Marta para confirmar la…» creada en Todoist.")
+    pair.shell.undoNotice()
+    try check("…and it is the one that goes", spin { !there("Llamar a Marta para confirmar la reserva del sábado") } && there("Comprar pan"))
+    // The answer of the first comes when the second is already on its way: said, without its button.
+    var taken: [String] = []
+    let slow = pair.shell.holdUndo(), newer = pair.shell.holdUndo()
+    pair.shell.offerUndo("«Primera» creada.", id: slow) { taken.append("primera") }
+    let bare = pair.notice == "«Primera» creada." && pair.shell.view.undoButton.isHidden
+    pair.shell.offerUndo("«Segunda» creada.", id: newer) { taken.append("segunda") }
+    pair.shell.undoNotice(); pair.shell.undoLast()
+    try check("An answer that comes late brings no button over the newer change, and ⌘Z keeps the order (\(taken))", bare && taken == ["segunda", "primera"])
 
     // Google refuses later, when the change already had its place: it leaves the order and the one before is next.
     for (name, act) in [("colour", { (day: UndoDay) in day.organizer.recolorBlock(day.block.eventID, "9") }), ("delete", { (day: UndoDay) in day.organizer.deleteBlock(day.block.eventID) })] {
@@ -226,19 +261,7 @@ import TasksDomain
         try check("\(name) refused later by Google: ⌘Z goes on to the task and makes no second block (\(late.notice))",
             spin(timeout: 2) { !late.done("t1") } && late.fixture.service.events.map(\.title) == ["Informe"] && late.fixture.service.events[0].colorID.isEmpty)
     }
-
-    // A block pushed out of the day comes back as a new event: the step before still finds it.
-    let pushed = try UndoDay(root.appendingPathComponent("pushed"))
-    pushed.move(18)
-    let other = pushed.fixture.event("Redes", pushed.fixture.at(15), pushed.fixture.at(16))
-    pushed.fixture.service.events.append(other); pushed.fixture.runtime.calendar.refresh(); pushed.organizer.render()
-    pushed.organizer.rearrange(PlannerRearrangement(block: .init(id: other.eventID, start: pushed.fixture.at(17), end: pushed.fixture.at(18)), overflow: [pushed.block.eventID]))
-    spin { pushed.hour == nil && pushed.fixture.source.items.values.contains { $0.title == "Informe" } }; pushed.wait()
-    try check("The block that no longer fits leaves the day", pushed.hour == nil)
-    pushed.undo(); spin(timeout: 2) { pushed.hour != nil && !pushed.fixture.source.items.values.contains { $0.title == "Informe" } }
-    let returned = pushed.fixture.service.events.first { $0.title == "Informe" }
-    try check("⌘Z brings it back as a new event", pushed.hour == pushed.fixture.at(18) && returned?.eventID != pushed.block.eventID)
-    pushed.undo()
-    try check("…and the next one takes that same block to where it was (\(pushed.notice))", pushed.hour == pushed.fixture.at(16)
-        && pushed.fixture.service.events.filter { $0.title == "Informe" }.count == 1)
 }
+
+/// What the bar is saying.
+@MainActor func shellNotice(_ fixture: OrganizerFixture) -> String { fixture.app.shell.view.notice.stringValue }

@@ -331,7 +331,7 @@ extension DesktopOrganizer {
             let before = state.blockTasks[blockID]
             addBlockTask(blockID, task: id, undo: false)
             let linked = (before ?? []).isEmpty ? state.blockTasks[blockID]?.first?.taskID : nil
-            offerUndo("Tarea creada en el bloque.", place: place) { [weak self] in
+            offerUndo("\(Self.quoted(title)) creada en el bloque.", place: place) { [weak self] in
                 guard let self else { return }
                 let blockID = runtime.calendar.currentID(blockID)
                 // Only the task it created leaves the list: tasks added meanwhile stay.

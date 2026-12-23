@@ -28,11 +28,13 @@
   ],
   "frameworks": [
     "Foundation",
-    "AppKit"
+    "AppKit",
+    "os"
   ],
   "kind": "composition",
   "tests": {
     "group": "swift-desktop",
-    "harness": "native-swift/Composition/Desktop/tests"
+    "harness": "native-swift/Composition/Desktop/tests",
+    "processes": 4
   }
 }

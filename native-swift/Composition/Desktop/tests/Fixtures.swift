@@ -19,6 +19,9 @@ final class CalendarServiceFake: CalendarService {
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     /// A read still on its way, as the first one after launch.
     var loading = false
+    var outdated: String?, gap: CalendarGap?, synced = 0
+    func missing(_ ids: [String]) -> CalendarGap? { gap }
+    func syncNow(force: Bool) { synced += 1 }
     /// A token Google no longer accepts while it is still stored: reads answer «permission» (Reconectar Google) and
     /// writes still queue, as Google's outbox keeps them.
     var readDenied = false
@@ -60,9 +63,9 @@ final class CalendarServiceFake: CalendarService {
         if expected.hasOtherAttendees { told.append(fields.title) }
         if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
         let delay = writeDelay, failing = fails || rejectedMoves.contains(expected.title)
-        DispatchQueue.global().async {
-            Thread.sleep(forTimeInterval: delay)
-            DispatchQueue.main.async { [self] in
+        // Answered in the order they were sent, as Google's own queue does.
+        do {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
                 if failing { events.removeAll { $0.eventID == expected.eventID }; events.append(expected); done(.failure(CocoaError(.fileWriteUnknown))) }
                 else {
                     var saved = fields

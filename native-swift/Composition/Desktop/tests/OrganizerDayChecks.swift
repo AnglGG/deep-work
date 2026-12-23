@@ -83,7 +83,7 @@ import RoutinesDomain
     let reminders = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     try check("Without Reminders the field knows it cannot keep birthdays", !capture.context.birthdays)
     organizer.services.sources.append(reminders); organizer.services.destinations = [DesktopOrganizer.remindersDestination]
-    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: calendar))
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: calendar, sleep: shortPause))
     organizer.openCapture()
     capture.text = "Cumpleaños de Luis mañana"; capture.confirm()
     try check("A birthday is written to Reminders to repeat every year", spin { reminders.writes.contains {
@@ -93,12 +93,16 @@ import RoutinesDomain
     try check("Its undo removes it", spin { reminders.items.isEmpty })
     try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "CutMax", "Personal"])
         && capture.context.projects.allSatisfy { $0.destination.label.hasPrefix("Todoist · ") })
+    capture.text = "Ensayar 30 min"; capture.confirm()
+    try check("Without an hour «30 min» is part of the title: no length is noted anywhere", spin {
+        source.items.values.contains { $0.title == "Ensayar 30 min" && $0.estimateMinutes == nil } })
     capture.text = "Comprar cables #cutmax"
     capture.chosenPriority = 1
     capture.confirm()
     try check("⌘K creates in the project's origin and saves its priority through the engine", spin {
         source.items.values.contains { $0.title == "Comprar cables" && $0.priority == 1 } })
-    spin { !shell.view.undoButton.isHidden }
+    // Its own notice: the one of the task just before may still be up.
+    spin { shell.view.notice.stringValue.contains("CutMax") && !shell.view.undoButton.isHidden }
     shell.undoNotice()
     try check("One undo removes the task created with its priority", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
     // A project's tasks live in a Todoist project: «#» writes there, not in the default list.

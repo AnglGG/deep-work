@@ -29,6 +29,8 @@ struct RootView: View {
 struct DayScreen: View {
     @Environment(DayModel.self) private var model
     @State private var page: Day?
+    /// What the bar covers at the bottom, and the whole height.
+    @State private var foot = [CGFloat](repeating: 0, count: 2)
 
     var body: some View {
         let first = model.today.monday(model.calendar).adding(-56, model.calendar)
@@ -37,13 +39,13 @@ struct DayScreen: View {
                 WeekStrip()
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 0) {
-                        ForEach(0..<245, id: \.self) { n in let day = first.adding(n, model.calendar); HoursView(day: day).containerRelativeFrame(.horizontal).id(day) }
+                        ForEach(0..<245, id: \.self) { n in let day = first.adding(n, model.calendar); HoursView(day: day, foot: model.sheet == .plan ? foot[1] * 0.53 : foot[0]).containerRelativeFrame(.horizontal).id(day) }
                     }.scrollTargetLayout()
                 }
                 .scrollTargetBehavior(.paging).scrollPosition(id: $page).scrollIndicators(.hidden).scrollEdgeEffectHidden(true).scrollDisabled(model.held != nil)
                 .ignoresSafeArea(edges: .bottom)
             }
-            .background(.black)
+            .background(.black).onGeometryChange(for: [CGFloat].self) { [$0.safeAreaInsets.bottom, $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom] } action: { foot = $0 }
             .navigationTitle(Spanish.title(model.day, model.calendar)).toolbarTitleDisplayMode(.inlineLarge).toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .toolbar { if model.day != model.today { ToolbarItem(placement: .topBarTrailing) { Button("Hoy") { model.show(model.today) }.accessibilityIdentifier("hoy") } } }
         }
@@ -101,7 +103,7 @@ private struct DayCell: View {
                 Text("\(day.day)").font(.title3.weight(on ? .semibold : .regular))
                     .foregroundStyle(on ? (today ? Color.over(hour) : .black) : today ? .hour(max(8, min(20, hour))) : .primary)
                     .frame(width: 36, height: 36).background(on ? (today ? Color.hour(hour) : .white) : .clear, in: .circle)
-            }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect)
+            }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect).transaction(value: on) { $0.animation = nil } // Fading, the number went through black on black.
         }.buttonStyle(.plain)
             .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? "Libre" : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")
             .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("dia-\(day)")

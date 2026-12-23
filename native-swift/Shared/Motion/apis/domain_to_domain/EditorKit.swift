@@ -93,13 +93,13 @@ public enum EditorDestination: String, CaseIterable, Hashable {
     public static let onColor = Theme.night(0x141414)
 
     public enum Field: String, CaseIterable, Hashable {
-        case title, priority, project, start, end, allDay, deep, calendar, color, reminder, task, notes, location, repetition, guests, meet
+        case title, priority, project, start, end, allDay, deep, calendar, reminder, task, notes, repetition, meet
         public var label: String {
             switch self {
             case .title: "título"; case .priority: "prioridad"; case .project: "proyecto"; case .start: "hora"; case .end: "fin"
-            case .allDay: "todo el día"; case .deep: "Deep work"; case .calendar: "calendario"; case .color: "color"
-            case .reminder: "aviso"; case .task: "tarea enlazada"; case .notes: "descripción"; case .location: "ubicación"
-            case .repetition: "repetición"; case .guests: "invitados"; case .meet: "Google Meet"
+            case .allDay: "todo el día"; case .deep: "Deep work"; case .calendar: "calendario"
+            case .reminder: "aviso"; case .task: "tarea enlazada"; case .notes: "descripción"
+            case .repetition: "repetición"; case .meet: "Google Meet"
             }
         }
     }
@@ -110,7 +110,7 @@ public enum EditorDestination: String, CaseIterable, Hashable {
     public func support(_ field: Field) -> Support {
         switch (self, field) {
         case (_, .title): return .native
-        case (.deepWork, _): return field == .guests || field == .meet ? .none : .native
+        case (.deepWork, _): return field == .meet ? .none : .native
         case (.todoist, .priority), (.todoist, .project), (.todoist, .start), (.todoist, .notes), (.todoist, .allDay): return .native
         case (.todoist, .end): return .lossy("En Todoist el fin se guarda como duración")
         case (.todoist, .repetition): return .lossy("Todoist guarda la repetición como texto («cada lunes»)")
@@ -127,7 +127,7 @@ public enum EditorDestination: String, CaseIterable, Hashable {
     public func lost(_ filled: Set<Field>) -> [Field] {
         Field.allCases.filter { filled.contains($0) && support($0) == .none }
     }
-    /// «Notion no guarda ubicación y Google Meet. Se perderá al guardar aquí.»; nil when nothing is lost.
+    /// «Notion no guarda repetición y Google Meet. Se perderá al guardar aquí.»; nil when nothing is lost.
     public func lossNotice(_ filled: Set<Field>) -> String? {
         let names = lost(filled).map(\.label)
         guard !names.isEmpty else { return nil }
@@ -245,8 +245,8 @@ final class EditorMenuItem: NSMenuItem {
 extension Motion {
     /// The editor card opens like the focused card of the widget panel: it grows from 0.96 with the «suave» spring and
     /// fades in. Reduce Motion: only the fade (`reveal` drops scale and blur there).
-    public static func openEditor(_ card: NSView, anchor: CGPoint = CGPoint(x: 0.5, y: 0)) {
-        reveal(card, rise: 0, scale: EditorTokens.entryScale, anchor: anchor, spring: EditorTokens.entry)
+    public static func openEditor(_ card: NSView) {
+        reveal(card, rise: 0, scale: EditorTokens.entryScale, anchor: CGPoint(x: 0.5, y: 0), spring: EditorTokens.entry)
     }
     /// A secondary field or a swapped content appears with opacity and blur, 4 pt of rise.
     public static func showEditorField(_ view: NSView, delay: Double = 0) {

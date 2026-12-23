@@ -39,7 +39,7 @@ enum OrganizerPlan {
     static func isBlock(_ event: CalendarEvent, kind: String) -> Bool {
         // Time noted as lost on an app is an event, never a work block.
         guard !event.notes.contains(DesktopOrganizer.wasteMarker) else { return false }
-        return taskID(url: event.url) != nil || (event.ownedWithoutGuests && ["deep", "shallow"].contains(kind)
+        return taskID(url: event.url) != nil || (event.ownedEditable && ["deep", "shallow"].contains(kind)
             && !event.hasOtherAttendees && event.isOwn && !event.recurrent && event.eventType != "outOfOffice"
             && OrganizerPlan.isFocus(event))
     }
@@ -83,6 +83,8 @@ enum OrganizerPlan {
             if let last = worked(record, start: start, end: end, now: now).map(\.end).max(), last > start { end = min(end, last) }
             guard end > start else { return nil }
             let worked = worked(record, start: start, end: end, now: now)
+            // Nothing of it was work (`OrganizerSync.cut`): there is no time of its own to draw.
+            guard !worked.isEmpty else { return nil }
             var blockID: String?, plan: DateInterval?
             if let event = PlannedEvents.event(record) {
                 blockID = blockIDs[event.planKey] ?? event.eventID
@@ -123,7 +125,7 @@ enum OrganizerPlan {
                     depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable && !reading.stale, taskID: taskID,
                     source: task.map(OrganizerText.source), project: task.flatMap { $0.project.isEmpty ? nil : $0.project },
                     account: event.meetURL.isEmpty ? nil : "Meet", color: Theme.googleColor(event.colorID)))
-                items[items.count - 1].guests = event.hasOtherAttendees
+                items[items.count - 1].guests = event.staysPut
                 planKeys[event.planKey] = event.eventID
             } else {
                 items.append(PlannerItem(id: event.eventID, kind: .event, title: event.title, start: start, end: end,

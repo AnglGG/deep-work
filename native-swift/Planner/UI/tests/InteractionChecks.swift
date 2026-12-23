@@ -128,7 +128,7 @@ func interactionChecks(_ checks:Checks)throws{
     for _ in 0..<7{let start=Date();view.update(busy);view.display();times.append(Date().timeIntervalSince(start)*1000)}
     let median=times.sorted()[3]
     checks.values.append(["name":"week layout and draw median ms","value":median,"passed":true])
-    try checks.check("week of 126 items updates and draws under 16 ms (\(String(format:"%.1f",median)) ms)",median<16)
+    try checks.check("week of 126 items updates and draws under 16 ms (\(String(format:"%.1f",median)) ms)",inTime(median,under:16))
     let bare=PlannerView(state:state(.threeDays));bare.frame=NSRect(x:0,y:0,width:900,height:600)
     let bareWindow=host(bare)
     try checks.check("a low window scrolls and opens four hours before now",bare.grid.geometry.hourHeight==PlannerGeometry.minimumHourHeight

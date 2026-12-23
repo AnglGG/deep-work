@@ -37,6 +37,10 @@ extension DesktopOrganizer {
         var kept: [String: Kept] = [:]
         /// «+15 min» already in the timer of a block whose hours do not change, by step: the same order comes again after a cut, and nothing else would say so.
         var grown: [String: Date]?
+        /// Sessions, by id, that began here because a client said it had started, and when they did. If it had ended by then, all of it is of more.
+        var begun: [String: Date]?
+        /// Tasks' changes that had not left yet when their order was given as done, by step.
+        var owed: [String]?
     }
     static let days = 14
     /// Marks of what a client created, in the event's private url: they find it again if the app died right after.
@@ -53,10 +57,15 @@ extension DesktopOrganizer {
     /// Tasks of the blocks that go to the clients as events: there they are in the list.
     private var withGuests: Set<String> = []
     private let local: [FolderSyncTransport]
+    /// How many times it has looked at what waits, for the checks.
+    private(set) var passes = 0
     private var pending = false, timer: Timer?, stopped = false
     /// Google's answers still to come, by order.
     @MainActor private final class Answer { var error: Error?, came = false, given = false }
     private var answers: [String: [Answer]] = [:], refusals: [String: String] = [:]
+    /// What a task made by an order could not keep, by order.
+    private var lacking: [String: String] = [:]
+    func lacks(_ order: String) -> String? { lacking.removeValue(forKey: order) }
 
     init(_ organizer: DesktopOrganizer, transports: [String: SyncTransport]) throws {
         self.organizer = organizer; local = transports.values.compactMap { $0 as? FolderSyncTransport }
@@ -79,13 +88,52 @@ extension DesktopOrganizer {
     func stop() { stopped = true; timer?.invalidate(); timer = nil }
     /// After every render of the organizer, a push or a new local order. Several in a row are one pass.
     func changed() {
-        guard timer != nil, !pending, !stopped else { return }
+        if !landed.isEmpty { Task { [weak self, weak organizer] in if let self, let organizer, !stopped { await tellLanded(); withExtendedLifetime(organizer) {} } } }
+        // Without a phone to answer there is still what waits here (Claude's orders).
+        guard timer != nil || desk.inboxCount > 0, !pending, !stopped else { return }
         pending = true
+        // Trying again what waits renders, and a render asks for a pass: with an origin down that is every few seconds, not without end.
+        let pause: UInt64 = desk.inboxCount > 0 ? 5_000_000_000 : 500_000_000
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            try? await Task.sleep(nanoseconds: pause)
             guard let self, !stopped else { return }
-            pending = false
+            pending = false; passes += 1
             await desk.sync()
+        }
+    }
+
+    /// Of those owed, the ones whose origin has already answered.
+    private var landed: [String] {
+        guard let owed = memory.owed, !owed.isEmpty, unready == nil else { return [] }
+        let going = Set(organizer.tasks.units.filter { $0.status.isPending || $0.status == .uncertain }.map(\.id))
+        return owed.filter { !going.contains($0) }
+    }
+    /// One that its origin refused in the end goes the way of a late refusal of Google. Not one that is as it was asked: done on the phone
+    /// meanwhile, it is a conflict for the engine and nothing for Ángel.
+    private func tellLanded() async {
+        for id in landed {
+            let order = String(id.prefix { $0 != "/" })
+            if let unit = organizer.tasks.units.first(where: { $0.id == id }), [.failed, .expired, .conflict, .unconfirmed].contains(unit.status), !unit.writes.allSatisfy(Self.asAsked), desk.stands(order) {
+                let source = unit.writes.first.flatMap { organizer.tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
+                // Only what the task was to keep, its priority or its length: the task is there.
+                if id.hasSuffix("/detail") { organizer.shell?.notify("«\(unit.title)» está guardada, pero \(source) no guardó \(Self.lost(unit)).") }
+                // Changed there meanwhile: what Ángel did stays, and so does the rest of the order.
+                else if unit.status == .conflict { organizer.shell?.notify("«\(unit.title)» cambió en \(source): se queda como está allí.") }
+                else { try? desk.refuse(order, reason: DesktopOrganizer.refusal(unit, source: source) ?? "\(source) no lo aceptó") }
+            }
+            memory.owed?.removeAll { $0 == id }; try? store.save(SyncCoding.encode(memory))
+        }
+        await desk.sync()
+    }
+    private static func lost(_ unit: TaskWriteUnit) -> String {
+        unit.writes.filter { $0.state != .applied }.map { write -> String in if case .setPriority = write.change { return "su prioridad" }; return "su duración" }.joined(separator: " ni ")
+    }
+    private static func asAsked(_ write: TaskWrite) -> Bool {
+        switch write.state {
+        case .applied: true
+        case let .conflict(value): value == write.change.target
+        case .failed("deleted"): write.change == .complete || write.change == .delete
+        default: false
         }
     }
 
@@ -246,17 +294,64 @@ extension DesktopOrganizer {
         guard let day = day ?? memory.names.values.first(where: { $0.id == id })?.start ?? organizer.knownEvents.first(where: { clientID($0) == id }).flatMap({ CalendarDates.parse($0.start) }) else { return nil }
         return find(organizer.read(organizer.visibleRange(mode: .day, anchor: day)).events)
     }
+    func moving(_ task: String) -> Bool {
+        organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
+    }
+    func stays(_ task: String) -> String? {
+        // The last time asked for, though it was taken back before it left: a time before that one says nothing of it.
+        let last = organizer.tasks.units.last { $0.writes.contains { $0.taskID == task && [.applied, .cancelled].contains($0.state) && [.complete, .uncomplete].contains($0.change) } }
+        guard let went = organizer.tasks.wentOn(task), went.id == last?.id, let item = organizer.tasks.item(id: task) else { return nil }
+        return "«\(item.title)» se repite y ya ha pasado a su siguiente fecha: cámbiala en \(OrganizerText.source(item))"
+    }
     func task(_ id: String) -> SyncTask? { organizer.tasks.item(id: id).map { task($0) } }
     func block(_ id: String, near: Date?) -> SyncBlock? {
         guard let event = event(id, near: near), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
         let running = organizer.runningBlock?.eventID == event.eventID
-        let own = OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) && (!event.hasOtherAttendees || running || worked(event) > 0)
-        return SyncBlock(id: id, title: DesktopOrganizer.blockName(event, organizer.tasks), span: SyncSpan(start: start, end: end), own: own, movable: own && (!event.hasOtherAttendees || running) && event.ownedEditable)
+        let own = OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) && (!event.staysPut || running || worked(event) > 0)
+        return SyncBlock(id: id, title: DesktopOrganizer.blockName(event, organizer.tasks), span: SyncSpan(start: start, end: end), own: own, movable: own && (!event.staysPut || running) && event.ownedEditable)
     }
 
     // MARK: Doing them
 
+    func waits(_ step: String) -> Bool { organizer.tasks.moving.contains { $0.id == step } }
+    func withdraw(_ step: String) async -> SyncResult? {
+        guard waits(step), let unit = await organizer.tasks.undo(unitID: step) else { return nil }
+        defer { organizer.render() }
+        guard unit.status == .undone || unit.status == .undoing else { return nil }
+        for write in unit.writes {
+            // It was only going to be done, or to exist.
+            if write.change == .complete { organizer.state.tasksDone[write.taskID] = nil; organizer.saveState(); organizer.clearOutcome(write.taskID) }
+            if case .create = write.change { leaveBlocks(write.taskID) }
+        }
+        return unit.status == .undone ? .done : .later("\(unit.writes.first.flatMap { organizer.tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "El origen") no responde")
+    }
+    /// The iPhone's «Deshacer» is the opposite change, one more order: over one that has not left yet, that one goes no further.
+    private func takeBack(_ op: SyncOp) async -> SyncResult? {
+        let task: String, change: TaskChange
+        switch op {
+        case let .completeTask(id, done): (task, change) = (id, done ? .complete : .uncomplete)
+        case let .setDue(id, _, to): (task, change) = (id, .setDue(Self.due(to)))
+        case let .setTitle(id, _, to): (task, change) = (id, .setTitle(to))
+        case let .setPriority(id, _, _, to): (task, change) = (id, .setPriority(to))
+        case let .deleteTask(id, _, _): (task, change) = (id, .delete)
+        case let .createTask(id, title, due, _): (task, change) = (id, .create(title: title, due: Self.due(due), origin: .todoist, parent: nil))
+        default: return nil
+        }
+        guard let units = TaskSyncEngine.takenBack(by: change, of: task, in: organizer.tasks.units) else { return nil }
+        for unit in units {
+            guard let gone = await withdraw(unit) else { return nil }
+            if gone != .done { return gone }
+        }
+        return .done
+    }
     func perform(_ step: SyncStep) async -> SyncResult {
+        // What the Mac itself is sending now counts as well. Blocks and sessions never wait for Todoist.
+        switch step.op {
+        case .createTask, .completeTask, .setDue, .setTitle, .setPriority, .deleteTask, .addReminder, .removeReminder: await organizer.tasks.landed()
+        default: break
+        }
+        if let undone = step.undoes, let withdrawn = await withdraw(undone) { return withdrawn }
+        if let withdrawn = await takeBack(step.op) { return withdrawn }
         let result: SyncResult
         switch step.op {
         case let .createTask(id, title, due, detail):
@@ -267,19 +362,27 @@ extension DesktopOrganizer {
             }
             guard let destination else { return .refused("Conecta Todoist, Notion o Recordatorios en el Mac") }
             var made = await create(id, title, due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id)
-            let more = [detail?.minutes.map { TaskChange.setEstimate($0) }, detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }].compactMap { $0 }
+            // The length goes last: a base with nowhere to keep it (Notion) stops there.
+            let more = [detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }, detail?.minutes.map { TaskChange.setEstimate($0) }].compactMap { $0 }
             if made == .done, !more.isEmpty {
                 // The task may still wait to go (seen here, not yet in its origin): this goes behind it, by itself, and the rest of
                 // the order (its block) does not wait for it.
                 let waits = organizer.tasks.units.contains { $0.id == step.id && $0.status.isPending }
                 made = await confirm(step.id + "/detail", title, more.map { TaskWrite($0, taskID: id) }, destination.label, after: waits ? step.id : nil)
-                if waits, case .later = made { made = .done }
+                switch made {
+                case .later: if waits { made = .done }
+                case .conflict, .refused:
+                    // The task is there: it stays, with the rest of the order, and what it lacks is said.
+                    lacking[step.order] = "\(destination.label) no ha guardado " + (organizer.tasks.units.first { $0.id == step.id + "/detail" }.map(Self.lost) ?? "todo")
+                    made = .done
+                case .done: break
+                }
             }
             result = made
-        case let .completeTask(id, done): result = await complete(id, done)
+        case let .completeTask(id, done): result = await complete(id, done, step)
         case let .setDue(id, _, to):
             guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
-            // Back to a day already past is a refusal for a new write, not for the undo of one.
+            // Taken back by what it wrote: if something else changed it since, that stays.
             if let undone = step.undoes, let unit = await organizer.tasks.undo(unitID: undone) {
                 if unit.status == .undone { result = .done; break }
                 if unit.status == .undoing { result = .later("\(OrganizerText.source(item)) no responde"); break }
@@ -296,7 +399,7 @@ extension DesktopOrganizer {
         case let .startWork(id, at): result = startWork(id, at, step)
         case let .pauseWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: false)
         case let .finishWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: true)
-        case let .logWork(id, title, span): result = record(title, span.start, span.end, event(id, near: span.start), step.id)
+        case let .logWork(id, title, span): result = logWork(id, title, span, event(id, near: span.start), step)
         case .unlogWork:
             for record in organizer.runtime.sessions.records() where step.undoes.map({ record.id.hasPrefix($0 + "@") }) ?? logged(record, step.op) { _ = try? organizer.runtime.history.delete(id: record.id) }
             result = .done
@@ -327,8 +430,11 @@ extension DesktopOrganizer {
         var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link))
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
+        let units = organizer.tasks.units
+        // An earlier one of it may have got there and is still being taken back: that one first, or there would be two.
+        if units.contains(where: { unit in unit.id != step && unit.status == .undoing && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }) { return .later("\(destination.label) no responde") }
         // Deleted from here before: it comes back whole, with what the client never saw of it.
-        let units = organizer.tasks.units, before = units.last { unit in unit.id != step && unit.writes.contains { $0.taskID == id && $0.change == .delete && $0.state == .applied && $0.undo != .undone } }
+        let before = units.last { unit in unit.id != step && unit.writes.contains { $0.taskID == id && $0.change == .delete && $0.state == .applied && $0.undo != .undone } }
         if let before, let unit = await organizer.tasks.undo(unitID: before.id) {
             if unit.status == .undone { return .done }
             if unit.status == .undoing { return .later("\(destination.label) no responde") }
@@ -341,9 +447,14 @@ extension DesktopOrganizer {
     private func confirm(_ id: String, _ title: String, _ writes: [TaskWrite], _ source: String, after: String? = nil) async -> SyncResult {
         let stored = await organizer.tasks.confirm(TaskWriteUnit(id: id, title: title, writes: writes, dependsOn: after.map { [$0] } ?? []))
         guard let stored else { return .later("\(source) no responde") }
+        return Self.result(stored, source)
+    }
+    private static func result(_ stored: TaskWriteUnit, _ source: String) -> SyncResult {
         switch stored.status {
         case .applied: return .done
-        case .pending, .partial, .waiting, .uncertain: return .later("\(source) no responde")
+        case .pending, .partial, .waiting: return .later("\(source) no responde")
+        // It may be there: it is looked for in a few minutes, never sent twice.
+        case .uncertain: return .later("\(source) no ha dicho si lo tiene; se comprueba en unos minutos")
         case .conflict: return .conflict("La tarea cambió en \(source)")
         case .expired: return .refused("Esa hora ya había pasado")
         default: return .refused(DesktopOrganizer.refusal(stored, source: source) ?? "\(source) no aceptó el cambio")
@@ -353,29 +464,35 @@ extension DesktopOrganizer {
         guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
         return await confirm(step.id, item.title, [TaskWrite(change, taskID: id)], OrganizerText.source(item))
     }
-    private func complete(_ id: String, _ done: Bool) async -> SyncResult {
+    private func complete(_ id: String, _ done: Bool, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: id) else { return done ? .done : .refused("La tarea ya no existe") }
-        guard item.completed != done else { return .done }
         let source = OrganizerText.source(item), change: TaskChange = done ? .complete : .uncomplete
+        // One that repeats is open again once done: only the write itself knows that this order already did it.
+        if let unit = organizer.tasks.units.first(where: { $0.id == step.id }) { return unit.status == .undone ? .done : Self.result(unit, source) }
         // Asked for before and still on its way: the engine sends it by itself.
         func queued() -> Bool { organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == id && $0.change == change } } }
         if queued() { return .later("\(source) no responde") }
+        // As asked only on the face of it: the opposite is on its way, so this goes behind it.
+        guard item.completed != done else { return moving(id) ? await confirm(step.id, item.title, [TaskWrite(change, taskID: id)], source) : .done }
         let refusal = await withCheckedContinuation { (answer: CheckedContinuation<String?, Never>) in
-            organizer.complete(id, settled: { reason, _ in answer.resume(returning: reason) }, offer: false)
+            organizer.complete(id, unit: step.id, settled: { reason, _ in answer.resume(returning: reason) }, offer: false)
         }
-        if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
         if queued() { return .later("\(source) no responde") }
+        if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
         return refusal.map(SyncResult.refused) ?? .done
     }
     /// Whether the order this step undoes is the one that wrote the task down.
     private func made(_ id: String, by step: SyncStep) -> Bool {
         organizer.tasks.units.contains { unit in unit.id == step.undoes && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }
     }
+    private func leaveBlocks(_ id: String) {
+        for block in organizer.state.blockTasks.keys { organizer.state.blockTasks[block]?.removeAll { $0.taskID == id } }
+        organizer.state.blockTasks = organizer.state.blockTasks.filter { !$0.value.isEmpty }; organizer.saveState()
+    }
     /// The undo of a creation. In the origin it is a discard; edited since, the usual delete.
     private func delete(_ id: String, _ step: SyncStep) async -> SyncResult {
         let title = organizer.tasks.item(id: id)?.title ?? "", source = organizer.tasks.item(id: id).map(OrganizerText.source) ?? ""
-        for block in organizer.state.blockTasks.keys { organizer.state.blockTasks[block]?.removeAll { $0.taskID == id } }
-        organizer.state.blockTasks = organizer.state.blockTasks.filter { !$0.value.isEmpty }; organizer.saveState()
+        leaveBlocks(id)
         if let undone = step.undoes, let unit = await organizer.tasks.undo(unitID: undone) {
             if unit.status == .undone || organizer.tasks.item(id: id) == nil { return .done }
             if unit.status == .undoing { return .later("\(source) no responde") }
@@ -398,7 +515,8 @@ extension DesktopOrganizer {
                 answers[order] = nil
                 guard let reason = refusals.removeValue(forKey: order) else { return }
                 try? desk.refuse(order, reason: reason)
-                Task { await self.desk.sync() }
+                // This pass outlives the answer: what it looks at stays until it ends.
+                Task { [organizer] in await self.desk.sync(); withExtendedLifetime(organizer) {} }
             })
             if !queued { answer.came = true }
         } catch { return .refused(Self.words(error)) }
@@ -415,8 +533,15 @@ extension DesktopOrganizer {
         if answers[order]!.isEmpty { answers[order] = nil }
         if let error = list.lazy.compactMap(\.error).first { return .refused(Self.words(error)) }
         list.forEach { $0.given = true }
+        let steps = organizer.tasks.units.filter { $0.status.isPending && $0.id.hasPrefix(order + "/") && !$0.id.hasSuffix("/back") }.map(\.id)
+        let new = steps.filter { memory.owed?.contains($0) != true }
+        if !new.isEmpty { memory.owed = (memory.owed ?? []) + new; try? store.save(SyncCoding.encode(memory)) }
         return .done
     }
+    /// Something of it is only on this Mac: its origin has not taken it yet.
+    func onItsWay(task id: String) -> Bool { organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == id } } }
+    /// Anything of it, asked for a while ago: it waits, or part of it has not got to its place.
+    func going(_ order: String) -> Bool { desk.asked(order) != nil || onItsWay(order) || organizer.tasks.moving.contains { $0.id.hasPrefix(order + "/") } }
     /// Given as done, and Google has not said so yet.
     func onItsWay(_ order: String) -> Bool { answers[order]?.contains { !$0.came } ?? false }
     private static func words(_ error: Error) -> String { error.localizedDescription }
@@ -433,6 +558,7 @@ extension DesktopOrganizer {
         let old = now.addingTimeInterval(-60 * 86400)
         memory.names = memory.names.filter { $0.value.start > old }; memory.kept = memory.kept.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
         memory.grown = memory.grown?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
+        memory.begun = memory.begun?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         // Lost, the marks in the events still name them.
         try? store.save(SyncCoding.encode(memory))
     }
@@ -476,10 +602,10 @@ extension DesktopOrganizer {
     private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: from.start) else { return .refused("El bloque ya no existe") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: from.start)), runtime = organizer.runtime
-        if event.hasOtherAttendees {
+        if event.staysPut {
             // Its hours in Google stay, so what comes is how much longer: «+15 min» twice are thirty.
             let more = Int(to.end.timeIntervalSince(from.end) / 60)
-            guard to.start == from.start, organizer.runningBlock?.eventID == event.eventID else { return .refused("Tiene invitados: cámbialo en el Mac") }
+            guard to.start == from.start, organizer.runningBlock?.eventID == event.eventID else { return .refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): cámbialo en el Mac") }
             // «Seguir» next to a meeting asks for a shorter end: there is nothing to take from the timer.
             guard more > 0, memory.grown?[step.id] == nil else { return .done }
             do { try runtime.commands.addTime(minutes: more) } catch { return .refused(Self.words(error)) }
@@ -538,7 +664,7 @@ extension DesktopOrganizer {
 
     private func remove(_ id: String, _ span: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: span.start) else { return .done }
-        guard !event.hasOtherAttendees else { return .refused("Tiene invitados: bórralo en el Mac") }
+        guard !event.staysPut else { return .refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): bórralo en el Mac") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: span.start)), runtime = organizer.runtime
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
         guard reading.worked[event.eventID] == nil else { return .refused("Ya guarda tiempo trabajado: quítalo desde el Historial del Mac") }
@@ -573,7 +699,7 @@ extension DesktopOrganizer {
             let from = min(at, now), until = step.until ?? now, left = work()?.remaining(at: now), late = now.timeIntervalSince(from) > Self.slack
             if late { _ = record(open.objective, from, until, event(id), step.id) }
             do {
-                try sessions.commands.resume()
+                try sessions.commands.resume(); begun()
                 // What it did before this arrived is already part of what it had left.
                 if late, let left { try? sessions.commands.retarget(endAtMs: now.addingTimeInterval(max(60, left - until.timeIntervalSince(from))).timeIntervalSince1970 * 1000, objective: nil) }
                 return .done
@@ -600,8 +726,8 @@ extension DesktopOrganizer {
         // It arrived when the block was already over: its hours count, and there is nothing left to start.
         if max(end, stop) <= now { return max(end, stop) > from ? record(title, from, step.until ?? max(end, stop), event, step.id) : .done }
         // With guests its end stays: each of them would get an email.
-        if event.hasOtherAttendees, end <= now { return step.until.map { record(title, from, $0, event, step.id) } ?? .refused("«\(title)» ya había terminado") }
-        if stop.timeIntervalSince(end) > Self.slack, !event.hasOtherAttendees {
+        if event.staysPut, end <= now { return step.until.map { record(title, from, $0, event, step.id) } ?? .refused("«\(title)» ya había terminado") }
+        if stop.timeIntervalSince(end) > Self.slack, !event.staysPut {
             let longer = change(id, SyncSpan(start: start, end: end), SyncSpan(start: start, end: stop), step)
             guard longer == .done, let moved = self.event(id), let new = CalendarDates.parse(moved.end), new > now else { return longer == .done ? .refused("«\(title)» ya había terminado") : longer }
             event = moved; end = new
@@ -614,8 +740,10 @@ extension DesktopOrganizer {
             } else { organizer.startBlock(event, focus: nil) }
         } catch { return .refused(Self.words(error)) }
         guard let open = organizer.openSession, open.phase == "running", organizer.sessionBlock(open) == event.eventID else { return .refused("No se pudo empezar «\(title)» en el Mac") }
+        begun()
         return .done
     }
+    private func begun() { if let open = organizer.openSession { remember { $0.begun = ($0.begun ?? [:]).merging([open.id: now]) { $1 } } } }
 
     /// Seconds the ledger has in a block.
     private func worked(_ event: CalendarEvent) -> TimeInterval {
@@ -635,13 +763,13 @@ extension DesktopOrganizer {
         if let open = organizer.openSession, organizer.sessionBlock(open).map({ $0 == event?.eventID ?? id }) ?? false || Self.sessionID(open) == id {
             do {
                 if end { try runtime.commands.finish() } else if open.phase == "running" { try runtime.commands.pause() }
-                if late, end { trim(open.id, until) }
+                if late, end { cut(open.id, until) }
                 // Only a session that has ended can be cut: it ends, and is paused again where the iPhone paused it.
-                else if late, open.phase == "running", counted(open, past: until) { try runtime.commands.finish(); trim(open.id, until); try runtime.commands.undoFinish(recordID: open.id) }
+                else if late, open.phase == "running", counted(open, past: until) || idle(open, until) { try runtime.commands.finish(); cut(open.id, until); try? runtime.commands.undoFinish(recordID: open.id) }
             } catch { return .refused(Self.words(error)) }
-        } else if late, organizer.openSession == nil, let event, let past = organizer.finishedRecord(for: event), counted(past, past: until) {
+        } else if late, organizer.openSession == nil, let event, let past = organizer.finishedRecord(for: event), counted(past, past: until) || idle(past, until) {
             // Without news of the iPhone it reached its end by itself: the same.
-            trim(past.id, until)
+            cut(past.id, until)
             if !end { try? runtime.commands.undoFinish(recordID: past.id) }
         }
         guard let from, until > from else { return .done }
@@ -649,12 +777,29 @@ extension DesktopOrganizer {
         if late, let event { for past in runtime.sessions.records() where counted(past, past: until) && ordered(past, of: event) && CalendarDates.parse(past.startedAt).map({ $0 >= from.addingTimeInterval(-1) }) == true {
             if CalendarDates.parse(past.startedAt).map({ until.timeIntervalSince($0) < 60 }) == true { _ = try? runtime.history.delete(id: past.id) } else { trim(past.id, until) }
         } }
-        return record(title, from, until, event, step.id)
+        let result = record(title, from, until, event, step.id)
+        // What he worked is always taken; if another session has those hours, it is said.
+        if result == .done, let (made, holder) = short(id, SyncSpan(start: from, end: until), event, step.id), holder != nil { tell(title, made, holder) }
+        return result
     }
     /// Its last stretch was already going on then: what follows is of more.
     private func counted(_ record: SessionRecord, past until: Date) -> Bool {
         guard let last = record.segments?.last(where: { $0.removed != true }), let start = CalendarDates.parse(last.start) else { return false }
         return start <= until && (last.end.flatMap(CalendarDates.parse) ?? now) > until
+    }
+    /// Its last stretch began here on hearing of a start whose end, at `until`, had already come: nobody was working in it.
+    private func idle(_ record: SessionRecord, _ until: Date) -> Bool {
+        // Gone on with by hand on the Mac since, that stretch is Ángel's.
+        guard let begun = memory.begun?[record.id], let last = record.segments?.last(where: { $0.removed != true }), let start = CalendarDates.parse(last.start), abs(start.timeIntervalSince(begun)) < 60 else { return false }
+        // With nothing in it yet there is nothing to take away: the start and its end came together, and what follows goes on from here.
+        guard (last.end.flatMap(CalendarDates.parse) ?? now).timeIntervalSince(start) > 5 else { return false }
+        return until.timeIntervalSince(start) < 60
+    }
+    /// What it counted past `until` goes: the end of its last stretch, or all of it. Not the session, though nothing is left in it: that it is paused or
+    /// ended is told by it.
+    private func cut(_ id: String, _ until: Date) {
+        guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), idle(record, until), let index = record.segments?.lastIndex(where: { $0.removed != true }) else { return trim(id, until) }
+        _ = try? organizer.runtime.history.deleteSegment(id: id, index: index, expected: record)
     }
     private func trim(_ id: String, _ until: Date) {
         guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), let index = record.segments?.lastIndex(where: { $0.removed != true }),
@@ -663,15 +808,48 @@ extension DesktopOrganizer {
         _ = try? organizer.runtime.history.editSegment(id: id, index: index, expected: record, start: segment.start, end: CalendarDates.text(until), objective: record.objective)
     }
 
+    /// «Lo hice»: the minutes nobody else has, and he is told of those another one does. Never at the cost of a session: it may be what he is doing now.
+    private func logWork(_ id: String, _ title: String, _ span: SyncSpan, _ event: CalendarEvent?, _ step: SyncStep) -> SyncResult {
+        // By this Mac's clock those hours are still going on.
+        guard span.end <= now.addingTimeInterval(Self.slack) else { return .later("Esas horas aún no han pasado en el Mac") }
+        let result = record(title, span.start, span.end, event, step.id)
+        guard result == .done, let (made, holder) = short(id, span, event, step.id) else { return result }
+        // Refused, what came with it in the same order would go back too: an iPhone not updated yet sends its task's «hecha» there.
+        if made < 60, !step.others { return .refused(holder.map { "Esas horas ya están contadas en \($0)" } ?? "No se han podido apuntar esas horas") }
+        tell(title, made, holder)
+        return .done
+    }
+    /// Of the hours an order gives a block, the seconds that are in it and who has the rest; nil: it has them.
+    private func short(_ block: String, _ span: SyncSpan, _ event: CalendarEvent?, _ step: String) -> (made: Double, holder: String?)? {
+        var made = 0.0, held: [String: Double] = [:]
+        for (record, stretches) in ledger() {
+            let there = stretches.reduce(0) { $0 + max(0, min($1.end, span.end).timeIntervalSince(max($1.start, span.start))) }
+            // Its own hours, measured or written down before, are in their block, though its event is not found; or in their session, that has none.
+            let own = PlannedEvents.event(record).map { plan in memory.names[plan.eventID]?.id == block || event.map { plan.planKey == $0.planKey || plan.eventID == $0.eventID } ?? (plan.eventID == block) } ?? (Self.sessionID(record) == block)
+            if own || record.id.hasPrefix(step + "@") { made += there } else if there > 0 { held[record.objective, default: 0] += there }
+        }
+        guard made < 60 && span.end.timeIntervalSince(span.start) >= 60 || held.values.reduce(0, +) > Self.slack else { return nil }
+        return (made, held.max { $0.value < $1.value }.map { $0.key.isEmpty ? "otra sesión" : "«\($0.key)»" })
+    }
+    private func tell(_ title: String, _ made: Double, _ holder: String?) {
+        let name = title.isEmpty ? "Deep work" : title
+        organizer.shell?.notify(made < 60 ? "Las horas de «\(name)» no se han apuntado" + (holder.map { ": ya están contadas en \($0)." } ?? ".")
+            : "De «\(name)» se han apuntado \(Int((made / 60).rounded())) min" + (holder.map { ": lo demás ya está contado en \($0)." } ?? "."))
+    }
+
+    /// Every session with its stretches; the open one, until now.
+    private func ledger() -> [(SessionRecord, [DateInterval])] {
+        let runtime = organizer.runtime
+        return (runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])).map { record in
+            guard let begun = CalendarDates.parse(record.startedAt) else { return (record, []) }
+            let stop = record.phase == "running" ? now : record.endedAt.flatMap(CalendarDates.parse) ?? begun
+            return (record, OrganizerPlan.worked(record, start: begun, end: max(begun, stop), now: now))
+        }
+    }
     /// Records the minutes of `start…end` that no session has, linked to their block. Asked again, there is nothing left to record.
     private func record(_ title: String, _ start: Date, _ end: Date, _ event: CalendarEvent?, _ id: String) -> SyncResult {
         let runtime = organizer.runtime, end = min(end, now)
-        let all = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
-        let taken = all.flatMap { record -> [DateInterval] in
-            guard let begun = CalendarDates.parse(record.startedAt) else { return [] }
-            let stop = record.phase == "running" ? now : record.endedAt.flatMap(CalendarDates.parse) ?? begun
-            return OrganizerPlan.worked(record, start: begun, end: max(begun, stop), now: now)
-        }.sorted { $0.start < $1.start }
+        let taken = ledger().flatMap(\.1).sorted { $0.start < $1.start }
         var parts: [DateInterval] = [], cursor = Date(timeIntervalSince1970: start.timeIntervalSince1970.rounded(.up))
         func add(_ until: Date) {
             let until = Date(timeIntervalSince1970: until.timeIntervalSince1970.rounded(.down))
@@ -701,7 +879,7 @@ extension DesktopOrganizer {
     /// «Que no se te olvide» lives in the «Deep Work» list of Apple Reminders, as the birthdays noted in the window.
     private func keep(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
         // «Deshacer» of a delivery's «Hecho»: the same task, open again.
-        if organizer.tasks.item(id: reminder.id)?.completed == true { return await complete(reminder.id, false) }
+        if let known = organizer.tasks.item(id: reminder.id) { return known.completed || moving(reminder.id) ? await complete(reminder.id, false, step) : .done }
         guard organizer.services.destinations.contains(where: { $0.origin == .reminders }) else { return .refused("Da a Deep Work acceso a Recordatorios en el Mac") }
         return await create(reminder.id, reminder.title, reminder.due, DesktopOrganizer.remindersDestination, reminder.yearly ? TaskRepeat.yearly : nil, nil, step.id)
     }
@@ -709,6 +887,6 @@ extension DesktopOrganizer {
     /// an order can also have opened it again, and then it was there before.
     private func settle(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: reminder.id) else { return .done }
-        return item.repeats == TaskRepeat.yearly || made(reminder.id, by: step) ? await delete(reminder.id, step) : await complete(reminder.id, true)
+        return item.repeats == TaskRepeat.yearly || made(reminder.id, by: step) ? await delete(reminder.id, step) : await complete(reminder.id, true, step)
     }
 }

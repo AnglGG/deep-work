@@ -16,6 +16,9 @@ final class TaskSourceFake: TaskSource {
     private var kept: (items: [String: TaskItem], writes: [TaskSourceWrite]) = ([:], [])
     var items: [String: TaskItem] { get { lock.withLock { kept.items } } set { lock.withLock { kept.items = newValue } } }
     var writes: [TaskSourceWrite] { get { lock.withLock { kept.writes } } set { lock.withLock { kept.writes = newValue } } }
+    /// Takes the write and does not answer until it is taken out of here.
+    private var held: Set<String> = []
+    var silent: Set<String> { get { lock.withLock { held } } set { lock.withLock { held = newValue } } }
     var failPull = false, pulls = 0
     var rejected: Set<String> = []
     var offline: Set<String> = []
@@ -24,7 +27,11 @@ final class TaskSourceFake: TaskSource {
     var ignoresLength = false
     /// A Notion base without a property for the length: it refuses it.
     var refusesLength = false
-    var idempotentCreates: Bool { true }
+    var refusesCreates = false
+    /// Notion's way: a create without an answer is in doubt, and nobody sends it again. `.kept`: it had got there.
+    enum Doubt { case lost, kept }
+    var doubt: Doubt?
+    var idempotentCreates: Bool { doubt == nil }
     init(origin: TaskOrigin = .todoist, key: String = "todoist", items: [TaskItem]) {
         self.origin = origin; cursorKey = key
         for item in items { self.items[item.originID] = item }
@@ -32,18 +39,28 @@ final class TaskSourceFake: TaskSource {
     func handles(_ origin: TaskOrigin) -> Bool { origin == self.origin }
     func pull(cursor: String?) async throws -> TaskPull {
         pulls += 1
-        if failPull { throw TaskSourceError.network("offline") }
+        if failPull || gone { throw TaskSourceError.network("offline") }
         return TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true)
     }
-    func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { items[originID] }
-    /// The origin answers nothing at all, not even a create.
-    var down = false
+    func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if gone { throw TaskSourceError.network("offline") }; return items[originID] }
+    /// No write gets there, not even a create, though it can be read; `gone`: nothing at all, no network.
+    var down = false, gone = false
+    /// It takes the next write, and its answer never comes.
+    var losesNext = false
+    /// While down, nothing even leaves this Mac.
+    var unsent = false
     func apply(_ write: TaskSourceWrite) async throws -> String? {
-        if down { throw TaskSourceError.network("offline") }
+        if down || gone { throw unsent ? TaskSourceError.unsent("offline") : TaskSourceError.network("offline") }
         writes.append(write)
+        if let doubt, case .create = write.change {
+            if doubt == .kept { let id = try make(write); lock.withLock { answered[write.operationID] = id } }
+            throw TaskSourceError.uncertain("500")
+        }
+        while let id = write.originID, silent.contains(id) { try await Task.sleep(nanoseconds: 2_000_000) }
         // Todoist answers a command id it has already seen with what it answered then, and makes nothing.
         if let id = write.originID, offline.contains(id) || rejected.contains(id) {} else if let done = lock.withLock({ answered[write.operationID] }) { return done }
         let id = try make(write)
+        if losesNext { losesNext = false; throw TaskSourceError.network("lost") }
         if let id { lock.withLock { answered[write.operationID] = id } }
         return id
     }
@@ -52,6 +69,7 @@ final class TaskSourceFake: TaskSource {
         if let id = write.originID, offline.contains(id) { throw TaskSourceError.network("offline") }
         if let id = write.originID, rejected.contains(id) { throw TaskSourceError.rejected(status: 403, message: "forbidden") }
         if case let .create(title, due, origin, _, place, link) = write.change {
+            if refusesCreates { throw TaskSourceError.rejected(status: 400, message: "no") }
             created += 1
             let id = "new-\(created)"
             items[id] = TaskItem(origin: origin, originID: id, title: title, due: due, version: "v1")
@@ -69,7 +87,10 @@ final class TaskSourceFake: TaskSource {
         if case .delete = write.change, let id = write.originID, items[id] != nil { items[id] = nil; return nil }
         guard let id = write.originID, var item = items[id] else { throw TaskSourceError.rejected(status: 404, message: "deleted") }
         switch write.change {
-        case .complete: item.completed = true
+        // As Todoist: one that repeats moves to its next date and stays open.
+        case .complete:
+            if item.repeats == nil || origin == .reminders { item.completed = true }
+            else { item.due = item.due.flatMap { RoutineDays.date($0.date, .current) }.map { TaskDue(date: RoutineDays.key($0.addingTimeInterval(36 * 3600), .current)) } }
         case .uncomplete: item.completed = false
         case let .setDue(due): item.due = due
         case let .setTitle(title): item.title = title
@@ -90,7 +111,7 @@ final class TaskSourceFake: TaskSource {
         if down { throw TaskSourceError.network("offline") }
         items[originID] = nil
     }
-    func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
+    func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { lock.withLock { answered[operationID] }.flatMap { items[$0] } }
 }
 
 /// Where `OrganizerServices.configure` ran.
@@ -107,6 +128,9 @@ final class ConfigurationProbe: @unchecked Sendable {
 
 /// Tokens «Ajustes» saved (the keychain is never touched in tests).
 final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
+
+/// A tenth of what the app waits before trying a write again: the order of things is the same.
+func shortPause(_ seconds: TimeInterval) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 100_000_000)) }
 
 /// Runs the main run loop until `condition` holds (async organizer work resumes on the main queue).
 @MainActor @discardableResult func spin(timeout: TimeInterval = 5, until condition: () -> Bool) -> Bool {
@@ -149,11 +173,12 @@ func seedSessions(_ directory: URL, count: Int) throws {
 
     /// `configured`: origins arrive through `OrganizerServices.configure` (read off the main thread at start) instead
     /// of up front; it records whether it ran on the main thread.
-    init(_ root: URL, tasks: [TaskItem]? = nil, configured: ConfigurationProbe? = nil) throws {
+    /// `over`: the app opened again, on the same files and with the same origin.
+    init(_ root: URL, tasks: [TaskItem]? = nil, configured: ConfigurationProbe? = nil, over source: TaskSourceFake? = nil) throws {
         let now = Date(timeIntervalSince1970: clock.now / 1000)
         today = Calendar.current.startOfDay(for: now)
         let key = Self.day(now)
-        source = TaskSourceFake(items: tasks ?? [
+        self.source = source ?? TaskSourceFake(items: tasks ?? [
             TaskItem(origin: .todoist, originID: "t1", title: "Práctica 4 de Redes", project: "Universidad", due: TaskDue(date: key), estimateMinutes: 120, version: "v1"),
             TaskItem(origin: .todoist, originID: "t2", title: "Revisar presupuesto", project: "CutMax", priority: 2, due: TaskDue(date: Self.day(now, -3)), estimateMinutes: 30, version: "v1"),
             TaskItem(origin: .todoist, originID: "t3", title: "Llamar al gestor", project: "Personal", due: TaskDue(date: key, time: "17:30"), estimateMinutes: 30, version: "v1"),
@@ -164,10 +189,10 @@ func seedSessions(_ directory: URL, count: Int) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         runtime = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: service)
         try runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
-        var services = OrganizerServices(directory: directory, sources: [source],
+        var services = OrganizerServices(directory: directory, sources: [self.source],
             origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist"), OrganizerOrigin(name: "Notion", off: "sin configurar")],
             refreshInterval: 3600)
-        services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
+        services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist"); services.pause = shortPause
         if let configured {
             let configuration = OrganizerConfigured(sources: services.sources, origins: services.origins!, createIn: services.createIn)
             services.sources = []; services.origins = nil; services.createIn = nil

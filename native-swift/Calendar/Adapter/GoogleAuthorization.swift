@@ -20,10 +20,16 @@ public struct GoogleCredentials: Codable, Equatable, Sendable {
         self.client = client; self.refreshToken = refreshToken; self.account = account
     }
 }
+/// «There is no account» is known only when the keychain says so: one that does not answer (locked, just turned on, access
+/// denied) says nothing, and what is saved of the calendar stays.
+public enum GoogleAccess: Equatable, Sendable { case granted(GoogleCredentials), absent, unreadable }
 public protocol GoogleCredentialStore: AnyObject {
-    func load() -> GoogleCredentials?
+    func read() -> GoogleAccess
     func save(_ value: GoogleCredentials) throws
     func remove()
+}
+extension GoogleCredentialStore {
+    func load() -> GoogleCredentials? { if case let .granted(value) = read() { value } else { nil } }
 }
 /// The app's own keychain item; reading an item it created never prompts. Only this store writes it, so after the
 /// first successful read the value is kept in memory: the calendar asks for it on every query, poll and cache write.
@@ -31,28 +37,37 @@ public final class KeychainGoogleCredentialStore: GoogleCredentialStore {
     let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: "Deep Work · Google Calendar", kSecAttrAccount as String: "oauth"]
     private let lock = NSLock()
-    /// nil: not known yet (never read, or the read failed); `.some(nil)`: known to be absent (removed here).
-    private var known: GoogleCredentials??
+    /// nil: not known yet (never read, or the read failed): the next read asks again.
+    private var known: GoogleAccess?
+    /// When it last did not answer: every query of the calendar asks, and it is not asked again for two seconds.
+    private var silent = Date.distantPast
     public init() {}
-    public func load() -> GoogleCredentials? {
-        if let known = lock.withLock({ known }) { return known }
+    public func read() -> GoogleAccess {
+        if let known = lock.withLock({ known ?? (abs(silent.timeIntervalSinceNow) < 2 ? .unreadable : nil) }) { return known }
         var item: CFTypeRef?
         var search = query; search[kSecReturnData as String] = true; search[kSecMatchLimit as String] = kSecMatchLimitOne
-        guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
-              let value = try? JSONDecoder().decode(GoogleCredentials.self, from: data) else { return nil }
-        lock.withLock { if known == nil { known = .some(value) } }
-        return value
+        let answer = Self.access(SecItemCopyMatching(search as CFDictionary, &item), item as? Data)
+        if case .granted = answer { return lock.withLock { if known == nil { known = answer }; return known! } }
+        if answer == .unreadable { lock.withLock { silent = Date() } }
+        return answer
+    }
+    static func access(_ status: OSStatus, _ data: Data?) -> GoogleAccess {
+        switch status {
+        case errSecSuccess: data.flatMap { try? JSONDecoder().decode(GoogleCredentials.self, from: $0) }.map { .granted($0) } ?? .absent
+        case errSecItemNotFound: .absent
+        default: .unreadable
+        }
     }
     public func save(_ value: GoogleCredentials) throws {
         let data = try JSONEncoder().encode(value)
         lock.lock(); defer { lock.unlock() }
-        SecItemDelete(query as CFDictionary); known = .some(nil)
+        SecItemDelete(query as CFDictionary); known = .absent
         var add = query; add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw CalendarFailure.unavailable("No se pudo guardar el acceso a Google.") }
-        known = .some(value)
+        known = .granted(value)
     }
-    public func remove() { lock.withLock { SecItemDelete(query as CFDictionary); known = .some(nil) } }
+    public func remove() { lock.withLock { SecItemDelete(query as CFDictionary); known = .absent } }
 }
 
 /// Access tokens live only in memory; the refresh token stays in the credential store.
@@ -63,13 +78,37 @@ final class GoogleSession {
     init(store: any GoogleCredentialStore, transport: any GoogleTransport, clock: @escaping () -> Date = Date.init) {
         self.store = store; self.transport = transport; self.clock = clock
     }
-    var connected: Bool { store.load() != nil }
-    var account: String { store.load()?.account ?? "" }
+    var connected: Bool { store.read() != .absent }
+    /// With the keychain silent the last day stays on screen. Past a minute it is no longer true that all is well: it is said as when
+    /// Google asks to sign in again, with the same way out, and signing in writes the account anew.
+    static let patience: TimeInterval = 60
+    private let waiting = NSLock()
+    private var silentSince: Date?
+    /// The minute began: whoever shows the calendar looks again when it is over.
+    var onSilence: () -> Void = {}
+    var permission: CalendarPermission {
+        let access = store.read(), now = clock()
+        guard access == .unreadable else { waiting.withLock { silentSince = nil }; return access == .absent ? .unknown : .fullAccess }
+        let (since, first) = waiting.withLock { () -> (Date, Bool) in
+            if let silentSince { return (silentSince, false) }
+            silentSince = now; return (now, true)
+        }
+        if first { onSilence() }
+        return now.timeIntervalSince(since) < Self.patience ? .fullAccess : .unknown
+    }
+    /// The saved calendar's account, while the keychain does not say which it is.
+    var savedAccount = ""
+    var account: String { store.load()?.account ?? savedAccount }
     let lock = NSLock()
     /// Serialized: polling and writes may refresh at the same time.
     func token() throws -> String {
         lock.lock(); defer { lock.unlock() }
-        guard let credentials = store.load() else { access = nil; throw CalendarFailure.permission }
+        let credentials: GoogleCredentials
+        switch store.read() {
+        case let .granted(value): credentials = value
+        case .absent: access = nil; throw CalendarFailure.permission
+        case .unreadable: throw CalendarFailure.unavailable("El llavero del Mac no responde; se vuelve a intentar.")
+        }
         if let access, access.expires > clock().addingTimeInterval(60) { return access.token }
         let response = try transport.send(Self.form("https://oauth2.googleapis.com/token", [
             "client_id": credentials.client.clientID, "client_secret": credentials.client.clientSecret,

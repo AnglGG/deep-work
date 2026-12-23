@@ -125,6 +125,17 @@ import TasksUI
 
     /// Units confirmed here whose origin has not answered yet.
     private var awaited: [TaskWriteUnit] = []
+    /// Those on their way: the ones recorded and the ones leaving at this very moment, which are not in `units` yet.
+    var moving: [TaskWriteUnit] { units.filter { $0.status.isPending || $0.status == .uncertain } + awaited.filter { one in !units.contains { $0.id == one.id } } }
+    /// The last time it was done from here, when it repeats: it is open again, on its next date.
+    func wentOn(_ id: String) -> TaskWriteUnit? {
+        guard let item = item(id: id), !item.completed, item.repeats != nil else { return nil }
+        // Closed for good since and opened again, or no longer repeating: what counts is the last thing done with it.
+        let last = units.last { unit in unit.writes.contains { $0.taskID == id && $0.state == .applied && [.complete, .uncomplete].contains($0.change) } }
+        return last?.movedOn(id) == true ? last : nil
+    }
+    /// Until the last one has its answer, or is waiting for the origin: then `units` has them all.
+    func landed() async { while !awaited.isEmpty { await run { _ in } } }
     /// `items` with what is on its way already in them: a date, a title or a new task shows in the next frame, not when Todoist
     /// or Notion answer, and stays while there is no connection (its row says «Pendiente de guardar»). If
     /// the origin refuses, the snapshot that follows is the truth again and the row says why.
@@ -145,6 +156,8 @@ import TasksUI
             case let .setPriority(priority): items[index].priority = priority
             case let .setEstimate(minutes): items[index].estimateMinutes = minutes
             case .delete: items.remove(at: index)
+            // Open again at once: were it still done, the next press would reopen it instead of completing it.
+            case .uncomplete: items[index].completed = false
             default: break
             }
         }

@@ -55,6 +55,23 @@ func columnChecks(_ checks: Checks) throws {
     column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let window = host(column), essay = column.rows["essay"]!, gift = column.rows["gift"]!
 
+    // Views, not time: it says the same however busy the Mac is.
+    window.displayIfNeeded()
+    let built = column.rows.values.flatMap(\.subviews).filter { $0 is TaskButton }.map(\.subviews.count)
+    try checks.check("A row's buttons are drawn, not built of views (\(built.reduce(0, +)) in \(built.count) buttons)", !built.isEmpty && built.allSatisfy { $0 == 0 })
+
+    let bare = column.rows["gestor"]!, soon = column.rows["later"]!
+    try checks.check("Under «Hoy» a row says only its hour, and nothing without one; VoiceOver still hears the day",
+        essay.shownDate == "9:30" && bare.shownDate == nil && bare.dateText == "hoy" && bare.dateButton.isHidden && bare.dateButton.accessibilityLabel()?.contains("hoy") == true && soon.shownDate == soon.dateText)
+    window.makeFirstResponder(bare)
+    column.update(items: dayItems(), today: calendar.date(byAdding: .day, value: 1, to: today)!, states: dayStates, context: context)
+    try checks.check("Midnight: the task with the keyboard goes to «Atrasado» and keeps it", window.firstResponder === bare && column.rows["gestor"] === bare
+        && column.listing.sections.contains { $0.title == "Atrasado" && ids($0).contains("gestor") } && bare.shownDate == "de ayer"
+        && column.rows["practice"]?.dateButton.title == "del domingo")
+    window.makeFirstResponder(nil); column.update(items: dayItems(), today: today, states: dayStates, context: context)
+    let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+    let headings = read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }, titles = column.listing.sections.filter { $0.kind != .parked }.compactMap(\.title)
+    try checks.check("The groups' names are headings, in their place (\(headings) for \(titles))", titles.contains("Hoy") && Array(headings.prefix(titles.count)) == titles)
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }
@@ -204,12 +221,19 @@ func fillingChecks(_ checks: Checks) throws {
     column.update(items: dayItems().filter { $0.due == nil }, today: today)
     try checks.check("With no near date there is no suggestion", column.listing.sections.first?.title == "Sin fecha")
     key(column.rows["gift"]!, 53, "\u{1b}")
+    window.makeFirstResponder(column.rows["gift"]!); picked = []
+    let asking = column.taskMenu().items.filter { !$0.isSeparatorItem }
+    (asking.last as? TaskMenuAction)?.runAction()
+    try checks.check("«Tarea» offers only to put it in the gap, and does it", asking.map(\.title) == ["Nueva tarea", "Poner en el hueco"] && picked == ["gift"] && recorder.completed.isEmpty)
     column.filling = nil
     try checks.check("Esc leaves the gap and the list is itself again", cancelled == 1 && column.rows["gift"]?.look.filling == false)
     column.update(items: dayItems(), today: today)
     let again = column.orderedRows.first { !$0.childBoxes.isEmpty }!
     try checks.check("…and to VoiceOver a box and a menu again", again.checkbox.accessibilityRole() == .checkBox && again.childBoxes[0].accessibilityRole() == .checkBox
         && again.dateButton.accessibilityRole() == .popUpButton && again.childBoxes[0].accessibilityLabel()?.hasPrefix("Poner") == false)
+    column.update(items: dayItems(), today: today); window.makeFirstResponder(column.rows["gift"]!)
+    let usual = column.taskMenu().items; (usual.first { $0.title == "Completar" } as? TaskMenuAction)?.runAction()
+    try checks.check("…and «Tarea» completes it again", recorder.completed == ["gift"] && usual.contains { $0.title == "Fecha…" })
 }
 
 func editorChecks(_ checks: Checks) throws {
@@ -279,7 +303,7 @@ func performanceChecks(_ checks: Checks) throws {
     let start = Date()
     column.update(items: day, today: today, states: states); column.layoutSubtreeIfNeeded(); column.display()
     let elapsed = Date().timeIntervalSince(start) * 1000
-    try checks.check("A refreshed day (\(day.count) tasks) lays out and draws under 16 ms (\(String(format: "%.1f", elapsed)))", elapsed < 16)
+    try checks.check("A refreshed day (\(day.count) tasks) lays out and draws under 16 ms (\(String(format: "%.1f", elapsed)))", inTime(elapsed, under: 16))
     _ = window
 }
 

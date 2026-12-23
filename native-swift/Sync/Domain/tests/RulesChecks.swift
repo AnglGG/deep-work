@@ -144,10 +144,36 @@ import Foundation
     let undone = try await restarted.submit([.deleteTask(id: "s3", title: "Tres", due: nil)], id: "local-3u", undoes: "local-3")
     try checks.check("undoing does not take away what was changed later", undone.outcome == .conflict("«Tres, con más» ha cambiado después") && p.world.tasks["s3"] != nil)
 
+    // One change taken out of an order that waits: forgotten for good, also after restarting, by its undo and by a late refusal.
+    p = try Pair(); p.world.keeps = true
+    let away: (SyncOp) -> SyncResult? = { if case .completeTask = $0 { .later("Todoist no responde") } else { nil } }, a = SyncOp.completeTask(id: "a", done: true), b = SyncOp.completeTask(id: "b", done: true)
+    p.world.refuses = away
+    let waited = try await p.desk.submit([a, b], id: "two"), out = try await p.desk.drop(b, of: "two")
+    p.world.refuses = { _ in nil }
+    let reopened = try SyncDesk(transports: ["icloud": p.shelf], store: p.disk, host: p.world, now: { at(9) }); await reopened.sync()
+    try checks.check("what was taken out of an order that waits is not done after restarting", waited.outcome == nil && out && p.world.tasks["a"]?.done == true && p.world.tasks["b"]?.done == false && reopened.stands("two"))
+    p.world.tasks["b"]?.done = true
+    let undoing = try await reopened.submit([.completeTask(id: "b", done: false), .completeTask(id: "a", done: false)], id: "two-u", undoes: "two")
+    try checks.check("…nor opened by the undo of the rest, when somebody did it since", undoing.outcome == .done && p.world.tasks["a"]?.done == false && p.world.tasks["b"]?.done == true)
+    p.world.tasks["b"]?.done = false; p.world.refuses = away
+    _ = try await reopened.submit([a, b, .changeBlock(id: "x", from: span(10, 11), to: span(15, 16))], id: "three"); let gone = try await reopened.drop(b, of: "three")
+    p.world.refuses = { _ in nil }
+    // Every order starts a pass of its own, and one asked for meanwhile joins it: what is looked at is how it ends.
+    func until(_ over: () -> Bool) async { for _ in 0..<400 where !over() { await reopened.sync(); try? await Task.sleep(nanoseconds: 5_000_000) } }
+    await until { reopened.stands("three") }
+    let rest = p.world.tasks["a"]?.done == true && p.world.blocks["x"]?.span == span(15, 16)
+    p.world.tasks["b"]?.done = true; try reopened.refuse("three", reason: "Google no lo aceptó"); await until { reopened.inboxCount == 0 && !reopened.stands("three") }
+    try checks.check("…nor by a late refusal, that takes back the rest", gone && rest && p.world.tasks["a"]?.done == false && p.world.blocks["x"]?.span == span(10, 11) && p.world.tasks["b"]?.done == true)
+
     // A block that became a task, refused, and its task asked for again.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     let turned = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil)], id: "turned"), swapped = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil), .removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "swapped")
     try checks.check("the task a block turns into is not made beside it", turned.outcome == .done && swapped.outcome == .done && p.world.created["t-y"] == 1 && p.world.blocks["y"] == nil && p.world.performed["turned/0"] == nil)
+
+    let insisted = try await p.desk.submit([.createBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "insisted")
+    try checks.check("nor is the block made beside the task it turned into, when it is asked for again", insisted.outcome == .refused("«TFG» ya está en la lista") && p.world.blocks["y"] == nil && p.world.tasks["t-y"] != nil)
+    let returned = try await p.desk.submit([.createBlock(id: "y", title: "TFG", span: span(12, 13), tasks: []), .deleteTask(id: "t-y", title: "TFG", due: nil)], id: "returned")
+    try checks.check("and undoing the change brings the block back and takes the task away", returned.outcome == .done && p.world.blocks["y"] != nil && p.world.tasks["t-y"] == nil)
 
     // Two ways in.
     p = try Pair(); let local = MemorySyncTransport(), claude = try SyncClient(transport: local, queue: Disk(), photo: Disk(), now: { at(9) })
@@ -186,9 +212,6 @@ import Foundation
     let picture = SyncPicture(days: span(0, 24), tasks: [SyncTask(id: "a", title: "A"), SyncTask(id: "late", title: "L", due: SyncDue(day: "2026-12-20")), SyncTask(id: "p1", title: "P", due: SyncDue(day: "2026-12-22"), priority: 1), SyncTask(id: "p4", title: "Q", due: SyncDue(day: "2026-12-22"))],
         blocks: [SyncBlock(id: "x", title: "X", span: span(10, 11), tasks: [SyncBlockTask(id: "a", title: "A")]), SyncBlock(id: "y", title: "Y", span: span(22, 23))], work: SyncWork(block: "x", title: "X", since: at(10), target: 3600))
     try checks.check("the list: overdue, by day, by priority; what is in a block ahead is not there", picture.list(now: at(9)).map(\.id) == ["late", "p1", "p4"] && picture.list(now: at(12)).map(\.id) == ["late", "p1", "p4", "a"])
-    let moved = SyncGesture.arrange([("x", at(11), at(12))], overflow: ["y"], in: picture, today: "2026-12-21")
-    if moved.count == 3, case .changeBlock("x", span(10, 11), span(11, 12)) = moved[0], case .removeBlock("y", "Y", _, _) = moved[1], case .createTask(_, "Y", SyncDue(day: "2026-12-21"), nil) = moved[2] { try checks.check("a push is one order and what does not fit goes to the list for today", true) }
-    else { try checks.check("a push is one order and what does not fit goes to the list for today", false) }
     try checks.check("ending gives back what is undone, for today", SyncGesture.finish(picture.work!, at: at(10.5), in: picture, today: "2026-12-21") == [.finishWork(block: "x", title: "X", since: at(10), at: at(10.5)), .setDue(task: "a", from: nil, to: SyncDue(day: "2026-12-21"))])
     try checks.check("two changes of one value are one", SyncOrder(device: "d", number: 1, at: at(9), ops: [.setDue(task: "a", from: nil, to: SyncDue(day: "1")), .setDue(task: "a", from: SyncDue(day: "1"), to: SyncDue(day: "2"))]).ops == [.setDue(task: "a", from: nil, to: SyncDue(day: "2"))])
     var stretched = picture; stretched.apply(.changeBlock(id: "x", from: span(10, 11), to: span(10, 11.25)), at: at(10))

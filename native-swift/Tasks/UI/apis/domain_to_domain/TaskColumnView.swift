@@ -155,14 +155,14 @@ public final class TaskColumnView: NSView {
         filterButton.setAccessibilityLabel("Filtrar por proyecto: " + projects.label)
         newTask.isHidden = emptyHint != nil
 
-        let missing = Set(context.today?.missing.map(\.id) ?? [])
+        let missing = Set(context.today?.missing.map(\.id) ?? []), dueToday = Set(listing.sections.first { $0.kind == .today }?.items.map(\.id) ?? [])
         var visible: [String: TaskRowView] = [:]
         for item in listing.sections.flatMap(\.items) {
             let row = rows[item.id] ?? makeRow(item)
             row.today = today; row.hoverSuspended = scrolling
             var look = TaskRowView.Look()
             look.children = listing.children[item.id] ?? []; look.state = states[item.id]
-            look.active = item.id == context.activeID; look.project = projects.project(item.id)
+            look.active = item.id == context.activeID; look.underToday = dueToday.contains(item.id); look.project = projects.project(item.id)
             look.placeholder = missing.contains(item.id); look.switching = context.switching; look.filling = filling != nil
             // «Universidad · Todoist»: its project, or the list it is in, and its origin.
             let place = look.project?.name ?? item.project
@@ -244,7 +244,7 @@ public final class TaskColumnView: NSView {
     static let inset: CGFloat = 4
     static let headingFont = NSFont.systemFont(ofSize: 40, weight: .bold), headingLine: CGFloat = 44
     static let questionFont = NSFont.systemFont(ofSize: 24, weight: .bold), questionLine: CGFloat = 31
-    static let footHeight: CGFloat = 44, sectionGap: CGFloat = 18, sectionTitle: CGFloat = 22
+    static let footHeight: CGFloat = 44, sectionGap: CGFloat = 10, sectionTitle: CGFloat = 20
     private(set) var headerHeight: CGFloat = 0
 
     private func hour(of date: Date) -> Double { DayColor.hour(of: date, calendar: calendar) }
@@ -284,7 +284,7 @@ public final class TaskColumnView: NSView {
         for section in listing.sections {
             open(section.title)
             if section.kind == .parked, let title = section.title {
-                parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 2, width: inner - 8, height: Self.sectionTitle + 2)
+                parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 4, width: inner - 8, height: Self.sectionTitle + 4)
                 parkedToggle.setAccessibilityLabel(title.dropLast(2) + (parkedOpen ? ", desplegado" : ", plegado"))
             }
             for item in section.items {
@@ -309,7 +309,7 @@ public final class TaskColumnView: NSView {
             for row in memoRows { row.frame = NSRect(x: Self.inset, y: y, width: inner, height: TaskMemoRow.height); y += TaskMemoRow.height }
         }
         document.sections = titles
-        document.frame = NSRect(x: 0, y: 0, width: width, height: max(y + 16, scroll.contentSize.height))
+        document.frame = NSRect(x: 0, y: 0, width: width, height: max(y + 16, scroll.contentSize.height - scroll.contentInsets.bottom))
         document.layoutTitles()
         updateEdges()
     }
@@ -334,8 +334,20 @@ public final class TaskColumnView: NSView {
     public var position: CGFloat {
         get { scroll.contentView.bounds.minY }
         set {
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(newValue, document.bounds.height - scroll.contentSize.height))))
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(newValue, document.bounds.height + scroll.contentInsets.bottom - scroll.contentSize.height))))
             scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+    /// What a notice covers, from the foot of the column up: if it falls on the row with the keyboard the list steps aside, and the last ones
+    /// can be scrolled out from under it. Otherwise nothing moves.
+    public var covered: CGFloat = 0 {
+        didSet {
+            guard covered != oldValue else { return }
+            let seen = scroll.contentView.bounds, foot = max(0, covered - Self.footHeight - 4)
+            scroll.contentInsets.bottom = foot; layoutRows(); position = seen.minY
+            guard foot > 0, let first = window?.firstResponder as? NSView, let row = document.subviews.first(where: { first.isDescendant(of: $0) }),
+                  row.frame.minY < seen.maxY, row.frame.maxY > seen.maxY - foot else { return }
+            row.scrollToVisible(row.bounds)
         }
     }
     /// Scrolls to a task and marks it, even a subtask or one hidden by the filter.
@@ -376,6 +388,25 @@ public final class TaskColumnView: NSView {
         guard let index = ordered.firstIndex(where: { $0 === row }), ordered.indices.contains(index + step) else { return }
         window?.makeFirstResponder(ordered[index + step])
         ordered[index + step].scrollToVisible(ordered[index + step].bounds)
+    }
+    /// «Tarea» in the menu bar: the actions of the row with the focus, with their keys, and making a new one.
+    public func taskMenu() -> NSMenu {
+        let row = window?.firstResponder as? TaskRowView, menu = row.flatMap { $0.menu(bar: true) } ?? NSMenu()
+        menu.autoenablesItems = false
+        if let row, !menu.items.isEmpty {
+            let done = row.item.completed
+            // As it was when the menu opened: completed meanwhile somewhere else, it is not opened again.
+            if filling == nil { menu.insertItem(TaskMenuAction(title: done ? "Marcar como pendiente" : "Completar", keyEquivalent: " ") { [weak row] in if row?.item.completed == done { row?.toggleComplete() } }, at: 0) }
+        } else {
+            menu.removeAllItems()
+            let hint = NSMenuItem(title: "Elige una tarea para ver qué puedes hacer", action: nil, keyEquivalent: ""); hint.isEnabled = false; menu.addItem(hint)
+        }
+        if !newTask.isHidden {
+            menu.insertItem(TaskMenuAction(title: "Nueva tarea", keyEquivalent: "n") { [weak self] in self?.onNewTask() }, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
+        for item in menu.items where item.keyEquivalent.count == 1 && item.keyEquivalentModifierMask == .command { item.keyEquivalentModifierMask = [] }
+        return menu
     }
     /// N opens the capture from anywhere in the column (a focused row passes the key up) or in the window; Esc leaves the gap.
     public func takesKey(_ event: NSEvent) -> Bool {

@@ -187,6 +187,8 @@ public struct PlannerBlockDetail: Equatable {
     public var repeats: String?
     public var color: NSColor
     public var meetURL: String?
+    /// Where it happens, as Google has it: read here, never edited.
+    public var place: String?
     /// «3 invitados» and «2 sí · 1 pendiente».
     public var guestsTitle: String?, guestsSummary: String?
     public var guests: [Guest]
@@ -232,16 +234,13 @@ public struct PlannerTaskPick: Equatable {
     public init(id: String, complete: Bool) { self.id = id; self.complete = complete }
 }
 
-/// The fields of BloqueEditor. The caller fills it from the event and turns the result back into a write.
+/// The fields of BloqueEditor. The caller fills it from the event and turns the result back into a write, over the event:
+/// what is not here (place, guests, colour) stays as Google has it.
 public struct PlannerBlockDraft: Equatable {
     public struct CalendarChoice: Equatable {
         public var id: String, title: String, source: String
         public var color: NSColor
         public init(id: String, title: String, source: String, color: NSColor) { self.id = id; self.title = title; self.source = source; self.color = color }
-    }
-    public struct Guest: Equatable {
-        public var email: String, name: String, note: String
-        public init(email: String, name: String = "", note: String = "") { self.email = email; self.name = name; self.note = note }
     }
     /// Empty for a new block.
     public var id: String
@@ -250,28 +249,23 @@ public struct PlannerBlockDraft: Equatable {
     public var recurrence: [String]
     public var calendarID: String
     public var calendars: [CalendarChoice]
-    /// «1»–«11»; empty: the calendar's colour.
-    public var colorID: String
     public var meetURL: String, addMeet: Bool
-    public var guests: [Guest]
     public var task: PlannerBlockDetail.Task?
     public var notes: String
     /// Deep work (focus: distraction is watched and told on the block) or a normal block (no focus, no distraction).
     public var deep: Bool
-    /// Where the event happens (Google `location`).
-    public var location: String
     /// Minutes before the start of its popup reminder; nil: none (a new block has no reminder, as before).
     public var reminderMinutes: Int?
     /// Where a new block is saved (Editores relajados): `google` (the calendar), `todoist` or `notion` (a task with its
     /// day and time). An existing block stays where it is.
     public var destination: String
     public init(id: String = "", title: String, start: Date, end: Date, allDay: Bool = false, recurrence: [String] = [], calendarID: String,
-                calendars: [CalendarChoice], colorID: String = "", meetURL: String = "", addMeet: Bool = false, guests: [Guest] = [],
-                task: PlannerBlockDetail.Task? = nil, notes: String = "", deep: Bool = true, location: String = "",
+                calendars: [CalendarChoice], meetURL: String = "", addMeet: Bool = false,
+                task: PlannerBlockDetail.Task? = nil, notes: String = "", deep: Bool = true,
                 reminderMinutes: Int? = nil, destination: String = "google") {
         self.id = id; self.title = title; self.start = start; self.end = end; self.allDay = allDay; self.recurrence = recurrence
-        self.calendarID = calendarID; self.calendars = calendars; self.colorID = colorID; self.meetURL = meetURL; self.addMeet = addMeet
-        self.guests = guests; self.task = task; self.notes = notes; self.deep = deep; self.location = location
+        self.calendarID = calendarID; self.calendars = calendars; self.meetURL = meetURL; self.addMeet = addMeet
+        self.task = task; self.notes = notes; self.deep = deep
         self.reminderMinutes = reminderMinutes; self.destination = destination
     }
     public var calendar: CalendarChoice? { calendars.first { $0.id == calendarID } }

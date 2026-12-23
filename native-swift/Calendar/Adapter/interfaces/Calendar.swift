@@ -9,4 +9,5 @@ public typealias CalendarFailure = CalendarDomain.CalendarFailure
 public typealias CalendarDates = CalendarDomain.CalendarDates
 public typealias CalendarRange = CalendarDomain.CalendarRange
 public typealias CalendarScope = CalendarDomain.CalendarScope
+public typealias CalendarGap = CalendarDomain.CalendarGap
 public typealias CalendarAttendee = CalendarDomain.CalendarAttendee

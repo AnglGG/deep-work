@@ -40,6 +40,7 @@ import CalendarDomain
     }
     service.writeDelay = 0.3
     let drop = ms { grid.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: origin.x, y: origin.y + 120))); grid.window?.displayIfNeeded() }
+    // Also what says that the drop did not wait: with Google's answer here it would be «saved».
     try check("Pending feedback belongs to the dragged event", grid.itemViews[block.eventID]?.item.writeStatus == .pending
         && grid.itemViews[block.eventID]?.accessibilityLabel()?.contains("Guardando") == true)
     let placed = grid.placements.first { $0.item.id == block.eventID }?.item.start
@@ -78,6 +79,6 @@ import CalendarDomain
     let report: [String: Any] = ["dragStepMedianMs": median, "dragStepMaxMs": worst, "dropMs": drop, "steps": steps]
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("drag-latency.json"))
     print(String(format: "drag step median %.1f ms, max %.1f ms; drop %.1f ms", median, worst, drop))
-    try check("A drag step lays out and paints within a 120 Hz frame (median under 8 ms)", median < 8)
-    try check("The drop does not wait for Google's answer (main thread back under 100 ms)", drop < 100)
+    try check("A drag step lays out and paints within a 120 Hz frame (median under 8 ms)", inTime(median, under: 8))
+    try check("The drop does not wait for Google's answer (main thread back under 100 ms)", inTime(drop, under: 100))
 }

@@ -134,7 +134,7 @@ func googleBlockChecks(_ checks:Checks)throws{
     let dragged=later(block,3600),clock=Date()
     service.saveInBackground(dragged,replacing:block){answer=$0}
     let returned=Date().timeIntervalSince(clock)
-    try checks.check("A block's move returns before Google answers",returned<0.1 && answer==nil)
+    try checks.check("A block's move returns before Google answers",inTime(returned,under:0.1) && answer==nil)
     try checks.check("The moved block reads at its new hours at once",try shown()?.start==dragged.start)
     wait{answer != nil}
     let confirmed=try shown()
@@ -183,5 +183,52 @@ func googleBlockChecks(_ checks:Checks)throws{
     wait{(try? seen())??.title=="Cambiado en el móvil"}
     try checks.check("A move never overwrites a change made elsewhere meanwhile",(try? second?.get())==nil
         && google.events[block.eventID]?["summary"] as? String=="Cambiado en el móvil" && (try seen())?.start==original.start)
+}
+
+/// A booked room is not a guest here, so it is never sent: neither may it be taken away, nor anything else that the app does not read.
+func googleRoomChecks(_ checks:Checks)throws{
+    let google=FakeGoogle(),service=makeGoogleCalendarService(store:MemoryCredentials(),transport:google,local:{nil},pollInterval:nil)
+    _ = try service.calendars()
+    let day=Calendar.current.startOfDay(for:Date()),start=day.addingTimeInterval(10*3600),rule=["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10"],first=start.addingTimeInterval(-7*86400)
+    let guest:[String:Any]=["email":"ana@example.com","displayName":"Ana","responseStatus":"accepted"],room:[String:Any]=["email":"sala@resource.calendar.google.com","displayName":"Sala 2","resource":true]
+    func rooms(_ id:String)->[String]{(google.events[id]?["attendees"] as? [[String:Any]] ?? []).filter{$0["resource"] as? Bool==true}.compactMap{$0["email"] as? String}}
+    // All there before the first reading.
+    google.store("sala",["summary":"Con sala","start":["dateTime":CalendarDates.text(start)],"end":["dateTime":CalendarDates.text(start.addingTimeInterval(3600))],"attendees":[guest,room]])
+    google.store("serie",["summary":"Serie con sala","visibility":"private","transparency":"transparent","attachments":[["fileUrl":"https://example.com/acta"]],"reminders":["useDefault":false,"overrides":[["method":"email","minutes":60],["method":"popup","minutes":10]]],"start":["dateTime":CalendarDates.text(first)],"end":["dateTime":CalendarDates.text(first.addingTimeInterval(1800))],"recurrence":rule,"attendees":[guest,room]])
+    var one=google.events["serie"]!;one["recurrence"]=nil;one["recurringEventId"]="serie";one["start"]=["dateTime":CalendarDates.text(start)];one["end"]=["dateTime":CalendarDates.text(start.addingTimeInterval(1800))];one["originalStartTime"]=["dateTime":CalendarDates.text(start)];one["attendees"]=[guest,room];google.store("serie_\(Int(start.timeIntervalSince1970))",one)
+    let booked=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.eventID=="sala"}!
+    var putOff=booked;putOff.start=CalendarDates.text(start.addingTimeInterval(1800));putOff.end=CalendarDates.text(start.addingTimeInterval(5400))
+    let put=try service.save(putOff,replacing:booked),asked=google.requests.last!
+    try checks.check("Moving an event keeps its room and its guests' answers, and Google still tells them",rooms("sala").count==1 && sentBody(asked)["attendees"]==nil
+        && put.attendees.first?.status=="accepted" && asked.url!.query!.contains("sendUpdates=all"))
+    var named=put;named.title="Otro nombre"
+    let renamed=try service.save(named,replacing:put)
+    try checks.check("An edit sends only what it changes",Set(sentBody(asked).keys)==["start","end"] && Set(sentBody(google.requests.last!).keys)==["summary"])
+    var coloured=renamed;coloured.colorID="3";coloured.reminderMinutes=5
+    _=try service.save(coloured,replacing:renamed)
+    try checks.check("…also a colour and a reminder",Set(sentBody(google.requests.last!).keys)==["colorId","reminders"] && rooms("sala").count==1)
+    var fewer=coloured;fewer.attendees=[]
+    _=try service.save(fewer,replacing:try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.eventID=="sala"}!)
+    try checks.check("Guests that do change leave the room",rooms("sala").count==1 && (google.events["sala"]?["attendees"] as? [Any])?.count==1)
+    // Two on screen and one by mail: «Sin aviso» leaves only the mail.
+    google.events["sala"]!["reminders"]=["useDefault":false,"overrides":[["method":"popup","minutes":10],["method":"email","minutes":60],["method":"popup","minutes":30]]]
+    func reminders(_ id:String)->[String]{((google.events[id]?["reminders"] as? [String:Any])?["overrides"] as? [[String:Any]] ?? []).map{"\($0["method"]!) \($0["minutes"]!)"}.sorted()}
+    var silent=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.eventID=="sala"}!
+    silent.reminderMinutes=10
+    var none=silent;none.reminderMinutes=nil
+    let quiet=try service.save(none,replacing:silent)
+    try checks.check("«Sin aviso» takes every reminder on screen and keeps the mail (\(reminders("sala")))",reminders("sala")==["email 60"] && quiet.reminderMinutes==nil)
+    let inSeries=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="serie"}!
+    var onwards=inSeries;onwards.title="Con sala desde hoy";onwards.reminderMinutes=5
+    let mark=google.requests.count
+    let continued=try service.saveSeries(onwards,occurrence:inSeries,scope:.following)
+    let writes=google.requests[mark...].filter{$0.httpMethod=="POST" || $0.httpMethod=="PATCH"}
+    try checks.check("The new series asks for the room once the old one has let it go",writes.map{$0.httpMethod!}==["POST","PATCH","PATCH"]
+        && (sentBody(writes[0])["attendees"] as? [Any])?.count==1 && sentBody(writes[1])["recurrence"] != nil && (sentBody(writes[2])["attendees"] as? [Any])?.count==2 && continued.hasRoom)
+    let new=google.events[continued.eventID] ?? [:]
+    try checks.check("…and what else the series had",new["visibility"] as? String=="private" && new["transparency"] as? String=="transparent" && (new["attachments"] as? [Any])?.count==1
+        && reminders(continued.eventID)==["email 60","popup 5"])
+    try checks.check("«Este y los siguientes» keeps the room in both halves",rooms("serie").count==1 && rooms(continued.eventID).count==1
+        && (google.events[continued.eventID]?["attendees"] as? [[String:Any]])?.count==2)
 }
 private func sentBody(_ request:URLRequest)->[String:Any]{request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]}

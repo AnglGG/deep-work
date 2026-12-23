@@ -25,7 +25,7 @@ import TasksDomain
     try check("A sync sent while the app starts does not answer before the origins are loaded", answer == nil)
     _ = try fixture.start()
     spin { answer != nil }
-    try check("…then reads them, after the first read, and answers with every origin",
+    try check("…then reads them, after the first read, and answers with every origin (\(answer.map { "\($0.sync?.tasks ?? -1) tasks, \($0.sync?.origins.map { "\($0.name) \($0.status)" } ?? [])" } ?? "no answer"), \(fixture.source.pulls) reads)",
         answer?.sync?.tasks == 5 && answer?.sync?.origins.first?.status == "ok" && fixture.source.pulls >= 2)
 }
 

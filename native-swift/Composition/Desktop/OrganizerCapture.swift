@@ -21,9 +21,7 @@ extension DesktopOrganizer {
     func source(_ origin: TaskOrigin) -> TaskSource? { services.sources.first { $0.handles(origin) } }
     /// An origin as the capture field knows it, with what it can keep of a task.
     private func captureDestination(_ origin: TaskOrigin, label: String) -> CaptureDestination {
-        let source = source(origin)
-        return CaptureDestination(id: Self.destinationID(origin), label: label, keepsDates: source?.keepsDates(origin) ?? true,
-                                  keepsDurations: source?.keepsEstimates(origin) ?? true)
+        CaptureDestination(id: Self.destinationID(origin), label: label, keepsDates: source(origin)?.keepsDates(origin) ?? true)
     }
 
     /// Capture destination id of an origin («todoist», «notion/<workspace>/<database>»).
@@ -137,7 +135,7 @@ extension DesktopOrganizer {
         openURL(url)
     }
 
-    /// In the project's origin (or the default one) with its day and duration, one undo for all.
+    /// In the project's origin (or the default one) with its day, one undo for all.
     func createTask(_ task: CaptureTask) {
         guard let destination = destination(id: task.destination.id) ?? services.createIn else {
             shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return
@@ -145,19 +143,19 @@ extension DesktopOrganizer {
         let step = shell?.holdUndo()
         Task {
             let (result, steps, _) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
-                origin: destination.origin, minutes: task.durationMinutes, place: task.project?.place, priority: task.priority, link: task.link?.url)
+                origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url)
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { shell?.dropUndo(step); return }
-            offerUndo("Creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".", place: step) { [weak self] in
+            offerUndo(Self.quoted(task.title) + " creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".", place: step) { [weak self] in
                 Task { await self?.undoUnits(steps) }
             }
         }
     }
 
-    /// A new task in `origin`; its estimate follows in the next engine unit (the engine only writes tasks it
+    /// A new task in `origin`; how long it lasts (only a block saved as a task has it) follows in the next engine unit (the engine only writes tasks it
     /// knows). Both units are returned for undo, newest last, with the new task's id.
-    /// The estimate and the priority follow in their own engine units, after the create; with no connection they wait behind it.
+    /// The length and the priority follow in their own engine units, after the create; with no connection they wait behind it.
     func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?, place: String? = nil,
                     priority: Int? = nil, link: String? = nil) async -> (OrganizerWriteResult, [OrganizerUndoStep], String) {
         let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil, place: place, link: link))

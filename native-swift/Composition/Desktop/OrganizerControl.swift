@@ -43,7 +43,7 @@ extension DesktopOrganizer: FocusControlOrganizer {
     func controlSync() async -> FocusSync {
         // Before start() has loaded the origins there is nothing to read (and that first read must not be skipped);
         // a read under way may have asked the origins before the change the caller is after: let it end, then read.
-        while !ready || refreshing { try? await Task.sleep(nanoseconds: 50_000_000) }
+        while !ready || refreshing || tasks.refreshedAt == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
         await refresh()
         let errors = tasks.sourceErrors
         let origins = (services.origins ?? []).map { origin -> FocusSync.Origin in

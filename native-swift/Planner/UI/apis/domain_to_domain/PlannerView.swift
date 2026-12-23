@@ -156,6 +156,17 @@ public final class PlannerView: NSView {
     public func showHover(_ id: String?) { grid.hover(id: id) }
     public var selectedID: String? { grid.selectedID }
     public func select(_ id: String?) { grid.select(id) }
+    /// «Bloque» in the menu bar: what the right click offers for the chosen block, with its keys, and making a new one.
+    public func blockMenu() -> NSMenu {
+        let menu = grid.selectedItem.map { grid.contextMenu(for: $0, bar: true) } ?? NSMenu()
+        menu.autoenablesItems = false
+        if menu.items.isEmpty {
+            let hint = NSMenuItem(title: "Elige un bloque para ver qué puedes hacer", action: nil, keyEquivalent: ""); hint.isEnabled = false; menu.addItem(hint)
+        }
+        menu.insertItem(PlannerMenuItem("Nuevo bloque", key: "c", modifiers: []) { [weak self] in self?.grid.onQuickCreate() }, at: 0)
+        menu.insertItem(.separator(), at: 1)
+        return menu
+    }
     /// How far the hours are scrolled.
     public var position: CGFloat {
         get { scroll.contentView.bounds.minY }
@@ -206,8 +217,21 @@ public final class PlannerView: NSView {
         next.anchor = state.calendar.date(byAdding: .day, value: direction * state.mode.days, to: first)!
         apply(next, scrollToNow: false); onRangeChange(next.mode, next.anchor)
     }
-    /// ⌘T.
+    private var keyboard: NSKeyValueObservation?
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        keyboard = window?.observe(\.firstResponder) { [weak self] _, _ in MainActor.assumeIsolated { self?.keyboardMoved() } }
+    }
+
+    /// ⌘T. The block with the border gives it to what comes next; an open card keeps its own.
     public func goToToday() {
+        let marked = grid.showsFocus || grid.selectedID != nil
+        defer {
+            if card == nil, taskPicker == nil {
+                grid.forgetPlace()
+                if marked, window?.firstResponder === grid { grid.arrive() }
+            }
+        }
         var next = state; next.anchor = PlannerGeometry.firstDay(mode: state.mode, anchor: state.now, calendar: state.calendar)
         apply(next, scrollToNow: true); onRangeChange(next.mode, next.anchor)
     }
@@ -255,6 +279,6 @@ public final class PlannerView: NSView {
     var taskPickerBlock: String?
     /// A row to focus once a new state brings it into the open card (an add written after the picker closed).
     var pendingRowFocus: (block: String, task: String)?
-    /// Task highlighted in the column: its block takes an ink outline. Independent from the block selected.
+    /// Task highlighted in the column: its block is tinted with its own colour.
     public var relatedTask: String? { didSet { if relatedTask != oldValue { markRelated() } } }
 }

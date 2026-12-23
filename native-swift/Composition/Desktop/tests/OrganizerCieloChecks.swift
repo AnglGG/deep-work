@@ -16,6 +16,7 @@ import TasksDomain
     try claimed(root.appendingPathComponent("claim"), check)
     try picked(root.appendingPathComponent("pick"), root, check)
     try runningGrows(root.appendingPathComponent("running"), check)
+    try pastMidnight(root.appendingPathComponent("midnight"), check)
     try guestsStay(root.appendingPathComponent("guests"), check)
     try joined(root.appendingPathComponent("join"), root, check)
 }
@@ -94,19 +95,18 @@ import TasksDomain
 }
 
 @MainActor private func leavesTheDay(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
-    let day = try Day(state, hour: 18), source = day.fixture.source, key = OrganizerFixture.day(day.fixture.today)
+    let day = try Day(state, hour: 18), source = day.fixture.source, service = day.fixture.service, was = source.items["t4"]?.due?.date
     let task = day.fixture.taskID("t4")
     let long = day.add("Memoria", 19, 21.5), late = day.add("Preparar demo", 21.5, 23, task: task)
     day.organizer.render()
     try check("overflow: the block's task waits in it", day.organizer.columnContext(now: day.at(18)).planned.contains(task))
     day.drag(long, by: 2)
-    try check("overflow: the block that no longer fits leaves the calendar, and the notice says where it went",
-        spin { day.notice.contains("«Preparar demo» vuelve a la lista") } && day.hours(long) == [21, 23.5] && day.hours(late) == nil)
-    try check("overflow: its task is back in the list for that day", spin { source.items["t4"]?.due?.date == key } && !day.organizer.columnContext(now: day.at(18)).planned.contains(task))
+    let deleted = service.events.count
+    try check("overflow: the block that no longer fits stays in the calendar at its hour, and the notice says so (\(day.notice))",
+        spin { day.hours(long) == [21, 23.5] && day.notice.contains("«Preparar demo» no cabe y se queda a las 21:30.") } && day.hours(late) == [21.5, 23] && service.events.count == deleted)
+    try check("overflow: with its task still in it, on the day it had", source.items["t4"]?.due?.date == was && day.organizer.columnContext(now: day.at(18)).planned.contains(task))
     try day.shell.undoAction?()
-    try check("overflow: «Deshacer» brings the block, its hours and its task's day back", spin {
-        source.items["t4"]?.due?.date == OrganizerFixture.day(day.fixture.today, 1) && day.hours(long) == [19, 21.5]
-            && day.fixture.service.events.contains { $0.title == "Preparar demo" && OrganizerPlan.taskID(url: $0.url) == task } })
+    try check("overflow: «Deshacer» puts the one that moved back", spin { day.hours(long) == [19, 21.5] } && day.hours(late) == [21.5, 23])
 }
 
 @MainActor private func claimed(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -197,6 +197,29 @@ import TasksDomain
     try check("overtime: each quarter moves only what it reaches", spin { day.hours(after) == [14.75, 15.75] } && day.hours(next) == [13, 14])
 }
 
+/// Nothing leaves the calendar for going on past midnight, nor by the app itself.
+@MainActor private func pastMidnight(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 20), organizer = day.organizer, service = day.fixture.service
+    let run = day.add("Conectar pagos", 20, 21), next = day.add("Correos", 21, 21.5), late = day.add("Repaso", 21.5, 23.9)
+    let night = day.fixture.event("Guardia", day.at(23.5).addingTimeInterval(86400), day.at(23.5).addingTimeInterval(86400 + 7200)); service.events.append(night)
+    organizer.render(); day.planner.onStart(run)
+    day.setClock(21 + 2 / 60.0); organizer.render()
+    try check("midnight: working past its end moves what has room, takes nothing out and says it (\(day.notice))", spin { day.hours(next) == [21.25, 21.75] && day.notice.contains("«Repaso» no cabe y se queda a las 21:30.") } && !spin(timeout: 0.3) { day.hours(late) != [21.5, 23.9] })
+    // «+15 min» over one with no room: the timer grows, it is said, and it is taken back.
+    let tight = try Day(state.appendingPathComponent("tight"), hour: 20), only = tight.add("Conectar pagos", 20, 21.5), last = tight.add("Repaso", 21.5, 23.9)
+    tight.organizer.render(); tight.planner.onStart(only); tight.planner.onExtend(only)
+    try check("midnight: «+15 min» over a block with no room leaves it there and says it (\(tight.notice))", tight.shown(only)?.countdown == .running(until: tight.at(21.75))
+        && spin { tight.notice.contains("«Repaso» no cabe y se queda a las 21:30.") } && tight.hours(last) == [21.5, 23.9])
+    try tight.shell.undoAction?()
+    try check("midnight: …and «Deshacer» takes the minutes back", spin { tight.shown(only)?.countdown == .running(until: tight.at(21.5)) })
+    // The next day, a block that ends in the one after.
+    let first = day.fixture.event("Primero", day.at(9).addingTimeInterval(86400), day.at(10).addingTimeInterval(86400)); service.events.append(first)
+    let second = day.fixture.event("Segundo", day.at(10).addingTimeInterval(86400), day.at(11).addingTimeInterval(86400)); service.events.append(second)
+    organizer.anchor = day.fixture.today.addingTimeInterval(86400); organizer.render()
+    day.drag(first.eventID, by: 0.5)
+    try check("midnight: moving another block does not take away one that goes on past it", spin { day.hours(second.eventID) == [34.5, 35.5] } && !spin(timeout: 0.3) { day.hours(night.eventID) != [47.5, 49.5] })
+}
+
 /// A task's block somebody is invited to: Google would write to them, so nothing takes it along.
 @MainActor private func guestsStay(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
     let day = try Day(state, hour: 10), organizer = day.organizer, service = day.fixture.service
@@ -228,10 +251,16 @@ import TasksDomain
     let pushed = spin { day.hours(near)?.first == 21.5 }
     try day.shell.undoAction?()
     try check("guests: neither does taking it back", pushed && spin { day.hours(near)?.first == 21.25 } && day.hours(late) == [20, 21] && service.told.isEmpty)
-    // Invited a moment ago, before Google has answered.
-    var draft = organizer.draft(service.events.first { $0.eventID == near }!)!
-    draft.guests = [.init(email: "ana@example.com", name: "Ana")]
-    try check("guests: somebody just invited counts at once", organizer.fields(draft, over: service.events.first { $0.eventID == near }).hasOtherAttendees)
+    // The editor no longer shows them: a block changed there keeps its guests, and still counts as shared.
+    _ = invite("Con Ana", 22.5, 23, "t3"); organizer.render()
+    let shown = service.events.first { $0.title == "Con Ana" }!
+    var draft = organizer.draft(shown)!; draft.title = "Con Ana, final"
+    organizer.saveDraft(draft); organizer.render()
+    let edited = service.events.first { $0.eventID == shown.eventID }
+    try check("guests: changed in the editor, it keeps them and nothing pushes it", edited?.title == "Con Ana, final" && edited?.attendees == shown.attendees
+        && edited?.hasOtherAttendees == true && day.planner.state.items.first { $0.id == shown.eventID }?.guests == true)
+    var unread = shown; unread.hasOtherAttendees = false
+    try check("guests: known by the list itself too", organizer.fields(draft, over: unread).hasOtherAttendees && !organizer.fields(draft, over: nil).hasOtherAttendees)
 }
 
 /// «Unirse»: in the day and in the notch from five minutes before; only a click opens it.

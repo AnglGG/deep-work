@@ -1,1 +1,0 @@
-async () => { const w=ms=>new Promise(r=>setTimeout(r,ms)); for(let i=0;i<3;i++){ await w(500); __open(); await w(1400); document.querySelector('[data-k=cancel]').click(); await w(500);} return 'ok' }

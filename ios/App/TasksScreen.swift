@@ -24,7 +24,7 @@ struct TasksScreen: View {
     private func row(_ task: TaskEntry) -> some View {
         let gone = leaving.contains(task.id)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button { finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.title2) }.buttonStyle(.borderless)
+            Button { finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large) }.buttonStyle(.borderless)
                 .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
             Button { model.openTask(task.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -64,9 +64,11 @@ struct TasksScreen: View {
     private func reminder(_ r: Reminder, _ day: Day) -> some View {
         let left = day.days(since: model.today, model.calendar), hour = r.minutes.map { ", " + Spanish.clock(minutes: $0) } ?? ""
         let when = left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)
-        return Label {
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            // As wide as the circle of a task: one column of icons and one of words.
+            Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: r.yearly ? "gift" : "bell").foregroundStyle(.secondary) }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) { Text(r.title); Text(when + hour).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary) }
-        } icon: { Image(systemName: r.yearly ? "gift" : "bell").foregroundStyle(.secondary) }
+        }
             .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
             .swipeActions { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) }
     }

@@ -1,7 +1,7 @@
 # Diseño vigente: «Cielo»
 
 Aprobado por Ángel el 21/12/2026. Medidas, textos y comportamiento exactos: `docs/design-research/2026-12-21-cielo/`
-(`PLAN.md` manda sobre `prototipos/`; `capturas/` es cómo se ve). Los editores de bloque y captura salieron de
+(`PLAN.md` manda sobre `prototipos/`; `capturas/` enseña parte de las pantallas). Los editores de bloque y captura salieron de
 `docs/design-research/2026-12-21-editores/`.
 
 **Para qué.** Un segundo cerebro simple: apuntar al momento, ver el día, reajustarlo sin esfuerzo, no olvidar nada y medir lo
@@ -20,9 +20,10 @@ paneles, etiquetas ni IA dentro.
    ilumina lo entendido y se dice dónde irá.
 7. **Los controles son los del sistema** (Ángel, 22/12/2026): botones, menús, casillas, interruptores, campos, fechas, popovers,
    hojas, alertas, símbolos SF, cristal y flecha del ratón. Propio solo lo que macOS no tiene: la rejilla del día y sus bloques,
-   el notch, las filas de tareas y los discos de color de Google. Los botones del notch los dibuja uno solo, `NotchControl`,
+   el notch y las filas de tareas. Los botones del notch los dibuja uno solo, `NotchControl`,
    con las formas del sistema: su ventana no toma el teclado y macOS pinta apagados los suyos. Lo que no se ve no se crea: un botón con borde pesa decenas de KB.
-8. **Lista:** atrasadas, hoy, próximas y «Sin fecha»; a igual fecha, por prioridad.
+8. **Lista:** «Atrasado», «Hoy», «Próximos días» y «Sin fecha», cada grupo con su palabra gris si hay más de uno; a igual fecha, por prioridad.
+   Bajo «Hoy» la tarea dice solo la hora. Sin títulos al elegir tarea para un hueco.
 9. **Movimiento** solo con los muelles de `Motion`; «Reducir movimiento» lo quita. Contraste ≥ 4,5:1. Todo con teclado y VoiceOver.
 
 Antes de crear un control, color o animación, usa los de `Shared/Motion` (`SystemControls`, `EditorKit`, `Theme`, `Motion`).

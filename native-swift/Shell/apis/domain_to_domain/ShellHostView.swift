@@ -27,6 +27,9 @@ public final class ShellHostView: NSView {
     }
     /// What has the keyboard when the window opens.
     public var firstFocus: () -> NSView? = { nil }
+    /// How far up from the window's foot a notice reaches; 0 with none.
+    public var onNotice: (CGFloat) -> Void = { _ in }
+    var noticeTop: CGFloat = 0 { didSet { if noticeTop != oldValue { onNotice(noticeTop) } } }
     public var modalContent: () -> NSView? = { nil }
     weak var host: ShellHost?
 }

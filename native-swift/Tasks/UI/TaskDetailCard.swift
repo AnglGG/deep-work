@@ -1,7 +1,7 @@
 import AppKit
 
 /// TareaPopover: the card a click on a task opens beside the column, like the planner's block card. The whole title
-/// (the row cuts it), when it is planned and its estimate, the project and origin, the deadline, priority, labels and
+/// (the row cuts it), when it is planned, the project and origin, the deadline, priority, labels and
 /// postponements, the description (plain text, cut at 8 lines), the subtasks with their checkboxes and the sync state; «Empezar», pencil (Editar), ✕ and «Abrir en
 /// Todoist ↗». Values come from the row; every action leaves through the closures.
 final class TaskDetailCard: NSView {
