@@ -770,7 +770,9 @@ public final class TaskSyncEngine {
 
     func update(_ unitID: String, _ index: Int, _ change: (inout TaskWrite) -> Void) {
         guard let unitIndex = self.index(of: unitID) else { return }
+        let before = store.units[unitIndex].writes[index].state
         change(&store.units[unitIndex].writes[index])
+        if before != .applied, store.units[unitIndex].writes[index].state == .applied { store.units[unitIndex].writes[index].appliedAt = now() }
         persist()
     }
 
