@@ -11,27 +11,32 @@ func listingChecks(_ checks: Checks) throws {
         TaskListing(items: items, today: today, calendar: calendar, context: context, parkedOpen: open, filling: filling, suggestion: suggestion, first: first).sections
     }
     let dated = ["invoice", "practice", "essay", "roadmap", "meeting", "gestor", "slides", "gym", "later"], plain = listing(items)
-    try checks.check("By date without a title (overdue, today, coming), «Sin fecha», «Más adelante» folded and today's done ones",
-        plain.map(\.title) == [nil, "Sin fecha", "Más adelante · 2 ▸", "Hecho · 1"] && plain.map(ids) == [dated, ["gift", "article"], [], ["mail"]])
+    try checks.check("By date: «Atrasado», «Hoy», «Próximos días», «Sin fecha», «Más adelante» folded and today's done ones, in the order they had",
+        plain.map(\.title) == ["Atrasado", "Hoy", "Próximos días", "Sin fecha", "Más adelante · 2 ▸", "Hecho · 1"] && plain.flatMap(ids) == dated + ["gift", "article", "mail"]
+        && plain.map(\.items.count) == [2, 4, 3, 2, 0, 1] && plain.filter { $0.kind == .today }.map(\.title) == ["Hoy"])
+    let late = listing(items.filter { $0.id == "invoice" || $0.id == "practice" })
+    try checks.check("One group alone needs no name; under «En curso» it has it", late.map(\.title) == [nil]
+        && listing(items.filter { ["meeting", "invoice"].contains($0.id) }, TaskColumnContext(activeID: "meeting")).map(\.title) == ["En curso", "Atrasado"])
     try checks.check("Subtasks go inside their parent", TaskListing(items: items, today: today, calendar: calendar, context: TaskColumnContext(), parkedOpen: false, first: { _ in false })
         .children["essay"]?.map(\.id) == ["outline", "sources", "draft"] && !plain.flatMap(\.items).contains { $0.parentID != nil })
-    try checks.check("On the same day and priority the projects listed first go first", ids(listing(items, first: { $0.id == "article" })[1]) == ["article", "gift"])
+    try checks.check("On the same day and priority the projects listed first go first", listing(items, first: { $0.id == "article" }).first { $0.title == "Sin fecha" }.map(ids) == ["article", "gift"])
     var busy = TaskColumnContext(activeID: "meeting"); busy.running = ["meeting", "gestor"]; busy.planned = ["roadmap", "gym"]; busy.runningLabel = "bloque de 10:00 a 11:00"
     let working = listing(items, busy, open: true)
     try checks.check("«En curso» on top, once; tasks waiting in a block leave the list; «Más adelante» unfolds",
-        working.map(\.title) == ["En curso · bloque de 10:00 a 11:00", "Después", "Sin fecha", "Más adelante · 2 ▾", "Hecho · 1"]
-        && working.map(ids) == [["meeting", "gestor"], ["invoice", "practice", "essay", "slides", "later"], ["gift", "article"], ["quote", "rust"], ["mail"]])
+        working.map(\.title) == ["En curso · bloque de 10:00 a 11:00", "Atrasado", "Hoy", "Próximos días", "Sin fecha", "Más adelante · 2 ▾", "Hecho · 1"]
+        && working.map(ids) == [["meeting", "gestor"], ["invoice", "practice"], ["essay"], ["slides", "later"], ["gift", "article"], ["quote", "rust"], ["mail"]])
     try checks.check("The notch's agenda is the same order without later days nor the parked ones",
         busy.agenda(items, today: today, calendar: calendar, first: { _ in false }).map(\.id) == ["meeting", "gestor", "invoice", "practice", "essay", "gift", "article", "mail"])
     let ghost = task("gestor:g1", "Propuesta sin cargar")
     try checks.check("Gestor's list brings its parked tasks back, and those not loaded yet",
-        ids(listing(items, TaskColumnContext(today: TaskToday(order: ["quote", ghost.id], missing: [ghost])))[1]) == ["gift", "article", "quote", ghost.id])
+        listing(items, TaskColumnContext(today: TaskToday(order: ["quote", ghost.id], missing: [ghost]))).first { $0.title == "Sin fecha" }.map(ids) == ["gift", "article", "quote", ghost.id])
     var birthday = task("cumple", "Cumpleaños de Marta", .reminders, due: "2026-11-12"); birthday.repeats = TaskRepeat.yearly
     try checks.check("A yearly reminder is a memo, never a task of the list", !listing(items + [birthday]).flatMap(\.items).contains { $0.id == "cumple" })
     let filling = listing(items, busy, filling: true, suggestion: "practice")
     try checks.check("Filling a gap: the suggestion first and once, then what can still be done",
         filling.first == TaskSection(kind: .suggestion, title: nil, items: items.filter { $0.id == "practice" })
-        && filling.flatMap(ids).filter { $0 == "practice" }.count == 1 && !filling.flatMap(ids).contains("meeting") && !filling.contains { $0.kind == .done })
+        && filling.flatMap(ids).filter { $0 == "practice" }.count == 1 && !filling.flatMap(ids).contains("meeting") && !filling.contains { $0.kind == .done }
+        && filling.map(\.title) == [nil, nil, "Sin fecha", "Más adelante · 2 ▸"])
 
     let when = [("2026-10-30", "del 30 oct"), ("2026-11-06", "del viernes"), ("2026-11-08", "de ayer"), ("2026-11-09", "hoy"), ("2026-11-10", "mañana"),
                 ("2026-11-12", "jueves"), ("2026-11-15", "domingo"), ("2026-11-16", "16 nov"), ("2027-01-03", "3 ene 2027")]
