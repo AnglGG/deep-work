@@ -14,17 +14,23 @@ struct TasksScreen: View {
         NavigationStack {
             List {
                 ForEach(groups, id: \.0) { name, tasks in
-                    Section { ForEach(tasks) { row($0, underToday: groups.count > 1 && name == "Hoy") } } header: { if groups.count > 1 { Text(name).padding(.top, name == groups[0].0 ? -16 : 0) } } // The screen's title is right above the first one.
+                    if groups.count > 1 { heading(name, first: name == groups[0].0) }
+                    ForEach(tasks) { row($0, underToday: groups.count > 1 && name == "Hoy") }
                 }
-                if !rest.isEmpty { Section { ForEach(rest) { row($0) } } header: { if !dated.isEmpty { Text("Sin fecha") } } }
-                if !soon.isEmpty { Section("Que no se te olvide") { ForEach(soon, id: \.reminder.id) { reminder($0.reminder, $0.day) } } }
+                if !rest.isEmpty { if !dated.isEmpty { heading("Sin fecha") }; ForEach(rest) { row($0) } }
+                if !soon.isEmpty { heading("Que no se te olvide", first: tasks.isEmpty); ForEach(soon, id: \.reminder.id) { reminder($0.reminder, $0.day) } }
             }
-            .listStyle(.plain).listSectionSpacing(6).scrollContentBackground(.hidden).background(.black)
+            .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black)
             .overlay { if tasks.isEmpty && soon.isEmpty { ContentUnavailableView("Nada pendiente", systemImage: "checkmark.circle", description: Text("Lo que apuntes con + sale aquí.")) } }
             .navigationTitle("Tareas").toolbarTitleDisplayMode(.inlineLarge)
         }
     }
 
+    /// A row, not the list's own header: that one stays at the top as it scrolls and was drawn over the clock.
+    private func heading(_ name: String, first: Bool = false) -> some View {
+        Text(name).font(.headline).foregroundStyle(.secondary).padding(.top, first ? 8 : 14).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+            .listRowInsets(.vertical, 0).listRowBackground(Color.black).listRowSeparator(.hidden)
+    }
     private func row(_ task: TaskEntry, underToday: Bool = false) -> some View {
         let gone = leaving.contains(task.id)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -45,7 +51,7 @@ struct TasksScreen: View {
                     .accessibilityLabel("Abrir el enlace de \(task.title), \(name)").accessibilityIdentifier("abrir-\(task.id)")
             }
         }
-        .opacity(gone ? 0.4 : 1).animation(.default, value: gone).listRowInsets(.vertical, 7).listRowBackground(Color.black).listRowSeparator(.hidden)
+        .frame(minHeight: 30).opacity(gone ? 0.4 : 1).animation(.default, value: gone).listRowInsets(.vertical, 7).listRowBackground(Color.black).listRowSeparator(.hidden)
         .swipeActions(edge: .leading) { Button("Poner hora", systemImage: "calendar.badge.clock") { model.place(task) }.tint(.orange) }
         .swipeActions(edge: .trailing) {
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }.tint(.red)
