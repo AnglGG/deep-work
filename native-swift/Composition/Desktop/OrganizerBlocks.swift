@@ -327,7 +327,7 @@ extension DesktopOrganizer {
                     if undone { return }
                     if scope == .this, let ticket, ticket.isUseful {
                         offerUndo("Guardado en Google Calendar.", place: place) { [weak self] in try self?.undoCalendar(ticket); replanned?(); self?.render() }
-                    } else { seriesChanged("Serie guardada en Google Calendar.", place) }
+                    } else { seriesChanged("Serie guardada en Google Calendar.", place, split: scope == .following ? event : nil) }
                 }
                 let queued = scope == .this
                     ? try runtime.calendar.updateInBackground(event, to: changed, done: bgDone)
@@ -350,7 +350,7 @@ extension DesktopOrganizer {
                 closeEditor(); render()
                 let done = runtime.calendar.undoTicket
                 if scope == .this, done.isUseful { offerUndo("Guardado en Google Calendar.", place: place) { [weak self] in try self?.undoCalendar(done); replanned?(); self?.render() } }
-                else { seriesChanged("Serie guardada en Google Calendar.", place) }
+                else { seriesChanged("Serie guardada en Google Calendar.", place, split: scope == .following ? event : nil) }
             } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription) }
         }
     }
@@ -427,7 +427,7 @@ extension DesktopOrganizer {
     func copy(_ event: CalendarEvent, start: Date, end: Date, notice: String) {
         var fields = event
         fields.eventID = ""; fields.externalID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false; fields.recurrence = []
-        fields.attendees = []; fields.hasOtherAttendees = false; fields.meetURL = ""; fields.addMeet = false; fields.isOwn = true; fields.editable = true
+        fields.attendees = []; fields.hasOtherAttendees = false; fields.hasRoom = false; fields.meetURL = ""; fields.addMeet = false; fields.isOwn = true; fields.editable = true
         fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         if let taskID = OrganizerPlan.taskID(url: event.url) { fields.url = OrganizerPlan.blockURL(taskID: taskID) }
         let kind = runtime.calendar.workKind(event)
@@ -460,7 +460,7 @@ extension DesktopOrganizer {
                 if !queued { try runtime.calendar.update(event, to: fields, scope: scope) }
                 let ticket = runtime.calendar.undoTicket
                 render()
-                guard scope == .this, ticket.isUseful else { seriesChanged("Color cambiado en la serie.", place); return }
+                guard scope == .this, ticket.isUseful else { seriesChanged("Color cambiado en la serie.", place, split: scope == .following ? event : nil); return }
                 offerUndo("Color cambiado.", place: place) { [weak self] in try self?.undoCalendar(ticket); self?.render() }
             } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription) }
         }
@@ -506,6 +506,8 @@ extension DesktopOrganizer {
                     defer { render() }
                     try undoCalendar(ticket)
                     restore(runtime.calendar.restoredEventID ?? id)
+                    // Google frees the room with the event: the one made again has none.
+                    if event.hasRoom { shell?.notify("\(title) ha vuelto sin su sala: resérvala otra vez en Google Calendar.") }
                 }
             } catch { shell?.notify(error.localizedDescription) }
         }

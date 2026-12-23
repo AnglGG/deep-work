@@ -23,6 +23,8 @@ final class GoogleCalendarCache {
         var version = 2
         var account: String, calendars: [Snapshot.Calendar]?, windows: [String: Snapshot.Window], etags: [String: String], reminders: [String: Int]
         var syncTokens: [String: String], listSyncToken: String?, seriesRules: [String: [String]]
+        /// nil: saved before the rooms were read.
+        var rooms: Bool?
     }
     private static let raw = "rawByCalendar"
     let file: URL
@@ -65,7 +67,8 @@ final class GoogleCalendarCache {
             let digest = Fingerprint(data)
             queue.async { [self] in writtenHash = digest }
             return Snapshot(account: head.account, calendars: head.calendars, windows: head.windows, etags: head.etags, reminders: head.reminders,
-                            syncTokens: head.syncTokens, listSyncToken: head.listSyncToken, rawByCalendar: raw, seriesRules: head.seriesRules)
+                            // Shown as it is, and read whole once: a change at a time would never say which ones have a room.
+                            syncTokens: head.rooms == true ? head.syncTokens : [:], listSyncToken: head.listSyncToken, rawByCalendar: raw, seriesRules: head.seriesRules)
         }
     }
     private static func head(_ data: Data, _ parts: [(name: String, value: Range<Int>)]) -> Head? {
@@ -80,7 +83,7 @@ final class GoogleCalendarCache {
     }
     private static func text(_ snapshot: Snapshot) throws -> Data {
         var text = try JSONEncoder().encode(Head(account: snapshot.account, calendars: snapshot.calendars, windows: snapshot.windows, etags: snapshot.etags,
-            reminders: snapshot.reminders, syncTokens: snapshot.syncTokens, listSyncToken: snapshot.listSyncToken, seriesRules: snapshot.seriesRules))
+            reminders: snapshot.reminders, syncTokens: snapshot.syncTokens, listSyncToken: snapshot.listSyncToken, seriesRules: snapshot.seriesRules, rooms: true))
         text.removeLast()
         text.append(Data(",\"\(raw)\":{".utf8))
         for (index, calendar) in snapshot.rawByCalendar.sorted(by: { $0.key < $1.key }).enumerated() {

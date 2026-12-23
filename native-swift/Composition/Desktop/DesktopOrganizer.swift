@@ -1150,7 +1150,7 @@ struct OrganizerState: Codable, Equatable {
                 // Taken back while Google answered: nothing follows it.
                 if undone { return }
                 if scope == .this { movedBlock(event, start: start, replanned: replanned, ticket: ticket ?? runtime.calendar.undoTicket, place: place) }
-                else { seriesChanged("Serie movida en Google Calendar.", place) }
+                else { seriesChanged("Serie movida en Google Calendar.", place, split: scope == .following ? event : nil) }
             }
             let queued = scope == .this
                 ? try runtime.calendar.updateInBackground(event, to: fields, done: bgDone)
@@ -1173,13 +1173,16 @@ struct OrganizerState: Codable, Equatable {
                 replanned = self.replanSessions(from: event, to: fields)
                 self.render()
             }
-            guard scope == .this else { seriesChanged("Serie movida en Google Calendar.", place); return }
+            guard scope == .this else { seriesChanged("Serie movida en Google Calendar.", place, split: scope == .following ? event : nil); return }
             movedBlock(event, start: start, replanned: replanned, ticket: runtime.calendar.undoTicket, place: place)
         } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription); render() }
     }
 
     /// A series change has no «Deshacer»: ⌘Z says it and never goes on to the change before.
-    func seriesChanged(_ notice: String, _ place: UUID? = nil) { shell?.notify(notice); blockSeries(place) }
+    /// `split`: «Este y los siguientes» made a new series; its room is asked for again, and Google decides.
+    func seriesChanged(_ notice: String, _ place: UUID? = nil, split: CalendarEvent? = nil) {
+        shell?.notify(notice + (split?.hasRoom == true ? " Mira en Google Calendar si la sala sigue reservada." : "")); blockSeries(place)
+    }
     @discardableResult func blockSeries(_ place: UUID?) -> UUID? { shell?.blockUndo("Un cambio en una serie solo se corrige a mano.", id: place) }
 
     /// After a block moved: a task's block taken to another day moves the task's day too; «Deshacer» undoes both.

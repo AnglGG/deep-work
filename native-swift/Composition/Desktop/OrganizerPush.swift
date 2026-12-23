@@ -201,6 +201,8 @@ extension DesktopOrganizer {
         plan.block = .init(id: block.eventID, start: CalendarDates.parse(block.start) ?? plan.block.start, end: CalendarDates.parse(block.end) ?? plan.block.end)
         return plan
     }
+    /// Why nothing moves it by itself.
+    func staying(_ item: PlannerItem) -> String { known(item.id).map { !$0.hasOtherAttendees } == true ? "tiene una sala reservada" : "tiene invitados" }
     /// The next block with guests that work until `end` runs into, not reached before `start`: it stays, and that is said.
     func shared(from start: Date, to end: Date) -> PlannerItem? {
         todayItems(now()).first { $0.guests && $0.id != runningBlock?.eventID && $0.start >= start && $0.start < end }
@@ -211,7 +213,7 @@ extension DesktopOrganizer {
         let quarter = Date(timeIntervalSince1970: (floor(now().timeIntervalSince1970 / 900) + 1) * 900)
         guard overtimePushed[open.id].map({ $0 < quarter }) ?? true else { return }
         overtimePushed = [open.id: quarter]
-        if let wall = shared(from: quarter.addingTimeInterval(-900), to: quarter) { shell?.notify("Sigues con «\(block.title)» y pisa «\(wall.title)»: tiene invitados y no se mueve.") }
+        if let wall = shared(from: quarter.addingTimeInterval(-900), to: quarter) { shell?.notify("Sigues con «\(block.title)» y pisa «\(wall.title)»: \(staying(wall)) y no se mueve.") }
         guard let plan = pushAfterRunning(from: end, until: quarter) else { return }
         rearrange(plan, notice: "Sigues con «\(block.title)».")
     }
