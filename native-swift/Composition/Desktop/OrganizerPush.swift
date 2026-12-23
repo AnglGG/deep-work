@@ -62,7 +62,7 @@ extension DesktopOrganizer {
             offerUndo(said, place: place) { [weak self] in
                 guard let self else { return }
                 // None is where it was left: nothing is touched, and it is said.
-                let still = kept.filter { replans[$0.event.eventID] != nil && reading.worked[$0.event.eventID] != nil || untouched($0) != nil }
+                let still = kept.filter { [self] in reading.worked[$0.event.eventID] != nil || untouched($0) != nil }
                 guard !still.isEmpty || kept.isEmpty else { throw CalendarFailure.conflict("El bloque ha cambiado después.") }
                 for step in kept { putBack(step); replans[step.event.eventID]?() }
                 returned?(); followed?(); also?(); render()
