@@ -193,13 +193,16 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     private func load(_ key: String, writing: Bool = false) async throws -> (AssistantDay, String) {
         let start = calendar.startOfDay(for: RoutineDays.date(key, calendar)!)
         let range = DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!)
-        var status = ""
+        var status = "", lacks: String?
         for _ in 0..<80 {
-            status = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status
+            let query = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end))
+            status = query.status; lacks = query.gap == nil ? nil : query.error
             guard status == "loading" else { break }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         if writing, status != "ready" {
+            // The connection is fine: what is missing is this Mac's.
+            if let lacks { throw AssistantProblem("calendario_no_disponible", "No se ha cambiado nada, porque el día no se ve entero. Calendarios del Mac: \(lacks).") }
             throw status == "signin" ? AssistantProblem("google_sin_sesion", "Google pide volver a entrar. Dile a Ángel que pulse «Reconectar Google» en Deep Work; hasta entonces no se puede cambiar el día.")
                 : status == "loading" ? AssistantProblem("calendario_cargando", "El calendario de ese día aún se está cargando. Vuelve a intentarlo en unos segundos.")
                 : AssistantProblem("calendario_no_disponible", "Deep Work no puede escribir en el calendario ahora. Dile a Ángel que mire la conexión en Ajustes.")

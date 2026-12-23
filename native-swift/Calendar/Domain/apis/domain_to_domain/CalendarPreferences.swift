@@ -7,18 +7,23 @@ extension CalendarController {
         calendars = try service.calendars()
         return calendars
     }
+    /// Which of these are not in the list and may be back. Not one that is there by another id, whose tick has the last word, nor one that
+    /// nobody can name any more: it would keep every day from being a whole one.
+    public func absent(_ ids: [String]) -> [String] {
+        ids.filter { id in !calendars.contains { $0.id == id } && service.current(id) == id && service.missing([id]) != .unavailable }
+    }
     public func saveSettings(enabled: Bool, destination: String, visibleIDs: [String]) throws {
-        var visibleIDs = visibleIDs
+        var visibleIDs = visibleIDs, destination = destination
         if enabled {
             guard permission == .fullAccess else { throw CalendarFailure.permission }
             let available = try settingsCalendars()
+            destination = service.current(destination)
             guard available.contains(where: { $0.id == destination && $0.writable }) else {
                 throw CalendarFailure.unavailable("Elige un calendario editable como destino de escritura.")
             }
         }
-        // He has just chosen among the ones there are: ids that nobody can name any more would keep every day from being a whole one.
-        let lost = visibleIDs.filter { id in !calendars.contains { $0.id == id } }
-        if enabled, !lost.isEmpty, service.missing(lost) == .unavailable { visibleIDs.removeAll(where: lost.contains) }
+        // Of the ones that are not there, those that may be back stay: an account may not have loaded yet.
+        if enabled { visibleIDs = visibleIDs.filter { id in calendars.contains { $0.id == id } } + absent(visibleIDs) }
         try configure(enabled: enabled, destination: destination, visibleIDs: visibleIDs)
     }
 }

@@ -18,6 +18,8 @@ public protocol CalendarBackend: AnyObject {
     var unlisted: Bool { get }
     /// `CalendarService.missing`.
     func missing(_ ids: [String]) -> CalendarGap?
+    /// `CalendarService.current`.
+    func current(_ id: String) -> String
     /// `CalendarService.lacking`.
     var lacking: Bool { get }
     var unsent: Bool { get }
@@ -54,6 +56,7 @@ extension CalendarBackend {
     public var outdated: String? { nil }
     public var unlisted: Bool { false }
     public func missing(_ ids: [String]) -> CalendarGap? { nil }
+    public func current(_ id: String) -> String { id }
     public var lacking: Bool { false }
     public var unsent: Bool { false }
     public var savesInBackground: Bool { false }

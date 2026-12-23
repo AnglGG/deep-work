@@ -79,6 +79,8 @@ enum OrganizerNotice: Equatable {
     case opening
     /// A sync error: «Notion: 1 error · Ver» opens the detail with «Reintentar».
     case error(String)
+    /// Some calendar he chose is not there: «Faltan calendarios · Ver» opens the same detail, quiet.
+    case missing
     /// Google Calendar is being read (launch): «Sincronizando calendario…», quiet and not clickable.
     case syncing
     var title: String {
@@ -87,6 +89,7 @@ enum OrganizerNotice: Equatable {
         case .opening: "Abriendo Google…"
         case .syncing: "Sincronizando calendario…"
         case let .error(text): text + " · Ver"
+        case .missing: "Faltan calendarios · Ver"
         }
     }
 }

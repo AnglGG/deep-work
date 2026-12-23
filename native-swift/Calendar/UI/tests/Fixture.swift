@@ -25,6 +25,9 @@ final class Service:CalendarService {
     var options=[CalendarOption(id:"work",title:"Trabajo"),CalendarOption(id:"shared",title:"Equipo",writable:false)]
     var events:[CalendarEvent]=[],fail=false,writes=0,reads=0,requests=0,calendarFails=false
     func requestPermission(_ completion:@escaping(CalendarPermission)->Void){requests += 1;permission = .fullAccess;completion(permission)}
+    /// Google's id → the one macOS gives its copy.
+    var renamed:[String:String]=[:]
+    func current(_ id:String)->String{renamed[id] ?? id}
     func calendars()throws->[CalendarOption]{if calendarFails {throw CocoaError(.fileReadUnknown)};return options}
     func read(start:Date,end:Date,calendarIDs:[String])throws->[CalendarEvent]{
         reads += 1;if fail{throw CocoaError(.fileReadUnknown)}

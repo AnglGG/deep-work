@@ -15,7 +15,8 @@ public enum CalendarFailure: Error, LocalizedError {
     }
 }
 /// What keeps this Mac's calendars from being named: macOS does not answer (for a while), or it gives none (until he does something).
-public enum CalendarGap: Sendable { case silent, unavailable }
+/// `withheld`: it gives none either, but they are known to be of another account, so nothing of Google's is in doubt.
+public enum CalendarGap: Sendable { case silent, unavailable, withheld }
 public protocol CalendarService: AnyObject {
     var permission: CalendarPermission { get }
     var onChange: (CalendarChange) -> Void { get set }
@@ -39,6 +40,8 @@ public protocol CalendarService: AnyObject {
     var outdated: String? { get }
     /// Why these chosen calendars, absent from the list, may be there under another id; nil: they are gone.
     func missing(_ ids: [String]) -> CalendarGap?
+    /// The id that a calendar has now in the list: Google's is one by its own and another by the one macOS gives its copy.
+    func current(_ id: String) -> String
     /// The last read could not have some of what it was asked for, and nobody is bringing it.
     var lacking: Bool { get }
     /// Some change of this Mac has not reached the service yet, also one left by an earlier launch.
@@ -79,6 +82,7 @@ extension CalendarService {
     public var refreshing: Bool { false }
     public var outdated: String? { nil }
     public func missing(_ ids: [String]) -> CalendarGap? { nil }
+    public func current(_ id: String) -> String { id }
     public var lacking: Bool { false }
     public var unsent: Bool { false }
     public var savesInBackground: Bool { false }
