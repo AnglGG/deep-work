@@ -50,6 +50,7 @@ struct TaskSheet: View {
 /// «¿Qué haces a las 13:00?»: a block, new or not, with as many tasks as it takes. The day behind shows where it falls.
 struct BlockSheet: View {
     @Environment(DayModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var type
     @State private var fresh = ""
     @FocusState private var writing: Bool
 
@@ -62,10 +63,12 @@ struct BlockSheet: View {
                         Section {
                             // Read from the model, never from the plan this was drawn with: typing fast, letters were lost.
                             TextField(model.saved.name(for: model.saved.tasks(of: plan)), text: Binding { model.plan?.title ?? "" } set: { model.plan?.title = $0 }).accessibilityIdentifier("plan-nombre").accessibilityLabel("Nombre")
-                            HStack {
+                            // With very large text the length did not fit beside the hour.
+                            let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                            line {
                                 DatePicker("Empieza", selection: Binding { model.plan?.start ?? plan.start } set: { model.plan?.start = $0 }, in: model.day.start(model.calendar)...model.day.end(model.calendar).addingTimeInterval(-900), displayedComponents: .hourAndMinute).labelsHidden().fixedSize().accessibilityIdentifier("plan-empieza")
                                 Stepper(value: Binding { model.plan?.length ?? plan.length } set: { model.plan?.length = $0 }, in: 900...max(900, model.day.end(model.calendar).timeIntervalSince(plan.start)), step: 900) {
-                                    Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).frame(maxWidth: .infinity, alignment: .trailing).accessibilityIdentifier("plan-dura")
+                                    Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: type.isAccessibilitySize ? .leading : .trailing).accessibilityIdentifier("plan-dura")
                                 }.accessibilityLabel("Dura")
                             }
                         }
@@ -115,7 +118,7 @@ struct BlockSheet: View {
                 if completes { Check(on: task.done) } else { Image(systemName: on ? "minus.circle.fill" : "plus.circle.fill").symbolRenderingMode(.multicolor) }
             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }.buttonStyle(.plain)
-            .swipeActions { if completes { Button("Quitar", systemImage: "minus.circle") { model.pick(task.id) }.tint(.gray) } }
+            .swipeActions { if completes { Button("Quitar", systemImage: "minus.circle") { model.pick(task.id) }.labelStyle(.automatic).tint(.gray) } }
             .accessibilityElement(children: .ignore).accessibilityLabel((completes ? (task.done ? "Desmarcar " : "Completar ") : on ? "Quitar " : "Añadir ") + [task.title, choice.detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityIdentifier("elegir-\(task.id)")
     }
