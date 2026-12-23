@@ -65,7 +65,7 @@ struct BlockSheet: View {
                             HStack {
                                 DatePicker("Empieza", selection: Binding { model.plan?.start ?? plan.start } set: { model.plan?.start = $0 }, in: model.day.start(model.calendar)...model.day.end(model.calendar).addingTimeInterval(-900), displayedComponents: .hourAndMinute).labelsHidden().fixedSize().accessibilityIdentifier("plan-empieza")
                                 Stepper(value: Binding { model.plan?.length ?? plan.length } set: { model.plan?.length = $0 }, in: 900...max(900, model.day.end(model.calendar).timeIntervalSince(plan.start)), step: 900) {
-                                    Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).frame(maxWidth: .infinity, alignment: .trailing).accessibilityIdentifier("plan-dura")
+                                    Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.4).frame(maxWidth: .infinity, alignment: .trailing).accessibilityIdentifier("plan-dura")
                                 }.accessibilityLabel("Dura")
                             }
                         }
