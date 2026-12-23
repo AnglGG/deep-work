@@ -241,6 +241,17 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
             && again.picture.reminders.contains(delivery) && !place.writes.contains { $0.change == .delete && $0.originID == key } && memos.items.isEmpty && again.notices.isEmpty)
     }
 
+    // Opened again in an order that Google then refuses: it goes back to done, and is not taken for something that order made.
+    let handed = again.picture.reminders.first { $0.title == "Entregar la práctica" }!
+    try again.perform([.removeReminder(handed)]); pass()
+    service.rejectedCreates = ["Rechazado"]
+    let half = try again.perform([.addReminder(handed), .createBlock(id: "medias", title: "Rechazado", span: span(23, 23.5), tasks: [])]); pass()
+    service.rejectedCreates = []
+    let told = again.notices.map(\.id) == [half.id]
+    try again.dismiss(half.id)
+    try check("sync: a delivery reopened by an order that is taken back is done again, never deleted", told && google("Rechazado").isEmpty && source.items["e1"]?.completed == true
+        && !source.writes.contains { $0.change == .delete && $0.originID == "e1" })
+
     // Beyond the photo, and with a project and priority.
     source.items["t2"]?.project = "CutMax"
     let far = try again.perform([.createTask(id: "lejos-t", title: "Presentar cuentas", due: nil, detail: SyncTaskDetail(project: "cutmax", priority: 1)),
