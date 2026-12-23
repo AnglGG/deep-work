@@ -846,6 +846,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         return body
     }
 
+    /// Taking away tells nobody, and it is said so: what Google does when it is not asked is its own business.
+    static let untold: [String: String?] = ["sendUpdates": "none"]
     /// `tells`: he agreed (`agreed`). nil: a write queued by a version that did not ask.
     func query(_ value: CalendarEvent, replacing expected: CalendarEvent?, tells: Bool?) -> [String: String?] {
         var query: [String: String?] = ["conferenceDataVersion": "1"]
@@ -1307,7 +1309,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
             case .delete:
                 let path = "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))"
-                do { _ = try writeRaw("DELETE", path, nil, etag: currentTag) } catch HTTPError.gone {} // Already so: an answer that got lost, or removed there.
+                do { _ = try writeRaw("DELETE", path, nil, etag: currentTag, query: Self.untold) } catch HTTPError.gone {} // Already so: an answer that got lost, or removed there.
                 return .done(event: nil, newTag: nil, rawUpdated: [(op.calendarID, Self.hole(op.event))], refreshCalIDs: [])
 
             case .saveSeries:
@@ -1781,7 +1783,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                         if newID != nil, now == nil || Self.passes(error) { throw Self.passes(error) ? error : CalendarFailure.unavailable("Google no está disponible ahora; queda pendiente.") }
                         guard now != nil else { return (continuation, contJSON["etag"] as? String, next.calendarID) }
                         let told = asking["sendUpdates"] == "all", gone = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String,
-                                             query: told ? ["sendUpdates": "all"] : [:])
+                                             query: told ? ["sendUpdates": "all"] : Self.untold)
                         // Only those this same change had invited, and he hears of it.
                         guard told, gone != nil else { throw error }
                         throw CalendarFailure.conflict(((error as? LocalizedError)?.errorDescription ?? "Google no aceptó el cambio.") + " Sus invitados recibieron la invitación, y se les ha avisado de que no vale.")
@@ -1825,11 +1827,11 @@ final class GoogleCalendarBackend: CalendarBackend {
     private func executeDeleteSeriesHTTP(_ occurrence: CalendarEvent, scope: CalendarScope) throws {
         let (json, path) = try master(occurrence)
         if scope == .all {
-            _ = try writeRaw("DELETE", path, nil, etag: json["etag"] as? String)
+            _ = try writeRaw("DELETE", path, nil, etag: json["etag"] as? String, query: Self.untold)
             return
         }
         guard let start = CalendarDates.parse(occurrence.originalStart.isEmpty ? occurrence.start : occurrence.originalStart) else { return }
-        _ = try writeRaw("PATCH", path, ["recurrence": Self.cut(json["recurrence"] as? [String] ?? occurrence.recurrence, before: start)], etag: json["etag"] as? String)
+        _ = try writeRaw("PATCH", path, ["recurrence": Self.cut(json["recurrence"] as? [String] ?? occurrence.recurrence, before: start)], etag: json["etag"] as? String, query: Self.untold)
     }
 
     func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
@@ -1880,7 +1882,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     func delete(_ value: CalendarEvent) throws {
         let tag = etags[value.eventID] ?? stateLock.withLock { sharedEtags[value.eventID] }
-        _ = try write("DELETE", "/calendars/\(escape(value.calendarID))/events/\(escape(value.eventID))", nil, etag: tag)
+        _ = try write("DELETE", "/calendars/\(escape(value.calendarID))/events/\(escape(value.eventID))", nil, etag: tag, query: Self.untold)
         windows[value.calendarID]?.events.removeAll { $0.eventID == value.eventID }
         rawByCalendar[value.calendarID]?[value.eventID] = nil
         etags[value.eventID] = nil

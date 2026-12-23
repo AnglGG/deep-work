@@ -481,7 +481,7 @@ func seriesWholeChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("A new series taken back tells those it had invited, and he hears of it (\(refused))", refused.contains("se les ha avisado") && invited && calls.contains { $0.method == "DELETE" && $0.query.contains("sendUpdates=all") })
 }
 
-/// A video call asked for and taken back while Google has not said whether it made it.
+/// A video call asked for and taken back while Google has not said whether it made it, and what is deleted: nobody hears of what he did not see.
 func meetTakenBackChecks(_ root: URL, _ checks: Checks) throws {
     let guest: [String: Any] = ["email": "ana@example.com"]
     func story(_ name: String, series: Bool = false) throws -> (OutboxStory, CalendarEvent) {
@@ -557,4 +557,15 @@ func meetTakenBackChecks(_ root: URL, _ checks: Checks) throws {
         if made.count != 1 || (made.first?.json["conferenceData"] is [String: Any]) != keeps { split.append("\(keeps ? "con" : "sin"): \(made.count) series, \(made.first?.json["conferenceData"] ?? "sin videollamada")") }
     }
     try checks.check("«Este y los siguientes» without its video call makes none (\(split.first ?? "2"))", split.isEmpty)
+
+    // What is taken away says that nobody is to be told.
+    var silent: [String] = []
+    for (name, series, remove) in [("uno", false, { try $0.backend.deleteInBackground($1) { _ in } }), ("este y los siguientes", true, { _ = try $0.backend.deleteSeriesInBackground($1, scope: .following) { _ in } }),
+                                   ("todos", true, { _ = try $0.backend.deleteSeriesInBackground($1, scope: .all) { _ in } })] as [(String, Bool, (OutboxStory, CalendarEvent) throws -> Void)] {
+        let (one, event) = try story("deleted-\(silent.count)-\(series)-\(name.count)", series: series), before = one.google.snapshotCalls().count
+        try remove(one, event); try one.settle()
+        let writes = one.google.snapshotCalls()[before...].filter { $0.method != "GET" }
+        if writes.isEmpty || !writes.allSatisfy({ $0.query.contains("sendUpdates=none") }) { silent.append("\(name): \(writes.map { "\($0.method) \($0.query)" })") }
+    }
+    try checks.check("Deleting one, the following ones or all of them asks Google to tell nobody (\(silent.first ?? "3"))", silent.isEmpty)
 }
