@@ -46,7 +46,7 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             window.makeFirstResponder(nil)
         }),
         ("empezar", { [self] in
-            if let task = organizer.tasks.items.first(where: { $0.title == "Conectar pagos" }) { column.onStart(task.id) }
+            if let block = block("Conectar pagos") { planner.onStart(block.item.id) }
             await wait(1); await corner(); await photo("en-marcha")
         }),
         ("fila", { [self] in await Hand.move(row("Revisar la campaña")); await photo("fila-puntero"); await Hand.click(row("Revisar la campaña")); await photo("tarea-ficha"); await escape() }),
@@ -72,6 +72,7 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
         ("ajustes", { [self] in await Hand.key(43, .maskCommand); await wait(0.6); await photo("ajustes"); await escape() }),
         ("notch", { [self] in
             sample.notch.view.state.hover(true); sample.notch.view.geometryChanged(); await wait(1); await notchPhoto("notch-abierto")
+            if let extend = sample.notch.view.buttons["extend"] { let at = Hand.screen(extend, 0.5, 0.5); await Hand.drag(at, at); await notchPhoto("notch-pulsado"); await Hand.drop(NSPoint(x: at.x, y: at.y - 200)) }
             sample.notch.view.state.hover(false); sample.notch.view.geometryChanged(); await wait(0.6); await notchPhoto("notch-cerrado")
         }),
         ("estrecha", { [self] in
