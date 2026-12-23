@@ -210,6 +210,10 @@ final class PlannerItemView: NSView {
             play.resting = !hovered; play.mode = finishable ? .finish : finishedBlock ? .resume : .start
             play.setAccessibilityLabel(play.label + " «\(item.title)»")
         }
+        // First, for the others are measured beside it.
+        if let join = control(.join, \.join, shown: item.joinURL != nil && draft == nil && !stuck && !narrow) {
+            join.low = bounds.height < 28; join.setAccessibilityLabel("Unirse a «\(item.title)»")
+        }
         if let didIt = control(.didIt, \.didIt, shown: offersAction && !stuck && visibleWidth >= 260) {
             didIt.low = bounds.height < 28; didIt.title = readjustable ? "Reajustar" : "Lo hice"; didIt.setAccessibilityLabel(didIt.title + ": «\(item.title)»")
         }
@@ -219,7 +223,6 @@ final class PlannerItemView: NSView {
             move.low = bounds.height < 28; move.title = text; move.toolTip = whole == text ? nil : whole; move.setAccessibilityLabel(whole + ": «\(item.title)»")
             move.isHidden = PlannerText.width(item.title, titleFont) + (statusMark == nil ? 0 : 18) + move.fittingWidth + 8 > titleWidth
         }
-        control(.join, \.join, shown: item.joinURL != nil && draft == nil && !stuck && !narrow)?.setAccessibilityLabel("Unirse a «\(item.title)»")
         _ = control(.extend, \.extend, shown: largePills); _ = control(.pause, \.pause, shown: pills); _ = control(.end, \.end, shown: pills)
         layoutControls()
     }
@@ -260,8 +263,7 @@ final class PlannerItemView: NSView {
             // At the left of whatever the title row already holds.
             let row = [play, didIt, move, smallPills ? pause : nil].compactMap { $0 as NSView? }.filter { !$0.isHidden }.map(\.frame.minX).min()
             let edge = row.map { $0 - 8 } ?? (trailingLeft < visibleWidth - textInset ? trailingLeft - 14 : visibleWidth - max(4, textInset - 6))
-            let height = min(24, bounds.height - 4)
-            join.frame = NSRect(x: edge - join.fittingWidth, y: middle - height / 2, width: join.fittingWidth, height: height)
+            join.frame = NSRect(x: edge - join.fittingWidth, y: middle - tall / 2, width: join.fittingWidth, height: tall)
         }
     }
     /// The ink of the work under a control; nil on the block's own black.
