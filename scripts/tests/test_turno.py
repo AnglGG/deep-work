@@ -53,6 +53,22 @@ class TestTurn(unittest.TestCase):
             self.assertTrue(60 <= line['espera'] < 70 and line['trabajo'] < 5)
             self.assertEqual(log.stat().st_mode & 0o777, 0o600)
 
+    def test_what_was_left_of_the_mac_is_kept(self):
+        watch = turno.Watch(1); time.sleep(2.3); left = watch.end()
+        self.assertTrue(0 < left['memoria'] <= 100 and 0 <= left['procesador'][1] <= left['procesador'][0] <= 100, left)
+        self.assertIsNotNone(watch.process.returncode)
+
+    def test_what_works_beside_another_gives_way(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = {**os.environ, 'TURNO_LOG': folder + '/x', 'TURNO_CARPETA': folder}
+            def run_nice(): return subprocess.run([sys.executable, '-c', f"""import sys; sys.path.insert(0, {str(PROJECT / 'scripts')!r}); import turno
+turno.room = lambda running=1: True
+sys.exit(turno.main(['9', 'sh', '-c', 'exit $(ps -o nice= -p $$)']))"""], env=env).returncode
+            usual = os.nice(0); self.assertEqual(run_nice(), usual + 10)
+            with open(Path(folder) / turno.LANES[0], 'a') as first:
+                turno.fcntl.flock(first, turno.fcntl.LOCK_EX); self.assertEqual(run_nice(), usual + 15)
+            self.assertEqual([json.loads(line)['orden'][:5] for line in Path(folder, 'x').read_text().splitlines()], ['sh -c'] * 2)
+
     def test_what_was_asked_for_a_turn_is_not_passed_on(self):
         with tempfile.TemporaryDirectory() as folder:
             script = [sys.executable, str(PROJECT / 'scripts/turno.py'), '5', 'sh', '-c', 'exit ${TURNO_SOLO:-0}${TURNO_IPHONE:-}']
