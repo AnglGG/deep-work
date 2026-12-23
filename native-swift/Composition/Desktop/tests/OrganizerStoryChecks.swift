@@ -1,9 +1,10 @@
 import AppKit
 @testable import DesktopComposition
-import AppShell
+@testable import AppShell
 import CalendarAdapter
 import CalendarDomain
 import NativeApp
+@testable import PlannerUI
 import RoutinesDomain
 import Sessions
 @testable import SyncDomain
@@ -287,4 +288,88 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         try check(calm ? "\(seeds) stories of the iPhone's orders on the real organizer with Google, Todoist and the network failing: nothing lost, nothing twice, the hours once"
                        : "\(seeds) stories with refusals and changes on the Mac, in Google and in Todoist: nothing lost without saying it", failures.isEmpty)
     }
+}
+
+/// What the app does not read of an event (its room, attachments, other reminders, visibility, the call of another company) is
+/// Google's: no gesture on the Mac takes it away.
+@MainActor func organizerRoomChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let story = try MacStory(0, root, calm: true); defer { story.close() }
+    story.rough = false
+    let organizer = story.organizer, google = story.google, id = "block1", shell = story.app.shell!
+    let room: [String: Any] = ["email": "sala@resource.calendar.google.com", "displayName": "Sala 2", "resource": true, "responseStatus": "accepted"]
+    let unread: [String: Any] = ["attendees": [["email": "ana@example.com", "displayName": "Ana", "responseStatus": "accepted", "comment": "Llego tarde"], room],
+        "attachments": [["fileUrl": "https://example.com/acta", "title": "Acta"]], "visibility": "private", "transparency": "transparent",
+        "reminders": ["useDefault": false, "overrides": [["method": "email", "minutes": 60], ["method": "popup", "minutes": 10]]],
+        "conferenceData": ["conferenceId": "z", "entryPoints": [["entryPointType": "phone", "uri": "tel:+34000000000"]]]]
+    google.edit(id) { $0.merge(unread) { $1 } }
+    google.edit("block2") { $0["attendees"] = [room] }
+    // Asked again if a reading was already on its way when it changed.
+    func again(_ what: String, _ done: @escaping () -> Bool) throws {
+        for _ in 0..<20 { story.runtime.calendar.syncNow(force: true); if spin(timeout: 0.5, until: { organizer.render(); return done() }) { return } }
+        try need(false, "no se relee: \(what) \(organizer.event("block0").map { "\($0.start) \($0.end)" } ?? "sin bloque 0") · Google \(google.events["block0"]?["start"] ?? "-")")
+    }
+    try again("la sala") { organizer.event(id)?.hasRoom == true && organizer.event("block2")?.hasRoom == true }
+    func now(_ key: String) -> Date? { ((google.events[id]?[key] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse) }
+    func title() -> String { google.events[id]?["summary"] as? String ?? "" }
+    func kept() -> Bool { NSDictionary(dictionary: google.events[id]!.filter { unread[$0.key] != nil }).isEqual(to: unread) }
+    func answered(_ what: String, _ done: @escaping () -> Bool) throws { try story.wait(what) { done() && !organizer.blockWrites.values.contains { $0.status == .pending } } }
+    let start = now("start")!, end = now("end")!, hour = 3600.0
+
+    organizer.changeBlock(id, start: start + hour, end: end + hour)
+    try answered("mover") { now("start") == start + hour }
+    try check("Moving an event keeps its room and all that the app does not read", kept())
+    organizer.changeBlock(id, start: start + hour, end: end + 1.5 * hour)
+    try answered("estirar") { now("end") == end + 1.5 * hour }
+    try check("…so does stretching it", kept())
+    var draft = organizer.draft(organizer.event(id)!)!; draft.title = "Otro nombre"; organizer.saveDraft(draft)
+    try answered("renombrar") { title() == "Otro nombre" }
+    try check("…and renaming it", kept())
+    organizer.recolorBlock(id, "9")
+    try answered("color") { google.events[id]?["colorId"] as? String == "9" }
+    try check("…and its colour", kept())
+    for (what, done) in [("deshacer color", { google.events[id]?["colorId"] == nil }), ("deshacer nombre", { title() == "Bloque 1" }), ("deshacer estirar", { now("end") == end + hour }), ("deshacer mover", { now("start") == start && now("end") == end })] as [(String, () -> Bool)] {
+        shell.undoLast(); try answered(what, done)
+        try check("Undoing keeps them too: \(what)", kept())
+    }
+    // The reminder the app shows changes; the email one, that it does not, stays.
+    var sooner = organizer.draft(organizer.event(id)!)!; sooner.reminderMinutes = 5; organizer.saveDraft(sooner)
+    func reminders() -> [String] { ((google.events[id]?["reminders"] as? [String: Any])?["overrides"] as? [[String: Any]] ?? []).map { "\($0["method"]!) \($0["minutes"]!)" }.sorted() }
+    try answered("aviso") { reminders().contains("popup 5") }
+    try check("Changing the reminder keeps the ones the app does not show (\(reminders()))", reminders() == ["email 60", "popup 5"])
+    shell.undoLast(); try answered("deshacer aviso") { reminders().contains("popup 10") }
+    try check("…also undoing it", reminders() == ["email 60", "popup 10"])
+    google.edit(id) { $0["reminders"] = unread["reminders"] }
+    try again("avisos") { organizer.event(id)?.reminderMinutes == 10 }
+    // «Reajustar» of a block that landed on it: it is the other that leaves.
+    google.edit("block0") { $0["start"] = ["dateTime": CalendarDates.text(start - hour / 2)]; $0["end"] = ["dateTime": CalendarDates.text(start + hour)] }
+    try again("choque") { organizer.event("block0").flatMap { CalendarDates.parse($0.start) } == start - hour / 2 }
+    organizer.screen.planner.onReadjust("block0")
+    try answered("reajustar") { ((google.events["block0"]?["start"] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse) != start - hour / 2 }
+    try check("«Reajustar» leaves it where it is, whole", kept() && now("start") == start)
+    try check("A room without guests also stays put", organizer.event("block2")?.hasOtherAttendees == false && organizer.screen.planner.state.items.first { $0.id == "block2" }?.guests == true)
+    // A room that said no is not booked.
+    google.edit("block3") { var no = room; no["responseStatus"] = "declined"; $0["attendees"] = [no]; $0["summary"] = "Sin sala al final" }
+    try again("sala que no") { organizer.event("block3")?.title == "Sin sala al final" }
+    try check("A room that declined does not hold the block", organizer.event("block3")?.hasRoom == false)
+    // A name refused by Google does not slip in with the hour changed behind it.
+    let left = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0); var refused = false
+    google.fate = { guard !refused else { return nil }; refused = true; left.signal(); gate.wait(); return (false, 400) }
+    let from = now("start")!, to = now("end")!
+    var renamed = organizer.draft(organizer.event(id)!)!; renamed.title = "Rechazado"; organizer.saveDraft(renamed)
+    let sent = left.wait(timeout: .now() + 5) == .success
+    organizer.changeBlock(id, start: from + hour / 2, end: to + hour / 2); gate.signal()
+    try answered("la hora tras un rechazo") { now("start") == from + hour / 2 }
+    try check("A refused name does not go with the next change", sent && title() == "Bloque 1" && kept())
+    // Worked on, a block with a room keeps its hours: the time goes apart.
+    func hours(_ id: String) -> [String?] { ["start", "end"].map { (google.events[id]?[$0] as? [String: Any])?["dateTime"] as? String } }
+    let booked = hours("block2"); story.clock.now = CalendarDates.parse(booked[0]!)!.addingTimeInterval(600).timeIntervalSince1970 * 1000
+    organizer.render(); organizer.startBlock("block2"); let working = organizer.openSession != nil
+    story.clock.now += 20 * 60_000; organizer.finishOpen()
+    try answered("anotar lo trabajado") { google.live.contains { ($0["summary"] as? String)?.hasPrefix("Deep work") == true && ($0["description"] as? String)?.contains("Minutos efectivos") == true } }
+    try check("A session in a block with a room leaves its hours and its room", working && hours("block2") == booked && (google.events["block2"]?["attendees"] as? [Any])?.count == 1)
+    // Deleted and brought back it is another event: the room is gone and it is said.
+    organizer.deleteBlock(id); try answered("borrar") { google.events[id]?["status"] as? String == "cancelled" }
+    shell.undoLast()
+    try answered("volver") { google.live.contains { $0["summary"] as? String == "Bloque 1" } }
+    try check("A deleted event that comes back says its room did not (\(shell.view.notice.stringValue))", shell.view.notice.stringValue == "«Bloque 1» ha vuelto sin su sala: resérvala otra vez en Google Calendar.")
 }

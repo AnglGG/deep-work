@@ -165,3 +165,17 @@ func outboxStoryChecks(_ root: URL, _ checks: Checks) throws {
         try checks.check(calm ? "\(seeds) stories of blocks changed with Google, its answers and the app failing: Google ends as the screen said" : "\(seeds) stories with changes in Google itself too: what is not there is said, nothing twice", failures.isEmpty)
     }
 }
+
+/// The copy on disk of a version that did not read the rooms is shown as it is and read whole once.
+func roomCacheChecks(_ root: URL, _ checks: Checks) throws {
+    let folder = root.appendingPathComponent("room-cache"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let cache = GoogleCalendarCache(directory: folder)
+    var snapshot = GoogleCalendarCache.Snapshot(account: "yo", calendars: nil, windows: [:], etags: ["a": "1"], reminders: [:]); snapshot.syncTokens = ["cal": "t"]
+    cache.save { snapshot }; cache.flush()
+    try checks.check("A copy with the rooms read goes on asking only for changes", cache.load(account: "yo")?.syncTokens == ["cal": "t"])
+    cache.flush()
+    let text = try String(contentsOf: cache.file, encoding: .utf8), old = text.replacingOccurrences(of: "\"rooms\":true,", with: "").replacingOccurrences(of: ",\"rooms\":true", with: "")
+    try Data(old.utf8).write(to: cache.file)
+    let read = GoogleCalendarCache(directory: folder).load(account: "yo")
+    try checks.check("One from before is kept and read whole", old != text && read?.syncTokens == [:] && read?.etags == ["a": "1"])
+}

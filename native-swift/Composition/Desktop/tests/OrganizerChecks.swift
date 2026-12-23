@@ -9,6 +9,7 @@ import Foundation
     try organizerRowStartChecks(root.appendingPathComponent("row-start"), check)
     try organizerMenuKeyChecks(root.appendingPathComponent("menu-keys"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
+    try organizerRoomChecks(root.appendingPathComponent("room"), check)
     try organizerUndoChecks(root.appendingPathComponent("undo"), check)
     try organizerBlockChecks(root.appendingPathComponent("blocks"), check)
     try organizerDragChecks(root.appendingPathComponent("drag"), check)

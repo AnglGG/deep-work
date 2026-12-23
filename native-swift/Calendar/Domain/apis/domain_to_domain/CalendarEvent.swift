@@ -5,6 +5,8 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
     public var title = "", start = "", end = "", notes = "", url = "", location = ""
     public var seriesID = "", originalStart = "", lastModified = "", eventType = ""
     public var allDay = false, recurrent = false, editable = true, isOwn = true
+    /// A room is booked for it: Google keeps it, and an event made again comes without it.
+    public var hasRoom = false
     public var hasOtherAttendees = false, cancelled = false, declined = false
     /// Google's event colour «1»–«11» (BloqueEditor); "" is the calendar's own colour.
     public var colorID = ""
@@ -25,7 +27,10 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
         let values = [calendarID, externalID.isEmpty ? eventID : externalID, recurrent ? (originalStart.isEmpty ? start : originalStart) : ""]
         return PlanKeys.key(values)
     }
-    public var ownedWithoutGuests: Bool { isOwn && editable && !hasOtherAttendees && !cancelled && !declined }
+    /// Nothing moves or deletes it by itself: Google would write to its guests or free its room.
+    public var staysPut: Bool { hasOtherAttendees || hasRoom }
+    /// Own, with nobody else and no room: the only events a session may rewrite with what was worked.
+    public var ownedWithoutGuests: Bool { isOwn && editable && !staysPut && !cancelled && !declined }
     /// Own and writable, guests or not: what the organizer's blocks may change (Google sends the invitations).
     public var ownedEditable: Bool { isOwn && editable && !cancelled && !declined }
     public var isSegment: Bool { url.hasPrefix("deepwork://session/") || notes.contains("deepwork-session:") }

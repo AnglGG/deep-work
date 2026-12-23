@@ -250,8 +250,8 @@ extension DesktopOrganizer {
     func block(_ id: String, near: Date?) -> SyncBlock? {
         guard let event = event(id, near: near), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
         let running = organizer.runningBlock?.eventID == event.eventID
-        let own = OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) && (!event.hasOtherAttendees || running || worked(event) > 0)
-        return SyncBlock(id: id, title: DesktopOrganizer.blockName(event, organizer.tasks), span: SyncSpan(start: start, end: end), own: own, movable: own && (!event.hasOtherAttendees || running) && event.ownedEditable)
+        let own = OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) && (!event.staysPut || running || worked(event) > 0)
+        return SyncBlock(id: id, title: DesktopOrganizer.blockName(event, organizer.tasks), span: SyncSpan(start: start, end: end), own: own, movable: own && (!event.staysPut || running) && event.ownedEditable)
     }
 
     // MARK: Doing them
@@ -476,10 +476,10 @@ extension DesktopOrganizer {
     private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: from.start) else { return .refused("El bloque ya no existe") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: from.start)), runtime = organizer.runtime
-        if event.hasOtherAttendees {
+        if event.staysPut {
             // Its hours in Google stay, so what comes is how much longer: «+15 min» twice are thirty.
             let more = Int(to.end.timeIntervalSince(from.end) / 60)
-            guard to.start == from.start, organizer.runningBlock?.eventID == event.eventID else { return .refused("Tiene invitados: cámbialo en el Mac") }
+            guard to.start == from.start, organizer.runningBlock?.eventID == event.eventID else { return .refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): cámbialo en el Mac") }
             // «Seguir» next to a meeting asks for a shorter end: there is nothing to take from the timer.
             guard more > 0, memory.grown?[step.id] == nil else { return .done }
             do { try runtime.commands.addTime(minutes: more) } catch { return .refused(Self.words(error)) }
@@ -538,7 +538,7 @@ extension DesktopOrganizer {
 
     private func remove(_ id: String, _ span: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: span.start) else { return .done }
-        guard !event.hasOtherAttendees else { return .refused("Tiene invitados: bórralo en el Mac") }
+        guard !event.staysPut else { return .refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): bórralo en el Mac") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: span.start)), runtime = organizer.runtime
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
         guard reading.worked[event.eventID] == nil else { return .refused("Ya guarda tiempo trabajado: quítalo desde el Historial del Mac") }
@@ -600,8 +600,8 @@ extension DesktopOrganizer {
         // It arrived when the block was already over: its hours count, and there is nothing left to start.
         if max(end, stop) <= now { return max(end, stop) > from ? record(title, from, step.until ?? max(end, stop), event, step.id) : .done }
         // With guests its end stays: each of them would get an email.
-        if event.hasOtherAttendees, end <= now { return step.until.map { record(title, from, $0, event, step.id) } ?? .refused("«\(title)» ya había terminado") }
-        if stop.timeIntervalSince(end) > Self.slack, !event.hasOtherAttendees {
+        if event.staysPut, end <= now { return step.until.map { record(title, from, $0, event, step.id) } ?? .refused("«\(title)» ya había terminado") }
+        if stop.timeIntervalSince(end) > Self.slack, !event.staysPut {
             let longer = change(id, SyncSpan(start: start, end: end), SyncSpan(start: start, end: stop), step)
             guard longer == .done, let moved = self.event(id), let new = CalendarDates.parse(moved.end), new > now else { return longer == .done ? .refused("«\(title)» ya había terminado") : longer }
             event = moved; end = new

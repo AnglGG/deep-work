@@ -25,7 +25,7 @@ extension CalendarController {
         }
     }
     func validateLedger(_ current: CalendarEvent, item: CalendarLedgerItem, desired: CalendarEvent) throws {
-        guard current.ownedWithoutGuests else { throw CalendarFailure.conflict("Solo lectura: evento ajeno o con invitados.") }
+        guard current.ownedWithoutGuests else { throw CalendarFailure.conflict("Solo lectura: evento ajeno, con invitados o con sala.") }
         let reference = item.fields["calendarEvent"]?.object ?? [:]
         let attempted = item.fields["calendarAttempt"].flatMap { try? eventValue($0) }
         guard matchesWritten(current, reference: reference) || sameContent(current, desired)
