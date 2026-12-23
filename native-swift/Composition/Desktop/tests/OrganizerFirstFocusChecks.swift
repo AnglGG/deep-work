@@ -135,7 +135,7 @@ import TasksDomain
     shell.offerUndo("Bloque movido") {}; shell.view.layoutSubtreeIfNeeded()
     let toast = shell.view.toast
     func clear(_ row: NSView) -> Bool { !toast.isHidden && row.convert(row.bounds, to: shell.view).maxY <= toast.frame.minY }
-    try check("A notice never covers the task that has the keyboard", window.firstResponder === low && clear(low))
+    try check("A notice never covers the task that has the keyboard (\(low.convert(low.bounds, to: shell.view)) over \(toast.frame))", window.firstResponder === low && clear(low))
     column.focusRow(column.orderedRows.last!.item.id)
     try check("The last task comes out from under it", clear(column.orderedRows.last!))
     shell.notify(""); shell.view.layoutSubtreeIfNeeded()
