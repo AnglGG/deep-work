@@ -52,6 +52,8 @@ final class Disk: SyncStore {
     var texts: [String: Set<String>] = [:], removed = Set<String>()
     /// A value written over one its author had not seen.
     var trampled: [String] = []
+    /// A block under way whose beginning an order moved.
+    var dragged: [String] = []
     var today: Date { calendar.startOfDay(for: clock) }
 
     func task(_ id: String) -> SyncTask? { tasks[id] }
@@ -64,6 +66,7 @@ final class Disk: SyncStore {
     func waits(_ step: String) -> Bool { going.contains(step) }
     func withdraw(_ step: String) async -> SyncResult? { going.remove(step) == nil ? nil : .done }
     func work() -> SyncWork? { open }
+    func sameDay(_ one: Date, _ other: Date) -> Bool { calendar.isDate(one, inSameDayAs: other) }
     func picture() -> SyncPicture {
         let days = SyncSpan(start: today, end: calendar.date(byAdding: .day, value: 3, to: today)!)
         return SyncPicture(days: days, tasks: tasks.values.filter { !$0.done }.sorted { $0.id < $1.id },
@@ -92,7 +95,9 @@ final class Disk: SyncStore {
         case let .setTitle(id, from, to): see(tasks[id]?.title, from, to, id)
         case let .setPriority(id, _, from, to): see(tasks[id]?.priority, from, to, id)
         case let .setDue(id, from, to): if let task = tasks[id] { see(.some(task.due), from, to, id) }
-        case let .changeBlock(id, from, to): see(blocks[id]?.span, from, to, id)
+        case let .changeBlock(id, from, to):
+            see(blocks[id]?.span, from, to, id)
+            if open?.block == id, let old = blocks[id]?.span, old.start != to.start { dragged.append("\(id): \(old) → \(to)") }
         case let .editBlock(id, _, from, to) where from.title != to.title: see(blocks[id]?.title, from.title, to.title, id)
         default: break
         }
