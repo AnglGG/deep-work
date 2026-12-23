@@ -69,9 +69,11 @@ struct HoursView: View {
     /// Always in sight, like the all-day events of Calendar: what did not reach the Mac, birthdays and dates.
     @ViewBuilder private var pinned: some View {
         let all = dayNotices, dates = all.filter { model.agenda.task($0.id) == nil }, due = all.filter { model.agenda.task($0.id) != nil }
-        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil || NoticeState.shared.failing {
+        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil || model.waiting != nil || NoticeState.shared.failing {
             VStack(alignment: .leading, spacing: 0) {
                 if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6).padding(.horizontal, 20) }
+                // It goes on by itself: said in grey, where what is not up to date is looked for, and gone when it is done.
+                if let waiting = model.waiting { Label("\(waiting). Lo último que cambiaste aún no ha llegado.", systemImage: "clock").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 6).padding(.horizontal, 20).accessibilityIdentifier("esperando") }
                 if NoticeState.shared.failing {
                     HStack { Label("Los avisos no están saliendo.", systemImage: "bell.slash").foregroundStyle(.orange); Spacer(); Button("Ajustes") { open(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
                         .font(.subheadline).padding(.vertical, 6).padding(.horizontal, 20).accessibilityIdentifier("avisos-fallan")

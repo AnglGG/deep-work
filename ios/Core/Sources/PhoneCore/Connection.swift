@@ -33,6 +33,12 @@ import SyncDomain
         return real && client.problem == nil && client.photoAt == nil ? "Abre Deep Work en el Mac para ver aquí tu día" : nil
     }
 
+    /// Why the Mac has not done yet what was changed here, as it says it («Tus listas tardan en contestar»). It goes on by itself, so only what
+    /// has waited a while is told: the first of the orders, which the others wait for. nil as soon as it is done.
+    public var waiting: String? {
+        client.pending.first { client.waiting[$0.id] != nil && now().timeIntervalSince($0.at) > 15 }.flatMap { client.waiting[$0.id] }
+    }
+
     /// Without `transport`, one in memory.
     public convenience init(store: AgendaStore, transport: SyncTransport? = nil, folder: URL, calendar: Calendar, now: @escaping () -> Date) throws {
         try self.init(store: store, transport: transport, files: { SyncFile(folder.appendingPathComponent($0 + ".json")) }, calendar: calendar, now: now)
