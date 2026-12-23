@@ -77,7 +77,11 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     for (index,blocks) in plan.enumerated(){for (a,b,title) in blocks{week.items.append(worked(block("\(index)-\(a)",title,"",a,b,day:index)))}}
     let (seven,weekWindow)=planner(week,width:1440,height:730)
     try snapshot(seven,folder.appendingPathComponent("semana.png"))
-    try checks.check("the week's columns share the width with the prototype's margins",seven.grid.geometry.columnX(0)==48 && abs(seven.grid.geometry.right-1392)<0.5 && seven.grid.geometry.gap==12 && seven.grid.hourLabels.isEmpty)
+    try checks.check("the week's columns share the width with the prototype's margins",seven.grid.geometry.columnX(0)==48 && abs(seven.grid.geometry.right-1392)<0.5 && seven.grid.geometry.gap==12)
+    let read=seven.grid.hourLabels
+    try checks.check("the week says its hours, every other one, and a line at each crosses the seven days",
+        read.contains{$0.hour==10} && read.allSatisfy{$0.hour%2==0 && $0.rect.minX>=0 && $0.rect.maxX<seven.grid.geometry.columnX(0)}
+        && seven.grid.weekLines.count==12 && seven.grid.weekLines.allSatisfy{abs($0.maxX-seven.grid.geometry.right)<0.5} && view.grid.weekLines.isEmpty)
     weekWindow.close()
 }
 
