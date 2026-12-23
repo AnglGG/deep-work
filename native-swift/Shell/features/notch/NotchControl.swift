@@ -5,7 +5,7 @@ import AppKit
 /// colour, whatever `tintProminence` or an overridden `isKeyWindow` say. SwiftUI's `appearsActive` is the one public way out
 /// (macOS 27.2) and only half of one: it lights its prominent button and its checkbox, not its switch nor the plain bezel.
 /// Hover, press and Reduce Motion are `ControlFeedback`'s; the focus ring is the system's, around `shape`.
-class NotchControl: NSButton {
+class NotchControl: SpokenButton {
     /// AppKit lights and unlights the cell of a pressed button without setting `isHighlighted`: here is where it says so.
     private final class Cell: NSButtonCell {
         override func highlight(_ flag: Bool, withFrame frame: NSRect, in view: NSView) {

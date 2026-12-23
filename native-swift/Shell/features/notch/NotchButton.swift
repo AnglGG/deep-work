@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 final class NotchButton: NotchControl {
     var prominent = false

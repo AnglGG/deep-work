@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 /// One box of the calendar («Cielo»): a planned block is an outline in its hour's colour, worked time is filled with it,
 /// someone else's event is a quiet grey, and a block whose time passed unmeasured offers «Lo hice». The body lets mouse
@@ -624,7 +625,7 @@ final class PlannerItemView: NSView {
 
 /// The small actions on a block (+15 min · Pausar · Terminar, «Lo hice», «Unirse»): the system's buttons, which never take
 /// the keyboard from the calendar (its own keys and VoiceOver actions do the same).
-final class PlannerPill: NSButton {
+final class PlannerPill: SpokenButton {
     enum Style { case quiet, bright, bare }
     let style: Style
     var handler: () -> Void = {}

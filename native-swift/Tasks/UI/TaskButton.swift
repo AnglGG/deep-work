@@ -1,7 +1,8 @@
 import AppKit
+import MotionSystem
 
 /// The column's buttons, all the system's (`NSButton` with SF Symbols); a kind says which one.
-final class TaskButton: NSButton {
+final class TaskButton: SpokenButton {
     /// `checkbox`: Reminders' circle. `switchTask`: ▶'s place while a block runs, ⇄, so it never reads as a second start.
     /// `date`: a row's date, or a small calendar without one. `open`: a row's link. `add` and `menu`: the column's foot.
     enum Kind { case checkbox(done: Bool, small: Bool), play, switchTask, more, date, text, start(switching: Bool), link, icon(ThemeIcon), open, add, menu }
