@@ -49,6 +49,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     private(set) var tasks: [ShellNotchTask] = []
     private var more = 0
     private var canCreate = false
+    var nothing: String? { didSet { if nothing != oldValue { needsDisplay = true } } }
     /// The pending operation of each task, shared with Bloque (`ShellNotchView.marks`): a press here or there draws the
     /// state asked for at once, and the circle takes no other press until its answer (`ShellNotchView.settle`) or the
     /// timeout; no feed releases it.
@@ -408,10 +409,10 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         checks.append(check); checkHandlers.append(handler); scroll.rows.addSubview(check)
     }
     override func draw(_ dirtyRect: NSRect) {
-        if tasks.isEmpty {
-            NotchText.draw("Nada para hoy", in: NSRect(x: 0, y: listTop + 2, width: bounds.width, height: 20), size: 15, weight: .semibold, alignment: .center)
-            NotchText.draw(canCreate ? "Escribe abajo la primera" : "Las tareas de hoy aparecerán aquí",
-                in: NSRect(x: 0, y: listTop + 26, width: bounds.width, height: 18), size: 12, alpha: 0.5, alignment: .center)
+        if tasks.isEmpty, let nothing {
+            NotchText.draw(nothing, in: NSRect(x: 0, y: listTop + 2, width: bounds.width, height: 20), size: 15, weight: .semibold, alignment: .center)
+            if nothing == ShellNotchFeed.nothingToday { NotchText.draw(canCreate ? "Escribe abajo la primera" : "Las tareas de hoy aparecerán aquí",
+                in: NSRect(x: 0, y: listTop + 26, width: bounds.width, height: 18), size: 12, alpha: 0.5, alignment: .center) }
         }
         let footer = bounds.height - Self.fieldHeight
         if canCreate {

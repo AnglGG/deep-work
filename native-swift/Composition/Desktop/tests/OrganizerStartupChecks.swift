@@ -1,6 +1,7 @@
 import AppKit
 @testable import DesktopComposition
 import Sessions
+@testable import AppShell
 import CalendarDomain
 import TasksDomain
 @testable import TasksUI
@@ -29,13 +30,18 @@ import TasksDomain
     first.source.failPull = true
     try check("First frame of a new Mac: neither «Nada pendiente» nor «Conecta Todoist» while nothing was read", words(first) == nil)
     try first.app.start()
+    let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in }, watchesScreenCapture: false) { _ in }
+    let notch = OrganizerNotch(notch: surface, organizer: first.organizer, now: { Date(timeIntervalSince1970: first.clock.now / 1000) })
+    first.organizer.render()
+    try check("The notch does not say «Nada para hoy» either", surface.view.feed.nothing == nil && surface.view.feed.tasks.isEmpty)
     try check("…nor once open, with the keychain still locked", words(first) == nil && first.organizer.tasks.list == .unread)
     keychain.open()
     try check("…and with no connection it says so, not that nothing is pending", spin { first.organizer.tasks.refreshedAt != nil && !first.organizer.refreshing }
-        && words(first) == "No se han podido leer tus tareas")
+        && words(first) == "No se han podido leer tus tareas" && surface.view.feed.nothing == words(first))
     first.source.failPull = false
     Task { @MainActor in await first.organizer.refresh() }
-    try check("The tasks arrive", spin { first.organizer.screen.column.items.count == 5 })
+    try check("The tasks arrive", spin { first.organizer.screen.column.items.count == 5 } && surface.view.feed.nothing == ShellNotchFeed.nothingToday)
+    notch.stop()
 
     let locked = ConfigurationProbe(locked: true), second = try OrganizerFixture(folder, configured: locked)
     try second.app.start()
