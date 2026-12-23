@@ -250,7 +250,7 @@ final class PlannerItemView: NSView {
         }
         // Measured with only «Lo hice» there: the title never loses a letter to it.
         _ = control(.move, \.move, shown: false)
-        if let text = moveLabel(whole: false), let whole = moveLabel(whole: true), shows(.didIt, \.didIt) != nil, let move {
+        if shows(.didIt, \.didIt) != nil, let text = moveLabel(whole: false), let whole = moveLabel(whole: true), let move {
             move.low = bounds.height < 28; move.title = text; move.toolTip = whole == text ? nil : whole; move.setAccessibilityLabel(whole + ": «\(item.title)»")
             move.isHidden = PlannerText.width(item.title, titleFont) + (statusMark == nil ? 0 : 18) + move.fittingWidth + 8 > titleWidth
         }
