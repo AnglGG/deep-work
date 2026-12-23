@@ -38,6 +38,9 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
     /// For each write, in order: nil, it goes well.
     var fate: () -> (applied: Bool, status: Int)? = { nil }
     var events: [String: [String: Any]] { lock.withLock { kept } }
+    /// Every event it was told to delete, by the id its client gave it.
+    private var gone: [String] = []
+    var removed: [String] { lock.withLock { gone } }
     var live: [[String: Any]] { events.values.filter { $0["status"] as? String != "cancelled" } }
     func seed(_ id: String, _ title: String, _ start: Date, _ end: Date, own: Bool = true) {
         lock.withLock { version += 1; kept[id] = ["id": id, "etag": "\"\(version)\"", "status": "confirmed", "iCalUID": id + "@google.com", "summary": title, "organizer": ["self": own], "start": ["dateTime": CalendarDates.text(start)], "end": ["dateTime": CalendarDates.text(end)]] }
@@ -62,7 +65,7 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
                 guard var event = kept[id], event["status"] as? String != "cancelled" else { return reply(410, [:]) }
                 if let match = request.value(forHTTPHeaderField: "If-Match"), match != event["etag"] as? String { return reply(412, [:]) }
                 version += 1; event["etag"] = "\"\(version)\""
-                if method == "DELETE" { event["status"] = "cancelled"; kept[id] = event; return GoogleResponse(status: 204, body: Data()) }
+                if method == "DELETE" { gone.append((((event["extendedProperties"] as? [String: Any])?["private"] as? [String: Any])?["deepworkURL"] as? String).flatMap { $0.split(separator: "/").last.map(String.init) } ?? id); event["status"] = "cancelled"; kept[id] = event; return GoogleResponse(status: 204, body: Data()) }
                 for (key, value) in body {
                     if value is NSNull { event[key] = nil } else if key == "extendedProperties", let new = (value as? [String: Any])?["private"] as? [String: Any], new.values.contains(where: { $0 is NSNull }) { event[key] = nil } else { event[key] = value }
                 }
@@ -163,6 +166,18 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     var range: DateInterval { let start = Calendar.current.startOfDay(for: now); return DateInterval(start: start.addingTimeInterval(-86400), duration: 15 * 86400) }
     func wait(_ what: String, _ done: () -> Bool) throws { try need(spin(timeout: 10, until: done), "se queda esperando: \(what)\n\(log.suffix(10).joined(separator: "\n"))") }
     func run(_ what: String, _ work: @escaping @MainActor () async -> Void) throws { var over = false; Task { await work(); over = true }; try wait(what) { over } }
+    /// What the iPhone asks for, and which blocks: the ones there are, and the ones to take away.
+    var planned: Set<String> = ["block0", "block1", "block2", "block3"], unplanned = Set<String>()
+    @discardableResult func ask(_ ops: [SyncOp]) throws -> SyncOrder {
+        for op in ops { if case let .createBlock(id, _, _, _) = op { planned.insert(id) } else if case let .removeBlock(id, _, _, _) = op { unplanned.insert(id) } }
+        return try phone.perform(ops)
+    }
+    /// Nothing of his leaves Google unless he asks: with nobody refusing anything, every block deleted there is one he took away.
+    func kept() throws {
+        guard calm else { return }
+        let taken = google.removed.filter { planned.contains($0) && !unplanned.contains($0) }
+        try need(taken.isEmpty, "nadie ha pedido borrar de Google \(taken)\n\(log.suffix(12).joined(separator: "\n"))")
+    }
     func note(_ what: String) { log.append("\(now.formatted(.iso8601)) \(what)") }
     func close() { organizer.stopSync(); organizer.stop() }
 
@@ -223,9 +238,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         // As the app does: the opposite, one more gesture.
         let back = order.undoing(at: now) ?? order.ops.compactMap { if case let .deleteTask(id, title, due) = $0 { SyncOp.createTask(id: id, title: title, due: due) } else { nil } }
         for text in written where "\(order.ops)".contains("\"\(text)\"") { binned.insert(text) }
-        try phone.perform(back); if fickle.chance(40) { try run("el iPhone") { [self] in await phone.sync() }; try desk() }
+        try ask(back); if fickle.chance(40) { try run("el iPhone") { [self] in await phone.sync() }; try desk() }
         // And sometimes again: the last one stands.
-        if fickle.chance(30), !order.ops.contains(where: { if case .createTask = $0 { true } else { false } }) { try phone.perform(order.ops); note("otra vez"); return undoable = nil }
+        if fickle.chance(30), !order.ops.contains(where: { if case .createTask = $0 { true } else { false } }) { try ask(order.ops); note("otra vez"); return undoable = nil }
         wished = before; undoable = nil; stats["deshacer", default: 0] += 1; note("deshacer \(order.ops)".replacingOccurrences(of: "SyncDomain.", with: ""))
     }
     func step() throws {
@@ -234,7 +249,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         switch dice.roll(12) {
         case 0...4:
             let ops = gesture(); guard !ops.isEmpty else { return }
-            let before = wished, order = try phone.perform(ops); order.ops.forEach { wished.apply($0, at: now) }
+            let before = wished, order = try ask(ops); order.ops.forEach { wished.apply($0, at: now) }
             // The newest only: under it, the others would no longer be as they left them.
             undoable = order.ops.contains { switch $0 { case .completeTask, .setDue, .setTitle, .setPriority, .deleteTask, .createTask, .createBlock: false; default: true } } ? nil : (order, before)
             note("\(ops)".replacingOccurrences(of: "SyncDomain.", with: "")); stats["órdenes", default: 0] += 1
@@ -256,11 +271,12 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
             }
             try run("releer") { [self] in await organizer.refresh() }; runtime.calendar.syncNow(force: true); spin(timeout: 0.01) { false }
         }
+        try kept()
     }
     func settle() throws {
         rough = false
         // Its time over, the iPhone closes the block by itself as soon as it is looked at.
-        if let going = running, going.from.addingTimeInterval(going.left) <= now { let end = stop(); try phone.perform([.finishWork(block: lastBlock, title: "", since: going.from, at: end)]) }
+        if let going = running, going.from.addingTimeInterval(going.left) <= now { let end = stop(); try ask([.finishWork(block: lastBlock, title: "", since: going.from, at: end)]) }
         for _ in 0..<5 {
             try run("releer") { [self] in await organizer.refresh() }
             runtime.calendar.syncNow(force: true); spin(timeout: 0.03) { false }
@@ -268,6 +284,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         }
     }
     func verify() throws {
+        try kept()
         let tale = log.suffix(40).joined(separator: "\n"), picture = organizer.sync!.picture(), notices = phone.notices
         func fail(_ what: String) -> String { "\(what)\n\(tale)" }
         try need(phone.pending.isEmpty, fail("no ha llegado \(phone.pending.map(\.ops)) \(phone.waiting)"))
