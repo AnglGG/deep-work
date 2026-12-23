@@ -143,6 +143,8 @@ struct OrganizerState: Codable, Equatable {
     var gestorProblem: String?
     /// iPhone and Claude (`OrganizerSync`). nil: off, the default.
     var sync: OrganizerSync?
+    /// The hour of each block (`OrganizerNotices`). nil in fixtures: nothing is shown nor asked.
+    var notices: OrganizerNotices?
     /// The day log (`registro/`): a write is pending, how long events gather before it, writes sent, last bodies.
     var logPending = false
     /// Days touched by the events waiting for that write.
@@ -485,6 +487,7 @@ struct OrganizerState: Codable, Equatable {
         rendered()
         followOvertime()
         followMeetings()
+        notices?.follow()
         tellRefusals()
         sync?.changed()
     }
@@ -718,6 +721,7 @@ struct OrganizerState: Codable, Equatable {
             try action()
         }
         liveUndo = (token, run, now().addingTimeInterval(8))
+        notices?.gesture()
         shell?.offerUndo(message, id: token) { [weak self] in if let self { try coalescingRenders(run) } else { try run() } }
         return token
     }

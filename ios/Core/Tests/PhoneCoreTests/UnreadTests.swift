@@ -23,6 +23,35 @@ import XCTest
         XCTAssertThrowsError(try store.update { $0.finish(now: now, calendar) }); XCTAssertThrowsError(try store.update { $0.tasks.append(TaskEntry(title: "Comprar pan")) })
         try mode(0o600, url); XCTAssertEqual(try Data(contentsOf: url), kept); XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).sorted(), ["agenda.json", "agenda.json.lock"])
     }
+    /// The notices there are stay, nothing new is owed, and a button of theirs says that it was not kept.
+    func testTheNoticesOfAFileThatCannotBeReadStay() async throws {
+        final class Centre: NoticeCentre {
+            var pending: [NoticeRecord] = [], touched = 0
+            func waiting() async -> [NoticeRecord] { pending }
+            func given() async -> [NoticeRecord] { [] }
+            func add(_ n: PlannedNotice, now: Date) async throws { touched += 1; pending.append(NoticeRecord(id: n.id, title: n.title, body: n.body, buttons: n.buttons, block: n.block, next: n.at)) }
+            func cancel(_ ids: [String]) { touched += ids.count; pending.removeAll { ids.contains($0.id) } }
+            func withdraw(_ ids: [String]) { touched += ids.count }
+        }
+        let store = FileAgendaStore(url: url), suite = UUID().uuidString, centre = Centre(), memory = NoticeMemory(UserDefaults(suiteName: suite)), desk = NoticeDesk(centre, memory: memory); defer { UserDefaults().removePersistentDomain(forName: suite) }
+        try store.update { $0 = .sample(now: now, calendar) }; await desk.place(store, now: now, calendar, counts: true)
+        let there = centre.pending, asked = centre.touched, notice = there.first { $0.block?.join == nil && $0.block != nil }!.block!; XCTAssertGreaterThan(asked, 3)
+        try mode(0, url); await desk.place(store, now: now, calendar, counts: true); XCTAssertEqual(centre.pending, there); XCTAssertEqual(centre.touched, asked); XCTAssertEqual(memory.owed, []); XCTAssertEqual(desk.refusals, 0)
+        var saved = 0; let reply = NoticeReply(store, now: { [now] in now }, calendar) { Task {} }
+        do { _ = try await reply.later(notice) { saved += 1 }; XCTFail("taken for moved") } catch {}
+        do { try await reply.start(notice) { saved += 1 }; XCTFail("taken for begun") } catch {}
+        XCTAssertEqual(saved, 0)
+        // Read again, it goes on from there.
+        try mode(0o600, url); await desk.place(store, now: now, calendar, counts: true); XCTAssertEqual(centre.touched, asked); XCTAssertNil(try store.read().block(notice.id)?.work)
+    }
+    /// A file begun again by the version he has now, that says `lost` and knows of no `alone`: the first time this one looks, the notices there are stay.
+    func testTheNoticesOfAFileBegunAgainByAnOlderVersionStay() async throws {
+        let store = FileAgendaStore(url: url); try store.update { $0 = Agenda(tasks: [TaskEntry(id: "pan", title: "Comprar pan")]); $0.lost = true }
+        XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("alone")); XCTAssertEqual(try store.read().alone, true)
+        XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
+        let phone = try Connection(store: store, transport: MemorySyncTransport(), folder: folder.appendingPathComponent("Sync"), calendar: calendar) { [now] in now }
+        try store.update { $0.tasks.append(TaskEntry(id: "sal", title: "Comprar sal")) }; await phone.sync(); let read = try store.read(); XCTAssertNil(read.lost); XCTAssertEqual(read.alone, true, "also after the first pass, that brought nothing"); XCTAssertFalse(read.knows("aviso de antes")); XCTAssertTrue(read.knows("pan"))
+    }
     /// A folder that takes no more files, as a full disk: the block that ended is closed on the screen, and the file stays whole.
     func testWithoutRoomToWriteItIsStillRead() throws {
         let store = FileAgendaStore(url: url), sample = Agenda.sample(now: now, calendar), night = now.addingTimeInterval(9 * 3600)
@@ -48,10 +77,15 @@ import XCTest
         XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
         try store.update { $0.tasks.append(TaskEntry(id: "a", title: "Comprar pan")) }; await phone.sync(); try store.update { $0.complete("a", true) }; await phone.sync()
         XCTAssertNil(try store.read().lost); XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
+        XCTAssertFalse(try store.read().over("en marcha", at: now), "its card on the lock screen stays: nobody has said that it ended")
+        // Another one begun here meanwhile: its card would end that one.
+        var other = try store.read(), begun = Block(title: "Leer", start: now, end: now.addingTimeInterval(3600)); begun.work = Work(start: now); other.blocks.append(begun)
+        XCTAssertTrue(other.over("en marcha", at: now)); XCTAssertFalse(other.over(begun.id, at: now))
         let day = Day(now, calendar), picture = SyncPicture(days: SyncSpan(start: day.start(calendar), end: day.end(calendar)))
         try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: 1, takenAt: now, picture: picture, answers: [])))
         await phone.sync()
         XCTAssertEqual(Glance(try store.read(), at: now, calendar), .free(pending: 0)); XCTAssertNil(phone.trouble)
+        XCTAssertTrue(try store.read().over("en marcha", at: now), "the Mac does not have it either")
     }
     func testWhatAWidgetSays() {
         let sample = Agenda.sample(now: now, calendar), block = sample.running(at: now)!

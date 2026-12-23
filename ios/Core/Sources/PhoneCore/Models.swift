@@ -162,6 +162,11 @@ public struct Reminder: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// The notice of a block the Mac keeps for itself. `given`: it has shown it.
+public struct MacNotice: Codable, Hashable, Sendable {
+    public var block: String, start: Date, given: Bool
+}
+
 /// Everything the phone keeps.
 public struct Agenda: Codable, Equatable, Sendable {
     public var version = 1
@@ -172,12 +177,22 @@ public struct Agenda: Codable, Equatable, Sendable {
     public var lost: Bool?
     /// It began empty and the Mac's day has not arrived since: what is missing is not known, so nothing here says «nada» or «libre». Its picture ends it.
     public var alone: Bool?
+    /// Whether what the system shows of a running block has to go: another one runs here, or this one does not. Of one that is not here nothing is
+    /// known until the Mac's day arrives; `lost` is not enough, it ends with what is first written here.
+    public func over(_ block: String, at now: Date) -> Bool {
+        if let running = running(at: now) { return running.id != block }
+        return self.block(block) != nil || lost != true && alone != true
+    }
     /// What Ángel has taken away since the Mac's last picture. Only this is deleted there: something may be missing here for many other reasons.
     public var removed: [String]?
+    /// What the Mac's last picture says of the notices.
+    public var mac: [MacNotice]?
+    /// The Mac measures something that is no block of the day: until when.
+    public var macWorksUntil: Date?
     mutating func note(removed id: String) { if removed?.contains(id) != true { removed = (removed ?? []) + [id] } }
     public init(tasks: [TaskEntry] = [], blocks: [Block] = [], reminders: [Reminder] = []) {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
     /// The same to the eye: `removed` is only for the Mac.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.lost == b.lost && a.alone == b.alone }
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil }
 }

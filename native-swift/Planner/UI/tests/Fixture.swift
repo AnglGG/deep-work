@@ -16,21 +16,21 @@ func at(_ hours:Double,day:Int=0)->Date{Date(timeIntervalSince1970:1794182400+Do
 func span(_ a:Double,_ b:Double,day:Int=0)->DateInterval{DateInterval(start:at(a,day:day),end:at(b,day:day))}
 let now=at(13.5)
 
-let sem=PlannerItem(id:"sem",kind:.block,title:"Estudiar SEM · ejercicios del tema 4",start:at(9),end:at(11),depth:.deep,editable:true,
+let sem=PlannerItem(id:"sem",kind:.block,title:"Estudiar Voz · ejercicios del tema 4",start:at(9),end:at(11),depth:.deep,editable:true,
     session:span(9,10+55/60.0),realMinutes:100,taskID:"todoist:1",source:"Todoist",project:"Universidad")
 let mail=PlannerItem(id:"mail",kind:.block,title:"Correo y facturas",start:at(11.25),end:at(12),depth:.shallow,editable:true,
-    session:span(11.25,12+25/60.0),realMinutes:60,taskID:"notion:2",source:"Notion Budgy",project:"Budgy")
-let paper=PlannerItem(id:"paper",kind:.block,title:"Leer paper de atención",start:at(7.5),end:at(9),depth:.deep,editable:true,
+    session:span(11.25,12+25/60.0),realMinutes:60,taskID:"notion:2",source:"Notion Bazar",project:"Bazar")
+let paper=PlannerItem(id:"paper",kind:.block,title:"Leer libro de recetas",start:at(7.5),end:at(9),depth:.deep,editable:true,
     taskID:"todoist:3",source:"Todoist",project:"Universidad")
-let call=PlannerItem(id:"call",kind:.session,title:"Llamada con Budgy",start:at(12+40/60.0),end:at(13+5/60.0),depth:.shallow,realMinutes:25)
-let meeting=PlannerItem(id:"meeting",kind:.event,title:"Reunión CutMax",start:at(9.5),end:at(10),account:"CutMax")
-let tutor=PlannerItem(id:"tutor",kind:.event,title:"Tutoría SEM",start:at(15),end:at(16),account:"Universidad")
+let call=PlannerItem(id:"call",kind:.session,title:"Llamada con Bazar",start:at(12+40/60.0),end:at(13+5/60.0),depth:.shallow,realMinutes:25)
+let meeting=PlannerItem(id:"meeting",kind:.event,title:"Reunión Tienda",start:at(9.5),end:at(10),account:"Tienda")
+let tutor=PlannerItem(id:"tutor",kind:.event,title:"Tutoría Voz",start:at(15),end:at(16),account:"Universidad")
 let design=PlannerItem(id:"design",kind:.block,title:"Diseño pantalla Hoy",start:at(18),end:at(19.5),depth:.deep,editable:true,taskID:"notion:4",source:"Notion",project:"Deep Work")
 
 func weekItems()->[PlannerItem]{
     var items:[PlannerItem]=[]
     for day in 1..<7{
-        items.append(PlannerItem(id:"b\(day)",kind:.block,title:day%2==0 ? "Memoria TFG":"Landing CutMax",start:at(9,day:day),end:at(11,day:day),depth:.deep,editable:true,source:"Todoist",project:"CutMax"))
+        items.append(PlannerItem(id:"b\(day)",kind:.block,title:day%2==0 ? "Trabajo Zoo":"Landing Tienda",start:at(9,day:day),end:at(11,day:day),depth:.deep,editable:true,source:"Todoist",project:"Tienda"))
         items.append(PlannerItem(id:"e\(day)",kind:.event,title:"Clase",start:at(12,day:day),end:at(13.5,day:day),account:day%2==0 ? "Universidad":"Personal"))
         items.append(PlannerItem(id:"s\(day)",kind:.block,title:"Revisar PRs",start:at(15,day:day),end:at(16,day:day),depth:.shallow,editable:true))
     }

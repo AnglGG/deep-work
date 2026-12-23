@@ -20,31 +20,34 @@ func dayChecks(_ checks: Checks) throws {
 
     // Push
     let today = [slot("bd", 8, 9.25), slot("daily", 9.5, 10, fixed: true), slot("pagos", 10, 13), slot("comer", 14, 15, fixed: true),
-                 slot("redes", 15.5, 17), slot("gestor", 17.5, 18), slot("futbol", 19, 20.5, fixed: true), slot("tfg", 21.25, 22.75)]
+                 slot("danza", 15.5, 17), slot("gestor", 17.5, 18), slot("futbol", 19, 20.5, fixed: true), slot("arte", 21.25, 22.75)]
     func move(_ id: String, _ h: Double) -> DayArrangement? { DayPush.move(id, to: at(h), in: today, now: at(11.7), dayEnd: at(24)) }
-    let pushed = move("redes", 16.75)
-    try checks.check("the next block steps aside", hours(pushed, "redes") == [16.75, 18.25] && hours(pushed, "gestor") == [18.25, 18.75] && pushed?.pushed == ["gestor"])
+    let pushed = move("danza", 16.75)
+    try checks.check("the next block steps aside", hours(pushed, "danza") == [16.75, 18.25] && hours(pushed, "gestor") == [18.25, 18.75] && pushed?.pushed == ["gestor"])
     try checks.check("meetings never move", hours(pushed, "futbol") == [19, 20.5] && hours(pushed, "comer") == [14, 15])
-    try checks.check("untouched blocks stay", hours(pushed, "tfg") == [21.25, 22.75])
-    try checks.check("dropped on a meeting it lands after it", hours(move("redes", 19.5), "redes") == [20.5, 22])
-    try checks.check("a pushed block jumps the meeting", hours(move("redes", 17), "gestor") == [18.5, 19])
+    try checks.check("untouched blocks stay", hours(pushed, "arte") == [21.25, 22.75])
+    try checks.check("dropped on a meeting it lands after it", hours(move("danza", 19.5), "danza") == [20.5, 22])
+    try checks.check("a pushed block jumps the meeting", hours(move("danza", 17), "gestor") == [18.5, 19])
     try checks.check("never before now", hours(move("gestor", 8), "gestor") == [13, 13.5])
-    let late = move("redes", 22)
-    try checks.check("what no longer fits stays at its hour, and it is said", late?.overflow == ["tfg"] && hours(late, "tfg") == [21.25, 22.75] && late?.pushed == [])
-    try checks.check("a block that fits nowhere does not move", move("redes", 23.5) == nil)
+    /// Minutes after ten.
+    func pushedOn(_ start: Double, _ now: Double) -> Double { DayPush.later(than: at(10).addingTimeInterval(start * 60), now: at(10).addingTimeInterval(now * 60)).timeIntervalSince(at(10)) / 60 }
+    try checks.check("«En 15 min»: after its hour, or after now when it is pressed late", pushedOn(0, 0) == 15 && pushedOn(0, 1) == 15 && pushedOn(0, 20) == 35 && pushedOn(5, 5) == 20)
+    let late = move("danza", 22)
+    try checks.check("what no longer fits stays at its hour, and it is said", late?.overflow == ["arte"] && hours(late, "arte") == [21.25, 22.75] && late?.pushed == [])
+    try checks.check("a block that fits nowhere does not move", move("danza", 23.5) == nil)
     try checks.check("fixed and unknown are refused", move("comer", 16) == nil && move("nadie", 16) == nil)
     try checks.check("order given is kept", pushed?.slots.map(\.id) == today.map(\.id))
     // One that goes on past midnight.
     let night = today + [slot("noche", 23.5, 25.5)]
-    let far = DayPush.move("redes", to: at(16.75), in: night, now: at(11.7), dayEnd: at(24)), near = DayPush.move("tfg", to: at(22.25), in: night, now: at(11.7), dayEnd: at(24))
+    let far = DayPush.move("danza", to: at(16.75), in: night, now: at(11.7), dayEnd: at(24)), near = DayPush.move("arte", to: at(22.25), in: night, now: at(11.7), dayEnd: at(24))
     try checks.check("a block past midnight that nobody touches stays", far?.overflow == [] && hours(far, "noche") == [23.5, 25.5] && far?.pushed == ["gestor"])
     try checks.check("…and steps aside as the others do", near?.overflow == [] && hours(near, "noche") == [23.75, 25.75] && near?.pushed == ["noche"])
     let longer = DayPush.resize("pagos", to: at(13.5), in: today, now: at(11.7), dayEnd: at(24))
     try checks.check("the running block stretches", hours(longer, "pagos") == [10, 13.5])
     try checks.check("it stops at the next meeting", hours(DayPush.resize("pagos", to: at(16), in: today, now: at(11.7), dayEnd: at(24)), "pagos") == [10, 14])
-    try checks.check("stretching pushes", hours(DayPush.resize("redes", to: at(17.75), in: today, now: at(11.7), dayEnd: at(24)), "gestor") == [17.75, 18.25])
-    try checks.check("never shorter than the minimum", hours(DayPush.resize("redes", to: at(15), in: today, now: at(11.7), dayEnd: at(24)), "redes") == [15.5, 15.75])
-    for id in ["redes", "gestor", "tfg"] { for q in stride(from: 11.75, to: 23.5, by: 0.25) {
+    try checks.check("stretching pushes", hours(DayPush.resize("danza", to: at(17.75), in: today, now: at(11.7), dayEnd: at(24)), "gestor") == [17.75, 18.25])
+    try checks.check("never shorter than the minimum", hours(DayPush.resize("danza", to: at(15), in: today, now: at(11.7), dayEnd: at(24)), "danza") == [15.5, 15.75])
+    for id in ["danza", "gestor", "arte"] { for q in stride(from: 11.75, to: 23.5, by: 0.25) {
         guard let r = move(id, q) else { continue }
         let s = r.slots.filter { !r.overflow.contains($0.id) }.sorted { $0.start < $1.start }
         try checks.check("no overlap moving \(id) to \(q)", zip(s, s.dropFirst()).allSatisfy { $0.end <= $1.start } && r.slots.count == today.count)
@@ -59,7 +62,7 @@ func dayChecks(_ checks: Checks) throws {
 
     // A past block goes to the next free time
     var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
-    let ahead = [slot("daily", 16.25, 16.9, fixed: true), slot("redes", 17.5, 19), slot("cena", 21, 23, fixed: true), slot("clase", 33, 34, fixed: true)]
+    let ahead = [slot("daily", 16.25, 16.9, fixed: true), slot("danza", 17.5, 19), slot("cena", 21, 23, fixed: true), slot("clase", 33, 34, fixed: true)]
     func later(_ a: Double, _ b: Double, now: Double = 16 + 20.0 / 60, _ busy: [DaySlot] = ahead, keeping: Double? = nil) -> Double? {
         DayGaps.later(slot("x", a, b), now: at(now), keeping: keeping.map(at), utc) { day in busy.filter { $0.start < day.end && $0.end > day.start } }.map { $0.timeIntervalSince(day) / 3600 }
     }

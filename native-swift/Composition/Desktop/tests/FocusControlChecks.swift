@@ -120,7 +120,7 @@ import TasksDomain
     let practice = fixture.taskID("t1"), blog = fixture.taskID("t5")
 
     // An agent creates a task in its origin and asks for it at once instead of waiting for the periodic read.
-    fixture.source.items["t9"] = TaskItem(origin: .todoist, originID: "t9", title: "Marketing Fase 1", version: "v1")
+    fixture.source.items["t9"] = TaskItem(origin: .todoist, originID: "t9", title: "Plan de enero", version: "v1")
     try check("A task created in its origin is not listed before the next read",
         ask(mailbox, "focus_tasks").tasks?.contains { $0.originID == "t9" } == false)
     try mailbox.start()
@@ -159,7 +159,7 @@ import TasksDomain
     let started = ask(mailbox, "focus_start", minutes: 60, task: practice)
     let block = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
     try check("With the organizer a start makes a block from this minute for its length, titled after the task",
-        started.ok && started.warning == nil && block.map { $0.title == "Práctica 4 de Redes"
+        started.ok && started.warning == nil && block.map { $0.title == "Práctica 4 de Danza"
             && CalendarDates.parse($0.start) == fixture.at(14) && CalendarDates.parse($0.end) == fixture.at(15) } == true)
     try check("…starts that block's session with the task active, as the status reports",
         organizer.openSession.map { organizer.sessionBlock($0) == block?.eventID } == true && organizer.activeTask == practice
@@ -174,10 +174,10 @@ import TasksDomain
     organizer.sessionChanged(); organizer.sessionChanged()
     try check("Its end is announced once (the T3 closing trigger), wherever it was finished", finishedIDs == [first].compactMap { $0 })
 
-    fixture.service.rejectedCreates = ["Práctica 4 de Redes"]
+    fixture.service.rejectedCreates = ["Práctica 4 de Danza"]
     let offline = ask(mailbox, "focus_start", minutes: 25, task: practice)
     try check("When Calendar refuses the block the session still starts, without a block, and says so",
-        offline.ok && offline.warning == "calendar_block_failed" && offline.focus?.active?.objective == "Práctica 4 de Redes"
+        offline.ok && offline.warning == "calendar_block_failed" && offline.focus?.active?.objective == "Práctica 4 de Danza"
             && offline.focus?.active?.targetMs == 25 * 60000 && fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 1)
     try check("…and keeps the chosen task linked to it", offline.focus?.active?.task?.id == practice)
     _ = ask(mailbox, "focus_finish")

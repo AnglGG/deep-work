@@ -59,7 +59,7 @@ import MotionSystem
     let dropped = drop(practice, on: block)
     try frame("primera-tarea")
     try check("\(name): a task dropped on the block joins it as its first band", dropped && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 0)]
-        && item(block)?.parts.map(\.title) == ["Práctica 4 de Redes"] && grid.itemViews[block]?.bandLayout?.bands.bands.count == 1)
+        && item(block)?.parts.map(\.title) == ["Práctica 4 de Danza"] && grid.itemViews[block]?.bandLayout?.bands.bands.count == 1)
     // A task typed inside the block (double click on it) is created and joins the block; no Google event is added.
     let events = fixture.service.events.count, box = grid.itemViews[block]!.frame
     let inside = NSPoint(x: box.midX, y: grid.geometry.y(fixture.at(16, 20), day: 0))
@@ -79,7 +79,7 @@ import MotionSystem
     try frame("segunda-tarea")
     try check("\(name): the second task is a second row, in order",
         item(block)?.parts.map(\.id) == [practice, call]
-        && item(block)?.subtitle == "Práctica 4 de Redes · Llamar al gestor")
+        && item(block)?.subtitle == "Práctica 4 de Danza · Llamar al gestor")
 
     // 4. Started from its control at 15:05: one control, and the first task active.
     setClock(15, 5)
@@ -114,7 +114,7 @@ import MotionSystem
     let rows = grid.itemViews[block]!.bandLayout!.bands.bands.map(\.rect), inner = grid.itemViews[block]!.bounds
     try check("\(name): the rows sit inside the running block, one height, no overlap",
         rows.count == 2 && rows.allSatisfy { inner.contains($0) && $0.height == PlannerBands.row } && rows[0].maxY <= rows[1].minY)
-    try check("\(name): a row's help tag is its title alone", PlannerBands.help(parts[0]) == "Práctica 4 de Redes")
+    try check("\(name): a row's help tag is its title alone", PlannerBands.help(parts[0]) == "Práctica 4 de Danza")
     // P5 / round 4: ■ finishes the block's one session. The block keeps a quiet ✓ (never ▶) and «Terminado · …»;
     // «Deshacer» and ↻ «Reanudar bloque» reopen that same session (same id, nothing duplicated, the gap a pause).
     let recordID = organizer.openSession?.id ?? ""

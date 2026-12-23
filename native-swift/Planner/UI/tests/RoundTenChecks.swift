@@ -16,7 +16,7 @@ func roundTenChecks(_ root:URL,_ checks:Checks)throws{
     try freedLaneChecks(folder,checks)
 }
 
-private let tasks=["Revisar la PR de pagos","Responder a Marta","Práctica 4 · Bases de datos","Conectar pagos con Stripe","Preparar la demo"]
+private let tasks=["Revisar la PR de pagos","Responder a Marta","Práctica 4 · Obra de teatro","Conectar pagos con Stripe","Preparar la demo"]
 private func parts(active:Int?)->[PlannerBlockPart]{
     tasks.enumerated().map{PlannerBlockPart(id:"t\($0.offset)",title:$0.element,done:$0.offset==0,active:$0.offset==active)}
 }
@@ -31,7 +31,7 @@ private func earlyBlock()->PlannerItem{
     item.finished=true;item.resumable=true;item.session=span(11,12);item.realMinutes=60;return item
 }
 private func googleMeeting(_ a:Double,_ b:Double,id:String="meet")->PlannerItem{
-    PlannerItem(id:id,kind:.event,title:"Reunión con Marta",start:at(a),end:at(b),editable:false,account:"CutMax")
+    PlannerItem(id:id,kind:.event,title:"Reunión con Marta",start:at(a),end:at(b),editable:false,account:"Tienda")
 }
 private func shot(_ view:NSView,_ url:URL)throws{
     view.layoutSubtreeIfNeeded()
@@ -81,7 +81,7 @@ private func activeRowChecks(_ folder:URL,_ checks:Checks)throws{
 /// end); ⇧ at the press or during the drag overlaps on purpose.
 private func busySpanChecks(_ folder:URL,_ checks:Checks)throws{
     var foreign=PlannerItem(id:"other",kind:.block,title:"Bloque de Marta",start:at(19),end:at(20),editable:false)
-    foreign.account="CutMax"
+    foreign.account="Tienda"
     for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[googleMeeting(17,18),foreign])
         view.scroll(toHour:15)

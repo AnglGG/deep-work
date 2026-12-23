@@ -66,7 +66,7 @@ func dateChecks(_ checks: Checks) throws {
     var daily = items["gestor"]!; daily.repeats = "every day"
     let blocked = TaskDateMenu.items(daily, due: daily.due, refusal: TaskDateMenu.refusal(daily, keepsDates: true), today: today, calendar: calendar, choose: { _ in }, other: {})
     try checks.check("What an origin cannot keep is said instead of offered", blocked.map(\.title) == ["Se repite: cambia su fecha en Todoist"] && !blocked[0].isEnabled
-        && TaskDateMenu.refusal(items["roadmap"]!, keepsDates: false) == "Notion Budgy no guarda fechas: elige su propiedad de fecha en Ajustes")
+        && TaskDateMenu.refusal(items["roadmap"]!, keepsDates: false) == "Notion Bazar no guarda fechas: elige su propiedad de fecha en Ajustes")
 
     // The row's other actions.
     func actions(_ action: TaskAction, _ id: String) -> [TaskChange]? { TaskActions.changes(action, items[id]!) }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a new task is written: an origin chosen by the coordinator (for example "Todoist", "Notion Budgy").
+/// Where a new task is written: an origin chosen by the coordinator (for example "Todoist", "Notion Bazar").
 public struct CaptureDestination: Hashable {
     public var id: String
     /// Origin name shown as text next to the task.
@@ -21,7 +21,7 @@ public struct CaptureProject: Hashable {
     public init(name: String, destination: CaptureDestination, place: String? = nil) {
         self.name = name; self.destination = destination; self.place = place
     }
-    /// What «#» completes to: the name without spaces or symbols («CutMax + Budky» → «CutMaxBudky»), which the parser matches exactly.
+    /// What «#» completes to: the name without spaces or symbols («Tienda + Estudio» → «TiendaEstudio»), which the parser matches exactly.
     public var tag: String { name.filter { $0.isLetter || $0.isNumber } }
 }
 

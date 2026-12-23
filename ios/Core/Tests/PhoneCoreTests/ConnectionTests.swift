@@ -61,6 +61,19 @@ import XCTest
         try await mac.work(clock); await phone.sync()
         XCTAssertNil(phone.trouble); XCTAssertEqual(store.read().task("a")?.title, "Antes del Mac")
     }
+    /// Written here, without reaching the queue; then another order takes its number, and the app is opened again.
+    func testWhatDidNotReachTheQueueStillLeaves() async throws {
+        let (mac, _, _) = try await pair(), store = MemoryAgendaStore(), disks = ["sent": Disk(), "going": Disk(), "queue": Disk(), "photo": Disk()]
+        func open() throws -> Connection { try Connection(store: store, transport: mac.transport, files: { disks[$0]! }, calendar: calendar) { [unowned self] in clock } }
+        var phone = try open(); await phone.sync()
+        mac.refuse = true; store.update { $0.rename("luz", "Pagar la factura") }; await phone.sync(); try await mac.work(clock); await phone.sync(); mac.refuse = false
+        let failure = try XCTUnwrap(phone.failures.first)
+        disks["queue"]!.next = { .fails }; store.update { $0.tasks.append(TaskEntry(id: "pan", title: "Comprar pan")) }; await phone.sync()
+        disks["queue"]!.next = { .fine }; phone.answer(failure, retry: true)
+        phone = try open(); await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.tasks.first { $0.id == "pan" }?.title, "Comprar pan"); XCTAssertEqual(store.read().task("pan")?.title, "Comprar pan")
+        XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.title, "Pagar la factura")
+    }
     func testEditsReachTheMac() async throws {
         let (mac, store, phone) = try await pair()
         store.update { $0.rename("luz", "  Pagar la  factura "); $0.setPriority("luz", 1) }; try await settle(mac, store, phone)

@@ -117,13 +117,13 @@ extension StoredValue {
             && day?["eventos"]?.list.compactMap { $0["titulo"]?.text } == ["Reunión con Marta"] && day?["ahora"]?.text?.hasSuffix("14:00") == true)
     try check("…its free gaps of 30 minutes or more until 22:00", day?["huecos"]?.list.map { "\($0["inicio"]!.text!)–\($0["fin"]!.text!)" } == ["14:00–16:00", "17:30–18:00", "20:00–22:00"])
     try check("…its tasks overdue first, then today, then upcoming, and without a date last",
-        day?["tareas"]?.list.compactMap { $0["titulo"]?.text } == ["Revisar presupuesto", "Llamar al gestor", "Práctica 4 de Redes", "Preparar demo", "Ideas para el blog"]
+        day?["tareas"]?.list.compactMap { $0["titulo"]?.text } == ["Revisar presupuesto", "Llamar al gestor", "Práctica 4 de Danza", "Preparar demo", "Ideas para el blog"]
             && day?["tareas"]?.list.first?["atrasada"]?.flag == true)
     try check("Reading again gives the same revision; the clock alone does not change it", try {
         let first = try door.revision(); door.fixture.clock.now += 20 * 60000; return try door.revision() == first && !first.isEmpty }())
     try check("A day that is not one says how to write it", try door.ask("assistant_day", ["dia": "2026-13-40"]).error == "fecha_no_valida")
-    let found = try door.ask("assistant_search", ["texto": "PRACTICA redes"]).value
-    try check("Search ignores case and accents and finds tasks", found?["tareas"]?.list.compactMap { $0["titulo"]?.text } == ["Práctica 4 de Redes"])
+    let found = try door.ask("assistant_search", ["texto": "PRACTICA danza"]).value
+    try check("Search ignores case and accents and finds tasks", found?["tareas"]?.list.compactMap { $0["titulo"]?.text } == ["Práctica 4 de Danza"])
     try check("…and blocks and meetings, told apart", try door.ask("assistant_search", ["texto": "marta"]).value?["calendario"]?.list.first?["tipo"]?.text == "evento")
     let wrong = door.mailbox.directory.appendingPathComponent(UUID().uuidString + ".request")
     try JSONSerialization.data(withJSONObject: ["token": "x", "operation": "assistant_day"]).write(to: wrong)
@@ -153,10 +153,16 @@ extension StoredValue {
         rows("sin_medir") == ["Comer 60 -"] && value?["sin_medir_bloques"]?.int == 1 && value?["resumen"]?.text == "Medido: 2 h 55. 1 bloque pasado sin medir (1 h).")
     let one = try door.ask("assistant_time", ["desde": "ayer", "hasta": "ayer"]).value
     try check("One day alone, and the days to come do not count", one?["medido_min"]?.int == 135 && (try door.ask("assistant_time", ["hasta": "mañana"])).value?["hasta"]?.text == OrganizerFixture.day(fixture.today))
+    // The day says it too, so that it can be asked when it is organised: today only, and of the last day alone.
+    func before(_ day: String = "hoy") throws -> StoredValue? { try door.ask("assistant_day", ["dia": day]).value?["antes_sin_medir"] }
+    let lately = try before()
+    try check("Today says what went by the last day without measuring (\(lately?["bloques"]?.list.compactMap { $0["titulo"]?.text } ?? []))", lately?["dia"]?.text == OrganizerFixture.day(fixture.today, -1)
+        && lately?["bloques"]?.list.compactMap { $0["titulo"]?.text } == ["Comer"] && lately?["cuantos"]?.int == 1 && (try before("ayer")) == nil && (try before("mañana")) == nil)
     // «Lo de ayer sí lo hice»: what went by counts at its hours, and one undo takes it back.
     let lunch = value?["sin_medir"]?.list.first?["bloque"]?.text ?? ""
     let claimed = try door.ask("assistant_claim", ["bloques": [lunch]]), after = try door.ask("assistant_time").value
     try check("Said to be done, it counts at its hours (\(claimed.error ?? "ok"), \(after?["medido_min"]?.int ?? -1))", claimed.value?["cambio"]?.text != nil && after?["medido_min"]?.int == 235 && after?["sin_medir_bloques"]?.int == 0)
+    try check("…and the day no longer asks for it", try before() == nil)
     let twice = try door.ask("assistant_claim", ["bloques": [lunch]])
     try check("Said again, it is not counted twice", twice.value?["repetido"]?.flag == true && twice.value?["cambio"]?.text == nil && (try door.ask("assistant_time")).value?["medido_min"]?.int == 235)
     let meal = { fixture.service.events.filter { $0.title == "Comer" }.map { "\($0.start)–\($0.end) \($0.notes)" } }, held = meal()
@@ -225,11 +231,11 @@ extension StoredValue {
     try check("A preview changes nothing", shown.error == nil && door.hours == before && door.fixture.source.writes.isEmpty && shown.value?["aplicado"]?.flag == false)
     let board = shown.value?["como_queda"]?.list.first?["horas"]?.list.compactMap(\.text)
     try check("…and shows the whole day: the new block takes its hour, the next ones are pushed over the meeting, the task fills a gap",
-        board == ["14:00–15:30 Práctica 4 de Redes", "16:00–16:30 Preparar viaje", "16:30–17:30 Memoria", "17:30–18:00 Correo", "18:00–19:00 Reunión con Marta"])
+        board == ["14:00–15:30 Práctica 4 de Danza", "16:00–16:30 Preparar viaje", "16:30–17:30 Memoria", "17:30–18:00 Correo", "18:00–19:00 Reunión con Marta"])
     let applied = try door.apply(shown.value)
     try check("Applying it writes exactly that", applied.error == nil && applied.value?["aplicado"]?.flag == true
-        && door.hours == ["14:00–15:30 Práctica 4 de Redes", "16:00–16:30 Preparar viaje", "16:30–17:30 Memoria", "17:30–18:00 Correo", "18:00–19:00 Reunión con Marta"])
-    try check("…with the task in its block and the date in its origin", door.organizer.state.blockTasks[id(door, "Práctica 4 de Redes")]?.map(\.taskID) == [practice]
+        && door.hours == ["14:00–15:30 Práctica 4 de Danza", "16:00–16:30 Preparar viaje", "16:30–17:30 Memoria", "17:30–18:00 Correo", "18:00–19:00 Reunión con Marta"])
+    try check("…with the task in its block and the date in its origin", door.organizer.state.blockTasks[id(door, "Práctica 4 de Danza")]?.map(\.taskID) == [practice]
         && door.fixture.source.items["t2"]?.due?.date == tomorrow)
     try check("The app offers one «Deshacer» for all of it", door.organizer.shell?.view.undoButton.isHidden == false && door.organizer.shell?.view.undoButton.title == "Deshacer"
         && door.organizer.shell?.view.notice.stringValue.hasPrefix("Día organizado") == true)
@@ -316,7 +322,7 @@ extension StoredValue {
     service.events[place("Correo")].hasOtherAttendees = true; service.events[place("Correo")].attendees = ana; door.organizer.render(); before = service.events
     let back = try door.ask("assistant_undo")
     try check("guests: somebody invited since, a thread's undo refuses (\(back.value?.text ?? "-"))", moved.error == nil && says(back, "no_deshecho", "cámbialo en el Mac") && service.events == before && quiet())
-    let noted = try door.ask("assistant_note", ["titulo": "Cena", "hora": "21:30", "proyecto": "CutMax"]), writes = door.fixture.source.items.count
+    let noted = try door.ask("assistant_note", ["titulo": "Cena", "hora": "21:30", "proyecto": "Tienda"]), writes = door.fixture.source.items.count
     service.events[place("Cena")].hasOtherAttendees = true; service.events[place("Cena")].attendees = ana; door.organizer.render(); before = service.events
     let away = try door.ask("assistant_undo")
     try check("guests: nor does it take away what it noted, block or task (\(away.value?.text ?? "-"))", noted.error == nil && says(away, "no_deshecho", "en el Mac") && service.events == before && door.fixture.source.items.count == writes && quiet())
@@ -329,7 +335,7 @@ extension StoredValue {
     let service = door.fixture.service, organizer = door.organizer
     _ = try door.ask("assistant_work", ["accion": "empezar", "tarea": door.fixture.taskID("t1")])
     door.fixture.clock.now += 30 * 60000
-    let running = id(door, "Práctica 4 de Redes")
+    let running = id(door, "Práctica 4 de Danza")
     func invite(_ yes: Bool) {
         let place = service.events.firstIndex { $0.eventID == running }!
         service.events[place].hasOtherAttendees = yes; service.events[place].attendees = yes ? [CalendarAttendee(email: "ana@example.com", name: "Ana")] : []; organizer.render()
@@ -349,11 +355,11 @@ extension StoredValue {
         let said = spin(timeout: 5) { organizer.shell?.view.notice.stringValue == "No se ha deshecho. Tiene invitados: cámbialo tú." }
         try check("guests: the app's «Deshacer» tells him so, in his words (\(organizer.shell?.view.notice.stringValue ?? "-"))", said && blocks == before && service.told.isEmpty)
         invite(false); organizer.shell?.undoLast()
-        try check("guests: and ⌘Z is still there for it", spin(timeout: 5) { hours == ["14:00–15:00 Práctica 4 de Redes", "16:00–16:30 Correo"] } && left() == 30)
+        try check("guests: and ⌘Z is still there for it", spin(timeout: 5) { hours == ["14:00–15:00 Práctica 4 de Danza", "16:00–16:30 Correo"] } && left() == 30)
     }
     let plan = try stretch("16:15"); invite(true)
     let before = blocks, applied = try door.apply(plan)
-    try check("guests: invited between a plan and its yes, it is not applied and nothing makes room (\(applied.value?.text ?? "-"))", refused(applied, "plan_no_aplicado") && hours == ["14:00–15:00 Práctica 4 de Redes", "16:00–16:30 Correo"]
+    try check("guests: invited between a plan and its yes, it is not applied and nothing makes room (\(applied.value?.text ?? "-"))", refused(applied, "plan_no_aplicado") && hours == ["14:00–15:00 Práctica 4 de Danza", "16:00–16:30 Correo"]
         && Set(blocks.map(\.eventID)) == Set(before.map(\.eventID)) && left() == 30 && service.told.isEmpty)
     // Refused by Google when it had been given as done: «Correo» goes back, and what cannot is said.
     invite(false); _ = try door.apply(stretch("16:15"))
@@ -378,7 +384,7 @@ extension StoredValue {
         over.value?["choques"]?.list.first?.text?.contains("Reunión con Marta") == true && over.value?["como_queda"]?.list.first?["horas"]?.list.compactMap(\.text).contains("19:00–20:00 Informe") == true)
     try check("An hour that has passed, an unknown block, a title for an id, an unknown action and an empty plan each say what to do",
         try door.plan([["accion": "crear", "titulo": "Tarde", "inicio": "09:00"]]).error == "hora_pasada" && door.plan([["accion": "mover", "bloque": "x", "inicio": "20:00"]]).error == "bloque_desconocido"
-            && door.plan([["accion": "colocar", "tarea": "Práctica 4 de Redes"]]).error == "tarea_desconocida" && door.plan([["accion": "borrar"]]).error == "accion_desconocida" && door.plan([]).error == "sin_cambios")
+            && door.plan([["accion": "colocar", "tarea": "Práctica 4 de Danza"]]).error == "tarea_desconocida" && door.plan([["accion": "borrar"]]).error == "accion_desconocida" && door.plan([]).error == "sin_cambios")
     try check("A plan with one wrong change is refused whole", try door.plan([["accion": "colocar", "tarea": practice], ["accion": "quitar", "bloque": "x"]]).error == "bloque_desconocido" && door.hours == before)
     try check("An old reading is refused before planning", try door.ask("assistant_plan", ["revision": "2026-01-01.x", "cambios": [["accion": "colocar", "tarea": practice]]]).error == "dia_cambiado")
 
@@ -450,8 +456,8 @@ extension StoredValue {
     try check("…and its undo waits for Google too", try door.ask("assistant_undo").error == nil && door.hours == before)
     door.fixture.service.createsShown = true
     let made = try door.apply(try door.plan(changes + [["accion": "crear", "tareas": [door.fixture.taskID("t1")], "inicio": "21:00"]]).value)
-    try check("A block shown before Google answers keeps its task", made.error == nil && door.hours.contains("21:00–22:00 Práctica 4 de Redes")
-        && door.organizer.state.blockTasks[id(door, "Práctica 4 de Redes")]?.count == 1)
+    try check("A block shown before Google answers keeps its task", made.error == nil && door.hours.contains("21:00–22:00 Práctica 4 de Danza")
+        && door.organizer.state.blockTasks[id(door, "Práctica 4 de Danza")]?.count == 1)
     try check("…and leaves with the undo", try door.ask("assistant_undo").error == nil && door.hours == before)
     door.fixture.service.createsShown = false
     door.fixture.service.fails = true
@@ -524,16 +530,22 @@ extension StoredValue {
         $0.title == "Repasar temario" && CalendarDates.parse($0.end)!.timeIntervalSince(CalendarDates.parse($0.start)!) == 1800 })
     _ = try door.ask("assistant_undo")
     for (text, name, length) in [("Revisar landing mañana", "Revisar landing", 3600.0), ("Revisar precios mañana 30 min", "Revisar precios", 1800)] {
-        let split = try door.ask("assistant_note", ["texto": text, "hora": "10:00", "proyecto": "cutmax"])
+        let split = try door.ask("assistant_note", ["texto": text, "hora": "10:00", "proyecto": "tienda"])
         try check("The hour and the project apart: the block lasts what the text says, the task gets no estimate nobody gave (\(split.error ?? "ok"))", split.error == nil
             && items(name).count == 1 && items(name)[0].estimateMinutes == nil && door.fixture.service.events.contains {
                 $0.title == name && CalendarDates.parse($0.end)!.timeIntervalSince(CalendarDates.parse($0.start)!) == length })
         _ = try door.ask("assistant_undo")
     }
-    let full = try door.ask("assistant_note", ["titulo": "Revisar anuncios", "fecha": "mañana", "hora": "10:00", "duracion_min": 45, "proyecto": "cutmax", "prioridad": 1])
+    let full = try door.ask("assistant_note", ["titulo": "Revisar anuncios", "fecha": "mañana", "hora": "10:00", "duracion_min": 45, "proyecto": "tienda", "prioridad": 1])
     try check("With fields: the task in its project with its priority, and its time in the calendar", full.error == nil && items("Revisar anuncios").first?.priority == 1
         && door.fixture.service.events.contains { $0.title == "Revisar anuncios" && !$0.url.isEmpty })
-    try check("An unknown project lists the ones there are and writes nothing", try door.ask("assistant_note", ["titulo": "Nada", "proyecto": "Marte"]).error == "proyecto_desconocido" && items("Nada").isEmpty)
+    door.fixture.source.items["huerto"] = TaskItem(origin: .todoist, originID: "huerto", title: "Regar", project: "Huerto de Inés", version: "v1"); door.settle()
+    let folder = try door.ask("assistant_note", ["titulo": "Con su carpeta", "proyecto": "huerto-de-ines"]), none = try door.ask("assistant_note", ["titulo": "Sin saberlo"])
+    try check("A project by its folder's name is found, and the answer says which; without one it says none (\(folder.error ?? "ok"))",
+        folder.value?["proyecto"]?.text == "Huerto de Inés" && items("Con su carpeta").count == 1 && none.error == nil && none.value?["proyecto"] == nil)
+    let part = try door.ask("assistant_note", ["titulo": "Con un trozo", "proyecto": "huerto"])
+    try check("Part of a name is proposed and nothing is written (\(part.value?.text ?? "-"))", part.error == "proyecto_desconocido" && part.value?.text?.contains("¿«Huerto de Inés»?") == true && items("Con un trozo").isEmpty)
+    try check("An unknown project lists the ones there are and writes nothing", try door.ask("assistant_note", ["titulo": "Nada", "proyecto": "Marte"]).error == "proyecto_desconocido" && (try door.ask("assistant_note", ["titulo": "Nada", "proyecto": "--"])).error == "proyecto_desconocido" && items("Nada").isEmpty)
     try check("Without Reminders a birthday is not lost: it says so or is a dated task", try { let answer = try door.ask("assistant_note", ["texto": "Cumpleaños de Luis el 14 de marzo"]); return answer.error != nil || !items("Cumpleaños de Luis").isEmpty }())
     let memos = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     door.organizer.services.sources.append(memos); door.organizer.services.destinations.append(DesktopOrganizer.remindersDestination)
@@ -545,7 +557,7 @@ extension StoredValue {
     // Three things from two threads at once, Google slow, and the first one sent again before its answer.
     door.fixture.service.writeDelay = 0.2
     let held = door.fixture.service.events.count
-    let asked = try [["texto": "Fisio mañana a las 12:00"], ["texto": "Comprar pilas"], ["texto": "Fisio mañana a las 12:00"], ["titulo": "Revisar contrato", "proyecto": "cutmax"]].map { try door.send("assistant_note", $0) }
+    let asked = try [["texto": "Fisio mañana a las 12:00"], ["texto": "Comprar pilas"], ["texto": "Fisio mañana a las 12:00"], ["titulo": "Revisar contrato", "proyecto": "tienda"]].map { try door.send("assistant_note", $0) }
     let all = try asked.map(door.receive)
     door.fixture.service.writeDelay = 0
     try check("Several at once are all noted, and the one sent twice, once (\(all.map { $0.error ?? "ok" }))", all.allSatisfy { $0.error == nil } && all.filter { $0.value?["repetido"]?.flag == true }.count == 1
@@ -865,10 +877,10 @@ extension StoredValue {
 
     try check("Pausing with nothing under way says so", try door.ask("assistant_work", ["accion": "pausar"]).error == "nada_en_marcha")
     let started = try door.ask("assistant_work", ["accion": "empezar", "tarea": practice])
-    try check("A task starts in a block from now", started.value?["estado"]?.text == "en_marcha" && door.hours.contains("14:00–15:00 Práctica 4 de Redes") && door.organizer.activeTask == practice)
+    try check("A task starts in a block from now", started.value?["estado"]?.text == "en_marcha" && door.hours.contains("14:00–15:00 Práctica 4 de Danza") && door.organizer.activeTask == practice)
     try check("A second start is refused and names the one under way", try door.ask("assistant_work", ["accion": "empezar", "titulo": "Otra"]).error == "ya_en_marcha")
     door.fixture.clock.now += 30 * 60000
-    let running = id(door, "Práctica 4 de Redes")
+    let running = id(door, "Práctica 4 de Danza")
     try check("The block under way does not move but can be stretched", try door.plan([["accion": "mover", "bloque": running, "inicio": "20:00"]]).error == "no_se_toca")
     _ = try door.apply(try door.plan([["accion": "estirar", "bloque": running, "fin": "15:30"]]).value)
     try check("…and its countdown follows", try door.ask("assistant_day").value?["en_marcha"]?["quedan_min"]?.int == 60)

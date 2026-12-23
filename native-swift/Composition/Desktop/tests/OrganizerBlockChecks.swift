@@ -16,8 +16,8 @@ import TasksDomain
     func find(_ title: String) -> CalendarEvent? { service.events.first { $0.title == title } }
 
     // Inline create: ↵ writes a block with the typed title in the destination calendar.
-    planner.onCreateBlock(fixture.at(15), fixture.at(16), "Repasar redes", false)
-    try check("Inline title creates a Google block in the destination calendar", find("Repasar redes").map {
+    planner.onCreateBlock(fixture.at(15), fixture.at(16), "Repasar danza", false)
+    try check("Inline title creates a Google block in the destination calendar", find("Repasar danza").map {
         $0.calendarID == "work" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
     } ?? false)
     // ⌘↵ typed in the draft's title, as the keyboard sends it (a key equivalent the window offers before the field):
@@ -49,12 +49,12 @@ import TasksDomain
     try check("Saving closes the editor", organizer.screen.blockEditor == nil)
 
     // Editores relajados: the reminder goes to Google; a new block can be saved in Todoist as a task on its day and time.
-    planner.onCreateBlock(fixture.at(18), fixture.at(19, 30), "Examen Redes", true)
+    planner.onCreateBlock(fixture.at(18), fixture.at(19, 30), "Examen Danza", true)
     try check("A new block offers Google and the connected task origin", organizer.screen.blockEditor?.destinations == ["google", "todoist"])
     var placed = organizer.screen.blockEditor!.draft
     placed.reminderMinutes = 1440
     organizer.screen.blockEditor!.onSave(placed)
-    try check("Saving writes the reminder to Google", find("Examen Redes")?.reminderMinutes == 1440)
+    try check("Saving writes the reminder to Google", find("Examen Danza")?.reminderMinutes == 1440)
     planner.onCreateBlock(fixture.at(20), fixture.at(21), "Repasar apuntes", true)
     var asTask = organizer.screen.blockEditor!.draft
     asTask.destination = "todoist"
@@ -64,13 +64,13 @@ import TasksDomain
               && find("Repasar apuntes") == nil && organizer.screen.blockEditor == nil)
 
     // BloquePopover: what the card reads.
-    let own = find("Repasar redes")!
+    let own = find("Repasar danza")!
     organizer.render()
     try check("The card of an own block is editable, worded in Spanish, with its calendar", organizer.blockDetail(own.eventID).map {
         $0.editable && $0.when.contains("15:00 – 16:00") && $0.calendar == "Google · Trabajo" && $0.repeats == nil
     } ?? false)
-    var foreign = fixture.event("Comité", fixture.at(12), fixture.at(13), account: "CutMax", guests: true, foreign: true)
-    foreign.attendees = [CalendarAttendee(email: "marta@example.com", name: "Marta Gil", status: "accepted", organizer: true),
+    var foreign = fixture.event("Comité", fixture.at(12), fixture.at(13), account: "Tienda", guests: true, foreign: true)
+    foreign.attendees = [CalendarAttendee(email: "marta@example.com", name: "Marta Gris", status: "accepted", organizer: true),
                          CalendarAttendee(email: "leo@example.com", name: "Leo", status: "needsAction")]
     foreign.meetURL = "https://meet.google.com/abc-defg-hij"
     service.events.append(foreign); organizer.render()
@@ -80,7 +80,7 @@ import TasksDomain
             && $0.guests.first?.role == "· organizador" && $0.guests.first?.mark == "✓" && $0.guests.last?.mark == "?"
     } ?? false)
     try check("The planner keeps someone else's event read-only and marks Meet", planner.state.items.contains {
-        $0.id == foreign.eventID && !$0.editable && $0.account == "CutMax · Meet"
+        $0.id == foreign.eventID && !$0.editable && $0.account == "Tienda · Meet"
     })
     organizer.editBlock(foreign.eventID)
     try check("⌘E on someone else's event opens nothing", organizer.screen.blockEditor == nil)
@@ -92,14 +92,14 @@ import TasksDomain
     // Edit through the editor.
     planner.onEdit(own.eventID)
     var edit = organizer.screen.blockEditor!.draft
-    try check("⌘E opens the editor on the block", edit.id == own.eventID && edit.title == "Repasar redes")
-    edit.title = "Repasar redes (tema 4)"
+    try check("⌘E opens the editor on the block", edit.id == own.eventID && edit.title == "Repasar danza")
+    edit.title = "Repasar danza (tema 4)"
     organizer.screen.blockEditor!.onSave(edit)
-    try check("Saving an edit updates the same Google event", service.events.contains { $0.eventID == own.eventID && $0.title == "Repasar redes (tema 4)" })
+    try check("Saving an edit updates the same Google event", service.events.contains { $0.eventID == own.eventID && $0.title == "Repasar danza (tema 4)" })
 
     // Guests, place and colour put from Google: nothing here edits them and every write carries them as they were.
     var dressed = fixture.event("Comida con Ana", fixture.at(13), fixture.at(14))
-    dressed.location = "Calle Mayor 3, Madrid"; dressed.colorID = "6"; dressed.hasOtherAttendees = true
+    dressed.location = "Calle Mayor 3, Avalon"; dressed.colorID = "6"; dressed.hasOtherAttendees = true
     dressed.attendees = [CalendarAttendee(email: "leo@example.com", name: "Leo", status: "tentative"),
                          CalendarAttendee(email: "yo@example.com", name: "Yo", status: "accepted", organizer: true, isSelf: true), CalendarAttendee(email: "ana@example.com", name: "Ana", status: "accepted")]
     service.events.append(dressed); organizer.render()
@@ -125,7 +125,7 @@ import TasksDomain
     planner.onDuplicate(own.eventID)
     let copy = service.events.last!
     try check("⌘D duplicates right after the original with its length", service.events.count == count + 1 && copy.eventID != own.eventID
-        && CalendarDates.parse(copy.start) == fixture.at(16) && CalendarDates.parse(copy.end) == fixture.at(17) && copy.title == "Repasar redes (tema 4)")
+        && CalendarDates.parse(copy.start) == fixture.at(16) && CalendarDates.parse(copy.end) == fixture.at(17) && copy.title == "Repasar danza (tema 4)")
     let withGuests = find("Comida con Ana")!
     planner.onCopy(withGuests.eventID)
     try check("⌘C keeps the block for ⌘V", planner.canPaste())
@@ -142,22 +142,22 @@ import TasksDomain
     // The colour's toast left as the block was deleted; its own is laid out on the next pass, as in the window.
     planner.onDelete(copy.eventID); shell.view.layoutSubtreeIfNeeded()
     try check("⌫ deletes without asking and shows the «Deshacer» toast", !service.events.contains { $0.eventID == copy.eventID }
-        && shell.view.notice.stringValue == "«Repasar redes (tema 4)» eliminado" && !shell.view.toast.isHidden)
+        && shell.view.notice.stringValue == "«Repasar danza (tema 4)» eliminado" && !shell.view.toast.isHidden)
     shell.view.undoButton.performClick(nil)
-    try check("«Deshacer» brings the block back", service.events.contains { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) })
-    let back = service.events.first { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) }!
+    try check("«Deshacer» brings the block back", service.events.contains { $0.title == "Repasar danza (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) })
+    let back = service.events.first { $0.title == "Repasar danza (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) }!
     planner.onDelete(back.eventID)
     shell.undoNotice(); shell.view.layoutSubtreeIfNeeded()
-    try check("⌘Z also undoes the delete and takes its «eliminado» toast away", service.events.contains { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) }
+    try check("⌘Z also undoes the delete and takes its «eliminado» toast away", service.events.contains { $0.title == "Repasar danza (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) }
         && shell.view.toast.isHidden)
 
     // Repeating: the scope dialog first.
-    var weekly = fixture.event("Reunión CutMax", fixture.at(10), fixture.at(11))
+    var weekly = fixture.event("Reunión Tienda", fixture.at(10), fixture.at(11))
     weekly.recurrent = true; weekly.recurrence = ["RRULE:FREQ=WEEKLY;BYDAY=MO"]
     service.events.append(weekly); organizer.render()
     planner.onChangeBlock(weekly.eventID, fixture.at(10, 30), fixture.at(11, 30))
-    try check("Moving a repeating event asks «Mover» with three choices first", planner.scopeDialog?.heading == "Mover «Reunión CutMax»"
-        && service.series.isEmpty && CalendarDates.parse(find("Reunión CutMax")!.start) == fixture.at(10))
+    try check("Moving a repeating event asks «Mover» with three choices first", planner.scopeDialog?.heading == "Mover «Reunión Tienda»"
+        && service.series.isEmpty && CalendarDates.parse(find("Reunión Tienda")!.start) == fixture.at(10))
     planner.scopeDialog?.onCancel()
     // With a change of the series still on its way, what would be refused is said in the question itself, not after it.
     service.holding = [.following, .all]
@@ -165,15 +165,15 @@ import TasksDomain
     try check("A series on its way to Google offers only this day, and says why", planner.scopeDialog?.alert.buttons.map(\.isEnabled) == [true, false, false, true]
         && planner.scopeDialog?.alert.informativeText.contains("aún no ha llegado a Google") == true)
     planner.scopeDialog?.onCancel(); service.holding = []
-    try check("Cancelar leaves the series as it was", planner.scopeDialog == nil && CalendarDates.parse(find("Reunión CutMax")!.start) == fixture.at(10))
+    try check("Cancelar leaves the series as it was", planner.scopeDialog == nil && CalendarDates.parse(find("Reunión Tienda")!.start) == fixture.at(10))
     planner.onChangeBlock(weekly.eventID, fixture.at(10, 30), fixture.at(11, 30))
     planner.scopeDialog?.onChoose(.following)
     try check("«Este y los siguientes» writes the series from this one", service.series.last.map { $0.eventID == weekly.eventID && $0.scope == .following && !$0.deleted } ?? false
-        && CalendarDates.parse(find("Reunión CutMax")!.start) == fixture.at(10, 30))
+        && CalendarDates.parse(find("Reunión Tienda")!.start) == fixture.at(10, 30))
     planner.onDelete(weekly.eventID)
-    try check("Deleting a repeating event asks «Eliminar»", planner.scopeDialog?.heading == "Eliminar «Reunión CutMax»")
+    try check("Deleting a repeating event asks «Eliminar»", planner.scopeDialog?.heading == "Eliminar «Reunión Tienda»")
     planner.scopeDialog?.onChoose(.all)
-    try check("«Todos» deletes the whole series", service.series.last.map { $0.scope == .all && $0.deleted } ?? false && find("Reunión CutMax") == nil)
+    try check("«Todos» deletes the whole series", service.series.last.map { $0.scope == .all && $0.deleted } ?? false && find("Reunión Tienda") == nil)
 
     // Keys: the shell hands them to the editor first, then to the planner.
     planner.onEdit(own.eventID)

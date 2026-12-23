@@ -36,7 +36,6 @@ final class TaskStyle {
         case .reminders: return Theme.night(0xFF9F0A)
         case let .notion(workspace, _):
             if TaskText.isPersonal(workspace) { return Theme.night(0xCFCFCB) }
-            if workspace.lowercased() == "budgy" { return Theme.ok }
             return Theme.night(0x5AA5E0)
         }
     }

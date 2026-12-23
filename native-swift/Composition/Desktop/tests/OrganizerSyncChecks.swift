@@ -75,7 +75,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: a link from the phone is saved in the task's notes, cleaned here too, and comes back in the photo", source.items.values.first { $0.title == "Leer esto" }?.notes == "https://a.es/b?p=2"
         && phone.picture.tasks.first { $0.id == "phone-link" }?.link == "https://a.es/b?p=2")
     try phone.undo(linked.id); round()
-    source.items["t5"]?.notes = "file:///Users/angel/privado.pdf"; wait { await organizer.refresh() }; round()
+    source.items["t5"]?.notes = "file:///Users/ana/privado.pdf"; wait { await organizer.refresh() }; round()
     try check("sync: a file of the Mac is not sent", organizer.tasks.item(id: fixture.taskID("t5"))?.link != nil && phone.picture.tasks.allSatisfy { $0.link == nil })
     let demo = fixture.taskID("t4")
     try phone.perform([.setDue(task: demo, from: SyncDue(day: next), to: SyncDue(day: day))])
@@ -272,6 +272,18 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: worked with the Mac off: 48 minutes recorded in their block when it comes back", organizer.openSession == nil && again.pending.isEmpty && again.notices.isEmpty && abs((late?.worked ?? 0) - 2880) <= 2 && late?.finished == true)
     stand(at: 22.2); let past = organizer.sync!.picture().blocks.first { $0.title == "Daily" }
     try check("sync: a meeting stays as it is", past?.finished == false && past?.own == false)
+
+    // Begun on the Mac at 14:00 and, without news of it, on the iPhone from 14:03 to 14:33: thirty-three minutes, not sixty-three.
+    func begunOnBoth() throws {
+        try again.perform([.createBlock(id: "doble", title: "Doble", span: span(14, 15), tasks: [])]); stand(at: 14); pass()
+        let known = Set(fixture.runtime.sessions.records().map(\.id)); organizer.startBlock(google("Doble")[0].eventID); let going = organizer.openSession != nil
+        stand(at: 14.9)
+        let twice = try again.perform([.changeBlock(id: "doble", from: span(14, 15), to: span(14.05, 15.05)), .startWork(block: "doble", at: hour(14.05)), .finishWork(block: "doble", title: "Doble", since: hour(14.05), at: hour(14.55))]); pass()
+        let hours = fixture.runtime.sessions.records().filter { !known.contains($0.id) }.reduce(0) { $0 + $1.elapsedMs / 60000 }
+        try check("sync: begun on both, its hours count once (\(hours) min)", going && organizer.openSession == nil && again.outcome(of: twice.id) == .done && abs(hours - 33) < 0.1 && abs((again.picture.blocks.first { $0.id == "doble" }?.worked ?? 0) - 1980) <= 2)
+        stand(at: 22.2); pass()
+    }
+    try begunOnBoth()
 
     // «Lo hice», and its undo.
     try again.perform([.createBlock(id: "hecho", title: "Repasar", span: span(8, 9), tasks: [])]); pass()
@@ -576,8 +588,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: an order taken back never deletes a task it did not make", said && source.items["t3"] != nil && !source.writes.contains { $0.change == .delete && $0.originID == "t3" })
 
     // Beyond the photo, and with a project and priority.
-    source.items["t2"]?.project = "CutMax"
-    let far = try again.perform([.createTask(id: "lejos-t", title: "Presentar cuentas", due: nil, detail: SyncTaskDetail(project: "cutmax", priority: 1)),
+    source.items["t2"]?.project = "Tienda"
+    let far = try again.perform([.createTask(id: "lejos-t", title: "Presentar cuentas", due: nil, detail: SyncTaskDetail(project: "tienda", priority: 1)),
         .createBlock(id: "lejos", title: "Presentar cuentas", span: span(20 * 24 + 10, 20 * 24 + 11), tasks: [SyncBlockTask(id: "lejos-t", title: "Presentar cuentas")])]); pass()
     let there = google("Presentar cuentas").count, urgent = organizer.tasks.item(id: "lejos-t")?.priority
     try again.perform([.changeBlock(id: "lejos", from: span(20 * 24 + 10, 20 * 24 + 11), to: span(20 * 24 + 12, 20 * 24 + 13))]); pass()
@@ -625,7 +637,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try claude.undo(plan.id); wait { await claude.sync() }; spin(timeout: 15) { wait { await claude.sync() }; return claude.pending.isEmpty }; pass()
     try check("sync: and one undo takes it all back, also on the phone", google("Preparar examen").isEmpty && claude.notices.isEmpty && !claude.picture.tasks.contains { $0.id == "c1" } && again.picture == claude.picture)
 
-    // Cost with a real-sized list.
+    // Cost with a large list.
     for n in 0..<250 { source.items["x\(n)"] = TaskItem(origin: .todoist, originID: "x\(n)", title: "Tarea de tamaño real número \(n)", project: "Universidad", version: "v1") }
     for n in 0..<126 { service.events.append(fixture.event("Bloque \(n)", hour(Double(n / 9 * 24 + 8 + n % 9)), hour(Double(n / 9 * 24 + 9 + n % 9)))) }
     wait { await organizer.refresh() }

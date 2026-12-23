@@ -177,7 +177,7 @@ public final class NotionSource: TaskSource {
 
     // MARK: Requests
 
-    /// `place` is the value of the board's project property («Budky»), written as a select option.
+    /// `place` is the value of the board's project property («Estudio»), written as a select option.
     func create(_ title: String, _ due: TaskDue?, _ place: String?, _ link: String?, _ operationID: String, _ mapping: NotionDatabaseMapping) async throws -> String {
         var properties = try properties(.setTitle(title), mapping)
         properties.merge(try self.properties(.uncomplete, mapping)) { $1 }
@@ -310,7 +310,7 @@ public final class NotionSource: TaskSource {
         let ownID = (properties[mapping.deepWorkIDProperty]?["rich_text"] as? [[String: Any]] ?? []).compactMap { $0["plain_text"] as? String }.joined()
         return people.isEmpty && !ownID.isEmpty
     }
-    /// Case, accents and dashes do not matter: «Ángel Gallego» matches «angel gallego».
+    /// Case, accents and dashes do not matter: «Óscar Román» matches «oscar roman».
     static func key(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "-", with: "")
             .trimmingCharacters(in: .whitespaces)

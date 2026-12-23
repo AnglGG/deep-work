@@ -88,7 +88,7 @@ body{margin:0}
 
 <sc-for list="{{ puntos }}" as="p" hint-placeholder-count="2"><span title="{{ p.t }}" style="position: absolute; top: calc({{ p.top }} - 5px); right: 6px; width: 10px; height: 10px; border-radius: 50%; background: {{ p.color }}; animation: dw-pop .6s cubic-bezier(.3,1.4,.5,1)"></span></sc-for>
 
-<div style="position: absolute; left: 68px; right: 32px; bottom: 0; display: flex; justify-content: space-between; border-bottom: 1.5px solid var(--ink); padding: 0 14px 4px; font-size: 13px; line-height: 17px"><strong style="font-weight: 600">Entrega · Práctica 3 de Redes</strong><span>23:59</span></div>
+<div style="position: absolute; left: 68px; right: 32px; bottom: 0; display: flex; justify-content: space-between; border-bottom: 1.5px solid var(--ink); padding: 0 14px 4px; font-size: 13px; line-height: 17px"><strong style="font-weight: 600">Entrega · Práctica 3 de Danza</strong><span>23:59</span></div>
 
 <sc-if value="{{ previa }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: 68px; right: 32px; top: {{ pv.top }}; height: {{ pv.alto }}; box-sizing: border-box; border-radius: 12px; padding: {{ pv.pad }}; background: {{ pv.fondo }}; color: {{ pv.tinta }}; font-weight: 600">{{ pv.d }}</div></sc-if>
 
@@ -140,7 +140,7 @@ class Component extends DCLogic {
     this.state = {
       now: p.hora ?? 11.7, hecho: {}, sale: null, pop: null, brilla: null, drag: null, aviso: null, notch: false, cap: !!p.captura, titulo: '', proy: 0, prio: 1,
       filtro: '', tareas: [
-        { id: 'a', t: 'Entregar la práctica de Sistemas Operativos', o: 'Universidad · Todoist', q: 0 },
+        { id: 'a', t: 'Entregar la práctica de Historia de la Moda', o: 'Universidad · Todoist', q: 0 },
         { id: 'b', t: 'Revisar fotos del otoño', o: 'Tienda · Notion', q: 0 },
         { id: 'c', t: 'Preparar la presentación de Estudio', o: 'Estudio · Notion', q: 1 },
         { id: 'd', t: 'Pagar la cuota del gimnasio', o: 'Personal · Recordatorios', q: 1 },
@@ -150,11 +150,11 @@ class Component extends DCLogic {
         { id: 'h', t: 'Preparar los pedidos antes del viernes', o: 'Tienda · Notion', q: 3 },
         { id: 'f', t: 'Mirar la factura de la luz', o: 'Personal · Recordatorios', q: 3 }],
       bloques: [
-        { id: 'bd', t: 'Repasar Bases de datos', p: 'Universidad', s: 8, e: 9.25, k: [] },
+        { id: 'bd', t: 'Repasar Obra de teatro', p: 'Universidad', s: 8, e: 9.25, k: [] },
         { id: 'daily', t: 'Daily de Tienda', s: 9.5, e: 10, ev: 1 },
         { id: 'pagos', t: 'Conectar pagos', p: 'Tienda', s: 10, e: 13, k: [{ id: 'k1', t: 'Webhook de Stripe', at: 10.9 }, { id: 'k2', t: 'Página de planes', at: 12.2 }, { id: 'k3', t: 'Correo de bienvenida', at: 12.9 }] },
         { id: 'comer', t: 'Comer', s: 14, e: 15, ev: 1 },
-        { id: 'redes', t: 'Práctica 4 de Redes', p: 'Universidad', s: 15.5, e: 17, k: [], z: [[16.5, 16.7]] },
+        { id: 'danza', t: 'Práctica 4 de Danza', p: 'Universidad', s: 15.5, e: 17, k: [], z: [[16.5, 16.7]] },
         { id: 'gestor', t: 'Llamar al gestor', p: 'Personal', s: 17.5, e: 18, k: [] },
         { id: 'futbol', t: 'Fútbol', s: 19, e: 20.5, ev: 1 },
         { id: 'arte', t: 'Trabajo de Arte', p: 'Universidad', s: 21.25, e: 22.75, k: [] }],

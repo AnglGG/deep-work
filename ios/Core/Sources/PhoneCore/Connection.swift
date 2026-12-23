@@ -45,10 +45,11 @@ import SyncDomain
         if let data = try sent.load() { last = try SyncCoding.decode(Agenda.self, data) } else { last = try store.read(); try sent.save(SyncCoding.encode(last)) }
         // The app died between the two files: what had already left, or arrived, is not a change of here to send again.
         guard let step = try going.load().flatMap({ try? SyncCoding.decode(Step.self, $0) }), try SyncCoding.encode(step.from) == SyncCoding.encode(last) else { return }
-        if try step.next.map({ client.queueNext > $0 }) ?? (SyncCoding.encode(store.read()) == SyncCoding.encode(step.agenda)) { last = step.agenda; behind = true }
+        // Written by a version without marks, the number has to do.
+        if try step.mark.map(client.saved) ?? step.next.map({ client.queueNext > $0 }) ?? (SyncCoding.encode(store.read()) == SyncCoding.encode(step.agenda)) { last = step.agenda; behind = true }
     }
-    /// Written down before the agenda leaves (`next`: the number of its first order) or a new one from the Mac is put in the file. `from`: what it was before.
-    private struct Step: Codable { var from: Agenda, agenda: Agenda, next: Int? }
+    /// Written down before the agenda leaves (`next`: the number of its first order; `mark`: what its orders are saved with) or a new one from the Mac is put in the file. `from`: what it was before.
+    private struct Step: Codable { var from: Agenda, agenda: Agenda, next: Int?, mark: String? }
     /// Pauses that began and ended since the last time (on the lock screen, with the app asleep): one the Mac never heard of would count as work.
     static func tangled(from old: Agenda, to new: Agenda) -> Bool {
         new.blocks.contains { block in
@@ -155,7 +156,7 @@ import SyncDomain
     /// It is so even if it cannot be written now: `going` says it when the app opens again.
     private func remember(_ agenda: Agenda) throws { last = agenda; behind = true; try sent.save(SyncCoding.encode(agenda)); behind = false }
     /// `going` speaks of the step after the one `sent` has: that one goes first if it could not be written.
-    private func leaving(_ agenda: Agenda, next: Int?) throws { if behind { try remember(last) }; try going.save(SyncCoding.encode(Step(from: last, agenda: agenda, next: next))) }
+    private func leaving(_ agenda: Agenda, next: Int?, mark: String? = nil) throws { if behind { try remember(last) }; try going.save(SyncCoding.encode(Step(from: last, agenda: agenda, next: next, mark: mark))) }
     private func send() throws {
         var agenda = try store.read()
         // The file began again from nothing: that is not Ángel deleting everything. What was there comes back, with what was written since.
@@ -170,8 +171,9 @@ import SyncDomain
         let now = now(), tangled = Self.tangled(from: last, to: agenda), ops = Self.ops(from: last, to: agenda, seen: shown, now: now, sessions: !tangled)
         let orders = (ops.isEmpty ? [] : Self.orders(ops, from: last, to: agenda)) + (tangled ? Self.timeline(from: last, to: agenda, now: now) : [])
         if !orders.isEmpty {
-            try leaving(agenda, next: client.queueNext)
-            try client.perform(all: orders).forEach { shown.apply($0) }
+            let mark = UUID().uuidString
+            try leaving(agenda, next: client.queueNext, mark: mark)
+            try client.perform(all: orders, mark: mark).forEach { shown.apply($0) }
         }
         try remember(agenda)
     }
@@ -333,6 +335,12 @@ import SyncDomain
             tasks.append(task)
         }
         let reminders = picture.reminders.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } }
-        return Agenda(tasks: tasks, blocks: blocks + beyond, reminders: reminders)
+        var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: reminders)
+        agenda.mac = picture.alerts?.map { MacNotice(block: $0.block, start: $0.start, given: $0.given) }
+        if let work = picture.work, let since = work.since, !picture.blocks.contains(where: { $0.id == work.block }) {
+            // One that only counts up says no end: three hours, so that a Mac gone quiet does not silence the day.
+            agenda.macWorksUntil = since.addingTimeInterval(work.target.map { Double($0 - work.done) } ?? 3 * 3600)
+        }
+        return agenda
     }
 }
