@@ -1,6 +1,7 @@
 """The Mac app in your hand without a screen: sample data, doubles for every service, and a picture after each order.
 
   python3 scripts/mando.py abrir NOMBRE [ejemplo|vacio|lleno|largo]   (compiles first; run it through turno.sh)
+  python3 scripts/mando.py otra NOMBRE [datos]                        (la última compilada, sin esperar turno)
   python3 scripts/mando.py NOMBRE ORDEN…
 
   ver · zoom X Y ANCHO ALTO · tocar X Y · doble X Y · derecho X Y · pasar X Y · arrastrar X1 Y1 X2 Y2 · rueda X Y ABAJO
@@ -45,10 +46,12 @@ def close(name):
 def main():
     if len(sys.argv) < 3: sys.exit(__doc__)
     if sys.argv[2] == 'fin': close(sys.argv[1]); return
-    if sys.argv[1] != 'abrir': print(ask(sys.argv[1], sys.argv[2:])); return
-    from swift_targets import build_harness
+    if sys.argv[1] not in ('abrir', 'otra'): print(ask(sys.argv[1], sys.argv[2:])); return
     name, data = sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else 'ejemplo'
-    binary = build_harness(PROJECT, 'DesktopComposition', {'group': 'mando', 'harness': 'scripts/mando', 'dependencies': []})
+    binary = PROJECT / 'build/debug/checks/mando'
+    if sys.argv[1] == 'abrir':
+        from swift_targets import build_harness
+        binary = build_harness(PROJECT, 'DesktopComposition', {'group': 'mando', 'harness': 'scripts/mando', 'dependencies': []})
     close(name)
     shutil.rmtree(folder(name), ignore_errors=True); folder(name).mkdir(parents=True)
     log = (folder(name) / 'registro.txt').open('w')
