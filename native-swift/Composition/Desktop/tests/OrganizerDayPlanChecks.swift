@@ -19,14 +19,14 @@ import TasksDomain
     let key = OrganizerFixture.day(now)
     let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Calendar.current.date(byAdding: .day, value: 1, to: now)!)!
     let fixture = try OrganizerFixture(root, tasks: [
-        TaskItem(origin: .todoist, originID: "t1", title: "Práctica 4 de Redes", project: "Universidad", due: TaskDue(date: key), estimateMinutes: 120, version: "v1"),
-        TaskItem(origin: .todoist, originID: "t2", title: "Revisar presupuesto", project: "CutMax", due: TaskDue(date: OrganizerFixture.day(now, -3)), estimateMinutes: 30, version: "v1"),
+        TaskItem(origin: .todoist, originID: "t1", title: "Práctica 4 de Danza", project: "Universidad", due: TaskDue(date: key), estimateMinutes: 120, version: "v1"),
+        TaskItem(origin: .todoist, originID: "t2", title: "Revisar presupuesto", project: "Tienda", due: TaskDue(date: OrganizerFixture.day(now, -3)), estimateMinutes: 30, version: "v1"),
         TaskItem(origin: .todoist, originID: "t6", title: "Contestar a Lucía", due: TaskDue(date: OrganizerFixture.day(now, -1)), version: "v1"),
         TaskItem(origin: .todoist, originID: "t7", title: "Idea vieja", due: TaskDue(date: OrganizerFixture.day(now, -2)), version: "v1"),
         TaskItem(origin: .todoist, originID: "t8", title: "Tarea hija", due: TaskDue(date: OrganizerFixture.day(now, -1)), parentOriginID: "t1", version: "v1"),
-        TaskItem(origin: .todoist, originID: "d1", title: "Entrega P2 Redes", project: "📅 Fechas fijas del curso",
+        TaskItem(origin: .todoist, originID: "d1", title: "Entrega P2 Danza", project: "📅 Fechas fijas del curso",
                  due: TaskDue(date: OrganizerFixture.day(now, 1), time: "12:00"), estimateMinutes: 240, version: "v1"),
-        TaskItem(origin: .todoist, originID: "d2", title: "Memoria TFG", labels: ["Entrega"], due: TaskDue(date: OrganizerFixture.day(now, 3)), version: "v1"),
+        TaskItem(origin: .todoist, originID: "d2", title: "Trabajo Zoo", labels: ["Entrega"], due: TaskDue(date: OrganizerFixture.day(now, 3)), version: "v1"),
     ])
     _ = try fixture.start()
     let organizer = fixture.organizer, planner = organizer.screen.planner
@@ -79,7 +79,7 @@ import TasksDomain
         organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 0), BlockTask(taskID: call, minutes: 0)])
     // «Trabajo con IA» does not name the task it was made for, so that task is a row like the others (matched by id).
     try check("The block shows its tasks inside it, by title, each once",
-        planner.state.items.first { $0.id == block }?.subtitle == "Práctica 4 de Redes · Llamar al gestor"
+        planner.state.items.first { $0.id == block }?.subtitle == "Práctica 4 de Danza · Llamar al gestor"
             && planner.state.items.first { $0.id == block }?.parts.map(\.id) == [practice, call])
     shell.undoNotice()
     try check("Undo takes the task out of the block", organizer.state.blockTasks[block] == nil)
@@ -88,7 +88,7 @@ import TasksDomain
     try check("A task already in the block is not added twice", organizer.state.blockTasks[block]?.count == 2)
 
     try check("The card lists the block's tasks, not closable before it starts", organizer.blockDetail(block).map {
-        $0.blockTasks.map(\.id) == [practice, call] && $0.blockTasks.map(\.title) == ["Práctica 4 de Redes", "Llamar al gestor"] && !$0.closable } ?? false)
+        $0.blockTasks.map(\.id) == [practice, call] && $0.blockTasks.map(\.title) == ["Práctica 4 de Danza", "Llamar al gestor"] && !$0.closable } ?? false)
 
     // After the block: each task has one check (done completes it in its origin; pressed again, it reopens).
     fixture.clock.now = fixture.at(19, 30).timeIntervalSince1970 * 1000

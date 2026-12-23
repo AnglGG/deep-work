@@ -30,7 +30,7 @@ func notchNoticeChecks(_ root: URL, _ checks: Checks) throws {
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
     view.mouseDown(with: click); fold.performClick(nil)
     try checks.expect("The notice opens and folds through its own answers, never a session command", noticeOpened == 1 && folded == 1 && actions.isEmpty)
-    view.state.update(ShellPresentation(phase: "running", clock: "25:00", objective: "Budky", worked: "0 min", mode: "timer"))
+    view.state.update(ShellPresentation(phase: "running", clock: "25:00", objective: "Estudio", worked: "0 min", mode: "timer"))
     try checks.expect("A running session keeps its clock over the notice", !view.state.nudging)
     view.state.update(ready); view.state.notice = nil; view.layoutSubtreeIfNeeded(); view.layout()
     try checks.expect("Without a notice the button hides", view.buttons["snooze"]!.isHidden)
@@ -52,7 +52,7 @@ func notchNoticeChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Removing the notice hides the notch again", !surface.view.state.shown)
 
     // Distraction alert: an `overSession` notice replaces a running session's wings; ordinary notices never do.
-    let running = ShellPresentation(phase: "running", clock: "25:00", objective: "Memoria TFG", worked: "10 min", mode: "timer")
+    let running = ShellPresentation(phase: "running", clock: "25:00", objective: "Trabajo Zoo", worked: "10 min", mode: "timer")
     var allowed = 0, back = 0
     surface.update(running)
     surface.showNotice(ShellNotchNotice(text: "iPhone · TikTok · 2 min", fold: "Permitir aquí", overSession: true,
@@ -73,7 +73,7 @@ func notchNoticeChecks(_ root: URL, _ checks: Checks) throws {
         && !alertView.buttons["snooze"]!.isHidden && alertView.buttons["snooze"]!.title == "Permitir aquí")
     alertView.buttons["snooze"]!.performClick(nil); alertView.openNotice()
     try checks.expect("«Permitir aquí» and a click on the wings reach the host, never a session command", allowed == 1 && back == 1)
-    surface.update(ShellPresentation(phase: "paused", clock: "25:00", objective: "Memoria TFG", worked: "10 min", mode: "timer"))
+    surface.update(ShellPresentation(phase: "paused", clock: "25:00", objective: "Trabajo Zoo", worked: "10 min", mode: "timer"))
     try checks.expect("The alert stays over a paused session", surface.view.state.nudging)
     surface.showNotice(nil)
     try checks.expect("Removing the alert brings the session wings back", !surface.view.state.nudging && surface.view.state.shown)

@@ -9,7 +9,7 @@ func presentationChecks(_ checks: Checks) throws {
     // Sunday 8 November 2026, 10:00.
     let table = [
         ("", "Si pones un día o una hora, va a su sitio."), ("mañana", "Falta el título"),
-        ("comprar pan", "A la lista | Todoist"), ("comprar pan #budgy", "A la lista | Budgy · Notion Budgy"),
+        ("comprar pan", "A la lista | Todoist"), ("comprar pan #bazar", "A la lista | Bazar · Notion Bazar"),
         ("Enviar la factura el viernes", "A la lista, para el viernes | Todoist"), ("renovar el DNI 5/1 1 h 30", "A la lista, para el 5 de enero de 2027 | Todoist"),
         ("Llamar a Marta mañana a las 10", "Al calendario, mañana | 10:00 – 11:00"), ("cine hoy a las 23:30", "Al calendario, hoy | 23:30 – 0:30"),
         ("Cumpleaños de Luis el 14 de marzo", "Que no se te olvide, el 14 de marzo de 2027 | cada año, en Recordatorios"),
@@ -23,5 +23,5 @@ func presentationChecks(_ checks: Checks) throws {
         CapturePresentation.lines(text: text, parse: CaptureParser.parse(text, context: fixtureContext), index: index, projects: fixtureContext.projects)
     }
     try checks.check("Only searching and «#» show rows", lines("/contrato").map(\.title) == ["Revisar contrato"] && lines("/zzz").map(\.title) == ["Sin resultados"]
-        && !lines("/zzz")[0].selectable && lines("algo #").map(\.title) == ["Budgy", "CutMax"] && lines("llamar a Ana").isEmpty)
+        && !lines("/zzz")[0].selectable && lines("algo #").map(\.title) == ["Bazar", "Tienda"] && lines("llamar a Ana").isEmpty)
 }

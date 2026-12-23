@@ -24,11 +24,11 @@ func keyboardChecks(_ checks: Checks) throws {
         }
         return found
     }
-    type("llamar mañana #budgy", into: view)
-    try checks.check("a day and a typed # light up in place, and the # sets the project chip", lit() == ["mañana", "#budgy"] && view.text == "llamar mañana #budgy"
-        && view.projectChip.title == "Budgy" && view.outcomeView.outcome.place == "A la lista, para mañana" && view.saveButton.isEnabled)
+    type("llamar mañana #bazar", into: view)
+    try checks.check("a day and a typed # light up in place, and the # sets the project chip", lit() == ["mañana", "#bazar"] && view.text == "llamar mañana #bazar"
+        && view.projectChip.title == "Bazar" && view.outcomeView.outcome.place == "A la lista, para mañana" && view.saveButton.isEnabled)
     command(#selector(NSResponder.insertNewline(_:)), view)
-    try checks.check("⏎ saves the task with its day, dismisses and clears", events == ["task:llamar|notion-budgy|Budgy|-", "dismiss"] && view.text.isEmpty && made.last?.day == "2026-11-09")
+    try checks.check("⏎ saves the task with its day, dismisses and clears", events == ["task:llamar|notion-bazar|Bazar|-", "dismiss"] && view.text.isEmpty && made.last?.day == "2026-11-09")
     try checks.check("a typed # is not remembered", view.projectChip.title == "Sin proyecto")
     events = []; type("llamar a Ana mañana a las 5 30 min", into: view)
     try checks.check("with an hour it is a block, which has no project nor priority", lit() == ["mañana", "a las 5", "30 min"] && !view.projectChip.isEnabled && !view.priorityChip.isEnabled)
@@ -46,24 +46,24 @@ func keyboardChecks(_ checks: Checks) throws {
     let projectItems = view.projectItems(), projectMenu = EditorChip.menu(projectItems)
     try checks.check("the project chip is the kit's chip with a menu", view.projectChip.items != nil && view.priorityChip.items != nil)
     try checks.check("the menu lists «Sin proyecto» and the projects with where they are saved",
-        projectItems.map(\.title) == ["Sin proyecto", "Budgy", "CutMax"] && projectItems.map(\.detail) == ["Todoist", "Notion Budgy", "Todoist"]
-        && projectMenu.items[0].state == .on && projectMenu.items[1].image != nil && projectMenu.items[1].badge?.stringValue == "Notion Budgy")
+        projectItems.map(\.title) == ["Sin proyecto", "Bazar", "Tienda"] && projectItems.map(\.detail) == ["Todoist", "Notion Bazar", "Todoist"]
+        && projectMenu.items[0].state == .on && projectMenu.items[1].image != nil && projectMenu.items[1].badge?.stringValue == "Notion Bazar")
     projectItems[2].action()
-    try checks.check("picking a project shows it in the chip and keeps the title", view.projectChip.title == "CutMax" && view.text == "comprar pan")
+    try checks.check("picking a project shows it in the chip and keeps the title", view.projectChip.title == "Tienda" && view.text == "comprar pan")
     command(#selector(NSResponder.insertNewline(_:)), view)
-    try checks.check("⏎ saves in the picked project", events == ["task:comprar pan|todoist|CutMax|-", "dismiss"])
-    try checks.check("the project stays for the next task", view.projectChip.title == "CutMax" && view.chosenProject?.name == "CutMax")
+    try checks.check("⏎ saves in the picked project", events == ["task:comprar pan|todoist|Tienda|-", "dismiss"])
+    try checks.check("the project stays for the next task", view.projectChip.title == "Tienda" && view.chosenProject?.name == "Tienda")
     command(#selector(NSResponder.insertTab(_:)), view)
     try checks.check("⇥ moves to the next project, wrapping to «Sin proyecto»", view.chosenProject == nil)
     command(#selector(NSResponder.insertTab(_:)), view)
-    try checks.check("⇥ again: the first project", view.chosenProject?.name == "Budgy")
+    try checks.check("⇥ again: the first project", view.chosenProject?.name == "Bazar")
     command(#selector(NSResponder.insertBacktab(_:)), view)
     try checks.check("⇧⇥ goes back", view.chosenProject == nil)
     view.chosenProject = fixtureContext.projects[1]
-    type("algo #budgy", into: view)
-    try checks.check("a typed # wins over the pick", view.projectChip.title == "Budgy")
+    type("algo #bazar", into: view)
+    try checks.check("a typed # wins over the pick", view.projectChip.title == "Bazar")
     view.projectItems()[2].action()
-    try checks.check("picking from the menu replaces the typed #", view.text == "algo" && view.chosenProject?.name == "CutMax")
+    try checks.check("picking from the menu replaces the typed #", view.text == "algo" && view.chosenProject?.name == "Tienda")
 
     // Priority: its menu or ⌘1–4, per task.
     events = []; type("llamar al banco", into: view)
@@ -76,7 +76,7 @@ func keyboardChecks(_ checks: Checks) throws {
                                       characters: "1", charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18)!
     try checks.check("⌘1 sets priority 1", view.performKeyEquivalent(with: commandOne) && view.priorityChip.title == "P1")
     _ = view.saveButton.accessibilityPerformPress()
-    try checks.check("«Guardar» saves with the priority", events == ["task:llamar al banco|todoist|CutMax|1", "dismiss"])
+    try checks.check("«Guardar» saves with the priority", events == ["task:llamar al banco|todoist|Tienda|1", "dismiss"])
     try checks.check("the priority is per task", view.chosenPriority == nil && view.priorityChip.title == "Prioridad")
     events = []; _ = view.saveButton.accessibilityPerformPress()
     try checks.check("«Guardar» with no title does nothing", events.isEmpty && !view.saveButton.isEnabled)
@@ -107,13 +107,13 @@ func keyboardChecks(_ checks: Checks) throws {
 
     // «#» typed: suggestions first; ⏎, ⇥ or a click completes the tag and keeps the panel open.
     events = []; type("revisar logo #", into: view)
-    try checks.check("a bare # lists every project and hides the chips", view.lines.map(\.title) == ["Budgy", "CutMax"] && view.selection == 0
+    try checks.check("a bare # lists every project and hides the chips", view.lines.map(\.title) == ["Bazar", "Tienda"] && view.selection == 0
         && view.projectChip.isHidden)
-    type("revisar logo #cut", into: view)
+    type("revisar logo #tie", into: view)
     command(#selector(NSResponder.insertTab(_:)), view)
-    try checks.check("⇥ completes the tag and leaves the panel open", view.text == "revisar logo #CutMax " && events.isEmpty && view.projectChip.title == "CutMax")
+    try checks.check("⇥ completes the tag and leaves the panel open", view.text == "revisar logo #Tienda " && events.isEmpty && view.projectChip.title == "Tienda")
     command(#selector(NSResponder.insertNewline(_:)), view)
-    try checks.check("then ⏎ saves the task in that project", events == ["task:revisar logo|todoist|CutMax|-", "dismiss"])
+    try checks.check("then ⏎ saves the task in that project", events == ["task:revisar logo|todoist|Tienda|-", "dismiss"])
 
     // Search is rows.
     events = []; type("/llamar", into: view)
@@ -201,9 +201,9 @@ func keyboardChecks(_ checks: Checks) throws {
     try checks.check("where it goes is read by VoiceOver", realView.outcomeView.accessibilityLabel() == "A la lista, Todoist")
 
     // Typing cost with a large task list.
-    let many = (0..<3000).map { CaptureRow(id: "\($0)", title: "Tarea \($0) para llamar a Budgy", detail: "Todoist") }
+    let many = (0..<3000).map { CaptureRow(id: "\($0)", title: "Tarea \($0) para llamar a Bazar", detail: "Todoist") }
     realView.rows = many
-    let text = "llamar a Ana mañana a las 17:30 30 min #budgy"
+    let text = "llamar a Ana mañana a las 17:30 30 min #bazar"
     let started = Date()
     for count in 1...text.count { type(String(text.prefix(count)), into: realView); realView.layoutSubtreeIfNeeded() }
     let perKey = Date().timeIntervalSince(started) / Double(text.count)

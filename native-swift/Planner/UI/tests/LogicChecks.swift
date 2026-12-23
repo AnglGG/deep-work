@@ -8,7 +8,7 @@ func logicChecks(_ checks:Checks)throws{
     func sub(_ item:PlannerItem)->(text:String,explicit:Bool){PlannerText.sub(item,now:now,calendar:utc)}
     try checks.check("a worked block reads its time against its plan",figure(sem)=="1 h 40 de 2 h")
     try checks.check("overrun keeps its figure",figure(mail)=="1 h de 45 min")
-    try checks.check("unplanned session label",PlannerText.unplanned(call)=="Llamada con Budgy · 25 min")
+    try checks.check("unplanned session label",PlannerText.unplanned(call)=="Llamada con Bazar · 25 min")
     try checks.check("future block shows its origin and plan",figure(design)==nil && sub(design)==("Deep Work · 1 h 30",true))
     var missed=design;missed.start=at(6);missed.end=at(7);missed.done=true
     try checks.check("a done block without session reads zero",figure(missed)=="0 de 60 min")
@@ -17,24 +17,24 @@ func logicChecks(_ checks:Checks)throws{
     var active=sem;active.active=true
     try checks.check("the active block says «En curso»",sub(active).text=="En curso · 1 h 40 de 2 h")
     try checks.check("events read just their hours, without «Google»",figure(tutor)==nil && sub(tutor)==("15:00 – 16:00",true))
-    var given=design;given.subtitle="Budgy · 2 h"
-    try checks.check("an explicit subtitle wins",sub(given)==("Budgy · 2 h",true))
+    var given=design;given.subtitle="Bazar · 2 h"
+    try checks.check("an explicit subtitle wins",sub(given)==("Bazar · 2 h",true))
     let voice=PlannerText.accessibility(sem,now:now,calendar:utc)
-    try checks.check("VoiceOver has kind, full title, hours and figure",voice=="Bloque profundo, «Estudiar SEM · ejercicios del tema 4», 9:00 a 11:00, 1 h 40 de 2 h, Todoist · Universidad")
+    try checks.check("VoiceOver has kind, full title, hours and figure",voice=="Bloque profundo, «Estudiar Voz · ejercicios del tema 4», 9:00 a 11:00, 1 h 40 de 2 h, Todoist · Universidad")
     // Text fitting as CSS: titles wrap by words (long words break), short rows end with «…».
     let lines=PlannerText.wrap("Sincronización de cuentas",width:115,font:PlannerText.titleFont)
     try checks.check("titles wrap by words",lines.count==2 && lines.allSatisfy{PlannerText.width($0,PlannerText.titleFont)<=115} && lines.joined(separator:" ")=="Sincronización de cuentas")
     let font=PlannerText.titleFont,fits={(lines:[String],width:CGFloat) in lines.allSatisfy{PlannerText.width($0,font)<=width}}
-    let words=Set("Vulnerabilidades de seguridad web".split(separator:" ").map(String.init))
-    let long=PlannerText.wrap("Vulnerabilidades",width:60,font:font)
-    try checks.check("a word longer than the line is cut with «…», never split \(long)",long.count==1 && long[0].hasSuffix("…") && long[0].hasPrefix("Vul") && fits(long,60))
-    let several=PlannerText.wrap("Vulnerabilidades de seguridad web",width:80,font:font)
+    let words=Set("Interpretaciones de canciones hoy".split(separator:" ").map(String.init))
+    let long=PlannerText.wrap("Interpretaciones",width:60,font:font)
+    try checks.check("a word longer than the line is cut with «…», never split \(long)",long.count==1 && long[0].hasSuffix("…") && long[0].hasPrefix("Int") && fits(long,60))
+    let several=PlannerText.wrap("Interpretaciones de canciones hoy",width:80,font:font)
     try checks.check("several lines keep whole words \(several)",several.count>1 && fits(several,80) && several[0].hasSuffix("…") &&
         several.dropFirst().allSatisfy{$0.split(separator:" ").allSatisfy{words.contains(String($0))}})
-    let one=PlannerText.wrap("Vulnerabilidades de seguridad web",width:200,font:font,maxLines:1)
+    let one=PlannerText.wrap("Interpretaciones de canciones hoy",width:200,font:font,maxLines:1)
     try checks.check("one line ends with «…» after a whole word \(one)",one.count==1 && fits(one,200) && one[0].hasSuffix("…") &&
         one[0].dropLast().split(separator:" ").allSatisfy{words.contains(String($0))})
-    let two=PlannerText.wrap("Repaso de vulnerabilidades de seguridad web",width:120,font:font,maxLines:2)
+    let two=PlannerText.wrap("Repaso de interpretaciones de canciones hoy",width:120,font:font,maxLines:2)
     try checks.check("the last visible line ends with «…» \(two)",two.count==2 && fits(two,120) && two[1].hasSuffix("…") && !two[0].hasSuffix("…"))
     try checks.check("text that fits is untouched",PlannerText.wrap("Correos",width:200,font:font,maxLines:1)==["Correos"])
     let notes=PlannerText.wrap("https://example.com/muy/larga/ruta",width:60,font:font,breaksLongWords:true)
@@ -60,7 +60,7 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("a pause is a clean cut: two stretches with at least 3 pt between them, however short it was",{
         var paused=sem;paused.pauses=[span(10,10.02)]
         let fills=geometry.placements([paused])[0].fills;return fills.count==2 && fills[1].minY-fills[0].maxY>=3 }())
-    let standup=PlannerItem(id:"standup",kind:.event,title:"Daily",start:at(12.75),end:at(13),account:"CutMax")
+    let standup=PlannerItem(id:"standup",kind:.event,title:"Daily",start:at(12.75),end:at(13),account:"Tienda")
     let crowded=Dictionary(uniqueKeysWithValues:geometry.placements([call,standup]).map{($0.item.id,$0)})
     try checks.check("an event during unplanned work sits beside it, not over its text",crowded["call"]!.lanes==2 && crowded["standup"]!.lanes==2
         && !crowded["call"]!.frame.intersects(crowded["standup"]!.frame))

@@ -17,8 +17,8 @@ func roundSevenChecks(_ root:URL,_ checks:Checks)throws{
 }
 
 private let tasks:[PlannerBlockDetail.Task]=[
-    .init(id:"a",title:"Conectar pagos con Stripe",subtitle:"CutMax · Todoist",logo:nil),
-    .init(id:"b",title:"Práctica 4 · Bases de datos",subtitle:"Universidad · Notion",logo:nil),
+    .init(id:"a",title:"Conectar pagos con Stripe",subtitle:"Tienda · Todoist",logo:nil),
+    .init(id:"b",title:"Práctica 4 · Obra de teatro",subtitle:"Universidad · Notion",logo:nil),
     .init(id:"c",title:"Llamar al seguro",subtitle:"Personal · Recordatorios",logo:nil),
     .init(id:"d",title:"Preparar la demo",subtitle:"",logo:nil)]
 /// The block under way (13:00 – 15:00, now 13:30), a finished one that can go on, and the coming afternoon block.
@@ -204,7 +204,7 @@ private func listEditableChecks(_ folder:URL,_ checks:Checks)throws{
         && follows.listEditable && !follows.editable && PlannerBlockDetail(id:"y",title:"",when:"",color:Theme.deep,calendar:"").listEditable)
     var value=PlannerBlockDetail(id:"run",title:"Bloque de la mañana",when:"Lunes, 9 de noviembre · 13:00 – 15:00",color:Theme.deep,calendar:"Google · Personal",editable:false)
     value.listEditable=true;value.closable=true
-    value.blockTasks=[PlannerBlockTask(id:"a",title:"Conectar pagos con Stripe",active:true),PlannerBlockTask(id:"b",title:"Práctica 4 · Bases de datos"),
+    value.blockTasks=[PlannerBlockTask(id:"a",title:"Conectar pagos con Stripe",active:true),PlannerBlockTask(id:"b",title:"Práctica 4 · Obra de teatro"),
         PlannerBlockTask(id:"c",title:"Llamar al seguro",outcome:.complete)]
     for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[runningBlock(),sceneBlock])

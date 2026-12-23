@@ -30,7 +30,7 @@ import RoutinesDomain
     var presented: [CapturePanelView] = []
     organizer.presentCapture = { presented.append($0) }
     try check("⌘K opens the capture panel with the open tasks to search", shell.handleKey(command("k")) && presented.count == 1
-        && presented[0] === capture && capture.rows.contains { $0.id == t4 && $0.detail == "Todoist · CutMax" }
+        && presented[0] === capture && capture.rows.contains { $0.id == t4 && $0.detail == "Todoist · Tienda" }
         && capture.context.defaultDestination.label == "Todoist")
     // ⌘↵ with nothing under way never starts a session without a name; with a block ahead, it is that one. ⌘P goes both ways.
     try check("⌘↵ with no block left says so and starts nothing", shell.handleKey(command("\r")) && organizer.openSession == nil && shell.view.notice.stringValue.hasPrefix("Hoy no queda"))
@@ -95,34 +95,34 @@ import RoutinesDomain
     spin { shell.view.notice.stringValue == "Te lo recordaré cada año." }
     shell.undoNotice()
     try check("Its undo removes it", spin { reminders.items.isEmpty })
-    try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "CutMax", "Personal"])
+    try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "Tienda", "Personal"])
         && capture.context.projects.allSatisfy { $0.destination.label.hasPrefix("Todoist · ") })
     capture.text = "Ensayar 30 min"; capture.confirm()
     try check("Without an hour «30 min» is part of the title: no length is noted anywhere", spin {
         source.items.values.contains { $0.title == "Ensayar 30 min" && $0.estimateMinutes == nil } })
-    capture.text = "Comprar cables #cutmax"
+    capture.text = "Comprar cables #tienda"
     capture.chosenPriority = 1
     capture.confirm()
     try check("⌘K creates in the project's origin and saves its priority through the engine", spin {
         source.items.values.contains { $0.title == "Comprar cables" && $0.priority == 1 } })
     // Its own notice: the one of the task just before may still be up.
-    spin { shell.view.notice.stringValue.contains("CutMax") && !shell.view.undoButton.isHidden }
+    spin { shell.view.notice.stringValue.contains("Tienda") && !shell.view.undoButton.isHidden }
     shell.undoNotice()
     try check("One undo removes the task created with its priority", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
     // A project's tasks live in a Todoist project: «#» writes there, not in the default list.
-    for (id, item) in source.items where item.project == "CutMax" { source.items[id]?.placeID = "p-cutmax/sec" }
+    for (id, item) in source.items where item.project == "Tienda" { source.items[id]?.placeID = "p-tienda/sec" }
     var refreshed = false
     Task { await organizer.refresh(); refreshed = true }
     spin { refreshed }
     organizer.openCapture()
-    try check("«#» offers the project with its Todoist project", capture.context.projects.first { $0.name == "CutMax" }?.place == "p-cutmax")
-    capture.text = "Revisar logo #cut"
-    try check("«#cut» lists CutMax to pick", capture.lines.first?.title == "CutMax")
+    try check("«#» offers the project with its Todoist project", capture.context.projects.first { $0.name == "Tienda" }?.place == "p-tienda")
+    capture.text = "Revisar logo #tie"
+    try check("«#tie» lists Tienda to pick", capture.lines.first?.title == "Tienda")
     capture.confirm()
-    try check("Picking completes the tag without creating", capture.text == "Revisar logo #CutMax " && !source.items.values.contains { $0.title == "Revisar logo" })
+    try check("Picking completes the tag without creating", capture.text == "Revisar logo #Tienda " && !source.items.values.contains { $0.title == "Revisar logo" })
     capture.confirm()
     try check("The task is created inside the project's Todoist project", spin {
-        source.writes.contains { if case let .create(title, _, _, _, place, _) = $0.change { title == "Revisar logo" && place == "p-cutmax" } else { false } } })
+        source.writes.contains { if case let .create(title, _, _, _, place, _) = $0.change { title == "Revisar logo" && place == "p-tienda" } else { false } } })
     spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
     spin { !source.items.values.contains { $0.title == "Revisar logo" } }
@@ -152,14 +152,14 @@ import RoutinesDomain
     // to mark the task done.
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60)
-    try check("A task's block shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
+    try check("A task's block shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Danza"
         && shell.presentation.planned == "1 h"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
     setClock(fixture.at(20, 5))
     try fixture.runtime.commands.finish()
     organizer.sessionChanged(); organizer.render()
     try check("Ending it offers to mark the task done", shell.view.undoButton.title == "Marcar hecha" && !shell.view.undoButton.isHidden
-        && shell.view.notice.stringValue.contains("Práctica 4 de Redes") && source.items["t1"]?.completed == false)
+        && shell.view.notice.stringValue.contains("Práctica 4 de Danza") && source.items["t1"]?.completed == false)
     try check("Ending a session asks nothing else in the notch", shell.notchNotice == nil)
     try check("Once there is a session no day offers a first block", screen.planner.emptyAction == nil)
     shell.undoNotice()
@@ -237,7 +237,7 @@ import RoutinesDomain
     try check("An invalid organizer.json says what is missing", OrganizerConfiguration.load(configURL) == .invalid("falta «databaseID»"))
 
     // A file written for the retired assistant still loads: its «assistant» key is ignored and the file is left as it was.
-    let legacy = Data(#"{"notion": [], "assistant": {"notes": [{"scope": "Budgy", "path": "/tmp/x.md"}], "meetings": {"workspace": "cutmax", "databaseID": "r"}}}"#.utf8)
+    let legacy = Data(#"{"notion": [], "assistant": {"notes": [{"scope": "Bazar", "path": "/tmp/x.md"}], "meetings": {"workspace": "tienda", "databaseID": "r"}}}"#.utf8)
     try legacy.write(to: configURL)
     if case .loaded = OrganizerConfiguration.load(configURL) {
         try check("organizer.json with the old «assistant» key loads and is never rewritten", (try? Data(contentsOf: configURL)) == legacy)
@@ -267,7 +267,7 @@ import RoutinesDomain
     // A session not started from a block (the fallback without a calendar) is still named before a block replaces it.
     organizer.startSession(title: "Repaso libre", minutes: 30, kind: "deep", taskID: nil)
     // The planner's block ▶ takes the same path: the open session is named and switched, never a dead end.
-    let block = try fixture.runtime.calendar.create(title: "Bloque de Redes", start: CalendarDates.text(fixture.at(15)), end: CalendarDates.text(fixture.at(16)),
+    let block = try fixture.runtime.calendar.create(title: "Bloque de Danza", start: CalendarDates.text(fixture.at(15)), end: CalendarDates.text(fixture.at(16)),
         kind: "deep", url: OrganizerPlan.blockURL(taskID: t1))
     organizer.render()
     let beforeBlock = fixture.runtime.sessions.snapshot().active?.id
@@ -278,7 +278,7 @@ import RoutinesDomain
     shell.undoNotice()
     // The session takes the block's own name (the calendar's), and the task stays linked to it.
     try check("«Terminar y cambiar» from a block finishes the open session and starts the block for its task", spin {
-        fixture.runtime.sessions.snapshot().active?.objective == "Bloque de Redes"
+        fixture.runtime.sessions.snapshot().active?.objective == "Bloque de Danza"
     } && fixture.runtime.sessions.records().contains { $0.id == beforeBlock && $0.phase == "finished" }
       && fixture.runtime.sessions.snapshot().active.flatMap { organizer.state.sessionTasks[$0.id] } == t1)
     fixture.service.events.removeAll { $0.eventID == block.eventID }

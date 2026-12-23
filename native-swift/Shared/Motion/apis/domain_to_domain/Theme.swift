@@ -134,7 +134,7 @@ public enum Theme {
     public static func googleColor(_ id: String?) -> NSColor? { googleColors.first { $0.id == id }?.color }
     /// Google Meet's green (the video icon).
     public static let meet = rgb(0x1E8E3E)
-    /// Violet of the lucide project icons (Personal, Organizador, Servidor HP).
+    /// Violet of the lucide project icons (Personal, Organizador, Reformas).
     public static let projectViolet = rgb(0x8B5CF6)
     public static let white = rgb(0xFFFFFF)
     public static let black = rgb(0x000000)

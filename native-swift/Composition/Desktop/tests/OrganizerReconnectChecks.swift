@@ -12,7 +12,7 @@ import CalendarDomain
     _ = try fixture.start()
     let organizer = fixture.organizer, screen = organizer.screen, service = fixture.service
     let lunch = fixture.event("Comida", fixture.at(14), fixture.at(15), guests: true, foreign: true)
-    var meeting = fixture.event("Reunión CutMax", fixture.at(16), fixture.at(17), guests: true, foreign: true); meeting.meetURL = "https://meet.google.com/abc"
+    var meeting = fixture.event("Reunión Tienda", fixture.at(16), fixture.at(17), guests: true, foreign: true); meeting.meetURL = "https://meet.google.com/abc"
     // Later today.
     let block = fixture.event("Escribir memoria", fixture.at(18), fixture.at(19))
     service.events = [lunch, meeting, block]; service.signsIn = true

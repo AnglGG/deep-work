@@ -5,8 +5,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORDS = Path.home() / '.config/deep-work/palabras-vetadas.txt'
-# Everything that ends up in a picture: the iPhone's sample with its flows, and the Mac scenes.
-WHERE = ['ios', 'scripts/visor']
 
 
 def words(text):
@@ -38,7 +36,7 @@ class DatosDeEjemplo(unittest.TestCase):
     def test_the_example_data_is_invented(self):
         forbidden = words(WORDS.read_text(encoding='utf-8'))
         self.assertTrue(forbidden, 'the list is empty')
-        names = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *WHERE], cwd=ROOT, text=True).split('\0')
+        names = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT, text=True).split('\0')
         self.assertEqual(places(ROOT, [n for n in names if n], forbidden), [], 'example data must be invented')
 
 

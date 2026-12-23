@@ -44,12 +44,12 @@ import Foundation
 }
 
 @MainActor func sizeChecks(_ checks: Checks, _ root: URL) async throws -> [String: Double] {
-    let world = World(), words = ["Preparar", "la", "presentación", "de", "Budky", "para", "el", "jueves", "con", "los", "datos", "nuevos"]
+    let world = World(), words = ["Preparar", "la", "presentación", "de", "Estudio", "para", "el", "jueves", "con", "los", "datos", "nuevos"]
     func title(_ n: Int) -> String { (0..<(4 + n % 6)).map { words[(n * 7 + $0 * 5) % words.count] }.joined(separator: " ") }
     // 250 open tasks (half with a date), 14 days with 9 things each, 12 reminders, 15 done today.
     for n in 0..<250 { let id = UUID().uuidString; world.tasks[id] = SyncTask(id: id, title: title(n), project: "Universidad", due: n % 2 == 0 ? SyncDue(day: "2026-12-2\(n % 9)") : nil, priority: n % 4 + 1) }
     let ids = world.tasks.keys.sorted()
-    for n in 0..<126 { let id = "de" + UUID().uuidString.lowercased().prefix(24), start = Double(n / 9 * 24 + 8 + n % 9); world.blocks[id] = SyncBlock(id: id, title: title(n), project: "CutMax", span: span(start, start + 1), own: n % 3 != 0, worked: 3600, tasks: n % 3 == 1 ? ids.dropFirst(n).prefix(2).map { SyncBlockTask(id: $0, title: title(n + 1)) } : []) }
+    for n in 0..<126 { let id = "de" + UUID().uuidString.lowercased().prefix(24), start = Double(n / 9 * 24 + 8 + n % 9); world.blocks[id] = SyncBlock(id: id, title: title(n), project: "Tienda", span: span(start, start + 1), own: n % 3 != 0, worked: 3600, tasks: n % 3 == 1 ? ids.dropFirst(n).prefix(2).map { SyncBlockTask(id: $0, title: title(n + 1)) } : []) }
     for n in 0..<12 { world.reminders["r\(n)"] = SyncReminder(id: "r\(n)", title: "Cumpleaños de \(n)", due: SyncDue(day: "2027-01-0\(n % 9 + 1)"), yearly: true) }
     for n in 0..<15 { world.done["d\(n)"] = SyncDone(id: UUID().uuidString, title: title(n), project: "Personal", at: at(9)) }
     let shelf = MemorySyncTransport(), folder = root.appendingPathComponent("size-\(UUID().uuidString)")
@@ -72,7 +72,7 @@ import Foundation
     let log = try Data(contentsOf: folder.appendingPathComponent("log.json")).count
     let result = ["photoBytes": Double(bytes), "gestureMsMedian": tap[20], "gestureMsWorst": tap[39], "deskPassMsMedian": apply[20], "deskPassMsWorst": apply[39], "logBytesAfterAMonth": Double(log)]
     print("measures", result)
-    try checks.check("the photo of a real-sized fortnight is far from CloudKit's 1 MB", bytes < 200_000 && bytes > 40_000)
+    try checks.check("the photo of a large fortnight is far from CloudKit's 1 MB", bytes < 200_000 && bytes > 40_000)
     try checks.check("a gesture is on disk and drawn within a frame or two", inTime(tap[20], under: 33))
     try checks.check("the Mac applies an order and publishes in under 100 ms", inTime(apply[20], under: 100))
     return result

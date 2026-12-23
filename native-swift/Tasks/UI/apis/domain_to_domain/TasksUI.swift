@@ -54,7 +54,7 @@ public struct TaskProjects: Equatable {
     /// Task id → project name; a task without an entry has no project.
     public var of: [String: String]
     public var filter: Set<String>
-    /// Projects listed first (CutMax, Budky): their tasks go before others of the same day, priority and hour.
+    /// Projects listed first (Tienda, Estudio): their tasks go before others of the same day, priority and hour.
     public var first: Set<String>
     public init(list: [TaskProject] = [], of: [String: String] = [:], filter: Set<String> = [], first: Set<String> = []) {
         self.list = list; self.of = of; self.filter = filter; self.first = first
@@ -65,7 +65,7 @@ public struct TaskProjects: Equatable {
         return list.first { $0.name == name } ?? TaskProject(name: name)
     }
     public func shows(_ id: String) -> Bool { filter.isEmpty || of[id].map(filter.contains) == true }
-    /// «Todo», «Budgy», «Budgy y Universidad», «Budgy, CutMax y 2 más».
+    /// «Todo», «Bazar», «Bazar y Universidad», «Bazar, Tienda y 2 más».
     public var label: String {
         let names = list.map(\.name).filter(filter.contains)
         switch names.count {

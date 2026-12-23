@@ -9,7 +9,7 @@ private final class ExpandPreferencesFixture: ShellNotchPreferences { var notchE
 /// the notch on purpose (`SystemNotchSurface.focusControls`): Tab walks, Space presses, Esc folds and gives the keyboard
 /// back. Frames go to the run directory as notch-expand-*.png.
 func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block; state.hover(true)

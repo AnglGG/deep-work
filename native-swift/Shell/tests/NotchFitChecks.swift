@@ -7,7 +7,7 @@ import AppKit
 /// with «title · borrada · Deshacer» in its footer, and the collapsed shapes. Storyboard frames (dark only: the notch
 /// is always black) go to the run directory as notch-fit-*.png.
 func notchFitChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min";
     var paused = ShellPresentation(phase: "paused", clock: "32:10", objective: running.objective, worked: "27 min", mode: "timer")
     paused.progress = running.progress; paused.fraction = running.fraction; paused.planned = running.planned
@@ -27,9 +27,9 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     var feed = ShellNotchFeed()
     feed.blockTask = "Conectar pagos con Stripe"; feed.activeTaskID = "a"
     let green = NSColor(srgbRed: 0.37, green: 0.84, blue: 0.63, alpha: 1)
-    feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist · 45 min", done: false, tint: green),
-        ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Budgy · Todoist · 20 min", done: false, tint: green),
-        ShellNotchTask(id: "c", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green)]
+    feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist · 45 min", done: false, tint: green),
+        ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Bazar · Todoist · 20 min", done: false, tint: green),
+        ShellNotchTask(id: "c", title: "Carrusel de lanzamiento", detail: "Bazar · Todoist", done: true, tint: green)]
     feed.canCreate = true
     view.feed = feed
     resize()
@@ -82,7 +82,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Bloque running: no empty band over 24 pt and ≤16 pt at the bottom (\(bands))", bands.inner <= 24 && bands.bottom <= 18 && bands.side <= 18)
     try checks.expect("Bloque running: «En curso» once, top right; the task is the title, the objective and the length its context",
         occurrences("En curso", in: view) == 1 && occurrences("en pausa", in: view) == 0 && view.blockTitleText == "Conectar pagos con Stripe"
-            && view.blockContextText == "Bloque de Budgy · pagos · 60 min" && occurrences("restantes", in: view) == 1)
+            && view.blockContextText == "Bloque de Bazar · pagos · 60 min" && occurrences("restantes", in: view) == 1)
     try snapshot(view, root.appendingPathComponent("notch-fit-block-running.png"))
     try checks.expect("Tabs sit 2 pt under the physical notch (no black band over them) and the content 8 pt under the tabs",
         view.tabFrame(0).minY == 32 + 2 && view.tabFrame(0).height == 28 && view.contentTop == view.tabFrame(0).maxY + 8)
@@ -136,7 +136,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try snapshot(view, root.appendingPathComponent("notch-fit-block-paused.png"))
     var noTask = feed; noTask.blockTask = nil; view.feed = noTask; resize()
     try checks.expect("Bloque without a task: the objective is the title and the length the context",
-        CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && view.blockTitleText == "Bloque de Budgy · pagos" && view.blockContextText == "60 min")
+        CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && view.blockTitleText == "Bloque de Bazar · pagos" && view.blockContextText == "60 min")
     view.feed = feed
 
     // Bloque's checklist under the buttons: a circle per task, «y N más», «Después · …»; the panel grows to fit them.

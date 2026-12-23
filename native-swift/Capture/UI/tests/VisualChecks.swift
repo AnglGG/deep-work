@@ -5,25 +5,25 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
     let states: [(String, String)] = [
         ("empty", ""),
         ("task", "Enviar la factura el viernes"),
-        ("long", "Solicitar el puesto en la sede de Valencia el lunes"),
+        ("long", "Solicitar el puesto en la sede de Avalonia el lunes"),
         ("longer", "Preparar con el equipo de diseño la presentación de resultados del trimestre para la reunión de socios mañana a las 10"),
         ("block", "Llamar a Marta mañana a las 10"),
         ("birthday", "Cumpleaños de Luis el 14 de marzo"),
         ("unclear", "Cena el viernes 14"),
         ("search", "/llamar"),
         ("suggest", "revisar logo #"),
-        ("chosen", "Entregar práctica 3 de Redes"),
+        ("chosen", "Entregar práctica 3 de Danza"),
         ("link", "Leer la documentación mañana"),
         ("link-project", "Responder a esto"),
     ]
     for dark in [true] { for width in [600, 480] as [CGFloat] {
         let (panel, view) = makePanel(width: width, dark: dark)
         let name = "\(dark ? "dark" : "light")-\(Int(width))"
-        let more = (1...5).map { CaptureProject(name: ["Universidad", "Personal", "Deep Work", "CutMax + Budky", "Servidor HP"][$0 - 1], destination: todoist) }
+        let more = (1...5).map { CaptureProject(name: ["Universidad", "Personal", "Deep Work", "Tienda + Estudio", "Reformas"][$0 - 1], destination: todoist) }
         view.context = CaptureContext(now: fixtureContext.now, calendar: fixtureContext.calendar, projects: fixtureContext.projects + more,
             defaultDestination: CaptureDestination(id: "todoist", label: "Todoist · Bandeja de entrada"),
-            targets: ["Budgy": [budgy, CaptureProject(name: "Budgy", destination: CaptureDestination(id: "todoist", label: "Todoist · Budgy"))]])
-        view.projectImages = ["Budgy": logo(0.2), "CutMax": logo(0.55)]
+            targets: ["Bazar": [bazar, CaptureProject(name: "Bazar", destination: CaptureDestination(id: "todoist", label: "Todoist · Bazar"))]])
+        view.projectImages = ["Bazar": logo(0.2), "Tienda": logo(0.55)]
         for (state, text) in states {
             view.chosenProject = state == "chosen" ? more[0] : state == "link-project" ? more[3] : nil
             view.link = state == "link" ? CaptureLink(url: "https://developer.apple.com/documentation/appkit", title: "AppKit | Apple Developer Documentation")

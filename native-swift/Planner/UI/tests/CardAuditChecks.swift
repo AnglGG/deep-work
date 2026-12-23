@@ -11,8 +11,8 @@ func cardAuditChecks(_ root:URL,_ checks:Checks)throws{
     try nowDropChecks(root,checks)
 }
 
-private let auditTitles=["Conectar pagos con Stripe","Revisar PR de marketing-hub","Práctica 4 · Bases de datos","Llamar al seguro","Preparar la demo",
-    "Escribir el changelog","Actualizar dependencias","Responder a Marta","Leer el paper de atención","Corregir el onboarding",
+private let auditTitles=["Conectar pagos con Stripe","Revisar PR de pasarela-pago","Práctica 4 · Obra de teatro","Llamar al seguro","Preparar la demo",
+    "Escribir el changelog","Actualizar dependencias","Responder a Marta","Leer el libro de recetas","Corregir el onboarding",
     "Exportar métricas","Cerrar la semana"]
 private func twelveTasks(editable:Bool=true)->PlannerBlockDetail{
     var detail=PlannerBlockDetail(id:"focus",title:"Bloque de foco de la tarde",when:"Lunes, 9 de noviembre · 15:00 – 17:00",color:Theme.deep,

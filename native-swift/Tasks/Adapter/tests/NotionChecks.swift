@@ -53,7 +53,7 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Notion requests carry the documented version header and no filter on a full read",
                      transport.requests[0].value(forHTTPHeaderField: "Notion-Version") == "2022-06-28" && transport.requests[0].json["filter"] == nil)
     try checks.check("A database removed from organizer.json still belongs to its workspace, so a full read drops its tasks",
-                     source.handles(.notion(workspace: "personal", database: "old-board")) && !source.handles(.notion(workspace: "cutmax", database: "db-1")))
+                     source.handles(.notion(workspace: "personal", database: "old-board")) && !source.handles(.notion(workspace: "tienda", database: "db-1")))
     let second = try await source.pull(cursor: first.cursor)
     let filter = transport.requests[1].json["filter"] as? [String: Any]
     try checks.check("Incremental read filters by last_edited_time from the cursor",
@@ -63,21 +63,21 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
 
     // A shared board read for one person: theirs (by name, any case or accent, or by id) and the unassigned
     // tasks Deep Work created; someone else's and other unassigned tasks stay out, and the cursor still moves.
-    var owned = mapping; owned.assigneeProperty = "Persona"; owned.assignee = "angel gallego"
+    var owned = mapping; owned.assigneeProperty = "Persona"; owned.assignee = "oscar roman"
     let shared = StubTransport()
     shared.handler = { _ in Reply(json: ["results": [
-        page("m1", title: "Mía", status: "Pendiente", edited: "2026-11-08T10:00:00.000Z", people: [["object": "user", "id": "u-1", "name": "Ángel Gallego"]]),
+        page("m1", title: "Mía", status: "Pendiente", edited: "2026-11-08T10:00:00.000Z", people: [["object": "user", "id": "u-1", "name": "Óscar Román"]]),
         page("m2", title: "De los dos", status: "Pendiente", edited: "2026-11-08T10:01:00.000Z",
-             people: [["object": "user", "id": "u-2", "name": "David"], ["object": "user", "id": "u-1", "name": "Ángel Gallego"]]),
-        page("o1", title: "De David", status: "Pendiente", edited: "2026-11-08T10:02:00.000Z", people: [["object": "user", "id": "u-2", "name": "David"]]),
+             people: [["object": "user", "id": "u-2", "name": "Hugo"], ["object": "user", "id": "u-1", "name": "Óscar Román"]]),
+        page("o1", title: "De Hugo", status: "Pendiente", edited: "2026-11-08T10:02:00.000Z", people: [["object": "user", "id": "u-2", "name": "Hugo"]]),
         page("o2", title: "Sin nadie", status: "Pendiente", edited: "2026-11-08T10:03:00.000Z", people: []),
         page("d1", title: "Creada aquí", status: "Pendiente", edited: "2026-11-08T10:04:00.000Z", deepWorkID: "op-1", people: []),
-        page("o3", title: "Última de David", status: "Pendiente", edited: "2026-11-08T10:05:00.000Z", people: [["object": "user", "id": "u-2"]]),
+        page("o3", title: "Última de Hugo", status: "Pendiente", edited: "2026-11-08T10:05:00.000Z", people: [["object": "user", "id": "u-2"]]),
     ], "has_more": false]) }
-    let mine = try await NotionSource(workspace: "budgy", token: "secret", databases: [owned], transport: shared).pull(cursor: nil)
+    let mine = try await NotionSource(workspace: "bazar", token: "secret", databases: [owned], transport: shared).pull(cursor: nil)
     let cursor = try JSONDecoder().decode([String: String].self, from: Data(mine.cursor.utf8))
     var byID = owned; byID.assignee = "u-1"
-    let mineByID = try await NotionSource(workspace: "budgy", token: "secret", databases: [byID], transport: shared).pull(cursor: nil)
+    let mineByID = try await NotionSource(workspace: "bazar", token: "secret", databases: [byID], transport: shared).pull(cursor: nil)
     try checks.check("A board with an assignee shows only that person's tasks and the unassigned ones Deep Work created",
                      mine.items.map(\.originID) == ["m1", "m2", "d1"] && mineByID.items.map(\.originID) == ["m1", "m2", "d1"]
                      && cursor["db-1"] == "2026-11-08T10:05:00.000Z")
@@ -89,7 +89,7 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
         page("k1", title: "Abierta", status: "Pendiente", edited: "2026-11-08T12:00:00.000Z"),
         page("k2", title: "Cancelada", status: "Cancelado", edited: "2026-11-08T12:01:00.000Z"),
     ], "has_more": false]) }
-    let closedPull = try await NotionSource(workspace: "budgy", token: "secret", databases: [withClosed], transport: closedBoard).pull(cursor: nil)
+    let closedPull = try await NotionSource(workspace: "bazar", token: "secret", databases: [withClosed], transport: closedBoard).pull(cursor: nil)
     let closedCursor = try JSONDecoder().decode([String: String].self, from: Data(closedPull.cursor.utf8))
     try checks.check("A board with closed statuses leaves those tasks out",
                      closedPull.items.map(\.originID) == ["k1"] && closedCursor["db-1"] == "2026-11-08T12:01:00.000Z")
@@ -97,18 +97,18 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     // A workspace taken out of organizer.json: its cached tasks leave at the next refresh, the others stay,
     // and nothing is sent for it.
     let store = TaskStore(directory: root.appendingPathComponent("retired-\(UUID().uuidString)"))
-    _ = await TaskSyncEngine(store: store, sources: [NotionSource(workspace: "budgy", token: "secret", databases: [owned], transport: shared)]).refresh()
+    _ = await TaskSyncEngine(store: store, sources: [NotionSource(workspace: "bazar", token: "secret", databases: [owned], transport: shared)]).refresh()
     let kept = StubTransport()
-    kept.handler = { _ in Reply(json: ["results": [page("c1", title: "De CutMax", status: "Pendiente", edited: "2026-11-08T11:00:00.000Z")],
+    kept.handler = { _ in Reply(json: ["results": [page("c1", title: "De Tienda", status: "Pendiente", edited: "2026-11-08T11:00:00.000Z")],
                                        "has_more": false]) }
-    let retired = RetiredNotionSource(active: ["cutmax"])
+    let retired = RetiredNotionSource(active: ["tienda"])
     let before = store.items.count
-    await TaskSyncEngine(store: store, sources: [NotionSource(workspace: "cutmax", token: "secret", databases: [mapping], transport: kept), retired]).refresh()
-    let budgy = TaskOrigin.notion(workspace: "budgy", database: "db-1")
-    let refused = (try? await retired.apply(TaskSourceWrite(operationID: "op-9", change: .complete, origin: budgy, originID: "m1", localID: "x"))) == nil
+    await TaskSyncEngine(store: store, sources: [NotionSource(workspace: "tienda", token: "secret", databases: [mapping], transport: kept), retired]).refresh()
+    let bazar = TaskOrigin.notion(workspace: "bazar", database: "db-1")
+    let refused = (try? await retired.apply(TaskSourceWrite(operationID: "op-9", change: .complete, origin: bazar, originID: "m1", localID: "x"))) == nil
     try checks.check("Tasks of a Notion workspace removed from organizer.json leave at the next refresh; the configured ones stay",
-                     before == 3 && store.items.map(\.originID) == ["c1"] && retired.handles(budgy) && !retired.handles(.todoist)
-                     && !retired.handles(.notion(workspace: "cutmax", database: "db-1")) && refused && shared.requests.count == 3)
+                     before == 3 && store.items.map(\.originID) == ["c1"] && retired.handles(bazar) && !retired.handles(.todoist)
+                     && !retired.handles(.notion(workspace: "tienda", database: "db-1")) && refused && shared.requests.count == 3)
 
     // Writes: status values, date with time zone; create with «Deep Work id».
     transport.requests = []
@@ -148,11 +148,11 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     do { _ = try await source.apply(TaskSourceWrite(operationID: "x", change: create.change, origin: essay.origin, originID: nil, localID: "x")); try checks.check("400 must throw", false) }
     catch { try checks.check("A clear validation error on create is a rejection, not uncertain", { if case .rejected(400, _)? = error as? TaskSourceError { true } else { false } }()) }
     transport.handler = { _ in Reply(json: ["id": "page-new"]) }
-    let placed = TaskChange.create(title: "Con producto", due: nil, origin: essay.origin, parent: nil, place: "Budky")
+    let placed = TaskChange.create(title: "Con producto", due: nil, origin: essay.origin, parent: nil, place: "Estudio")
     let placedID = try await source.apply(TaskSourceWrite(operationID: "p", change: placed, origin: essay.origin, originID: nil, localID: "p"))
     let placedBody = transport.requests.last { $0.path == "/v1/pages" }!.json
     let area = ((placedBody["properties"] as? [String: Any])?["Área"] as? [String: Any])?["select"] as? [String: Any]
-    try checks.check("A create with a place writes it as the project select", placedID == "page-new" && area?["name"] as? String == "Budky")
+    try checks.check("A create with a place writes it as the project select", placedID == "page-new" && area?["name"] as? String == "Estudio")
 
     // The link: the page's text on any board; its own column only if the board has one named so.
     let withLink = TaskChange.create(title: "Leer", due: nil, origin: essay.origin, parent: nil, link: "https://a.es/b")
@@ -264,14 +264,14 @@ private func archivedChecks(_ checks: Checks, _ mapping: NotionDatabaseMapping) 
 
 func credentialChecks(_ checks: Checks) throws {
     let secrets = MemorySecrets(), credentials = TaskCredentials(store: secrets)
-    try credentials.setTodoistToken("t"); try credentials.setNotionToken("n1", workspace: "personal"); try credentials.setNotionToken("n2", workspace: "CutMax")
+    try credentials.setTodoistToken("t"); try credentials.setNotionToken("n1", workspace: "personal"); try credentials.setNotionToken("n2", workspace: "Tienda")
     try checks.check("Tokens use one generic password per origin and workspace",
                      secrets.values["Deep Work · Todoist/token"] == "t" && secrets.values["Deep Work · Notion personal/token"] == "n1"
-                     && (try credentials.notionToken(workspace: "CutMax")) == "n2")
+                     && (try credentials.notionToken(workspace: "Tienda")) == "n2")
     try credentials.setTodoistToken(nil)
     try checks.check("Clearing a token deletes it", try credentials.todoistToken() == nil)
-    try credentials.setNotionToken(" ntn_abc\n", workspace: "budgy")
+    try credentials.setNotionToken(" ntn_abc\n", workspace: "bazar")
     secrets.values["Deep Work · Notion viejo/token"] = "ntn_def \n"
     try checks.check("A pasted token loses spaces and line breaks, also one saved before",
-                     secrets.values["Deep Work · Notion budgy/token"] == "ntn_abc" && (try credentials.notionToken(workspace: "viejo")) == "ntn_def")
+                     secrets.values["Deep Work · Notion bazar/token"] == "ntn_abc" && (try credentials.notionToken(workspace: "viejo")) == "ntn_def")
 }

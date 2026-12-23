@@ -16,8 +16,8 @@ func roundFiveChecks(_ root:URL,_ checks:Checks)throws{
 }
 
 private let choices:[PlannerBlockDetail.Task]=[
-    .init(id:"a",title:"Conectar pagos con Stripe",subtitle:"CutMax · Todoist",logo:nil),
-    .init(id:"b",title:"Práctica 4 · Bases de datos",subtitle:"Universidad · Notion",logo:nil),
+    .init(id:"a",title:"Conectar pagos con Stripe",subtitle:"Tienda · Todoist",logo:nil),
+    .init(id:"b",title:"Práctica 4 · Obra de teatro",subtitle:"Universidad · Notion",logo:nil),
     .init(id:"c",title:"Llamar al seguro",subtitle:"Personal · Recordatorios",logo:nil),
     .init(id:"d",title:"Preparar la demo",subtitle:"",logo:nil)]
 private func planner(height:CGFloat=640,dark:Bool=true,items:[PlannerItem]=[sceneBlock])->(PlannerView,NSWindow){
@@ -69,8 +69,8 @@ private func pickerFocusChecks(_ folder:URL,_ checks:Checks)throws{
     let before=picker.rows.map{(ObjectIdentifier($0.check),ObjectIdentifier($0.done))}
     func same()->Bool{picker.rows.count==before.count && zip(picker.rows,before).allSatisfy{ObjectIdentifier($0.check)==$1.0 && ObjectIdentifier($0.done)==$1.1}}
     try checks.check("r5 picker a11y: each row's name has its title and project · origin",
-        picker.rows[0].check.accessibilityLabel()=="«Conectar pagos con Stripe», CutMax · Todoist"
-        && picker.rows[1].check.accessibilityLabel()=="«Práctica 4 · Bases de datos», Universidad · Notion"
+        picker.rows[0].check.accessibilityLabel()=="«Conectar pagos con Stripe», Tienda · Todoist"
+        && picker.rows[1].check.accessibilityLabel()=="«Práctica 4 · Obra de teatro», Universidad · Notion"
         && picker.rows[3].check.accessibilityLabel()=="«Preparar la demo»"
         && picker.rows[0].check.accessibilityRole() == .checkBox)
     // Keyboard: the second row has the focus and space presses it.

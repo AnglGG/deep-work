@@ -14,15 +14,15 @@ func calendar(_ zone: String) -> Calendar { var c = Calendar(identifier: .gregor
 func instant(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
 
 let todoist = CaptureDestination(id: "todoist", label: "Todoist")
-let budgy = CaptureProject(name: "Budgy", destination: CaptureDestination(id: "notion-budgy", label: "Notion Budgy"))
+let bazar = CaptureProject(name: "Bazar", destination: CaptureDestination(id: "notion-bazar", label: "Notion Bazar"))
 /// Sunday 8 November 2026, 10:00 in Madrid.
 let fixtureContext = CaptureContext(now: instant("2026-11-08T09:00:00Z"), calendar: calendar("Europe/Madrid"),
-                                    projects: [budgy, CaptureProject(name: "CutMax", destination: todoist)], defaultDestination: todoist)
+                                    projects: [bazar, CaptureProject(name: "Tienda", destination: todoist)], defaultDestination: todoist)
 let fixtureRows = [
-    CaptureRow(id: "1", title: "Llamar a Ana por el presupuesto", detail: "Todoist · CutMax"),
+    CaptureRow(id: "1", title: "Llamar a Ana por el presupuesto", detail: "Todoist · Tienda"),
     CaptureRow(id: "2", title: "Llamar al banco", detail: "Notion · Personal"),
-    CaptureRow(id: "3", title: "Revisar contrato", detail: "Notion Budgy · Budgy"),
-    CaptureRow(id: "4", title: "Preparar llamada con inversores", detail: "Notion Budgy · Budgy"),
+    CaptureRow(id: "3", title: "Revisar contrato", detail: "Notion Bazar · Bazar"),
+    CaptureRow(id: "4", title: "Preparar llamada con inversores", detail: "Notion Bazar · Bazar"),
 ]
 
 /// A panel inside its real NSPanel, never ordered front, with the field as first responder.
