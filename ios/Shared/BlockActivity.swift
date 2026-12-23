@@ -25,7 +25,8 @@ struct BlockActivity: ActivityAttributes {
     /// Makes the lock screen say what the agenda says: one card, or none.
     @MainActor static func sync(_ agenda: Agenda) async {
         var live = Activity<BlockActivity>.activities
-        if let running = agenda.running(at: Place.now) {
+        let now = Place.now, running = agenda.running(at: now)
+        if let running {
             let content = ActivityContent(state: state(running), staleDate: running.openPause == nil ? Place.real(running.end) : nil)
             if let i = live.firstIndex(where: { $0.attributes.block == running.id }) {
                 let card = live.remove(at: i)
@@ -35,7 +36,7 @@ struct BlockActivity: ActivityAttributes {
                 _ = try? Activity.request(attributes: BlockActivity(block: running.id), content: content)
             }
         }
-        // A file that began again does not say that what was running has ended, not until the Mac's day arrives.
-        for card in live where agenda.block(card.attributes.block) != nil || agenda.gone(card.attributes.block) { await card.end(nil, dismissalPolicy: .immediate) }
+        // The first of the running one is out of `live`: another is one too many.
+        for card in live where card.attributes.block == running?.id || agenda.over(card.attributes.block, at: now) { await card.end(nil, dismissalPolicy: .immediate) }
     }
 }

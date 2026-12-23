@@ -172,9 +172,12 @@ public struct Agenda: Codable, Equatable, Sendable {
     public var lost: Bool?
     /// It began empty and the Mac's day has not arrived since: what is missing is not known, so nothing here says «nada» or «libre». Its picture ends it.
     public var alone: Bool?
-    /// Whether a block that is not here is really gone, so what the system shows of it goes too. `lost` is not enough: it ends with what is
-    /// first written here, before anything of the Mac's.
-    public func gone(_ block: String) -> Bool { self.block(block) == nil && lost != true && alone != true }
+    /// Whether what the system shows of a running block has to go: another one runs here, or this one does not. Of one that is not here nothing is
+    /// known until the Mac's day arrives; `lost` is not enough, it ends with what is first written here.
+    public func over(_ block: String, at now: Date) -> Bool {
+        if let running = running(at: now) { return running.id != block }
+        return self.block(block) != nil || lost != true && alone != true
+    }
     /// What Ángel has taken away since the Mac's last picture. Only this is deleted there: something may be missing here for many other reasons.
     public var removed: [String]?
     mutating func note(removed id: String) { if removed?.contains(id) != true { removed = (removed ?? []) + [id] } }
