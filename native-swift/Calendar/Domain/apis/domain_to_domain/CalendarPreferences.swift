@@ -8,6 +8,7 @@ extension CalendarController {
         return calendars
     }
     public func saveSettings(enabled: Bool, destination: String, visibleIDs: [String]) throws {
+        var visibleIDs = visibleIDs
         if enabled {
             guard permission == .fullAccess else { throw CalendarFailure.permission }
             let available = try settingsCalendars()
@@ -15,6 +16,9 @@ extension CalendarController {
                 throw CalendarFailure.unavailable("Elige un calendario editable como destino de escritura.")
             }
         }
+        // He has just chosen among the ones there are: ids that nobody can name any more would keep every day from being a whole one.
+        let lost = visibleIDs.filter { id in !calendars.contains { $0.id == id } }
+        if enabled, !lost.isEmpty, service.missing(lost) == .unavailable { visibleIDs.removeAll(where: lost.contains) }
         try configure(enabled: enabled, destination: destination, visibleIDs: visibleIDs)
     }
 }

@@ -20,7 +20,7 @@ import TasksDomain
     let fixture: OrganizerFixture, block: CalendarEvent, practice: String, budget: String
     var organizer: DesktopOrganizer { fixture.organizer }
     var shell: ShellHost { fixture.app.shell }
-    var notice: String { shell.view.notice.stringValue }
+    var notice: String { shellNotice(fixture) }
     init(_ root: URL, delay: TimeInterval = 0) throws {
         fixture = try OrganizerFixture(root); _ = try fixture.start()
         fixture.service.writeDelay = delay
@@ -277,3 +277,6 @@ import TasksDomain
     try check("…and the next one takes that same block to where it was (\(pushed.notice))", pushed.hour == pushed.fixture.at(16)
         && pushed.fixture.service.events.filter { $0.title == "Informe" }.count == 1)
 }
+
+/// What the bar is saying.
+@MainActor func shellNotice(_ fixture: OrganizerFixture) -> String { fixture.app.shell.view.notice.stringValue }
