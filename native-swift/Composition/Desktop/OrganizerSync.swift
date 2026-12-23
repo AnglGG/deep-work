@@ -725,11 +725,11 @@ extension DesktopOrganizer {
         guard (last.end.flatMap(CalendarDates.parse) ?? now).timeIntervalSince(start) > 5 else { return false }
         return until.timeIntervalSince(start) < 60
     }
-    /// What it counted past `until` goes: the end of its last stretch, or all but a second of it. Not the session: that it is paused or ended is told by it.
+    /// What it counted past `until` goes: the end of its last stretch, or all of it. Not the session, though nothing is left in it: that it is paused or
+    /// ended is told by it.
     private func cut(_ id: String, _ until: Date) {
-        guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), idle(record, until), let index = record.segments?.lastIndex(where: { $0.removed != true }),
-              let segment = record.segments?[index], let start = CalendarDates.parse(segment.start) else { return trim(id, until) }
-        _ = try? organizer.runtime.history.editSegment(id: id, index: index, expected: record, start: segment.start, end: CalendarDates.text(start.addingTimeInterval(1)), objective: record.objective)
+        guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), idle(record, until), let index = record.segments?.lastIndex(where: { $0.removed != true }) else { return trim(id, until) }
+        _ = try? organizer.runtime.history.deleteSegment(id: id, index: index, expected: record)
     }
     private func trim(_ id: String, _ until: Date) {
         guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), let index = record.segments?.lastIndex(where: { $0.removed != true }),
@@ -752,8 +752,8 @@ extension DesktopOrganizer {
             if let event, let plan = PlannedEvents.event(record), plan.planKey == event.planKey || plan.eventID == event.eventID { made += there; continue }
             held += there; if there > 0, holder == nil { holder = record.objective }
         }
-        guard let holder, held > Self.slack || made == 0 else { return .done }
-        if made == 0 { return .refused("Esas horas ya están contadas en «\(holder)»") }
+        guard let holder, held > Self.slack || made < 60 else { return .done }
+        if made < 60 { return .refused("Esas horas ya están contadas en «\(holder)»") }
         organizer.shell?.notify("De «\(title)» se han apuntado \(Int((made / 60).rounded())) min: lo demás ya está contado en «\(holder)».")
         return .done
     }

@@ -83,6 +83,8 @@ enum OrganizerPlan {
             if let last = worked(record, start: start, end: end, now: now).map(\.end).max(), last > start { end = min(end, last) }
             guard end > start else { return nil }
             let worked = worked(record, start: start, end: end, now: now)
+            // Nothing of it was work (`OrganizerSync.cut`): there is no time of its own to draw.
+            guard !worked.isEmpty else { return nil }
             var blockID: String?, plan: DateInterval?
             if let event = PlannedEvents.event(record) {
                 blockID = blockIDs[event.planKey] ?? event.eventID

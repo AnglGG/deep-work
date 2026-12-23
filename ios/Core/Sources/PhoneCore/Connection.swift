@@ -133,7 +133,10 @@ import SyncDomain
             }
             return words.joined(separator: " · ")
         }
-        return (groups.map(\.ops) + (rest.isEmpty ? [] : [rest])).map { ($0, title($0)) }
+        // «Lo hice» is refused when another session has those hours: by itself, or the task done with it would go back to the list.
+        let logs = rest.filter { if case .logWork = $0 { true } else { false } }.map { [$0] }
+        rest.removeAll { if case .logWork = $0 { true } else { false } }
+        return (groups.map(\.ops) + (rest.isEmpty ? [] : [rest]) + logs).map { ($0, title($0)) }
     }
     public var failures: [Failure] { client.notices.map { Failure(id: $0.id, title: $0.title, reason: $0.reason) } }
     public func answer(_ failure: Failure, retry: Bool) { _ = retry ? try? client.retry(failure.id) : { try? client.dismiss(failure.id); return nil }() }
