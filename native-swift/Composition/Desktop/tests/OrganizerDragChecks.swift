@@ -44,7 +44,7 @@ import CalendarDomain
         && grid.itemViews[block.eventID]?.accessibilityLabel()?.contains("Guardando") == true)
     let placed = grid.placements.first { $0.item.id == block.eventID }?.item.start
     let shell = fixture.app.shell!
-    let saved = spin(timeout: 3) { shell.view.notice.stringValue == "Bloque movido." }
+    let saved = spin(timeout: 3) { shell.view.notice.stringValue.hasPrefix("Bloque movido. «") }
     try check("The dropped block stays where it was dropped while Google answers", placed.map { $0 > fixture.at(15, 15) } ?? false)
     try check("Google's answer brings «Bloque movido.» with its undo", saved && shell.undoAction != nil && grid.itemViews[block.eventID]?.item.writeStatus == .saved)
     try shell.undoAction?()

@@ -64,7 +64,7 @@ import TasksDomain
     day.drag(a, by: 1)
     try check("push: every block it moved shows its new hours at once, marked as on their way", day.shown(a)?.start == day.at(16.5) && day.shown(b)?.start == day.at(18)
         && day.shown(c)?.start == day.at(20) && [a, b, c].allSatisfy { day.shown($0)?.writeStatus == .pending } && day.shown(meeting)?.start == day.at(19))
-    try check("push: once Google has them all, one notice", spin { day.notice == "Bloque movido." }
+    try check("push: once Google has them all, one notice that says who made room", spin { day.notice == "Bloque movido. «Llamar al gestor» pasa a las 18:00 y se mueve otro más." }
         && day.hours(a) == [16.5, 18] && day.hours(b) == [18, 18.5] && day.hours(c) == [20, 20.75])
     try day.shell.undoAction?()
     try check("push: one «Deshacer» takes all of it back", spin { day.hours(a) == [15.5, 17] && day.hours(b) == [17.5, 18] && day.hours(c) == [18, 18.75] })
@@ -84,7 +84,7 @@ import TasksDomain
     day.add("Reunión nueva", 16, 16.5, foreign: true); day.organizer.render()
     try check("clash: marked, and nothing moves on its own", day.shown(a)?.clash == true && day.hours(a) == [15.5, 17] && day.shown(b)?.clash == false)
     day.planner.onReadjust(a)
-    try check("clash: «Reajustar» jumps the meeting and pushes the day", spin { day.notice == "Día reajustado." } && day.hours(a) == [16.5, 18] && day.hours(b) == [18, 18.5] && day.shown(a)?.clash == false)
+    try check("clash: «Reajustar» jumps the meeting and pushes the day", spin { day.notice.hasPrefix("Día reajustado. «Llamar al gestor» pasa a las 18:00") } && day.hours(a) == [16.5, 18] && day.hours(b) == [18, 18.5] && day.shown(a)?.clash == false)
     try day.shell.undoAction?()
     try check("clash: its one «Deshacer» puts the day back", spin { day.hours(a) == [15.5, 17] && day.hours(b) == [17.5, 18] })
 }
@@ -180,7 +180,7 @@ import TasksDomain
     day.setClock(12); organizer.render()
     day.planner.onExtend(run)
     try check("+15 min: the timer grows and the next block steps aside; the one with room stays", day.shown(run)?.countdown == .running(until: day.at(13.25))
-        && spin { day.hours(next) == [13.25, 14.25] } && day.hours(after) == [14.5, 15.5] && day.notice == "+15 min.")
+        && spin { day.hours(next) == [13.25, 14.25] } && day.hours(after) == [14.5, 15.5] && day.notice.hasPrefix("+15 min. «") && day.notice.contains("pasa a las 13:15"))
     try day.shell.undoAction?()
     try check("+15 min: one «Deshacer» takes the minutes and the push back", spin { day.hours(next) == [13, 14] } && day.shown(run)?.countdown == .running(until: day.at(13)))
     // Past its end, still working.

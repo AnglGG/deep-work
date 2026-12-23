@@ -55,7 +55,8 @@ extension DesktopOrganizer {
             let followed = kept.first { $0.event.eventID == plan.block.id }.flatMap { self.followDay($0.event, start: $0.start) }
             if !refused.isEmpty, kept.isEmpty { also?() }
             render()
-            let said = [refused.isEmpty ? notice : Self.refusal(steps.map(\.event), refused), Self.returned(left)].compactMap { $0 }.joined(separator: " ")
+            let aside = kept.filter { $0.event.eventID != plan.block.id }
+            let said = [refused.isEmpty ? notice : Self.refusal(steps.map(\.event), refused), refused.isEmpty ? stepped(aside) : nil, Self.returned(left)].compactMap { $0 }.joined(separator: " ")
             guard !kept.isEmpty || !left.isEmpty else { shell?.notify(said); return }
             offerUndo(said) { [weak self] in
                 guard let self else { return }
@@ -151,6 +152,13 @@ extension DesktopOrganizer {
         return { undos.forEach { $0() } }
     }
 
+    /// What made room for it, which nobody had touched: «“Llamar al gestor” pasa a las 18:00».
+    private func stepped(_ aside: [Step]) -> String? {
+        guard let first = aside.min(by: { $0.start < $1.start }) else { return nil }
+        let parts = calendar.dateComponents([.hour, .minute], from: first.start), others = aside.count - 1
+        return "«\(first.event.title)» pasa a la" + (parts.hour == 1 ? "" : "s") + String(format: " %d:%02d", parts.hour!, parts.minute!)
+            + (others == 0 ? "." : others == 1 ? " y se mueve otro más." : " y se mueven otros \(others).")
+    }
     private static func returned(_ events: [CalendarEvent]) -> String? {
         events.isEmpty ? nil : events.count == 1 ? "«\(events[0].title)» vuelve a la lista." : "\(events.count) bloques vuelven a la lista."
     }
@@ -181,6 +189,6 @@ extension DesktopOrganizer {
         guard overtimePushed[open.id].map({ $0 < quarter }) ?? true else { return }
         overtimePushed = [open.id: quarter]
         guard let plan = pushAfterRunning(from: end, until: quarter) else { return }
-        rearrange(plan, notice: "Sigues con «\(block.title)»: lo siguiente se ha apartado.")
+        rearrange(plan, notice: "Sigues con «\(block.title)».")
     }
 }
