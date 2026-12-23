@@ -9,7 +9,7 @@ extension PlannerGrid {
         return state.items.filter { $0.kind == .block && !$0.done && !$0.finished && $0.end > state.now
             && state.calendar.isDate($0.start, inSameDayAs: state.now) }.min { $0.start < $1.start }?.id
     }
-    /// ⌫ ↵ esc ⌥↑ ⌥↓ c and ⌘E ⌘D ⌘C ⌘V. True when handled.
+    /// ⌫ ↵ esc ⌥↑ ⌥↓ ⌃⌥ and an arrow, c and ⌘E ⌘D ⌘C ⌘V. True when handled.
     func handleKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
@@ -62,9 +62,40 @@ extension PlannerGrid {
             let end = max(item.start.addingTimeInterval(TimeInterval(PlannerGeometry.snapMinutes * 60)), item.end.addingTimeInterval(step))
             guard end != item.end else { return true }
             commit(arrange(item.id, start: item.start, end: end, resizing: true) ?? PlannerRearrangement(block: .init(id: item.id, start: item.start, end: end)))
+        // ⌃⌥ and an arrow, Calendar's own: a quarter earlier or later, or the day before or after. One press, one step.
+        case ([.control, .option], 123...126, _):
+            guard editable, !detailOpen() else { return false }
+            return event.isARepeat || moveByKey(item, event.keyCode)
         default: return false
         }
         return true
+    }
+    /// Moves a block as dragging it there would, with the day stepping aside. False: that day is not in view.
+    private func moveByKey(_ item: PlannerItem, _ key: UInt16) -> Bool {
+        let change: PlannerRearrangement?
+        if key == 123 || key == 124 {
+            guard let start = state.calendar.date(byAdding: .day, value: key == 124 ? 1 : -1, to: item.start), geometry.dayIndex(start) != nil else { return false }
+            change = arrange(item.id, start: start, end: start.addingTimeInterval(item.end.timeIntervalSince(item.start)), resizing: false)
+        } else { change = stepped(item, later: key == 125) }
+        guard let change, change.block.start != item.start else { return true }
+        commit(change)
+        select(item.id, grip: false); showsFocus = true
+        if let view = itemViews[item.id] {
+            scrollToVisible(view.frame.insetBy(dx: 0, dy: -24))
+            NSAccessibility.post(element: view, notification: .valueChanged)
+        }
+        return true
+    }
+    /// The next quarter of an hour that way. Against a meeting it goes past it, also upwards; within its own day.
+    private func stepped(_ item: PlannerItem, later: Bool) -> PlannerRearrangement? {
+        let step = TimeInterval(PlannerGeometry.snapMinutes * 60), quarter = item.start.timeIntervalSince1970 / step
+        var start = Date(timeIntervalSince1970: (later ? quarter.rounded(.down) + 1 : quarter.rounded(.up) - 1) * step)
+        while state.calendar.isDate(start, inSameDayAs: item.start) {
+            if let change = arrange(item.id, start: start, end: start.addingTimeInterval(item.end.timeIntervalSince(item.start)), resizing: false),
+               later ? change.block.start > item.start : change.block.start < item.start { return change }
+            start.addTimeInterval(later ? step : -step)
+        }
+        return nil
     }
     /// The one rule for Editar, Duplicar, Color, Eliminar and resizing by key, in the menu and the shortcuts alike: an
     /// own item whose card lets its event fields change (`fieldsEditable`, i.e. `detail(id)?.editable ?? item.editable`).

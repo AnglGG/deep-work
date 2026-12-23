@@ -34,7 +34,7 @@ private func planner(_ state:PlannerState,width:CGFloat=1068,height:CGFloat=820)
 
 func cieloChecks(_ root:URL,_ checks:Checks)throws{
     let folder=root.appendingPathComponent("cielo");try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-    try lookChecks(folder,checks);try levelChecks(folder,checks);try pushChecks(folder,checks);try gapChecks(folder,checks)
+    try lookChecks(folder,checks);try levelChecks(folder,checks);try pushChecks(folder,checks);try keyMoveChecks(checks);try gapChecks(folder,checks)
     try lowChecks(folder,checks);try joinChecks(folder,checks);try lateChecks(folder,checks)
 }
 
@@ -96,6 +96,37 @@ private func levelChecks(_ folder:URL,_ checks:Checks)throws{
     }
     try checks.check("the level never cuts a line \(cut.prefix(6))",cut.isEmpty)
     try checks.check("and every line stays inside the block",lost==0)
+    window.close()
+}
+
+/// ⌃⌥ and an arrow move the selected block as Calendar does, with the day stepping aside as when it is dragged.
+private func keyMoveChecks(_ checks:Checks)throws{
+    let items=[worked(bd),daily,running(at:11.7),comer,redes,gestor,futbol,tfg]
+    let (view,window)=planner(day(11.7,items)),grid=view.grid
+    var alone:[String]=[],plans:[PlannerRearrangement]=[]
+    view.onChangeBlock={id,_,_ in alone.append(id)};view.onRearrange={plans.append($0)}
+    func hours(_ id:String)->[Double]{let i=grid.itemViews[id]!.item;return [i.start.timeIntervalSince(at(0))/3600,i.end.timeIntervalSince(at(0))/3600]}
+    func press(_ code:UInt16,_ flags:NSEvent.ModifierFlags=[.control,.option])->Bool{grid.handleKey(key(code,flags:flags,window:window))}
+    grid.select("redes",grip:false)
+    try checks.check("⌃⌥↓ moves the block a quarter later and keeps it selected",press(125) && hours("redes")==[15.75,17.25] && alone==["redes"] && plans.isEmpty && view.selectedID=="redes")
+    try checks.check("⌃⌥↑ brings it back",press(126) && hours("redes")==[15.5,17] && alone==["redes","redes"])
+    for _ in 0..<3{_=press(125)}
+    try checks.check("against the next block, that one steps aside",hours("redes")==[16.25,17.75] && hours("gestor")==[17.75,18.25] && plans.count==1)
+    view.update(day(11.7,items));grid.select("tfg",grip:false)
+    for _ in 0..<3{_=press(126)}
+    try checks.check("earlier until it touches the match",hours("tfg")==[20.5,22] && hours("futbol")==[19,20.5])
+    try checks.check("…and once more goes past it, which never moves",press(126) && hours("tfg")==[17.5,19] && hours("futbol")==[19,20.5])
+    try checks.check("…and down again to the other side",press(125) && hours("tfg")==[20.5,22] && hours("futbol")==[19,20.5])
+    view.update(day(11.7,items));grid.select("futbol",grip:false);alone=[];plans=[]
+    try checks.check("someone else's event does not move",!press(125) && !press(124) && hours("futbol")==[19,20.5])
+    grid.select("redes",grip:false)
+    try checks.check("a day out of view is not reached",!press(124) && hours("redes")==[15.5,17] && alone.isEmpty)
+    let held=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[.control,.option],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:true,keyCode:125)!
+    try checks.check("held down it does not run away",grid.handleKey(held) && hours("redes")==[15.5,17] && alone.isEmpty)
+    var week=day(11.7,items);week.mode = .week;view.update(week);grid.select("redes",grip:false)
+    let there=grid.geometry.dayIndex(at(15.5,day:1)) != nil,arrow:UInt16=there ? 124:123,to=there ? 24.0:-24
+    try checks.check("in the week ⌃⌥→ and ⌃⌥← take it to the next day and back, same hours",
+        press(arrow) && hours("redes")==[15.5+to,17+to] && press(there ? 123:124) && hours("redes")==[15.5,17])
     window.close()
 }
 
