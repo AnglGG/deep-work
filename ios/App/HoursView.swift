@@ -104,7 +104,7 @@ struct HoursView: View {
         }.accessibilityHidden(true)
     }
     private func gaps(_ first: Int) -> some View {
-        ForEach(model.gaps(day), id: \.end) { gap in
+        ForEach(model.agenda.alone == true ? [] : model.gaps(day), id: \.end) { gap in
             let height = max(10, gap.duration / 3600 * hour - 3)
             let hour_ = hour
             // A tap asks what; holding offers the first tasks, and letting go on one puts it there: one gesture.

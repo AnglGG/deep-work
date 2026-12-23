@@ -15,7 +15,11 @@ enum Capturing {
             // Only the app can ask for permission: it does when it opens.
             if card.tint == .dated || card.tint == .remember { Place.shared?.set(true, forKey: "avisar") }
         }
-        if said != nil { Place.changed(); await Notices.shared.schedule(agenda) }
+        if said != nil {
+            Place.changed()
+            // A file that began again does not know the notices there were.
+            if agenda.lost != true { await Notices.shared.schedule(agenda) }
+        }
         return said
     }
 }

@@ -2,6 +2,19 @@ import DayDomain
 import Observation
 import PhoneCore
 import SwiftUI
+import WidgetKit
+
+/// The way into the agenda. While it cannot be read there is no `DayModel`, so there is no day to draw: neither empty nor free.
+@MainActor @Observable final class Opening {
+    static let shared = Opening()
+    private(set) var model: DayModel?
+    func open() {
+        guard model == nil else { return }
+        model = DayModel(store: Place.store)
+        if Place.cloud != nil, let model { Task { await model.subscribe() } }
+    }
+    func wake() { open(); model?.wake() }
+}
 
 /// What the screen shows and every action on it. The rules are in PhoneCore; this only applies them and saves.
 @MainActor @Observable final class DayModel {
@@ -10,12 +23,13 @@ import SwiftUI
     struct Toast: Equatable { var id = UUID(); var text: String; var undo: AgendaUndo? }
 
     private let store: AgendaStore
-    @ObservationIgnored private let connection: Connection?
+    @ObservationIgnored private var connection: Connection?
     /// What the Mac could not do. Shown until answered: what was written is in there.
     private(set) var failures: [Connection.Failure] = []
 
     /// Why the day may not be what the Mac has.
-    private(set) var trouble: String?
+    var trouble: String? { problem ?? (saved.alone == true ? "Aún no ha llegado nada del Mac" : nil) }
+    private var problem: String?
 
     private(set) var saved: Agenda
     /// While a finger holds a block: how the day would stay.
@@ -41,12 +55,21 @@ import SwiftUI
     @ObservationIgnored private var ticking: Task<Void, Never>?
     @ObservationIgnored private var hiding: Task<Void, Never>?
 
-    init(store: AgendaStore) {
-        self.store = store; let now = Place.now
-        self.now = now; day = Day(now, Place.calendar)
-        saved = (try? store.update { $0.settle(now: now, Place.calendar) }) ?? Agenda()
-        connection = try? Connection(store: store, container: Place.cloud, folder: .applicationSupportDirectory.appendingPathComponent("Sync"), calendar: Place.calendar) { Place.now }
+    /// nil if the agenda could not be read.
+    init?(store: AgendaStore) {
+        let now = Place.now
+        guard let saved = try? store.opened(now: now, Place.calendar) else { return nil }
+        self.store = store; self.saved = saved; self.now = now; day = Day(now, Place.calendar)
+        connect()
         Place.listen { [weak self] in self?.reload() }
+    }
+
+    /// What the last time left known is said from the first frame. Without its files (no room to write them) it is tried again.
+    private func connect() {
+        if connection == nil {
+            connection = try? Connection(store: store, container: Place.cloud, folder: .applicationSupportDirectory.appendingPathComponent("Sync"), calendar: Place.calendar) { Place.now }
+        }
+        failures = connection?.failures ?? []; problem = connection?.trouble
     }
 
     // MARK: Clock and file
@@ -55,7 +78,7 @@ import SwiftUI
         let before = today; now = Place.now
         if day == before { day = today }
         reload(); tick()
-        if Place.shared?.bool(forKey: "avisar") == true { Place.shared?.removeObject(forKey: "avisar"); askForNotices() } else { Task { await Notices.shared.schedule(saved) } }
+        if Place.shared?.bool(forKey: "avisar") == true { Place.shared?.removeObject(forKey: "avisar"); askForNotices() } else if saved.lost != true { Task { await Notices.shared.schedule(saved) } }
         sync()
     }
     private func sync() {
@@ -66,8 +89,11 @@ import SwiftUI
         lastSync = .now
         let time = UIApplication.shared.beginBackgroundTask()
         defer { UIApplication.shared.endBackgroundTask(time) }
-        await connection?.sync()
-        failures = connection?.failures ?? []; trouble = connection?.trouble; reload()
+        let was = saved
+        connect(); await connection?.sync()
+        connect(); reload()
+        // What came from the Mac reaches the widgets too: without it they would go on asking to open the app.
+        if saved != was { WidgetCenter.shared.reloadAllTimelines() }
     }
     func subscribe() async { await connection?.subscribe() }
     func answer(_ failure: Connection.Failure, retry: Bool) {
@@ -94,7 +120,8 @@ import SwiftUI
         }
     }
     private func reload() {
-        if let fresh = try? store.update({ $0.settle(now: Place.now, calendar) }), fresh != saved {
+        // Not read now, or begun again from nothing: what was known stays on the screen until the next sync puts it back.
+        if let fresh = try? store.opened(now: Place.now, calendar), fresh != saved, fresh.lost != true || saved.lost == true {
             withAnimation(Move.smooth) { now = Place.now; saved = fresh }
         }
         if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }

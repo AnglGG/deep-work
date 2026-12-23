@@ -110,7 +110,7 @@ private struct DayCell: View {
                 }.frame(width: 32, height: 3)
             }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
         }.buttonStyle(.plain)
-            .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? "Libre" : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")
+            .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? (model.agenda.alone == true ? "" : "Libre") : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")
             .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("dia-\(day)")
     }
 }

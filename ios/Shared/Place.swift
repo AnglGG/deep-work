@@ -9,17 +9,15 @@ enum Place {
     static let cloud = (Bundle.main.object(forInfoDictionaryKey: "DeepWorkCloudContainer") as? String).flatMap { $0.isEmpty ? nil : $0 }
     static let shared = UserDefaults(suiteName: group)
     static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.locale = Locale(identifier: "es_ES"); c.timeZone = .autoupdatingCurrent; return c }()
-    static let store: AgendaStore = {
-        let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-            ?? URL.applicationSupportDirectory.appendingPathComponent("Deep Work", isDirectory: true)
-        return FileAgendaStore(url: folder.appendingPathComponent("agenda.json")) {
-            #if DEBUG || MEDIR
-            return Agenda.sample(now: now, calendar)
-            #else
-            return Agenda()
-            #endif
-        }
-    }()
+    private static let file = (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        ?? URL.applicationSupportDirectory.appendingPathComponent("Deep Work", isDirectory: true)).appendingPathComponent("agenda.json")
+    static let store: AgendaStore = FileAgendaStore(url: file) {
+        #if DEBUG || MEDIR
+        return Agenda.sample(now: now, calendar)
+        #else
+        return Agenda()
+        #endif
+    }
 
     /// Debug builds can live at another hour («-ahora 2026-12-21T11:42:00»), to compare with the prototype.
     static var offset: TimeInterval {
@@ -41,10 +39,12 @@ enum Place {
         let arguments = UserDefaults.standard
         let format = DateFormatter(); format.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"; format.locale = Locale(identifier: "en_US_POSIX")
         own = arguments.string(forKey: "ahora").flatMap(format.date)?.timeIntervalSinceNow ?? 0; shared?.set(own!, forKey: "offset")
-        if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "borrador") }
+        if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "borrador"); chmod(file.path, 0o600) }
         switch arguments.string(forKey: "datos") {
         case "ejemplo": _ = try? store.update { $0 = .sample(now: now, calendar) }
         case "vacio": _ = try? store.update { $0 = Agenda() }
+        case "nuevo": _ = try? store.update { $0 = Agenda(); $0.alone = true }
+        case "ilegible": chmod(file.path, 0)
         default: break
         }
     }
