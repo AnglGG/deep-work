@@ -95,8 +95,8 @@ public final class TaskRowView: NSView {
     static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 7, radius: CGFloat = 12
     static let circle: CGFloat = 22, textX: CGFloat = 12 + 22 + 13
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .medium), titleLine: CGFloat = 20
-    /// Where the title's first line stands, measured from the top of the date's button (4 pt over the title's line box).
-    static let dateBaseline = 4 + (titleLine - titleFont.ascender + titleFont.descender - titleFont.leading) / 2 + titleFont.ascender
+    /// Where the title's first line stands, from the top of its line box.
+    static let titleBaseline = (titleLine - titleFont.ascender + titleFont.descender - titleFont.leading) / 2 + titleFont.ascender
     static let metaFont = NSFont.systemFont(ofSize: 13), metaLine: CGFloat = 17
     static let childHeight: CGFloat = 26, stateHeight: CGFloat = 20
 
@@ -212,8 +212,8 @@ public final class TaskRowView: NSView {
         super.layout()
         let right = bounds.width - Self.trailing
         checkbox.frame = NSRect(x: Self.leading - 4, y: Self.padding - 4, width: Self.circle + 8, height: Self.circle + 8)
-        // On the title's line, and in the same place with the bezel (which insets its words 6 pt) and without it: the pointer moves nothing.
-        dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 6 : 12), y: Self.padding - 4, width: dateWidth + 12, height: 24)
+        // Its words stand where the title's do, and in the same place with the bezel (which insets its words 6 pt) and without it: the pointer moves nothing.
+        dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 6 : 12), y: ((Self.padding + Self.titleBaseline - dateButton.firstBaselineOffsetFromTop) * 2).rounded() / 2, width: dateWidth + 12, height: 24)
         let lower = Self.padding + titleHeight + Self.metaLine / 2 + 3.5
         hoverButtons?.play.frame = NSRect(x: right - 24, y: lower - 12, width: 24, height: 24)
         hoverButtons?.more.frame = NSRect(x: right - (showsPlay ? 52 : 24), y: lower - 12, width: 24, height: 24)

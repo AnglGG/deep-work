@@ -26,19 +26,6 @@ final class TaskButton: NSButton {
     override var title: String { didSet { if title != oldValue { configure() } } }
     var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
 
-    /// A date's words share their task's baseline, wherever the bezel is.
-    override class var cellClass: AnyClass? { get { DateCell.self } set {} }
-    private final class DateCell: NSButtonCell {
-        override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in view: NSView) -> NSRect {
-            var frame = frame
-            if case .date? = (view as? TaskButton)?.kind, let font {
-                // The system centres the words in the room it gives: their own height with a bezel, the whole button without one.
-                frame.origin.y += TaskRowView.dateBaseline - (frame.midY - title.size().height / 2 + font.ascender)
-            }
-            return super.drawTitle(title, withFrame: frame, in: view)
-        }
-    }
-
     private func configure() {
         func symbol(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, colors: [NSColor]? = nil) {
             var how = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
