@@ -20,6 +20,7 @@ do {
         if CommandLine.arguments.contains("--switching-only") { try organizerSwitchingChecks(root.appendingPathComponent("organizer/switching"), check); return }
         if CommandLine.arguments.contains("--cielo-only") { try organizerCieloChecks(root.appendingPathComponent("cielo"), check); return }
         if CommandLine.arguments.contains("--energy-only") { try organizerEnergyChecks(root.appendingPathComponent("energy"), check); return }
+        if CommandLine.arguments.contains("--offline-undo-only") { try offlineUndoChecks(root.appendingPathComponent("offline-undo"), check); return }
         if CommandLine.arguments.contains("--stories-only") { try organizerStoryChecks(root.appendingPathComponent("stories"), check); return }
         if CommandLine.arguments.contains("--assistant-serve") { try organizerAssistantServe(root); return }
         if CommandLine.arguments.contains("--orders-only") {
@@ -30,12 +31,14 @@ do {
             }
             // The iPhone and Claude share the executor: both or none.
             do { try organizerSyncChecks(root.appendingPathComponent("sync"), note) } catch { failed.append(String(describing: error)) }
+            do { try offlineUndoChecks(root.appendingPathComponent("offline-undo"), note) } catch { failed.append(String(describing: error)) }
             try organizerAssistantChecks(root.appendingPathComponent("assistant"), note)
             if !failed.isEmpty { throw NSError(domain: failed.joined(separator: "\n"), code: failed.count) }
             return
         }
         try organizerChecks(root.appendingPathComponent("organizer"), check)
         try organizerSyncChecks(root.appendingPathComponent("sync"), check)
+        try offlineUndoChecks(root.appendingPathComponent("offline-undo"), check)
         if CommandLine.arguments.contains("--organizer-only") { return }
         try mailboxWakeupChecks(root.appendingPathComponent("mailbox-wakeups"), check)
         try test_shouldReportReplayFailure_whenForegroundReturns(root.appendingPathComponent("foreground-failure"), check)
