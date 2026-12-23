@@ -49,7 +49,8 @@ public enum DayPush {
         for slot in still { result[slot.id] = slot }
         for slot in slots.filter({ result[$0.id] == nil }).sorted(by: { ($0.start, $0.id) < ($1.start, $1.id) }) {
             let place = firstFit(from: slot.start, lasting: slot.duration, avoiding: placed)
-            guard place.addingTimeInterval(slot.duration) <= dayEnd else { overflow.append(slot.id); continue }
+            // Only what has to move leaves for not fitting. One that already went on past midnight never fits whole: it steps aside while it begins this day.
+            guard place == slot.start || place.addingTimeInterval(slot.duration) <= dayEnd || slot.end > dayEnd && place < dayEnd else { overflow.append(slot.id); continue }
             if place != slot.start { pushed.append(slot.id) }
             let new = DaySlot(id: slot.id, start: place, end: place.addingTimeInterval(slot.duration)); placed.append(new); result[slot.id] = new
         }

@@ -214,7 +214,9 @@ extension DesktopOrganizer {
         guard overtimePushed[open.id].map({ $0 < quarter }) ?? true else { return }
         overtimePushed = [open.id: quarter]
         if let wall = shared(from: quarter.addingTimeInterval(-900), to: quarter) { shell?.notify("Sigues con «\(block.title)» y pisa «\(wall.title)»: \(staying(wall)) y no se mueve.") }
-        guard let plan = pushAfterRunning(from: end, until: quarter) else { return }
+        // By itself it only moves: a block with no room left stays where it is, and leaves the calendar only when Ángel moves something.
+        guard var plan = pushAfterRunning(from: end, until: quarter), !plan.pushed.isEmpty else { return }
+        plan.overflow = []
         rearrange(plan, notice: "Sigues con «\(block.title)».")
     }
 }
