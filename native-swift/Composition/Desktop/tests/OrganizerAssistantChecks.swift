@@ -515,7 +515,17 @@ extension StoredValue {
     one.losesNext = true
     let done = try lost.ask("assistant_complete", ["tareas": [daily]]); lost.settle()
     let once = one.items["t1"]?.due, back = try lost.ask("assistant_undo")
-    try check("With its answer lost it moves one date (\(done.error ?? "ok"), \(back.error ?? "ok"), \(moves(one)))", done.error == nil && once != before && one.items["t1"]?.due == once && back.error == "no_vuelve" && done.value?["siguiente"]?.text?.contains("Para volver atrás") == false)
+    try check("With its answer lost it moves one date (\(done.error ?? "ok"), \(back.error ?? "ok"), \(moves(one)))", done.error == nil && moves(one) == 1 && once != before && one.items["t1"]?.due == once && back.error == "no_vuelve" && done.value?["siguiente"]?.text?.contains("Para volver atrás") == false)
+    // Asked for with no network, and there half an hour later: asked for again a minute after that, it is the same one.
+    let (slow, four, chore, _, start) = try day("slow")
+    defer { slow.mailbox.stop() }
+    four.down = true
+    let asked = try slow.ask("assistant_complete", ["tareas": [chore]])
+    slow.fixture.clock.now += 30 * 60_000; four.down = false; slow.settle(); slow.settle()
+    let arrived = four.items["t1"]?.due; slow.fixture.clock.now += 60_000
+    let repeated = try slow.ask("assistant_complete", ["tareas": [chore]])
+    try check("Half an hour on its way, and asked for again once there: it does not skip a date (\(asked.error ?? "ok"), \(repeated.value?["siguiente"]?.text ?? repeated.error ?? "-"))", asked.value?["pendiente"]?.text != nil && arrived != start
+        && repeated.value?["repetido"]?.flag == true && four.items["t1"]?.due == arrived && moves(four) == 1)
     // It got there and the other waits: undone, that one does not leave.
     let (half, two, first, other, _) = try day("half")
     defer { half.mailbox.stop() }

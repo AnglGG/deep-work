@@ -44,6 +44,8 @@ public struct TaskWrite: Codable, Hashable {
     public var originID: String?
     public var appliedVersion: String?
     public var sentAt: Date?
+    /// When its origin was seen to have it: hours after it was first sent, with no network. nil: not yet, or from a version before.
+    public var appliedAt: Date?
     /// The task as read right before the update last left: a target seen after a lost answer is Deep Work's own
     /// only if nothing else moved since.
     public var sentFrom: TaskItem?

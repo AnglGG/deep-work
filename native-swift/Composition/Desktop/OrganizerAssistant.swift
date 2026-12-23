@@ -714,9 +714,9 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         }
         // One that repeats is open again once done, so asked for again (an answer that never came) it would skip a date.
         let recent = done && request.otra_igual != true ? items.compactMap { item -> (TaskItem, Date)? in
-            // Since it left, not since it was asked for; and not one whose date he has put back.
+            // Since it got there, not since it was asked for; and not one whose date he has put back.
             guard !going(item, true), let unit = tasks.wentOn(item.id), let write = unit.writes.last(where: { $0.taskID == item.id && $0.change == .complete }), write.sentFrom.map({ $0.due != item.due }) ?? true,
-                  let at = write.sentAt ?? unit.confirmedAt, at > now.addingTimeInterval(-600) else { return nil }
+                  let at = write.appliedAt ?? write.sentAt ?? unit.confirmedAt, at > now.addingTimeInterval(-600) else { return nil }
             return (item, at)
         } : []
         let asked = items.filter { going($0, done) }, pending = items.filter { item in !recent.contains { $0.0.id == item.id } && (going(item, !done) || item.completed != done && !going(item, done)) }
