@@ -16,7 +16,7 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 PASSED = Path.home() / 'Library/Caches/deep-work-recorridos'
-SIMULATOR = 'iPhone 17e'
+SIMULATOR = 'Turno 17e'  # The one of the queue (`turno.py`).
 SKIPPED = ['FlowTests/testShareAPage']  # Opens a real page of the web in Safari.
 NOT_USED = ('ios/README.md', 'ios/device.sh')
 
