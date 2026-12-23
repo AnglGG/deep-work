@@ -68,6 +68,17 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     source.offline = []; wait { await organizer.refresh() }; round()
     try check("sync: and is done when it comes back", organizer.tasks.item(id: fixture.taskID("t5"))?.completed == true && phone.pending.isEmpty && phone.notices.isEmpty)
 
+    // Reopened without Todoist, it is open here at once, and the order still waits: refused in the end, the phone is told why.
+    source.offline = ["t5"]
+    try phone.perform([.completeTask(id: fixture.taskID("t5"), done: false)]); round(); round(); round()
+    try check("sync: reopened without Todoist it is open here, and the phone goes on waiting", organizer.tasks.item(id: fixture.taskID("t5"))?.completed == false && phone.pending.count == 1 && phone.waiting.values.first == "Todoist no responde")
+    source.offline = []; source.rejected = ["t5"]; wait { await organizer.refresh() }; round()
+    try check("sync: refused when it comes back, it is done again and the phone is told", organizer.tasks.item(id: fixture.taskID("t5"))?.completed == true && phone.pending.isEmpty && phone.notices.count == 1)
+    try phone.dismiss(phone.notices[0].id); source.rejected = []
+    try phone.perform([.completeTask(id: fixture.taskID("t5"), done: false)]); round()
+    try check("sync: asked again, it is reopened there", source.items["t5"]?.completed == false && phone.pending.isEmpty && phone.notices.isEmpty)
+    try phone.perform([.completeTask(id: fixture.taskID("t5"), done: true)]); round()
+
     // Without Todoist, what is said of a new task waits behind it: on the phone with its hour, and in the Mac's own field.
     func all(_ title: String) -> [TaskItem] { source.items.values.filter { $0.title == title } }
     source.down = true

@@ -246,6 +246,9 @@ extension DesktopOrganizer {
         guard let day = day ?? memory.names.values.first(where: { $0.id == id })?.start ?? organizer.knownEvents.first(where: { clientID($0) == id }).flatMap({ CalendarDates.parse($0.start) }) else { return nil }
         return find(organizer.read(organizer.visibleRange(mode: .day, anchor: day)).events)
     }
+    func moving(_ task: String) -> Bool {
+        organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
+    }
     func task(_ id: String) -> SyncTask? { organizer.tasks.item(id: id).map { task($0) } }
     func block(_ id: String, near: Date?) -> SyncBlock? {
         guard let event = event(id, near: near), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
@@ -701,7 +704,7 @@ extension DesktopOrganizer {
     /// «Que no se te olvide» lives in the «Deep Work» list of Apple Reminders, as the birthdays noted in the window.
     private func keep(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
         // «Deshacer» of a delivery's «Hecho»: the same task, open again.
-        if organizer.tasks.item(id: reminder.id)?.completed == true { return await complete(reminder.id, false) }
+        if let known = organizer.tasks.item(id: reminder.id) { return known.completed || moving(reminder.id) ? await complete(reminder.id, false) : .done }
         guard organizer.services.destinations.contains(where: { $0.origin == .reminders }) else { return .refused("Da a Deep Work acceso a Recordatorios en el Mac") }
         return await create(reminder.id, reminder.title, reminder.due, DesktopOrganizer.remindersDestination, reminder.yearly ? TaskRepeat.yearly : nil, nil, step.id)
     }

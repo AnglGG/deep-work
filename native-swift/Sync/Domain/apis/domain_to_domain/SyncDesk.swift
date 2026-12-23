@@ -10,6 +10,8 @@ import Foundation
     func picture() -> SyncPicture
     /// The task as it is now, done or not, wherever it is; nil when it does not exist.
     func task(_ id: String) -> SyncTask?
+    /// Done or reopened here and its origin still to answer: it is seen as asked, and that is not yet done.
+    func moving(_ task: String) -> Bool
     /// The days of `span` as they are now, also outside the photo: what a `SyncReading` is compared with.
     func picture(of span: SyncSpan) -> SyncPicture
     /// The block as it is now, also outside the days of the photo; `near`: where the client saw it.
@@ -25,6 +27,7 @@ import Foundation
 extension SyncHost {
     public func unready(for ops: [SyncOp]) -> String? { nil }
     public func picture(of span: SyncSpan) -> SyncPicture { picture() }
+    public func moving(_ task: String) -> Bool { false }
     public func finish(_ order: String) async -> SyncResult { .done }
 }
 
@@ -353,7 +356,7 @@ public enum SyncResult: Equatable, Sendable {
         case let .createTask(id, _, _, detail): return host.task(id) == nil || detail?.priority != nil || detail?.minutes != nil ? .perform : .already
         case let .completeTask(id, done):
             guard let task = host.task(id) else { return made.contains(id) ? .perform : done ? .already : .stop(.refused("La tarea ya no existe")) }
-            return task.done == done ? .already : .perform
+            return task.done == done && !host.moving(id) ? .already : .perform
         case let .setDue(id, from, to):
             guard let task = host.task(id) else { return made.contains(id) ? .perform : .stop(.refused("La tarea ya no existe")) }
             if task.due == to { return .already }
