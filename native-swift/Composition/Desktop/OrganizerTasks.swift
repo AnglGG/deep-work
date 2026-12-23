@@ -201,17 +201,19 @@ extension DesktopOrganizer {
         tasks.memos(now, calendar)
     }
     /// What its circle says is where the last «done» of that task is, asked for from anywhere: on its way, waiting for its origin, or
-    /// refused today, now or when the connection came back.
+    /// refused, now or when the connection came back, that may be another day. Taken back, or got there, it says nothing.
     func memoStates(_ memos: [TaskMemo]) -> [String: TaskMemoState] {
         guard !memos.isEmpty else { return [:] }
-        let since = calendar.startOfDay(for: now())
         return Dictionary(memos.compactMap { memo -> (String, TaskMemoState)? in
             if completing.contains(memo.id) { return (memo.id, .saving) }
             guard let unit = tasks.units.last(where: { $0.writes.contains { $0.taskID == memo.id && ($0.change == .complete || $0.change == .uncomplete) } }),
                   unit.writes.contains(where: { $0.taskID == memo.id && $0.change == .complete && $0.undo == nil }) else { return nil }
-            if unit.status.isPending { return (memo.id, .waiting) }
-            guard (unit.confirmedAt ?? .distantPast) >= since, let item = tasks.item(id: memo.id) else { return nil }
-            return Self.refusal(unit, source: OrganizerText.source(item)).map { (memo.id, .refused($0)) }
+            switch unit.status {
+            case .pending, .partial, .waiting, .uncertain: return (memo.id, .waiting)
+            case .conflict, .expired, .failed, .unconfirmed:
+                return tasks.item(id: memo.id).flatMap { Self.refusal(unit, source: OrganizerText.source($0)) }.map { (memo.id, .refused($0)) }
+            case .applied, .undoing, .undone, .undoConflict, .undoBlocked: return nil
+            }
         }, uniquingKeysWith: { a, _ in a })
     }
     /// One «done» at a time for each task, wherever it is pressed.

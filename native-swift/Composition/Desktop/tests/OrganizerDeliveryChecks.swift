@@ -30,6 +30,11 @@ import TasksDomain
     source.rejected = []; source.offline = ["c"]
     press("c"); spin(timeout: 10) { organizer.completing.isEmpty }
     try check("Without Todoist it stays marked and says it is pending, not the old refusal", ticked("c") && row("c")?.toolTip?.contains("Pendiente") == true && !deleted())
+    try organizer.liveUndo?.action(); spin(timeout: 10) { !ticked("c") }
+    try check("Taken back before it left: open, with nothing to say", !ticked("c") && row("c")?.toolTip == "Entrega c")
+    press("c"); spin(timeout: 10) { organizer.completing.isEmpty }
+    // It is answered the day after.
+    fixture.clock.now += 86_400_000
     source.offline = []; source.rejected = ["c"]
     var over = false; Task { await organizer.refresh(); over = true }; spin(timeout: 20) { over && !ticked("c") }
     try check("Refused when the connection came back: open, and it says why", !ticked("c") && row("c")?.toolTip?.contains("\n") == true && row("c")?.toolTip?.contains("Pendiente") == false && source.items["c"]?.completed == false)
