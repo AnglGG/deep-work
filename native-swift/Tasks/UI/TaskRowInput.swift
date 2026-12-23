@@ -32,7 +32,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         case .date: showDates()
         default:
             guard let changes = TaskActions.changes(action, item), !changes.isEmpty else { return }
-            onEdit(item.id, changes)
+            changes.contains(.delete) ? onAnswer { onEdit(item.id, changes) } : onEdit(item.id, changes)
         }
     }
     func showActions() { rowMenu().popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self) }
@@ -151,11 +151,10 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
     public override func keyDown(with event: NSEvent) {
         // Held down, only ⇥ and the arrows go on: the focus moves to the next task, and a held ⌫ would take one after another.
         if event.isARepeat, ![48, 125, 126].contains(event.keyCode) { return }
-        onAnswer(false)
         if look.placeholder, ![125, 126].contains(event.keyCode) { super.keyDown(with: event); return }
         switch event.keyCode {
-        case 36, 76: look.filling ? onClick() : beginEditing()
-        case 49: onAnswer(true); toggleComplete()
+        case 36, 76: look.filling ? onAnswer(onClick) : beginEditing()
+        case 49: item.completed ? toggleComplete() : onAnswer(toggleComplete)
         case 53: if editor != nil { endEditing() } else if !onEscape() { super.keyDown(with: event) }
         case 125: onMove(1)
         case 126: onMove(-1)
@@ -163,7 +162,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
             let plain = event.modifierFlags.intersection([.command, .control, .option]).isEmpty, key = event.charactersIgnoringModifiers ?? ""
             if plain, editor == nil, !actions.isEmpty, key.lowercased() == "k" { showActions() }
             else if plain, openButton != nil, editor == nil, key.lowercased() == "o" { onOpenLink(item.id) }
-            else if plain, let action = TaskActions.action(forKey: key, keyCode: event.keyCode), actions.contains(action) { onAnswer(true); perform(action) }
+            else if plain, let action = TaskActions.action(forKey: key, keyCode: event.keyCode), actions.contains(action) { perform(action) }
             else { super.keyDown(with: event) }
         }
     }

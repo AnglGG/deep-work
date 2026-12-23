@@ -18,8 +18,8 @@ public final class TaskRowView: NSView {
     /// Esc on the row: true when it closed something.
     var onEscape: () -> Bool = { false }
     var onFocus: () -> Void = {}
-    /// A key is about to answer this task (true), or any other key came (false).
-    var onAnswer: (Bool) -> Void = { _ in }
+    /// Runs what takes this task out of the open ones; with the keyboard on it, the next one takes the keyboard at once.
+    var onAnswer: (() -> Void) -> Void = { $0() }
     var onPlan: (() -> Void)?
     /// Blocks the task can join: the keyboard and VoiceOver way of dropping the row on one. Empty hides «Añadir a un bloque».
     var blockOptions: () -> [TaskBlockOption] = { [] }

@@ -55,7 +55,8 @@ import AppKit
         && fixture.source.writes.dropFirst(writes).allSatisfy { $0.originID != third.item.originID } && screen.column.items.contains { $0.id == third.item.id })
     // A sync takes away the task whose title is being written.
     let kept = screen.column.items
-    third.beginEditing()
+    window.makeFirstResponder(third); press("e", 14)
+    try check("E writes its title", third.editor != nil)
     screen.column.update(items: kept.filter { $0.id != third.item.id }, today: fixture.today)
     try check("What is being typed never lands on another task", !(window.firstResponder is TaskRowView))
     screen.column.update(items: kept, today: fixture.today)

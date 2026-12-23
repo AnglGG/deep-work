@@ -143,7 +143,6 @@ public final class TaskColumnView: NSView {
 
     func render() {
         let suggestion = suggestion, projects = projects
-        let focused = (window?.firstResponder as? NSView).flatMap { view in rows.first { view.isDescendant(of: $0.value) }?.key }
         listing = TaskListing(items: items.filter { projects.shows($0.id) }, today: today, calendar: calendar, context: context, parkedOpen: parkedOpen,
                               filling: filling != nil, suggestion: suggestion?.id, first: { projects.isFirst($0.id) })
         if let resultID, !listing.sections.contains(where: { $0.items.contains { $0.id == resultID } }), let match = items.first(where: { $0.id == resultID }) {
@@ -178,19 +177,16 @@ public final class TaskColumnView: NSView {
         if let id = detailID { rows[id] == nil ? closeDetail() : showDetail(id) }
         needsDisplay = true
         layoutFrames()
-        // Answered with the keyboard, its task is done or gone: the keyboard goes on with the next one still open.
-        if let leaving, rows[leaving.id].map(\.item.completed) ?? true {
-            self.leaving = nil
-            let next = leaving.next.first { rows[$0].map { !$0.item.completed } ?? false }
-            if focused == leaving.id, next.map(focusRow) != true { window?.makeFirstResponder(newTask) }
-        }
     }
-    /// The task that had the keyboard when a key answered it, and those after it (then those before, nearest first). Nothing else
-    /// moves the focus: not a drag, nor a task that a sync takes away while its title is being written.
-    private var leaving: (id: String, next: [String])?
-    private func answered(_ id: String) {
-        let open = orderedIDs.filter { rows[$0].map { !$0.item.completed } ?? false }
-        leaving = open.firstIndex(of: id).map { (id, Array(open[($0 + 1)...]) + open[..<$0].reversed()) }
+    /// The task answered with the keyboard on it hands the keyboard over there and then, to the next one still open (or the one
+    /// before, at the end). Nothing is left for later: a sync or a drag never moves the focus.
+    private func answer(_ id: String, _ act: () -> Void) {
+        let held = rows[id].map { window?.firstResponder === $0 } ?? false, wasDone = rows[id]?.item.completed ?? false
+        let order = orderedIDs, at = order.firstIndex(of: id)
+        act()
+        guard held, let at, window?.firstResponder === rows[id] || !(window?.firstResponder is NSView) else { return }
+        let next = (order[(at + 1)...] + order[..<at].reversed()).first { rows[$0].map { wasDone || !$0.item.completed } ?? false }
+        if next.map(focusRow) != true { window?.makeFirstResponder(newTask) }
     }
 
     private func renderMemos() {
@@ -224,7 +220,7 @@ public final class TaskColumnView: NSView {
             if filling != nil { onPick(id) } else if detailID == id { closeDetail() } else if !closedByThisClick(id) { showDetail(id) }
         }
         row.onFocus = { [weak self] in self?.lastFocus = id; self?.onFocusTask(id) }
-        row.onAnswer = { [weak self] in $0 ? self?.answered(id) : (self?.leaving = nil) }
+        row.onAnswer = { [weak self] in self?.answer(id, $0) }
         if onPlan != nil { row.onPlan = { [weak self] in self?.onPlan?(id) } }
         row.blockOptions = { [weak self] in self?.context.blocks ?? [] }
         row.onAddToBlock = { [weak self] block in self?.onAddToBlock?(id, block) }
@@ -284,11 +280,10 @@ public final class TaskColumnView: NSView {
             if y > 0 { y += Self.sectionGap }
             if let title { titles.append((title, y)); y += Self.sectionTitle }
         }
-        parkedToggle.isHidden = true
+        parkedToggle.isHidden = !listing.sections.contains { $0.kind == .parked && $0.title != nil }  // Once: hidden and back, it would lose the keyboard.
         for section in listing.sections {
             open(section.title)
             if section.kind == .parked, let title = section.title {
-                parkedToggle.isHidden = false
                 parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 2, width: inner - 8, height: Self.sectionTitle + 2)
                 parkedToggle.setAccessibilityLabel(title.dropLast(2) + (parkedOpen ? ", desplegado" : ", plegado"))
             }
