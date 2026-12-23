@@ -77,10 +77,11 @@ class TestLanes(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
         patch = mock.patch.object(turno, 'FOLDER', Path(folder.name)); patch.start(); self.addCleanup(patch.stop)
+        settle = mock.patch.object(turno, 'SETTLE', 0); settle.start(); self.addCleanup(settle.stop)
         self.held = []; self.addCleanup(lambda: [self.leave(each) for each in list(self.held)])
 
     def go(self, own, before=(), room=True):
-        locks = turno.grant(own, list(before), lambda lane: room if isinstance(room, bool) else lane in room)
+        locks = turno.grant(own, list(before), lambda running: room if isinstance(room, bool) else running in room)
         if locks: self.held.append(locks)
         return locks
 
@@ -94,6 +95,16 @@ class TestLanes(unittest.TestCase):
         self.assertTrue(self.go(self.MAC, room=[1])); self.assertIsNone(self.go(self.MAC, room=[1]))
         self.assertTrue(self.go(self.MAC, room=[1, 2])); self.assertIsNone(self.go(self.MAC))
         self.leave(first); self.assertTrue(self.go(self.MAC, room=False))
+
+    def test_the_third_is_judged_as_the_third_in_whatever_lane_it_goes(self):
+        self.go(self.MAC); second = self.go(self.MAC); self.go(self.MAC); self.leave(second)
+        self.assertIsNone(self.go(self.MAC, room=[1])); self.assertTrue(self.go(self.MAC, room=[2]))
+
+    def test_the_third_waits_until_the_last_one_has_taken_its_memory(self):
+        with mock.patch.object(turno, 'SETTLE', 20):
+            first, second = self.go(self.MAC), self.go(self.MAC); self.assertTrue(first and second); self.assertIsNone(self.go(self.MAC))
+            for each in (first, second): os.utime(each[0].name, (time.time() - 21,) * 2)
+            self.assertTrue(self.go(self.MAC))
 
     def test_a_simulator_only_in_the_first_lane_so_never_two(self):
         first = self.go(self.MAC); self.assertIsNone(self.go(self.PHONE))

@@ -28,6 +28,7 @@ FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
 # The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other. A simulator only goes there,
 # so there are never two, whoever starts them.
 LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock')
+SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
 SIMULATOR = 'iPhone 17e'
 PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
 ALONE = ('bench.py', 'xctrace')
@@ -67,8 +68,8 @@ def needs(command):
 def read(*command, seconds=5): return subprocess.run(command, capture_output=True, text=True, timeout=seconds).stdout
 
 
-def room(lane=1):
-    """Whether one more fits now in that lane (1, the second) without getting in anyone's way."""
+def room(running=1):
+    """Whether one more fits now beside those `running` without getting in anyone's way."""
     try:
         power = read('pmset', '-g', 'batt')
         if 'Battery Power' in power and int(re.search(r'(\d+)%', power)[1]) < 40: return False
@@ -76,7 +77,7 @@ def room(lane=1):
         free, spare = int(read('sysctl', '-n', 'kern.memorystatus_level')), int(read('iostat', '-n', '0', '-c', '2', '-w', '1').split()[-4])
         idle = next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
     except (OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError): return False
-    memory, processor = {1: (30, 10), 2: (40, 35)}[lane] if idle > 300 else {1: (40, 30), 2: (45, 45)}[lane]
+    memory, processor = {1: (30, 10), 2: (40, 35)}[running] if idle > 300 else {1: (40, 30), 2: (45, 45)}[running]
     return free >= memory and spare >= processor
 
 
@@ -130,13 +131,22 @@ def grant(own, before, room):
                 for file in held: file.close()
                 return None
             held.append(more)
+        os.utime(first.fileno())
         return held
     if own['phone'] or own['alone'] or any(each['alone'] or not each['phone'] for each in before): return None
-    for lane, name in enumerate(LANES[1:], 1):
-        if free := take(FOLDER / name):
-            if room(lane): return [free]
-            free.close(); return None
-    return None
+    # How many run says how much has to be left, not which lane is free: the second may empty before the third.
+    running, free = [], None
+    for name in LANES:
+        file = take(FOLDER / name)
+        if not file: running.append(name)
+        elif free or name == LANES[0]: file.close()
+        else: free = file
+    if not free: return None
+    entered = max((os.stat(FOLDER / name).st_mtime for name in running), default=0)
+    if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
+        os.utime(free.fileno())
+        return [free]
+    free.close(); return None
 
 
 def quiet_phone():
