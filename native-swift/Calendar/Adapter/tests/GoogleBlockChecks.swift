@@ -210,8 +210,16 @@ func googleRoomChecks(_ checks:Checks)throws{
     var fewer=coloured;fewer.attendees=[]
     _=try service.save(fewer,replacing:try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.eventID=="sala"}!)
     try checks.check("Guests that do change leave the room",rooms("sala").count==1 && (google.events["sala"]?["attendees"] as? [Any])?.count==1)
+    // Two on screen and one by mail: «Sin aviso» leaves only the mail.
+    google.events["sala"]!["reminders"]=["useDefault":false,"overrides":[["method":"popup","minutes":10],["method":"email","minutes":60],["method":"popup","minutes":30]]]
+    func reminders(_ id:String)->[String]{((google.events[id]?["reminders"] as? [String:Any])?["overrides"] as? [[String:Any]] ?? []).map{"\($0["method"]!) \($0["minutes"]!)"}.sorted()}
+    var silent=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.eventID=="sala"}!
+    silent.reminderMinutes=10
+    var none=silent;none.reminderMinutes=nil
+    let quiet=try service.save(none,replacing:silent)
+    try checks.check("«Sin aviso» takes every reminder on screen and keeps the mail (\(reminders("sala")))",reminders("sala")==["email 60"] && quiet.reminderMinutes==nil)
     let inSeries=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="serie"}!
-    var onwards=inSeries;onwards.title="Con sala desde hoy"
+    var onwards=inSeries;onwards.title="Con sala desde hoy";onwards.reminderMinutes=5
     let mark=google.requests.count
     let continued=try service.saveSeries(onwards,occurrence:inSeries,scope:.following)
     let writes=google.requests[mark...].filter{$0.httpMethod=="POST" || $0.httpMethod=="PATCH"}
@@ -219,7 +227,7 @@ func googleRoomChecks(_ checks:Checks)throws{
         && (sentBody(writes[0])["attendees"] as? [Any])?.count==1 && sentBody(writes[1])["recurrence"] != nil && (sentBody(writes[2])["attendees"] as? [Any])?.count==2 && continued.hasRoom)
     let new=google.events[continued.eventID] ?? [:]
     try checks.check("…and what else the series had",new["visibility"] as? String=="private" && new["transparency"] as? String=="transparent" && (new["attachments"] as? [Any])?.count==1
-        && ((new["reminders"] as? [String:Any])?["overrides"] as? [Any])?.count==2)
+        && reminders(continued.eventID)==["email 60","popup 5"])
     try checks.check("«Este y los siguientes» keeps the room in both halves",rooms("serie").count==1 && rooms(continued.eventID).count==1
         && (google.events[continued.eventID]?["attendees"] as? [[String:Any]])?.count==2)
 }

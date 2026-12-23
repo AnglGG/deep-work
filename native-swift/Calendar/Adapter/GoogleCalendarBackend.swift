@@ -803,8 +803,11 @@ final class GoogleCalendarBackend: CalendarBackend {
         var body = body
         let there = try there()
         if var next = body["reminders"] as? [String: Any], var others = (there["reminders"] as? [String: Any])?["overrides"] as? [[String: Any]] {
-            if let read = others.firstIndex(where: { $0["method"] as? String == "popup" }) { others.remove(at: read) }
-            next["overrides"] = (next["overrides"] as? [Any] ?? []) + others; body["reminders"] = next
+            // «Sin aviso» is none of them on screen; another time changes the one the app shows.
+            let new = next["overrides"] as? [Any] ?? []
+            if new.isEmpty { others.removeAll { $0["method"] as? String == "popup" } }
+            else if let read = others.firstIndex(where: { $0["method"] as? String == "popup" }) { others.remove(at: read) }
+            next["overrides"] = new + others; body["reminders"] = next
         }
         if let guests = body["attendees"] as? [[String: Any]] {
             body["attendees"] = guests + (there["attendees"] as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool == true }
@@ -1534,7 +1537,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             var nextBody = self.body(next, replacing: nil, rule: next.recurrence.isEmpty ? nil : next.recurrence)
             let contID = makeID()
             nextBody["id"] = contID
-            nextBody["reminders"] = Self.reminders(next.reminderMinutes)
+            nextBody["reminders"] = Self.whole(["reminders": Self.reminders(next.reminderMinutes)], over: json)["reminders"]
             // The new series goes on with what the app does not read of the one it comes from.
             for key in ["visibility", "transparency", "guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests", "attachments"] { nextBody[key] = json[key] }
             if next.reminderMinutes == occurrence.reminderMinutes, let same = json["reminders"] { nextBody["reminders"] = same }
