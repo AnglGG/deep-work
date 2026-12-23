@@ -9,7 +9,6 @@ extension ShellNotchView {
             let button = NotchButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: nil, action: nil)
             button.caption = key == "finish" ? "Terminar" : label; button.prominent = key == "toggle"
             if key == "finish" { button.accent = .systemGreen }
-            button.isBordered = false; button.contentTintColor = .white
             button.setAccessibilityLabel(label); button.toolTip = label
             let handler = NotchHandler { [weak self] in
                 guard let self else { return }
@@ -20,11 +19,7 @@ extension ShellNotchView {
             handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
             buttons[key] = button; addSubview(button)
         }
-        let snooze = NSButton(title: "Más tarde", target: nil, action: nil)
-        snooze.isBordered = false; snooze.font = .systemFont(ofSize: 11, weight: .medium)
-        snooze.contentTintColor = NSColor.white.withAlphaComponent(0.6)
-        snooze.attributedTitle = NSAttributedString(string: "Más tarde", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.6)])
+        let snooze = NotchTextButton(); snooze.text = "Más tarde"; snooze.ink = Theme.text
         let snoozeHandler = NotchHandler { [weak self] in self?.foldNotice() }
         handlers.append(snoozeHandler); snooze.target = snoozeHandler; snooze.action = #selector(NotchHandler.clicked)
         buttons["snooze"] = snooze; addSubview(snooze)
@@ -33,7 +28,7 @@ extension ShellNotchView {
         let undoHandler = NotchHandler { [weak self] in self?.foldNotice() }
         handlers.append(undoHandler); undo.target = undoHandler; undo.action = #selector(NotchHandler.clicked)
         let join = NotchButton(image: NSImage(systemSymbolName: "video.fill", accessibilityDescription: "Unirse")!, target: nil, action: nil)
-        join.pill = true; join.prominent = true; join.isBordered = false; join.isHidden = true
+        join.pill = true; join.prominent = true; join.isHidden = true
         let joinHandler = NotchHandler { [weak self] in self?.events.join() }
         handlers.append(joinHandler); join.target = joinHandler; join.action = #selector(NotchHandler.clicked)
         buttons["join"] = join; addSubview(join)
@@ -56,9 +51,12 @@ extension ShellNotchView {
         buttons["toggle"]?.setAccessibilityLabel(state.presentation.phase == "running" ? "Pausar" : state.tabsEnabled ? "Reanudar" : "Continuar")
         if !state.tabsEnabled { (buttons["toggle"] as? NotchButton)?.caption = state.presentation.phase == "running" ? "Pausar" : "Seguir" }
         let undoes = state.noticeFold == Self.undoFold
-        if let snooze = buttons["snooze"] {
-            snooze.frame = NSRect(x: bounds.width - ShellNotchState.nudgeWing + 8, y: (state.notchHeight - 22) / 2, width: ShellNotchState.nudgeWing - 22, height: 22)
-            snooze.isHidden = !(state.shown && state.noticeInWings) || undoes; updateSnoozeTitle(snooze)
+        if let snooze = buttons["snooze"] as? NotchTextButton {
+            // Its words end where the clock's ring does, 14 pt in.
+            snooze.text = state.noticeFold; snooze.setAccessibilityLabel(state.noticeFold); snooze.toolTip = state.noticeFold
+            let width = min(snooze.fittingWidth, ShellNotchState.nudgeWing - 14)
+            snooze.frame = NSRect(x: bounds.width - 14 + NotchTextButton.inset - width, y: (state.notchHeight - 24) / 2, width: width, height: 24)
+            snooze.isHidden = !(state.shown && state.noticeInWings) || undoes
         }
         if let undo = buttons["noticeUndo"] as? NotchButton {
             // Right-aligned in the right wing, 14 pt in as the notice is on the left, centred on the notch's height.
@@ -67,16 +65,6 @@ extension ShellNotchView {
             undo.isHidden = !(state.shown && state.noticeInWings && undoes)
             undo.toolTip = "Deshacer: " + (state.notice ?? "")
         }
-    }
-}
-extension ShellNotchView {
-    /// The right-wing button folds the host notice with its own answer («Más tarde», «Permitir aquí»).
-    func updateSnoozeTitle(_ button: NSButton) {
-        let title = state.noticeFold
-        guard button.title != title else { return }
-        button.attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.6)])
-        button.setAccessibilityLabel(title); button.toolTip = title
     }
 }
 final class NotchHandler: NSObject {

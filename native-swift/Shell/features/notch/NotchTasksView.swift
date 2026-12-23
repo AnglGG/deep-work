@@ -38,8 +38,8 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     private(set) var hoveredID: String? { didSet { if oldValue != hoveredID { needsLayout = true; needsDisplay = true } } }
     /// The rows (circles, «Hechas», bin and switch) in their scroll view.
     let scroll = NotchTaskScroll()
-    let trash = NotchTrash()
-    let swap = NotchTrash()
+    let trash = NotchIconButton()
+    let swap = NotchIconButton()
     var switchTitle: String? { didSet { if oldValue != switchTitle { needsLayout = true; needsDisplay = true } } }
     var switchTask: (String) -> Void = { _ in }
     private var switchHandler: NotchHandler?
@@ -130,13 +130,14 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             _ = self.deleteTask(id)
         }
         trashHandler = bin; trash.target = bin; trash.action = #selector(NotchHandler.clicked); trash.isHidden = true
+        trash.symbol = "trash"; trash.ink = Theme.error
         scroll.rows.addSubview(trash)
         let change = NotchHandler { [weak self] in
             guard let self, !swap.isHidden, let id = swap.taskID else { return }
             _ = switchTo(id)
         }
         switchHandler = change; swap.target = change; swap.action = #selector(NotchHandler.clicked)
-        swap.isSwitch = true; swap.isHidden = true; scroll.rows.addSubview(swap)
+        swap.symbol = "arrow.left.arrow.right"; swap.isHidden = true; scroll.rows.addSubview(swap)
         let undoHandler = NotchHandler { [weak self] in self?.undo() }
         self.undoHandler = undoHandler; undoButton.target = undoHandler; undoButton.action = #selector(NotchHandler.clicked)
         undoButton.isHidden = true; addSubview(undoButton)
@@ -579,17 +580,5 @@ final class NotchCheck: NSButton {
         context.saveGState(); context.setAlpha(contentAlpha); context.beginTransparencyLayer(auxiliaryInfo: nil)
         super.draw(dirtyRect)
         context.endTransparencyLayer(); context.restoreGState()
-    }
-}
-
-/// A hovered row's action: the bin, or ⇄ on the running block's rows.
-final class NotchTrash: NSButton {
-    var isSwitch = false { didSet { configure() } }
-    var taskID: String?
-    override init(frame: NSRect) { super.init(frame: frame); title = ""; bezelStyle = .push; borderShape = .circle; imagePosition = .imageOnly; configure() }
-    required init?(coder: NSCoder) { fatalError("Unavailable") }
-    private func configure() {
-        image = NSImage(systemSymbolName: isSwitch ? "arrow.left.arrow.right" : "trash", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold)); contentTintColor = isSwitch ? nil : .systemRed
     }
 }
