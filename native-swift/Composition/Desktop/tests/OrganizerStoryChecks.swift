@@ -152,12 +152,31 @@ private final class TodoistDouble: TaskSource, @unchecked Sendable {
         return nil
     }
 }
+/// Another list, that stops answering: a Notion board with one task.
+private final class BoardDouble: TaskSource, @unchecked Sendable {
+    static let origin = TaskOrigin.notion(workspace: "w", database: "d")
+    let cursorKey = "notion/w", idempotentCreates = true; private let lock = NSLock()
+    private var kept = TaskItem(origin: BoardDouble.origin, originID: "n1", title: "Del tablero", version: "v1")
+    @MainActor var mute = false, blank = false
+    var item: TaskItem { lock.withLock { kept } }
+    func handles(_ origin: TaskOrigin) -> Bool { origin == Self.origin }
+    func pull(cursor: String?) async throws -> TaskPull { while await blank { try? await Task.sleep(nanoseconds: 3_000_000) }; return TaskPull(items: [item], cursor: "c", replacesAll: true) }
+    func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { item }
+    func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
+    func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws {}
+    func apply(_ write: TaskSourceWrite) async throws -> String? {
+        while await mute { try? await Task.sleep(nanoseconds: 3_000_000) }
+        return lock.withLock { if case let .setTitle(title) = write.change { kept.title = title; kept.version += "+" }; return kept.originID }
+    }
+}
 private final class Paper: SyncStore { var data: Data?; func load() throws -> Data? { data }; func save(_ new: Data) throws { data = new } }
 
 /// The Mac as it is, over its files, with Google and Todoist in memory, and the iPhone's orders arriving.
 @MainActor private final class MacStory {
     let clock = Clock(), keys = Keys(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), calm: Bool, undoing: Bool
     private(set) var root: URL
+    /// Beside Todoist.
+    var others: [TaskSource] = []
     var dice: Dice, runtime: NativeRuntime!, app: DesktopApplication!, phone: SyncClient!, log: [String] = [], rough = true, serial = 0, stats: [String: Int] = [:]
     /// What the phone wrote, and what somebody took away or renamed on purpose.
     var line: Line!, lastBlock = "", written: [String] = [], binned = Set<String>()
@@ -202,10 +221,10 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         let service = makeGoogleCalendarService(store: keys, transport: line, local: { nil }, pollInterval: nil, background: true, cacheDirectory: root.appendingPathComponent("Calendar"))
         runtime = try NativeRuntime(directory: root, clock: clock, service: service)
         try runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
-        var services = OrganizerServices(directory: root.appendingPathComponent("Organizer"), sources: [todoist], origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist")], refreshInterval: 3600)
+        var services = OrganizerServices(directory: root.appendingPathComponent("Organizer"), sources: [todoist] + others, origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist")], refreshInterval: 3600)
         services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
         let pulse = Pulse(); app = try DesktopApplication(runtime: runtime, clock: clock, factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
-        organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: [todoist], now: organizer.now, calendar: organizer.calendar, sleep: { _ in }))
+        organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: [todoist] + others, now: organizer.now, calendar: organizer.calendar, sleep: { _ in }))
         try app.start(); if atOnce { try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3 }
         if !blank { try wait("arrancar") { organizer.tasks.refreshedAt != nil && !organizer.refreshing } }
         _ = organizer.read(range); if signedIn { try wait("Google") { runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status == "ready" } }
@@ -581,7 +600,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     func starts(_ title: String) -> [Date] { story.google.live.filter { $0["summary"] as? String == title }.compactMap { ($0["start"] as? [String: Any])?["dateTime"] as? String }.compactMap(CalendarDates.parse) }
     func there(_ title: String) -> [TaskItem] { story.todoist.items.values.filter { $0.title == title } }
     func task(_ n: Int) -> SyncTask { story.phone.picture.tasks.first { $0.title == "Tarea \(n)" }! }
-    let list = "Tus listas tardan en contestar"
+    let list = "Todoist tarda en contestar"
     /// A task with its block, a date, a block alone and a task done, one after the other.
     func ask() throws -> [SyncOrder] {
         let date = task(1), done = task(3)
@@ -651,6 +670,22 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let went = spin(timeout: 20) { starts("Bloque 3") == [span(20).start] }; try round()
     try check("lists: silent since the app opened, a block is moved all the same (\(Int(Date().timeIntervalSince(from) * 1000)) ms)", went && waiting([block]) == [false] && story.phone.picture.tasks.count == 5)
     story.todoist.blank = false; try story.wait("leer") { story.organizer.tasks.refreshedAt != nil && !story.organizer.refreshing }
+
+    // Another list is the silent one: only what is for it waits, in the Mac's gestures, in the iPhone's orders and when reading.
+    try begin("other"); let board = BoardDouble(); story.close(); story.others = [board]; try story.open(); story.organizer.sync!.listPatience = 0.3; try round()
+    defer { board.mute = false; board.blank = false }
+    let card = story.phone.picture.tasks.first { $0.title == "Del tablero" }!; board.mute = true; from = Date()
+    let theirs = try story.ask([.setTitle(task: card.id, from: card.title, to: "Otro título")]), ours = try ask(); try round()
+    let done = waiting([theirs]) + waiting(ours), told = story.phone.waiting[theirs.id]
+    try check("lists: with Notion silent, what is for Todoist goes in at once (\(Int(Date().timeIntervalSince(from) * 1000)) ms, \(done), \(told ?? "-"))", done == [true, false, false, false, false] && whole(ours) && told == "Notion tarda en contestar")
+    story.organizer.edit(story.organizer.tasks.items.first { $0.originID == "t4" }!.id, [.setTitle("Desde el Mac")])
+    let here = spin(timeout: 3) { there("Desde el Mac").count == 1 }
+    try check("lists: …also what is done on the Mac", here && board.item.title == "Del tablero")
+    board.mute = false; spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; try round()
+    try check("lists: …and what was for Notion, as soon as it answers", waiting([theirs]) == [false] && board.item.title == "Otro título" && story.phone.notices.isEmpty)
+    board.blank = true; Task { await story.organizer.refresh() }; spin(timeout: 0.1) { false }; story.todoist.edit("t0") { $0?.title = "Cambiada fuera" }; Task { await story.organizer.tasks.refresh(now: story.now) }
+    let fresh = spin(timeout: 3) { story.organizer.tasks.items.contains { $0.title == "Cambiada fuera" } }; board.blank = false; try story.wait("leer") { !story.organizer.refreshing }
+    try check("lists: …and Todoist is read while Notion does not answer", fresh)
 
     // Closed meanwhile, with its request never answered: it was on disk.
     try begin("closed"); story.todoist.mute = true; let lost = story.todoist.ear; defer { lost.shut = false }; orders = try ask(); try round()

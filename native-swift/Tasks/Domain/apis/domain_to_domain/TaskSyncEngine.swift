@@ -3,7 +3,8 @@ import Foundation
 /// Applies confirmed units with the write contract of docs/ORGANIZER-VERIFICATION.md: read right before writing,
 /// never overwrite a field changed since confirmation, retry only network/5xx/429 with the same operation id,
 /// read back after writing, undo in reverse order under the version condition. One unit or source failing never
-/// stops the others. Every state change is persisted before the next request. Use from one task at a time.
+/// stops the others. Every state change is persisted before the next request. Between two waits it runs where its caller does: several
+/// tasks may use it at once if all of them are of one actor and no two of them have to do with the same source (`lanes`).
 public final class TaskSyncEngine {
     public let store: TaskStore
     public private(set) var sourceErrors: [String: String] = [:]
@@ -40,9 +41,27 @@ public final class TaskSyncEngine {
         return (try? await source.notes(item.origin, originID: item.originID)) ?? nil
     }
 
-    /// Incremental pull of every source, then reconciliation of uncertain creates and pending undos.
-    public func refresh() async {
-        for source in sources {
+    // MARK: A queue for each source
+
+    public var lanes: [String] { sources.map(\.cursorKey) }
+    public func lane(of origin: TaskOrigin) -> String? { source(for: origin)?.cursorKey }
+    /// The sources a unit has to do with; one whose task is not known by now asks nothing of any.
+    private func lanes(of unit: TaskWriteUnit) -> Set<String> {
+        Set(unit.writes.compactMap { (writeOrigin($0) ?? target($0)?.origin ?? $0.sentFrom?.origin).flatMap(lane) })
+    }
+    private func within(_ unit: TaskWriteUnit, _ lanes: Set<String>?) -> Bool { lanes.map { self.lanes(of: unit).isSubset(of: $0) } ?? true }
+    /// What there is at this moment, for whoever draws it on another thread. The newest has the highest number.
+    public struct Photo {
+        public let number: Int, items: [TaskItem], units: [TaskWriteUnit], unread: [String], blank: Bool, sourceErrors: [String: String], persistError: String?
+    }
+    public func photo() -> Photo {
+        store.photos += 1
+        return Photo(number: store.photos, items: store.items, units: store.units, unread: unread, blank: store.cursors.isEmpty, sourceErrors: sourceErrors, persistError: persistError)
+    }
+
+    /// Incremental pull of every source, or of `lane` alone, then reconciliation of uncertain creates and pending undos.
+    public nonisolated(nonsending) func refresh(only lane: String? = nil) async {
+        for source in sources where lane == nil || source.cursorKey == lane {
             do {
                 let pull = try await source.pull(cursor: store.cursors[source.cursorKey])
                 for item in pull.items { store.merge(item) }
@@ -60,8 +79,9 @@ public final class TaskSyncEngine {
                 sourceErrors[source.cursorKey] = (error as? TaskSourceError)?.reason ?? "no se pudo leer"
             }
         }
-        await reconcileUncertain()
-        await resumeUndos()
+        let lanes = lane.map { Set([$0]) }
+        await reconcileUncertain(in: lanes)
+        await resumeUndos(in: lanes)
     }
 
     // MARK: Writing
@@ -69,7 +89,7 @@ public final class TaskSyncEngine {
     /// Records the units (operation ids and confirmed values) before sending anything, then applies them in
     /// dependency order. Returns the stored units after this pass.
     @discardableResult
-    public func confirm(units: [TaskWriteUnit]) async -> [TaskWriteUnit] {
+    public nonisolated(nonsending) func confirm(units: [TaskWriteUnit]) async -> [TaskWriteUnit] {
         record(units)
         // What waits before them on the same field goes first: after them, it would undo them.
         let behind = Set(units.flatMap { unit in store.units.first { $0.id == unit.id }?.writes.flatMap { $0.behind ?? [] } ?? [] })
@@ -122,9 +142,9 @@ public final class TaskSyncEngine {
 
     /// Sends what is still pending (after a restart or a lost connection) and pending undos.
     @discardableResult
-    public func resume() async -> [TaskWriteUnit] {
-        for id in ordered(store.units.filter { $0.status.isPending }.map(\.id)) { await process(unitID: id) }
-        await resumeUndos()
+    public nonisolated(nonsending) func resume(in lanes: Set<String>? = nil) async -> [TaskWriteUnit] {
+        for id in ordered(store.units.filter { $0.status.isPending && within($0, lanes) }.map(\.id)) { await process(unitID: id) }
+        await resumeUndos(in: lanes)
         return pending
     }
 
@@ -139,7 +159,7 @@ public final class TaskSyncEngine {
         return result
     }
 
-    func process(unitID: String) async {
+    nonisolated(nonsending) func process(unitID: String) async {
         guard let unitIndex = index(of: unitID) else { return }
         let unit = store.units[unitIndex]
         // What it hung from was never made: neither is this.
@@ -177,7 +197,7 @@ public final class TaskSyncEngine {
     enum Check { case send, done, stop }
 
     /// Reads field and version right before writing.
-    func check(unitID: String, index: Int) async -> Check {
+    nonisolated(nonsending) func check(unitID: String, index: Int) async -> Check {
         var write = store.units[self.index(of: unitID)!].writes[index]
         guard let cached = target(write), let source = source(for: cached.origin) else {
             update(unitID, index) { $0.state = .failed("unknown task") }; return .stop
@@ -259,7 +279,7 @@ public final class TaskSyncEngine {
     }
 
     /// Sends one write with retries, then reads it back. Returns false when the unit must stop here.
-    func send(unitID: String, index: Int, fresh: Bool = false) async -> Bool {
+    nonisolated(nonsending) func send(unitID: String, index: Int, fresh: Bool = false) async -> Bool {
         var attempt = 0
         while true {
             attempt += 1
@@ -312,7 +332,7 @@ public final class TaskSyncEngine {
     }
 
     /// After a write the task must be at the target with no other field moved; otherwise someone edited in between.
-    func readBack(unitID: String, index: Int, source: TaskSource, request: TaskSourceWrite, createdID: String?) async {
+    nonisolated(nonsending) func readBack(unitID: String, index: Int, source: TaskSource, request: TaskSourceWrite, createdID: String?) async {
         let write = store.units[self.index(of: unitID)!].writes[index]
         guard let originID = createdID ?? request.originID else {
             update(unitID, index) { $0.state = .uncertain }; return
@@ -422,8 +442,8 @@ public final class TaskSyncEngine {
 
     // MARK: Uncertain creates
 
-    func reconcileUncertain() async {
-        for unit in store.units {
+    nonisolated(nonsending) func reconcileUncertain(in lanes: Set<String>? = nil) async {
+        for unit in store.units where within(unit, lanes) {
             for (index, write) in unit.writes.enumerated() where write.state == .uncertain {
                 guard case let .create(_, _, origin, _, _, _) = write.change, let sentAt = write.sentAt,
                       now().timeIntervalSince(sentAt) >= Self.uncertainWindow, let source = source(for: origin) else { continue }
@@ -452,7 +472,7 @@ public final class TaskSyncEngine {
     /// Blocked while an applied unit depends on it. A write never sent is cancelled; one sent without a known result
     /// is reconciled first (read for an update, looked up by operation id for a create) and then reverted.
     @discardableResult
-    public func undo(unitID: String) async -> TaskWriteUnit? {
+    public nonisolated(nonsending) func undo(unitID: String) async -> TaskWriteUnit? {
         guard let unitIndex = index(of: unitID) else { return nil }
         // What was only said of a task made here goes with it.
         let made = Set(store.units[unitIndex].writes.filter(\.isCreate).map(\.taskID))
@@ -477,13 +497,14 @@ public final class TaskSyncEngine {
             default: break
             }
         }
-        await reconcileUncertain()
-        await resumeUndos()
+        let own = lanes(of: store.units[unitIndex])
+        await reconcileUncertain(in: own)
+        await resumeUndos(in: own)
         return store.units.first { $0.id == unitID }
     }
 
-    func resumeUndos() async {
-        for unit in store.units where unit.undoBlockedBy.isEmpty {
+    nonisolated(nonsending) func resumeUndos(in lanes: Set<String>? = nil) async {
+        for unit in store.units where unit.undoBlockedBy.isEmpty && within(unit, lanes) {
             for (index, write) in unit.writes.enumerated().reversed() where write.undo == .pending {
                 switch write.state {
                 case .applied: await undoWrite(unitID: unit.id, index: index)
@@ -505,7 +526,7 @@ public final class TaskSyncEngine {
     }
 
     /// A write that left without a known result, now being undone: find out whether it reached the origin.
-    func reconcileSent(unitID: String, index: Int) async {
+    nonisolated(nonsending) func reconcileSent(unitID: String, index: Int) async {
         let write = store.units[self.index(of: unitID)!].writes[index]
         if write.isCreate {
             guard let origin = writeOrigin(write), let source = source(for: origin) else {
@@ -551,7 +572,7 @@ public final class TaskSyncEngine {
 
     /// Each attempt reads the task and checks it is still as Deep Work left it before sending the revert; the result
     /// is read back before it counts as undone.
-    func undoWrite(unitID: String, index: Int) async {
+    nonisolated(nonsending) func undoWrite(unitID: String, index: Int) async {
         let write = store.units[self.index(of: unitID)!].writes[index]
         if write.isDelete { await undoDelete(unitID: unitID, index: index); return }
         guard let origin = writeOrigin(write), let originID = write.originID ?? store.item(id: write.taskID)?.originID,
@@ -627,7 +648,7 @@ public final class TaskSyncEngine {
     /// Puts a deleted task back from the copy read right before the delete: Notion takes the same page out of the
     /// trash; Todoist creates it again (same `uuid` on a retry) and the local id moves to the new origin id.
     /// A task that reads again (an earlier attempt whose answer was lost, or restored by hand) counts as back.
-    func undoDelete(unitID: String, index: Int) async {
+    nonisolated(nonsending) func undoDelete(unitID: String, index: Int) async {
         let write = store.units[self.index(of: unitID)!].writes[index]
         guard let copy = write.sentFrom, let source = source(for: copy.origin), let undoID = write.undoOperationID else {
             update(unitID, index) { $0.undo = .failed("unknown task") }; return
@@ -738,7 +759,7 @@ public final class TaskSyncEngine {
     // MARK: Helpers
 
     /// Retries network, 5xx and 429 with growing waits (or `Retry-After`); anything else is thrown at once.
-    func withRetries<T>(_ work: () async throws -> T) async throws -> T {
+    nonisolated(nonsending) func withRetries<T>(_ work: () async throws -> T) async throws -> T {
         var attempt = 0
         while true {
             attempt += 1

@@ -2,11 +2,17 @@ import Foundation
 import TasksDomain
 import TasksUI
 
-/// Runs the task engine one operation at a time, off the main thread (the engine reads files and the network),
+/// Where the engine works: off the main thread, and never two things at once. While one waits for the network another goes on.
+@globalActor actor TaskLane { static let shared = TaskLane() }
+
+/// Runs the task engine one operation at a time for each source, off the main thread (the engine reads files and the network),
 /// and publishes a snapshot on the main thread after each operation. The UI reads only the snapshot.
 @MainActor final class OrganizerTasks {
     private var engine: TaskSyncEngine
-    private var tail: Task<Void, Never>?
+    /// The last one asked of each source: Notion not answering does not hold what is for Todoist.
+    private var tails: [String: Task<Void, Never>] = [:]
+    /// What was asked for before the origins were known goes before everything.
+    private var gate: Task<Void, Never>?
     private(set) var items: [TaskItem] = []
     private var byID: [String: Int] = [:]
     private enum SourceKey: Hashable { case todoist(String), notion(String), reminders(String) }
@@ -184,44 +190,68 @@ import TasksUI
     private var holding = false, release: CheckedContinuation<Void, Never>?
     func hold() {
         holding = true
-        tail = Task { await withCheckedContinuation { if holding { release = $0 } else { $0.resume() } } }
+        gate = Task { await withCheckedContinuation { if holding { release = $0 } else { $0.resume() } } }
     }
     /// Swaps the engine (same store) once origins are configured; later operations still wait for earlier ones.
     func replace(_ engine: TaskSyncEngine) { self.engine = engine; holding = false; release?.resume(); release = nil }
 
-    /// Appends `work` after every earlier operation; resolves after the snapshot is published.
+    /// The sources `origin` is of, for `run`; nil: all of them.
+    private func lanes(of origin: TaskOrigin?) -> Set<String>? { origin.flatMap(engine.lane).map { [$0] } }
+    private func lanes(of unit: TaskWriteUnit) -> Set<String>? {
+        let all = unit.writes.map { write -> String? in
+            let origin: TaskOrigin? = if case let .create(_, _, origin, _, _, _) = write.change { origin } else { item(id: write.taskID)?.origin ?? read.first { $0.id == write.taskID }?.origin ?? write.sentFrom?.origin }
+            return origin.flatMap(engine.lane)
+        }
+        return all.contains(nil) || all.isEmpty ? nil : Set(all.compactMap { $0 })
+    }
+    func origin(unit id: String) -> TaskOrigin? {
+        unit(id)?.writes.lazy.compactMap { write in if case let .create(_, _, origin, _, _, _) = write.change { origin } else { self.item(id: write.taskID)?.origin ?? write.sentFrom?.origin } }.first
+    }
+    private func unit(_ id: String) -> TaskWriteUnit? { units.first { $0.id == id } ?? (awaited + kept.units).first { $0.id == id } }
+
+    /// Appends `work` after every earlier operation of those sources; resolves after the snapshot is published.
     @discardableResult
-    func run<T>(settling unit: String? = nil, _ work: @escaping (TaskSyncEngine) async -> T) async -> T {
+    func run<T>(on lanes: Set<String>? = nil, settling unit: String? = nil, _ work: @escaping @TaskLane (TaskSyncEngine) async -> T) async -> T {
         loadSaved()
-        let previous = tail
-        let operation = Task { () -> T in
-            await previous?.value
-            began = Date(); defer { began = nil }
+        // «»: there may be none yet.
+        let lanes = lanes ?? Set(engine.lanes + [""]), previous = lanes.compactMap { tails[$0] } + [gate].compactMap { $0 }, turn = UUID()
+        let operation = Task { () -> (T, TaskSyncEngine.Photo) in
+            for one in previous { await one.value }
+            began[turn] = (lanes, Date()); defer { began[turn] = nil }
             return await Self.perform(engine, work)
         }
-        tail = Task { _ = await operation.value }
-        let result = await operation.value
+        let over = Task { _ = await operation.value }
+        if holding { gate = over } else { for lane in lanes { tails[lane] = over } }
+        let (result, photo) = await operation.value
         if let unit {
             awaited.removeAll { $0.id == unit }
-            if engine.store.units.contains(where: { $0.id == unit && ($0.status.isPending || $0.status == .uncertain) }) { watch([unit]) }
-            if engine.persistError == nil { forget([unit]) }
+            if photo.units.contains(where: { $0.id == unit && ($0.status.isPending || $0.status == .uncertain) }) { watch([unit]) }
+            if photo.persistError == nil { forget([unit]) }
         }
-        publish()
+        publish(photo)
         return result
     }
 
     /// The description of a task, read beside the queue (Notion page body on demand); it changes no state.
     func notes(_ item: TaskItem) async -> String? {
-        if holding { await tail?.value }
+        if holding { await gate?.value }
         return await Self.notes(engine, item)
     }
     nonisolated private static func notes(_ engine: TaskSyncEngine, _ item: TaskItem) async -> String? { await engine.notes(for: item) }
-    nonisolated private static func perform<T>(_ engine: TaskSyncEngine, _ work: (TaskSyncEngine) async -> T) async -> T { await work(engine) }
+    @TaskLane private static func perform<T>(_ engine: TaskSyncEngine, _ work: @TaskLane (TaskSyncEngine) async -> T) async -> (T, TaskSyncEngine.Photo) {
+        let result = await work(engine); return (result, engine.photo())
+    }
 
-    private func publish() {
-        units = engine.store.units; read = engine.store.items; settleOpen()
+    /// Only with nothing going on in the engine.
+    private func publish() { publish(engine.photo()) }
+    private var shown = 0
+    private func publish(_ photo: TaskSyncEngine.Photo) {
+        // Two sources may end at once, and the older photo arrive last.
+        if photo.number > shown {
+            shown = photo.number; units = photo.units; read = photo.items; settleOpen()
+            unread = holding && photo.blank ? nil : photo.unread; sourceErrors = photo.sourceErrors; persistError = photo.persistError ?? keptError
+        }
         draw()
-        unread = holding && engine.store.cursors.isEmpty ? nil : engine.unread; sourceErrors = engine.sourceErrors; persistError = engine.persistError ?? keptError
         onChange()
     }
     /// As the engine left them the last time: while it works they are its own, on another thread.
@@ -252,11 +282,16 @@ import TasksUI
         return last?.movedOn(id) == true ? last : nil
     }
     /// Until those of that task have their answer, or wait for the origin: then `units` has them all.
-    func landed(_ task: String) async { while awaited.contains(where: { $0.writes.contains { $0.taskID == task } }) { await run { _ in } } }
-    /// When what the engine does now began: behind it wait all the others.
-    private var began: Date?
-    /// An origin took it and does not answer: whoever has other things to do goes on with them.
-    func stuck(for patience: TimeInterval) -> Bool { began.map { Date().timeIntervalSince($0) > patience } ?? false }
+    func landed(_ task: String) async { while awaited.contains(where: { $0.writes.contains { $0.taskID == task } }) { await run(on: lanes(of: item(id: task)?.origin)) { _ in } } }
+    /// When what the engine does now for each source began: behind it wait all the others of that source.
+    private var began: [UUID: (lanes: Set<String>, at: Date)] = [:]
+    /// An origin took it and does not answer: whoever has other things to do goes on with them. nil: any of them.
+    func stuck(for patience: TimeInterval, on origin: TaskOrigin? = nil) -> Bool { stuck(patience, lanes(of: origin)) }
+    /// The origins of that change, to ask whether they are stuck; nil: it is not known.
+    func stuck(for patience: TimeInterval, unit id: String) -> Bool { stuck(patience, unit(id).flatMap(lanes)) }
+    private func stuck(_ patience: TimeInterval, _ lanes: Set<String>?) -> Bool {
+        began.values.contains { going in Date().timeIntervalSince(going.at) > patience && lanes.map { !$0.isDisjoint(with: going.lanes) } != false }
+    }
     /// `items` with what is on its way already in them: a date, a title or a new task shows in the next frame, not when Todoist
     /// or Notion answer, and stays while there is no connection (its row says «Pendiente de guardar»). If
     /// the origin refuses, the snapshot that follows is the truth again and the row says why.
@@ -285,15 +320,30 @@ import TasksUI
         return items
     }
 
+    /// Each source on its own; one still being read is left alone.
     func refresh(now: Date) async {
-        await run { engine in await engine.refresh() }
+        let lanes = engine.lanes.filter { !reading.contains($0) }
+        guard !lanes.isEmpty else {
+            if engine.lanes.isEmpty { await run { engine in await engine.refresh() }; refreshedAt = now; onChange() }
+            return
+        }
+        reading.formUnion(lanes)
+        await withTaskGroup(of: Void.self) { group in for lane in lanes { group.addTask { await self.refresh(lane, now) } } }
+        // Those of two sources at once.
+        if units.contains(where: { $0.status.isPending && self.lanes(of: $0)?.count ?? 0 > 1 }) { await run { engine in await engine.resume() } }
+    }
+    private var reading: Set<String> = [], answered: Set<String> = []
+    private func refresh(_ lane: String, _ now: Date) async {
+        defer { reading.remove(lane) }
+        await run(on: [lane]) { engine in await engine.refresh(only: lane) }
         // Read: what was left to send goes now, and nobody waits for it to know what there is.
-        refreshedAt = now
-        onChange()
+        answered.insert(lane)
+        if refreshedAt != nil || answered.isSuperset(of: engine.lanes) { refreshedAt = now; onChange() }
         // Before sending anything: taken back while the app was closing.
-        let back = owed; owed = []
+        func here(_ unit: TaskWriteUnit) -> Bool { lanes(of: unit).map { $0.isSubset(of: [lane]) } ?? true }
+        let back = owed.filter { id in unit(id).map(here) ?? true }; owed.removeAll(where: back.contains)
         for unit in back.reversed() { _ = await undo(unitID: unit) }
-        if units.contains(where: \.status.isPending) { await run { engine in await engine.resume() } }
+        if units.contains(where: { $0.status.isPending && here($0) }) { await run(on: [lane]) { engine in await engine.resume(in: [lane]) } }
     }
 
     func confirm(_ unit: TaskWriteUnit) async -> TaskWriteUnit? {
@@ -304,15 +354,15 @@ import TasksUI
         keep([unit])
         awaited.append(unit)
         draw(); onChange()
-        return await run(settling: unit.id) { engine in await engine.confirm(units: [unit]).first }
+        return await run(on: lanes(of: unit), settling: unit.id) { engine in await engine.confirm(units: [unit]).first }
     }
 
     func undo(unitID: String) async -> TaskWriteUnit? {
         if holding, let unit = engine.withdraw(unitID: unitID) { publish(); return unit }
         keep(undo: unitID)
-        let unit = await run { engine in await engine.undo(unitID: unitID) }
+        let unit = await run(on: unit(unitID).flatMap(lanes)) { engine in await engine.undo(unitID: unitID) }
         // What could not be taken back is there again before anybody asks for it.
-        if engine.persistError == nil { forget(undo: unitID); draw(); onChange() }
+        if persistError == nil { forget(undo: unitID); draw(); onChange() }
         return unit
     }
 

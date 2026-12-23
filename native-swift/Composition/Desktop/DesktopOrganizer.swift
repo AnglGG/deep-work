@@ -302,7 +302,8 @@ struct OrganizerState: Codable, Equatable {
 
     /// Tasks from every origin and Gestor's list. Never blocks the main thread.
     func refresh() async {
-        guard !refreshing else { return }
+        // One of them does not answer: the others are read all the same.
+        guard !refreshing else { if tasks.stuck(for: 5) { await tasks.refresh(now: now()) }; return }
         skippedRefreshes = 0
         refreshing = true; render()
         await tasks.refresh(now: now())
