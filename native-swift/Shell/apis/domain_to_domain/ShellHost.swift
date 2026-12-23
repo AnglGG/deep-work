@@ -18,10 +18,10 @@ public final class ShellHost: NSObject {
     /// for its answer.
     struct UndoStep { let id: UUID; var message: String, action: (() throws -> Void)? }
     var undoSteps: [UndoStep] = []
+    /// Steps gone with a forgotten order: an answer that comes late does not put one back in.
+    var lateSteps: Set<UUID> = []
     /// The step the notice on screen offers.
     var noticeStep: UUID?
-    /// The window one is writing in (seam for the hidden checks).
-    var typingWindow: () -> NSWindow? = { NSApp.keyWindow }
     /// False while the notice button runs another action (`offer`): ⌘Z never runs it.
     var noticeUndoes = true
     var running = false

@@ -327,15 +327,16 @@ extension DesktopOrganizer {
             guard let self else { return }
             let place = scope == .this ? shell?.holdUndo() : nil
             do {
-                var replanned: (() -> Void)?, ticket: CalendarUndoTicket?
+                var replanned: (() -> Void)?, ticket: CalendarUndoTicket?, undone = false
                 // Both single occurrences and series updates go to Google off the main thread.
                 let token = UUID()
                 let bgDone: (Error?) -> Void = { [weak self] error in
                     guard let self else { return }
-                    guard blockWrites[event.eventID]?.token == token else { keepPlace(place, error == nil ? ticket : nil, "Guardado en Google Calendar.", replanned); return }
+                    guard blockWrites[event.eventID]?.token == token else { if error != nil { shell?.dropUndo(place) }; return }
                     settleWrite(event.eventID, token: token, error: error)
                     if let error { shell?.dropUndo(place); replanned?(); render(); shell?.notify(error.localizedDescription); return }
                     render()
+                    if undone { return }
                     if scope == .this, let ticket, ticket.isUseful {
                         offerUndo("Guardado en Google Calendar.", place: place) { [weak self] in try self?.undoCalendar(ticket); replanned?(); self?.render() }
                     } else { shell?.dropUndo(place); seriesChanged("Serie guardada en Google Calendar.") }
@@ -347,6 +348,9 @@ extension DesktopOrganizer {
                 if queued {
                     retryMoves[event.eventID] = nil
                     blockWrites[event.eventID] = (token, .pending)
+                    if scope == .this, let ticket, ticket.isUseful {
+                        shell?.fillUndo(place, "Bloque cambiado.") { [weak self] in try self?.undoCalendar(ticket); undone = true; replanned?(); self?.render() }
+                    }
                     replanned = replanSessions(from: event, to: changed)
                     try saveKind(draft, of: event)
                     closeEditor(); render(); return
@@ -456,8 +460,8 @@ extension DesktopOrganizer {
         var fields = event; fields.colorID = colorID
         withScope(event, verb: "Guardar") { [weak self] scope in
             guard let self else { return }
+            let place = shell?.holdUndo()
             do {
-                let place = shell?.holdUndo()
                 let answered: (Error?) -> Void = { [weak self] error in
                     if let error { self?.shell?.dropUndo(place); self?.shell?.notify(error.localizedDescription) }
                     self?.render()
@@ -470,7 +474,7 @@ extension DesktopOrganizer {
                 render()
                 guard scope == .this, ticket.isUseful else { shell?.dropUndo(place); seriesChanged("Color cambiado en la serie."); return }
                 offerUndo("Color cambiado.", place: place) { [weak self] in try self?.undoCalendar(ticket); self?.render() }
-            } catch { shell?.notify(error.localizedDescription) }
+            } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription) }
         }
     }
     /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»)

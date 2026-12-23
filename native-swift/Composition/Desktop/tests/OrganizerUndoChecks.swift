@@ -128,15 +128,37 @@ import TasksDomain
     day.undo()
     try check("…and the next one is the block", spin(timeout: 2) { day.hour == day.fixture.at(16) })
 
-    let twice = try UndoDay(root.appendingPathComponent("twice"), delay: 0.25)
-    twice.move(17); twice.move(18)
-    twice.undo()
-    try check("While the last change is being saved ⌘Z says so and touches nothing (\(twice.notice))",
-        twice.notice == "Aún se está guardando. Prueba en un momento." && twice.hour == twice.fixture.at(18))
-    spin(timeout: 3) { !twice.organizer.blockWrites.values.contains { $0.status == .pending } }
-    twice.undo(); spin(timeout: 2) { twice.hour == twice.fixture.at(17) }
-    try check("A block moved twice in a row goes back one step", twice.hour == twice.fixture.at(17))
-    spin(timeout: 0.6) { false }
-    twice.undo(); spin(timeout: 2) { twice.hour == twice.fixture.at(16) }
-    try check("…and then the other", twice.hour == twice.fixture.at(16))
+    // Without network Google never answers: ⌘Z works all the same, and nothing of the change comes back later.
+    let train = try UndoDay(root.appendingPathComponent("no-network"), delay: 1)
+    train.move(17); train.move(18)
+    train.undo()
+    try check("⌘Z does not wait for Google (\(train.notice))", train.hour == train.fixture.at(17) && train.notice == "Deshecho: Bloque movido.")
+    train.undo()
+    try check("…and a block moved twice goes back step by step", train.hour == train.fixture.at(16))
+    let linked = train.fixture.event("Práctica 4 de Redes", train.fixture.at(20), train.fixture.at(21), url: OrganizerPlan.blockURL(taskID: train.practice))
+    train.fixture.service.events.append(linked); train.fixture.runtime.calendar.refresh(); train.organizer.render()
+    let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: train.fixture.at(20))!
+    train.organizer.changeBlock(linked.eventID, start: tomorrow, end: tomorrow.addingTimeInterval(3600))
+    train.undo()
+    spin(timeout: 3) { !train.organizer.blockWrites.values.contains { $0.status == .pending } }; spin(timeout: 0.3) { false }
+    try check("Taken back before Google answered, its task keeps its day and no notice offers it again (\(train.notice))",
+        train.fixture.source.items["t1"]?.due?.date == OrganizerFixture.day(train.fixture.today) && train.shell.view.undoButton.isHidden
+            && train.fixture.service.events.first { $0.eventID == linked.eventID }.flatMap { CalendarDates.parse($0.start) } == train.fixture.at(20))
+
+    // The note written on the phone after moving the block.
+    let note = try UndoDay(root.appendingPathComponent("note"))
+    note.move(18); note.wait()
+    note.fixture.service.events[note.fixture.service.events.firstIndex { $0.title == "Informe" }!].notes = "Llevar el contrato"
+    note.fixture.runtime.calendar.refresh(); note.organizer.render()
+    note.undo()
+    try check("⌘Z brings the block back with the note written since", note.hour == note.fixture.at(16)
+        && note.fixture.service.events.first { $0.title == "Informe" }?.notes == "Llevar el contrato")
+
+    // A colour the calendar does not take: its place goes with it.
+    let colour = try UndoDay(root.appendingPathComponent("colour"))
+    colour.complete(colour.practice, "t1")
+    colour.fixture.service.events[0].isOwn = false; colour.fixture.runtime.calendar.refresh(); colour.organizer.render()
+    colour.organizer.recolorBlock(colour.block.eventID, "9")
+    colour.undo()
+    try check("A colour refused leaves nothing waiting: ⌘Z goes on (\(colour.notice))", spin(timeout: 2) { !colour.done("t1") })
 }

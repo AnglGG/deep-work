@@ -40,6 +40,8 @@ extension ShellHost {
     }
     /// `id`: the place kept with `holdUndo` when the change was made, or the step whose notice says something new.
     public func offerUndo(_ message: String, id: UUID? = nil, action: @escaping () throws -> Void) {
+        // Forgotten while it waited for its answer: it is said, without a way back out of order.
+        if let id, lateSteps.remove(id) != nil { notify(message, expiresAfter: 8); return }
         let id = id ?? UUID()
         offer(message, button: "Deshacer", seconds: 8, id: id, action: action)
     }
@@ -49,7 +51,8 @@ extension ShellHost {
         undoSteps.append(step); if undoSteps.count > 50 { undoSteps.removeFirst() }
         return step.id
     }
-    /// The way back of a change kept in the order whose notice is not shown (a newer one took its place).
+    /// The way back of a change kept in the order, without a notice: its answer has not come yet (also with no network), or a
+    /// newer change took its notice.
     public func fillUndo(_ id: UUID?, _ message: String, action: (() throws -> Void)? = nil) {
         guard let place = undoSteps.firstIndex(where: { $0.id == id }) else { return }
         undoSteps[place].message = message; if let action { undoSteps[place].action = action }
@@ -62,11 +65,14 @@ extension ShellHost {
     /// What it offered to undo did not happen: it leaves the order, and its notice goes.
     public func dropUndo(_ id: UUID?) {
         guard let id else { return }
+        lateSteps.remove(id)
         undoSteps.removeAll { $0.id == id }
         if noticeStep == id { notify("") }
     }
     /// Something changed elsewhere, or a change could not be taken back: ⌘Z never jumps over it to an older one.
-    public func forgetUndo() { undoSteps = []; if noticeUndoes { notify("") } }
+    public func forgetUndo() {
+        lateSteps.formUnion(undoSteps.map(\.id)); undoSteps = []; if noticeUndoes { notify("") }
+    }
     /// ⌘Z undoes `action` with no notice of the shell's own (the caller shows its toast, BloqueGestos 5); it keeps
     /// working after the toast goes, until the next notice.
     public func keepUndo(_ action: @escaping () throws -> Void) {
@@ -77,7 +83,7 @@ extension ShellHost {
         notify(message); undoAction = action; noticeUndoes = button == "Deshacer"; noticeDeadline = clock.now + seconds * 1000
         if noticeUndoes {
             noticeStep = id
-            if let place = undoSteps.firstIndex(where: { $0.id == id }) { undoSteps[place].message = message; undoSteps[place].action = action }
+            if let place = undoSteps.firstIndex(where: { $0.id == id }) { undoSteps[place] = UndoStep(id: id, message: message, action: action) }
             else { undoSteps.append(UndoStep(id: id, message: message, action: action)); if undoSteps.count > 50 { undoSteps.removeFirst() } }
         }
         view.undoButton.title = button; view.undoButton.setAccessibilityLabel(button)
@@ -85,10 +91,11 @@ extension ShellHost {
     }
     public func undoNotice() {
         guard let undoAction else { return }
-        undoSteps.removeAll { $0.id == noticeStep }
+        let step = noticeStep
+        undoSteps.removeAll { $0.id == step }
         // Its notice goes before it runs: what it offers in turn («Marcar hecha» → «Deshacer») stays.
         notify("")
-        take(undoAction)
+        take(undoAction, step)
     }
     /// ⌘Z: the last thing done that has not been taken back; again, the one before.
     public func undoLast() {
@@ -100,11 +107,11 @@ extension ShellHost {
         guard let action = step.action else { notify("Aún se está guardando. Prueba en un momento.", expiresAfter: 4); return }
         if step.id == noticeStep { undoNotice(); return }
         undoSteps.removeLast(); notify("Deshecho: " + step.message, expiresAfter: 4)
-        take(action)
+        take(action, step.id)
     }
-    private func take(_ undo: () throws -> Void) {
+    private func take(_ undo: () throws -> Void, _ step: UUID?) {
         do { try undo(); refresh(); content.refresh() }
-        catch { forgetUndo(); notify("No se ha podido deshacer. " + ((error as? LocalizedError)?.errorDescription ?? "Ha cambiado después."), expiresAfter: 8); refresh(); content.refresh() }
+        catch { forgetUndo(); if let step { lateSteps.insert(step) }; notify("No se ha podido deshacer. " + ((error as? LocalizedError)?.errorDescription ?? "Ha cambiado después."), expiresAfter: 8); refresh(); content.refresh() }
     }
     public func perform(_ intent: ShellAction) {
         do {

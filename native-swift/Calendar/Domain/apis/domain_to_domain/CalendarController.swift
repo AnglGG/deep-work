@@ -22,7 +22,7 @@ public final class CalendarController {
     var inFlight: Set<String> = []
     /// Keys a pass skipped (an item or its deletion) because their write was in flight: their own answer asks for another pass.
     var resyncAfterFlight: Set<String> = []
-    var undoReceipt: CalendarUndo?, undoRefused: ((Error) -> Void)?
+    var undoReceipt: CalendarUndo?
     /// A deleted event taken back is a new one: its old id → the new one, so an older «Deshacer» of it still finds it.
     var restoredAs: [String: String] = [:]
     public var permission: CalendarPermission { service.permission }

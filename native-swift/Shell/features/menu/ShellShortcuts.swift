@@ -70,7 +70,7 @@ extension ShellHost {
         edit.addItem(ShellMenuItem("Deshacer", key: "z") { [weak self] in
             guard let self else { return }
             // Where one is writing, in the window or in the capture over it, the text's own: nothing of the day changes behind.
-            let window = typingWindow() ?? view.window
+            let window = keyWindow() ?? view.window
             if let text = window?.firstResponder as? NSTextView { text.undoManager?.undo() } else if window === view.window || window is NotchPanel { undoLast() }
         })
         for (title, selector, key) in [("Cortar", "cut:", "x"), ("Copiar", "copy:", "c"),

@@ -1114,13 +1114,13 @@ struct OrganizerState: Codable, Equatable {
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         let place = scope == .this ? shell?.holdUndo() : nil
         do {
-            var replanned: (() -> Void)?, ticket: CalendarUndoTicket?
+            var replanned: (() -> Void)?, ticket: CalendarUndoTicket?, undone = false
             // Both single occurrences and series moves go to Google in the background (0 main-thread network blocks).
             let token = UUID()
             let bgDone: (Error?) -> Void = { [weak self] error in
                 // A later change of the same block took over: this one keeps its place in ⌘Z, without a notice.
                 guard let self else { return }
-                guard blockWrites[id]?.token == token else { keepPlace(place, error == nil ? ticket : nil, "Bloque movido.", replanned); return }
+                guard blockWrites[id]?.token == token else { if error != nil { shell?.dropUndo(place) }; return }
                 settleWrite(id, token: token, error: error)
                 if let error {
                     shell?.dropUndo(place); replanned?()
@@ -1128,6 +1128,8 @@ struct OrganizerState: Codable, Equatable {
                     shell?.notify(error.localizedDescription); render(); return
                 }
                 render()
+                // Taken back while Google answered: nothing follows it.
+                if undone { return }
                 if scope == .this { movedBlock(event, start: start, replanned: replanned, ticket: ticket ?? runtime.calendar.undoTicket, place: place) }
                 else { seriesChanged("Serie movida en Google Calendar.") }
             }
@@ -1138,6 +1140,10 @@ struct OrganizerState: Codable, Equatable {
             if queued {
                 retryMoves[id] = nil
                 blockWrites[id] = (token, .pending)
+                // ⌘Z undoes it from now on, without waiting for Google (there may be no network).
+                if let ticket, ticket.isUseful {
+                    shell?.fillUndo(place, "Bloque movido.") { [weak self] in try self?.undoCalendar(ticket); undone = true; replanned?(); self?.render() }
+                }
                 replanned = replanSessions(from: event, to: fields)
                 render(); return
             }
@@ -1153,11 +1159,6 @@ struct OrganizerState: Codable, Equatable {
         } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription); render() }
     }
 
-    /// A change answered once a newer one of the same block took its notice: ⌘Z still goes through it, in its place.
-    func keepPlace(_ place: UUID?, _ ticket: CalendarUndoTicket?, _ message: String, _ replanned: (() -> Void)?) {
-        guard let ticket, ticket.isUseful else { shell?.dropUndo(place); return }
-        shell?.fillUndo(place, message) { [weak self] in try self?.undoCalendar(ticket); replanned?(); self?.render() }
-    }
     /// A series change has no «Deshacer»: ⌘Z says it and never goes on to the change before.
     func seriesChanged(_ notice: String) {
         shell?.notify(notice); shell?.blockUndo("Un cambio en una serie solo se corrige a mano.")

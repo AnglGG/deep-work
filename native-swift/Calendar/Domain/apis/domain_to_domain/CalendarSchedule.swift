@@ -21,19 +21,21 @@ public struct CalendarUndoTicket {
 extension CalendarController {
     /// Of the change just made.
     public var undoTicket: CalendarUndoTicket { CalendarUndoTicket(receipt: undoReceipt) }
-    /// Takes back that change and no other. It throws, and nothing is written, if the event is no longer as that change left it.
+    /// Takes back that change and no other: only what it touched goes back, over the event as it is now (a note written since
+    /// stays). It throws, and nothing is written, if the event is gone or what it touched has changed since.
     /// `refused`: the service said no later.
     public func undo(_ ticket: CalendarUndoTicket, refused: @escaping (Error) -> Void = { _ in }) throws {
-        var receipt = ticket.receipt
-        if let before = receipt?.before { receipt?.before = renewed(before) }
-        if let after = receipt?.after { receipt?.after = renewed(after) }
-        if let after = receipt?.after, let seen = schedule.events.first(where: { $0.eventID == after.eventID }),
-           seen.title != after.title || CalendarDates.parse(seen.start) != CalendarDates.parse(after.start) || CalendarDates.parse(seen.end) != CalendarDates.parse(after.end) {
-            throw CalendarFailure.conflict("El bloque ha cambiado después.")
+        guard var receipt = ticket.receipt else { throw CalendarFailure.invalid("No hay una edición que deshacer.") }
+        if let after = receipt.after {
+            let now = try asItIs(after, before: receipt.before)
+            if let before = receipt.before { receipt.before = try Self.back(before, from: after, over: now) }
+            else { try Self.untouched(after, now) }
+            receipt.after = now
         }
-        let last = undoReceipt
-        undoReceipt = receipt; undoRefused = refused
-        do { try undo() } catch { undoReceipt = last; undoRefused = nil; throw error }
+        restoredEventID = nil
+        if service.savesInBackground { try applyUndoInBackground(receipt, refused: refused) } else { try applyUndo(receipt) }
+        if let old = receipt.restore?.eventID, let new = restoredEventID, old != new { restoredAs[old] = new }
+        undoReceipt = nil; refreshSchedule()
     }
     /// The id an event reads with now, after being deleted and taken back.
     public func currentID(_ id: String) -> String {
@@ -41,13 +43,44 @@ extension CalendarController {
         while let next = restoredAs[id] { id = next }
         return id
     }
-    private func renewed(_ event: CalendarEvent) -> CalendarEvent {
-        let id = currentID(event.eventID)
-        guard id != event.eventID, let shown = schedule.events.first(where: { $0.eventID == id }) else { return event }
-        var fields = shown
-        fields.title = event.title; fields.start = event.start; fields.end = event.end; fields.allDay = event.allDay
-        fields.notes = event.notes; fields.url = event.url; fields.location = event.location; fields.colorID = event.colorID
+    private static let changedSince = CalendarFailure.conflict("El bloque ha cambiado después.")
+    /// The event as the service has it now, whatever day is on screen: read around where the change left it and took it from.
+    private func asItIs(_ after: CalendarEvent, before: CalendarEvent?) throws -> CalendarEvent {
+        let id = currentID(after.eventID), times = [after, before].compactMap { $0 }.flatMap { [CalendarDates.parse($0.start), CalendarDates.parse($0.end)] }.compactMap { $0 }
+        guard let first = times.min(), let last = times.max() else { throw Self.changedSince }
+        let calendars = Array(Set([after, before].compactMap { $0?.calendarID }))
+        let events: [CalendarEvent]
+        do { events = try service.read(start: CalendarDates.range(first).start, end: CalendarDates.range(last).end, calendarIDs: calendars) }
+        catch CalendarFailure.loading { throw CalendarFailure.unavailable("El calendario aún se está leyendo.") }
+        guard let now = events.first(where: { $0.eventID == id }) else { throw CalendarFailure.conflict("El bloque ha cambiado de sitio o ya no está.") }
+        return now
+    }
+    /// What a change from `before` to `after` touched, back as it was; the rest as it is in `now`.
+    private static func back(_ before: CalendarEvent, from after: CalendarEvent, over now: CalendarEvent) throws -> CalendarEvent {
+        var fields = now
+        func give<Value: Equatable>(_ field: WritableKeyPath<CalendarEvent, Value>, _ same: (Value, Value) -> Bool = { $0 == $1 }) throws {
+            guard !same(before[keyPath: field], after[keyPath: field]) else { return }
+            guard same(now[keyPath: field], after[keyPath: field]) else { throw changedSince }
+            fields[keyPath: field] = before[keyPath: field]
+        }
+        try give(\.title); try give(\.start, sameTime); try give(\.end, sameTime); try give(\.allDay)
+        try give(\.notes, sameText); try give(\.location, sameText); try give(\.url); try give(\.colorID)
+        try give(\.reminderMinutes); try give(\.attendees, sameGuests); try give(\.calendarID)
+        if after.addMeet || before.meetURL != after.meetURL { fields.meetURL = before.meetURL }
+        fields.addMeet = false
         return fields
+    }
+    /// Creating is taken back by deleting: never with something added since.
+    private static func untouched(_ made: CalendarEvent, _ now: CalendarEvent) throws {
+        guard made.title == now.title, sameTime(made.start, now.start), sameTime(made.end, now.end), sameText(made.notes, now.notes),
+              sameText(made.location, now.location), sameGuests(made.attendees, now.attendees) else { throw changedSince }
+    }
+    private static func sameTime(_ a: String, _ b: String) -> Bool { CalendarDates.parse(a) == CalendarDates.parse(b) }
+    private static func sameText(_ a: String, _ b: String) -> Bool { a.trimmingCharacters(in: .whitespacesAndNewlines) == b.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Google adds Ángel to the guests as organizer; an answer to the invitation is not a change of the block.
+    private static func sameGuests(_ a: [CalendarAttendee], _ b: [CalendarAttendee]) -> Bool {
+        func who(_ list: [CalendarAttendee]) -> Set<String> { Set(list.filter { !$0.organizer && !$0.isSelf }.map { $0.email.lowercased() }) }
+        return who(a) == who(b)
     }
     /// `url` links the block to its task (Google keeps it in `extendedProperties.private`).
     @discardableResult public func create(title: String, start: String, end: String, kind: String = "deep", url: String = "") throws -> CalendarEvent {
@@ -219,36 +252,28 @@ extension CalendarController {
         guard settings.enabled, permission == .fullAccess else { throw CalendarFailure.permission }
         guard event.ownedEditable, !event.isSegment else { throw CalendarFailure.invalid("Solo lectura: evento ajeno o tramo de sesión.") }
     }
-    public func undo() throws {
-        guard let receipt = undoReceipt else { throw CalendarFailure.invalid("No hay una edición que deshacer.") }
-        restoredEventID = nil
-        if service.savesInBackground { try applyUndoInBackground(receipt) }
-        else { try applyUndo(receipt) }
-        if let old = receipt.restore?.eventID, let new = restoredEventID, old != new { restoredAs[old] = new }
-        undoReceipt = nil; refreshSchedule()
-    }
+    /// The last change of the calendar.
+    public func undo() throws { try undo(undoTicket) }
     /// «Deshacer» without waiting for Google: the block reads as before at once, queued behind the write it undoes; a
     /// refusal comes back through `onFailure` with the block as Google keeps it.
-    func applyUndoInBackground(_ receipt: CalendarUndo) throws {
-        let refused = undoRefused; undoRefused = nil
+    private func applyUndoInBackground(_ receipt: CalendarUndo, refused: @escaping (Error) -> Void) throws {
         let answered: (Error?) -> Void = { [weak self] error in
             guard let self else { return }
             refreshSchedule()
-            if let error { syncError = error.localizedDescription; onFailure(error); refused?(error) }
+            if let error { syncError = error.localizedDescription; onFailure(error); refused(error) }
             onChange(.storeChanged)
         }
-        let current = { (event: CalendarEvent) in self.schedule.events.first { $0.eventID == event.eventID } ?? event }
         if let restore = receipt.restore {
             var fields = restore; fields.eventID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false
             if let shown = try service.createInBackground(fields, completion: { answered($0.failure) }) { restoredEventID = shown.eventID }
             else { restoredEventID = try service.save(fields, replacing: nil).eventID }
         } else if let before = receipt.before, let after = receipt.after {
-            service.saveInBackground(before, replacing: current(after)) { answered($0.failure) }
+            service.saveInBackground(before, replacing: after) { answered($0.failure) }
         } else if let after = receipt.after {
-            if try !service.deleteInBackground(current(after), completion: answered) { try service.delete(current(after)) }
+            if try !service.deleteInBackground(after, completion: answered) { try service.delete(after) }
         }
     }
-    func applyUndo(_ receipt: CalendarUndo) throws {
+    private func applyUndo(_ receipt: CalendarUndo) throws {
         if let restore = receipt.restore {
             var fields = restore; fields.eventID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false
             restoredEventID = try service.save(fields, replacing: nil).eventID

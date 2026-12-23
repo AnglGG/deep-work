@@ -52,6 +52,15 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     host.handleKey(key("z", window: window.window)); let refused = host.view.notice.stringValue
     host.handleKey(key("z", window: window.window))
     try checks.expect("What can no longer be undone is said and never jumped over", refused.hasPrefix("No se ha podido deshacer.") && !order.contains("Antes"))
+    order = []; host.forgetUndo()
+    let waiting = host.holdUndo(); host.offerUndo("Antes") { order.append("Antes") }
+    host.handleKey(key("z", window: window.window)); host.handleKey(key("z", window: window.window))
+    try checks.expect("A change not written yet is not jumped over", order == ["Antes"] && host.view.notice.stringValue == "Aún se está guardando. Prueba en un momento.")
+    host.forgetUndo(); host.offerUndo("Después") { order.append("Después") }; host.offerUndo("Tarde", id: waiting) { order.append("Tarde") }
+    try checks.expect("An answer later than a forgotten order is said without a button", host.view.notice.stringValue == "Tarde" && host.view.undoButton.isHidden)
+    host.handleKey(key("z", window: window.window)); host.handleKey(key("z", window: window.window))
+    try checks.expect("…and never comes back before what was done since", order == ["Antes", "Después"])
+    host.notify("")
     var marked = 0
     host.offer("Sesión terminada", button: "Marcar hecha", action: { marked += 1 })
     host.view.layoutSubtreeIfNeeded()

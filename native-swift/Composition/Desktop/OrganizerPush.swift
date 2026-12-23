@@ -44,29 +44,38 @@ extension DesktopOrganizer {
         }
         let steps = ((moving ? [plan.block] : []) + plan.pushed).compactMap { move in known(move.id).map { Step(event: $0, start: move.start, end: move.end) } }
         let place = shell?.holdUndo()
-        var replans: [String: () -> Void] = [:], refused: [String: String] = [:], waiting = steps.count, done = false
+        var replans: [String: () -> Void] = [:], refused: [String: String] = [:], waiting = steps.count, done = false, undone = false
+        var returned: (() -> Void)?, followed: (() -> Void)?
         let token = UUID()
+        // From the moment it is written, also before Google answers (there may be no network).
+        let back: () throws -> Void = { [weak self] in
+            guard let self else { return }
+            let kept = steps.filter { refused[$0.event.eventID] == nil }
+            // A block that is no longer where it was left stays there, and it is said; if none is, nothing is touched.
+            let gone = kept.filter { self.reading.worked[$0.event.eventID] == nil && self.untouched($0) == nil }
+            guard gone.count < kept.count || kept.isEmpty else { throw CalendarFailure.conflict("El bloque ha cambiado después.") }
+            undone = true
+            for step in kept { putBack(step); replans[step.event.eventID]?() }
+            returned?(); followed?(); also?(); render()
+            if let first = gone.first { shell?.notify(gone.count == 1 ? "«\(first.event.title)» se queda donde está: ha cambiado después." : "\(gone.count) bloques se quedan donde están: han cambiado después.") }
+        }
         // Runs once every block has its answer: from here on what is on screen is what Google has.
         let settled = { [weak self] in
             guard let self, waiting == 0, !done else { return }
             done = true
+            // Taken back while Google answered: nobody leaves the day.
+            if undone { render(); return }
             let kept = steps.filter { refused[$0.event.eventID] == nil }
             // With nothing moved there is no reason to take anything out of the day.
-            let left = refused.count < steps.count || steps.isEmpty ? leaving : [], returned = leaveDay(left)
-            let followed = kept.first { $0.event.eventID == plan.block.id }.flatMap { self.followDay($0.event, start: $0.start) }
+            let left = refused.count < steps.count || steps.isEmpty ? leaving : []
+            returned = leaveDay(left)
+            followed = kept.first { $0.event.eventID == plan.block.id }.flatMap { self.followDay($0.event, start: $0.start) }
             if !refused.isEmpty, kept.isEmpty { also?() }
             render()
             let aside = kept.filter { $0.event.eventID != plan.block.id }
             let said = [refused.isEmpty ? notice : Self.refusal(steps.map(\.event), refused), refused.isEmpty ? stepped(aside) : nil, Self.returned(left)].compactMap { $0 }.joined(separator: " ")
             guard !kept.isEmpty || !left.isEmpty else { shell?.dropUndo(place); shell?.notify(said); return }
-            offerUndo(said, place: place) { [weak self] in
-                guard let self else { return }
-                // None is where it was left: nothing is touched, and it is said.
-                let still = kept.filter { self.reading.worked[$0.event.eventID] != nil || self.untouched($0) != nil }
-                guard !still.isEmpty || kept.isEmpty else { throw CalendarFailure.conflict("El bloque ha cambiado después.") }
-                for step in kept { putBack(step); replans[step.event.eventID]?() }
-                returned?(); followed?(); also?(); render()
-            }
+            offerUndo(said, place: place, action: back)
         }
         coalescingRenders {
             for step in steps {
@@ -98,6 +107,7 @@ extension DesktopOrganizer {
             }
             render()
         }
+        if waiting > 0 { shell?.fillUndo(place, notice, action: back) }
         settled()
     }
 

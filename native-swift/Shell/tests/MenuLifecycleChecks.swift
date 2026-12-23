@@ -41,7 +41,7 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     let capture = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.borderless], backing: .buffered, defer: true)
     let writing = NSTextView(frame: NSRect(x: 0, y: 0, width: 180, height: 24)); writing.allowsUndo = true
     capture.contentView!.addSubview(writing); capture.makeFirstResponder(writing)
-    controller.window.makeFirstResponder(nil); host.typingWindow = { capture }
+    controller.window.makeFirstResponder(nil); host.keyWindow = { capture }
     var takenBack = 0; host.offerUndo("Bloque eliminado") { takenBack += 1 }
     writing.insertText("comprar pan", replacementRange: NSRange(location: 0, length: 0))
     let undoItem = menu.items.compactMap(\.submenu).flatMap(\.items).first { $0.title == "Deshacer" }!
@@ -49,7 +49,7 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Undo while writing in the capture takes back the text, never the block behind", takenBack == 0 && writing.string.isEmpty)
     capture.makeFirstResponder(nil); click(undoItem)
     try checks.expect("…nor with the capture open and nothing written", takenBack == 0)
-    host.typingWindow = { nil }; click(undoItem)
+    host.keyWindow = { nil }; click(undoItem)
     try checks.expect("…and back in the window it undoes the block", takenBack == 1)
     controller.window.makeFirstResponder(editor)
     host.shortcutsProtected = { true }
