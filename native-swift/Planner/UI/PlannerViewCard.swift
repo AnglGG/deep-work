@@ -172,6 +172,8 @@ extension PlannerView {
     }
     /// The calendar takes the keyboard when the window opens.
     public var firstFocus: NSView { grid }
+    /// Where ⇥ stops here: the hours and, with nothing in them, the button that makes the first block.
+    public var keyStops: [NSView] { [grid] + (firstBlock.isHidden ? [] : [firstBlock]) }
     public var detailShown: Bool { card != nil }
 
     /// BloqueGestos 6: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.

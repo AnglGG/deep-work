@@ -32,7 +32,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         case .date: showDates()
         default:
             guard let changes = TaskActions.changes(action, item), !changes.isEmpty else { return }
-            onEdit(item.id, changes)
+            changes.contains(.delete) ? onAnswer { onEdit(item.id, changes) } : onEdit(item.id, changes)
         }
     }
     func showActions() { rowMenu().popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self) }
@@ -149,10 +149,12 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
     }
 
     public override func keyDown(with event: NSEvent) {
+        // Held down, only ⇥ and the arrows go on: the focus moves to the next task, and a held ⌫ would take one after another.
+        if event.isARepeat, ![48, 125, 126].contains(event.keyCode) { return }
         if look.placeholder, ![125, 126].contains(event.keyCode) { super.keyDown(with: event); return }
         switch event.keyCode {
-        case 36, 76: look.filling ? onClick() : beginEditing()
-        case 49: toggleComplete()
+        case 36, 76: look.filling ? onAnswer(onClick) : beginEditing()
+        case 49: item.completed ? toggleComplete() : onAnswer(toggleComplete)
         case 53: if editor != nil { endEditing() } else if !onEscape() { super.keyDown(with: event) }
         case 125: onMove(1)
         case 126: onMove(-1)

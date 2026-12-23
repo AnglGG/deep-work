@@ -128,6 +128,9 @@ public final class TaskColumnView: NSView {
     /// The tasks in the order shown (other lists of tasks, like a block's picker, follow it).
     public var orderedIDs: [String] { listing.sections.flatMap(\.items).map(\.id) }
 
+    /// The last task that had the keyboard.
+    private var lastFocus: String?
+
     // MARK: Rendering
 
     /// The task put forward for the gap, and why.
@@ -175,6 +178,16 @@ public final class TaskColumnView: NSView {
         needsDisplay = true
         layoutFrames()
     }
+    /// The task answered with the keyboard on it hands the keyboard over there and then, to the next one still open (or the one
+    /// before, at the end). Nothing is left for later: a sync or a drag never moves the focus.
+    private func answer(_ id: String, _ act: () -> Void) {
+        let held = rows[id].map { window?.firstResponder === $0 } ?? false, wasDone = rows[id]?.item.completed ?? false
+        let order = orderedIDs, at = order.firstIndex(of: id)
+        act()
+        guard held, let at, window?.firstResponder === rows[id] || !(window?.firstResponder is NSView) else { return }
+        let next = (order[(at + 1)...] + order[..<at].reversed()).first { rows[$0].map { wasDone || !$0.item.completed } ?? false }
+        if next.map(focusRow) != true { window?.makeFirstResponder(newTask) }
+    }
 
     private func renderMemos() {
         let memos = emptyHint == nil && filling == nil ? context.memos : [], words = memos.map { TaskText.memo($0, today: today, calendar: calendar) }
@@ -206,7 +219,8 @@ public final class TaskColumnView: NSView {
             guard let self else { return }
             if filling != nil { onPick(id) } else if detailID == id { closeDetail() } else if !closedByThisClick(id) { showDetail(id) }
         }
-        row.onFocus = { [weak self] in self?.onFocusTask(id) }
+        row.onFocus = { [weak self] in self?.lastFocus = id; self?.onFocusTask(id) }
+        row.onAnswer = { [weak self] in self?.answer(id, $0) }
         if onPlan != nil { row.onPlan = { [weak self] in self?.onPlan?(id) } }
         row.blockOptions = { [weak self] in self?.context.blocks ?? [] }
         row.onAddToBlock = { [weak self] block in self?.onAddToBlock?(id, block) }
@@ -266,11 +280,10 @@ public final class TaskColumnView: NSView {
             if y > 0 { y += Self.sectionGap }
             if let title { titles.append((title, y)); y += Self.sectionTitle }
         }
-        parkedToggle.isHidden = true
+        parkedToggle.isHidden = !listing.sections.contains { $0.kind == .parked && $0.title != nil }  // Once: hidden and back, it would lose the keyboard.
         for section in listing.sections {
             open(section.title)
             if section.kind == .parked, let title = section.title {
-                parkedToggle.isHidden = false
                 parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 2, width: inner - 8, height: Self.sectionTitle + 2)
                 parkedToggle.setAccessibilityLabel(title.dropLast(2) + (parkedOpen ? ", desplegado" : ", plegado"))
             }
@@ -348,6 +361,16 @@ public final class TaskColumnView: NSView {
     /// The row under the pointer, as the pointer shows it (offscreen renders).
     public func showHover(_ id: String?) { for (key, row) in rows { row.hovered = key == id } }
     var orderedRows: [TaskRowView] { orderedIDs.compactMap { rows[$0] } }
+    /// Where ⇥ stops in the column, from top to bottom: the list once (the last task that had the keyboard, or
+    /// the first; ↑ ↓ go through the rest) and what follows it.
+    public var keyStops: [NSView] {
+        [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows + [parkedToggle, emptyAction, newTask, filterButton].filter { !$0.isHidden }
+    }
+    /// The stop `view` belongs to: any task and its buttons stand for the list. A row being edited has its own round.
+    public func keyStop(of view: NSView) -> NSView? {
+        guard let row = sequence(first: view, next: \.superview).lazy.compactMap({ $0 as? TaskRowView }).first else { return keyStops.first { view.isDescendant(of: $0) } }
+        return row.editor == nil ? keyStops.first { $0 is TaskRowView } : nil
+    }
     private func moveFocus(from row: TaskRowView, by step: Int) {
         let ordered = orderedRows
         guard let index = ordered.firstIndex(where: { $0 === row }), ordered.indices.contains(index + step) else { return }
