@@ -78,9 +78,9 @@ final class FlowTests: XCTestCase {
         let made = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bloque de trabajo'")).firstMatch
         XCTAssertTrue(made.appears(within: patience)); XCTAssertTrue(made.label.contains("de 13:00 a 14:00"))
         bar("Tareas"); rows(7); bar("Día")
-        tap("bloque-redes"); app.steppers.firstMatch.buttons.firstMatch.tap(); tap("plan-nombre"); XCTAssertTrue(app.keyboards.firstMatch.appears(within: patience)); find("plan-nombre").typeText(" y repaso\n"); tap("elegir-c"); picture("bloque-editar"); tap("plan-guardar")
-        wait("bloque-redes", "Práctica 4 de Redes y repaso"); wait("bloque-redes", "de 15:30 a 16:45")
-        tap("deshacer"); wait("bloque-redes", "de 15:30 a 17:00")
+        tap("bloque-danza"); app.steppers.firstMatch.buttons.firstMatch.tap(); tap("plan-nombre"); XCTAssertTrue(app.keyboards.firstMatch.appears(within: patience)); find("plan-nombre").typeText(" y repaso\n"); tap("elegir-c"); picture("bloque-editar"); tap("plan-guardar")
+        wait("bloque-danza", "Práctica 4 de Danza y repaso"); wait("bloque-danza", "de 15:30 a 16:45")
+        tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
     }
     /// What is half written survives a finger, a mistake and the app being closed.
     func testNothingWrittenIsLost() {
@@ -96,7 +96,7 @@ final class FlowTests: XCTestCase {
     func testDaysOpenAtTheirStart() {
         launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
         let gift = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Cumpleaños de Marta'")).firstMatch; XCTAssertTrue(gift.appears(within: patience)); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(gift.isHittable, "cumple"); picture("jueves")
-        app.buttons["Preparar la presentación de Budky"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
+        app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
         tap("hoy"); XCTAssertTrue(find("pausar").appears(within: patience)); XCTAssertTrue(find("pausar").isHittable)
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); tap("guardar")
         tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); tap("elegir-k2"); tap("plan-guardar")
@@ -106,17 +106,17 @@ final class FlowTests: XCTestCase {
     }
     /// Typing fast loses nothing.
     func testFastTyping() {
-        launch(); tap("bloque-redes"); tap("plan-nombre")
+        launch(); tap("bloque-danza"); tap("plan-nombre")
         let text = " con el informe de la semana y la lista de dudas para el profesor"
-        find("plan-nombre").typeText(text); XCTAssertEqual(find("plan-nombre").value as? String, "Práctica 4 de Redes" + text)
-        tap("plan-guardar"); wait("bloque-redes", "Práctica 4 de Redes" + text)
+        find("plan-nombre").typeText(text); XCTAssertEqual(find("plan-nombre").value as? String, "Práctica 4 de Danza" + text)
+        tap("plan-guardar"); wait("bloque-danza", "Práctica 4 de Danza" + text)
     }
     func testEditATask() {
         launch(); bar("Tareas"); picture("lista"); tap("tarea-c")
         wait("tarea-fecha", "el jueves"); app.switches.firstMatch.switches.firstMatch.tap(); XCTAssertTrue(find("tarea-fecha").leaves(within: patience)); app.switches.firstMatch.switches.firstMatch.tap(); wait("tarea-fecha", "hoy")
         tap("prioridad"); app.buttons["Alta"].firstMatch.tap()
         find("tarea-titulo").tap(); find("tarea-titulo").typeText(" y ensayarla\n"); picture("tarea")
-        tap("listo"); wait("tarea-c", "Preparar la presentación de Budky y ensayarla, prioridad alta, Budky, hoy")
+        tap("listo"); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, hoy")
         tap("tarea-c"); app.swipeUp(); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
         tap("tarea-b"); app.swipeUp(); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
         tap("plan-guardar"); XCTAssertTrue(find("tarea-b").leaves(within: patience))
@@ -129,7 +129,7 @@ final class FlowTests: XCTestCase {
     /// What is done every day, in one gesture each.
     func testOneGesture() {
         launch(); bar("Tareas")
-        slide("tarea-b", right: true); title("Hoy a las 13:00, Revisar PR de marketing"); tap("deshacer"); XCTAssertTrue(find("tarea-b").appears(within: patience))
+        slide("tarea-b", right: true); title("Hoy a las 13:00, Revisar fotos del otoño"); tap("deshacer"); XCTAssertTrue(find("tarea-b").appears(within: patience))
         slide("tarea-d", right: false); title("Borrada"); tap("deshacer"); XCTAssertTrue(find("tarea-d").appears(within: patience))
         tap("completar-f"); title("Hecha"); tap("deshacer"); XCTAssertTrue(find("tarea-f").appears(within: patience))
         bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mirar la factura de la luz' AND label CONTAINS 'Lo primero'")).firstMatch
@@ -138,7 +138,7 @@ final class FlowTests: XCTestCase {
     }
     func testMoveStretchAndScroll() {
         launch()
-        let hours = find("horas"), block = find("bloque-redes")
+        let hours = find("horas"), block = find("bloque-danza")
         hours.swipeUp(velocity: .slow)
         XCTAssertTrue(block.label.contains("de 15:30 a 17:00"), "a normal scroll picks nothing up")
         bar("Día"); Thread.sleep(forTimeInterval: 1) // Touching where one already is goes back to now.
@@ -151,10 +151,10 @@ final class FlowTests: XCTestCase {
             let start = block.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: from))
             start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: hour * hours)), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        drag(0.3, 1.25); wait("bloque-redes", "de 16:45 a 18:15"); wait("bloque-gestor", "de 18:15 a 18:45")
-        tap("deshacer"); wait("bloque-redes", "de 15:30 a 17:00")
+        drag(0.3, 1.25); wait("bloque-danza", "de 16:45 a 18:15"); wait("bloque-gestor", "de 18:15 a 18:45")
+        tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
         wait("bloque-gestor", "de 17:30 a 18:00")
-        drag(0.93, 0.5); wait("bloque-redes", "de 15:30 a 17:30")
+        drag(0.93, 0.5); wait("bloque-danza", "de 15:30 a 17:30")
     }
     func testMeasure() {
         launch()
@@ -163,7 +163,7 @@ final class FlowTests: XCTestCase {
         tap("pausar"); wait("bloque-pagos", "en pausa"); tap("pausar"); wait("bloque-pagos", "en marcha")
         // The clock goes on from 11:42 while the test does the above.
         tap("terminar"); wait("bloque-pagos", NSPredicate(format: "label MATCHES %@", ".*hecho, 1 hora y 4[2-5] minutos.*"))
-        tap("accion-redes"); wait("bloque-redes", "en marcha")
+        tap("accion-danza"); wait("bloque-danza", "en marcha")
     }
     /// The share sheet over the real extension, and what it writes in the open app's list.
     func testShareAPage() {

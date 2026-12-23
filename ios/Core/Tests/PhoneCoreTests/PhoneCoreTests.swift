@@ -10,7 +10,7 @@ final class PhoneCoreTests: XCTestCase {
     var now: Date { at(11.7) }
     var sample: Agenda { .sample(now: now, calendar) }
     func hours(_ a: Agenda, _ id: String) -> [Double]? { a.block(id).map { [DayColor.hour(of: $0.start, calendar: calendar), DayColor.hour(of: $0.end, calendar: calendar)] } }
-    func read(_ text: String) -> Understanding { CaptureParserReader().read(text, now: now, calendar: calendar, projects: ["CutMax"]) }
+    func read(_ text: String) -> Understanding { CaptureParserReader().read(text, now: now, calendar: calendar, projects: ["Tienda"]) }
 
     /// 62 points an hour, 10 above midnight.
     func testADayOpensWithNothingCutAndNowInSight() {
@@ -65,8 +65,8 @@ final class PhoneCoreTests: XCTestCase {
 
     func testMovePushesAndUndoRestores() {
         let before = sample; var a = before
-        XCTAssertEqual(a.move("redes", to: at(16.75), now: now, calendar), 1)
-        XCTAssertEqual(hours(a, "redes"), [16.75, 18.25]); XCTAssertEqual(hours(a, "gestor"), [18.25, 18.75]); XCTAssertEqual(hours(a, "futbol"), [19, 20.5])
+        XCTAssertEqual(a.move("danza", to: at(16.75), now: now, calendar), 1)
+        XCTAssertEqual(hours(a, "danza"), [16.75, 18.25]); XCTAssertEqual(hours(a, "gestor"), [18.25, 18.75]); XCTAssertEqual(hours(a, "futbol"), [19, 20.5])
         let undo = AgendaUndo(before: before, after: a)
         a.tasks.insert(TaskEntry(id: "siri", title: "Dicho entre medias"), at: 0)
         undo.apply(to: &a)
@@ -92,11 +92,11 @@ final class PhoneCoreTests: XCTestCase {
             var a = Agenda(tasks: tasks, blocks: [Block(id: "x", title: "X", start: at(20), end: at(22)), Block(id: "y", title: title, start: at(22), end: at(23.5), tasks: tasks.map(\.id))])
             a.move("x", to: at(21.5), now: now, calendar); XCTAssertNil(a.block("y")); return a.pending(at: now).map(\.title).sorted()
         }
-        let open = TaskEntry(id: "o", title: "Página", project: "CutMax"), done = TaskEntry(id: "d", title: "Webhook", project: "CutMax", done: true)
+        let open = TaskEntry(id: "o", title: "Página", project: "Tienda"), done = TaskEntry(id: "d", title: "Webhook", project: "Tienda", done: true)
         XCTAssertEqual(push("Conectar pagos", [open]), ["Conectar pagos", "Página"])
         XCTAssertEqual(push("Conectar pagos", [done]), ["Conectar pagos"])
         XCTAssertEqual(push("Página", [open]), ["Página"], "named after its task, it is the task")
-        XCTAssertEqual(push("CutMax", [open, done]), ["Página"]); XCTAssertEqual(push("Bloque de trabajo", [open]), ["Página"])
+        XCTAssertEqual(push("Tienda", [open, done]), ["Página"]); XCTAssertEqual(push("Bloque de trabajo", [open]), ["Página"])
         var a = Agenda(tasks: [open], blocks: [Block(id: "y", title: "Conectar pagos", start: at(22), end: at(23), tasks: ["o"])])
         a.sendToList("y", due: nil); XCTAssertEqual(a.tasks.map(\.title), ["Página"], "sent by hand, its tasks are what goes to the list")
     }
@@ -104,21 +104,21 @@ final class PhoneCoreTests: XCTestCase {
     func testUndoingAnEndDoesNotLeaveTwoRunning() {
         var a = sample
         let before = a; a.finish(now: now, calendar); let undo = AgendaUndo(before: before, after: a)
-        a.start("redes", now: now, calendar); undo.apply(to: &a)
-        XCTAssertEqual(a.blocks.filter { $0.work != nil && $0.work!.end == nil }.map(\.id), ["redes"])
+        a.start("danza", now: now, calendar); undo.apply(to: &a)
+        XCTAssertEqual(a.blocks.filter { $0.work != nil && $0.work!.end == nil }.map(\.id), ["danza"])
         XCTAssertEqual(a.block("pagos")?.phase(at: now), .done, "what it had worked stays")
     }
     func testUndoingAMoveToTheListDoesNotRepeatIt() {
         var a = sample
-        let before = a; a.sendToList("redes", due: today); let undo = AgendaUndo(before: before, after: a)
-        a.setPriority("t-redes", 1); undo.apply(to: &a)
-        XCTAssertEqual(a.task("t-redes")?.priority, 1); XCTAssertNil(a.block("redes"), "it is not in the day and in the list at once")
+        let before = a; a.sendToList("danza", due: today); let undo = AgendaUndo(before: before, after: a)
+        a.setPriority("t-danza", 1); undo.apply(to: &a)
+        XCTAssertEqual(a.task("t-danza")?.priority, 1); XCTAssertNil(a.block("danza"), "it is not in the day and in the list at once")
     }
     func testOverflowGoesToTheListForToday() {
         let before = sample; var a = before
-        XCTAssertNotNil(a.move("redes", to: at(22), now: now, calendar))
-        XCTAssertNil(a.block("tfg"))
-        XCTAssertEqual(a.pending(at: now).first { $0.title == "Memoria del TFG" }?.due, today)
+        XCTAssertNotNil(a.move("danza", to: at(22), now: now, calendar))
+        XCTAssertNil(a.block("arte"))
+        XCTAssertEqual(a.pending(at: now).first { $0.title == "Trabajo de Arte" }?.due, today)
         AgendaUndo(before: before, after: a).apply(to: &a)
         XCTAssertEqual(a, before)
     }
@@ -139,8 +139,8 @@ final class PhoneCoreTests: XCTestCase {
 
     func testPhases() {
         let a = sample
-        XCTAssertEqual(["bd", "daily", "pagos", "redes"].map { a.block($0)!.phase(at: now) }, [.done, .event, .running, .planned])
-        XCTAssertEqual(a.block("redes")!.phase(at: at(16)), .due); XCTAssertEqual(a.block("redes")!.phase(at: at(17)), .missed)
+        XCTAssertEqual(["bd", "daily", "pagos", "danza"].map { a.block($0)!.phase(at: now) }, [.done, .event, .running, .planned])
+        XCTAssertEqual(a.block("danza")!.phase(at: at(16)), .due); XCTAssertEqual(a.block("danza")!.phase(at: at(17)), .missed)
         XCTAssertEqual(a.block("pagos")!.phase(at: at(13)), .done, "it closes by itself at its end")
     }
     func testPauseFreezesAndPushesTheEnd() {
@@ -171,9 +171,9 @@ final class PhoneCoreTests: XCTestCase {
     }
     func testStartingEndsTheOther() {
         var a = sample
-        a.start("redes", now: now, calendar)
-        XCTAssertEqual(a.block("pagos")!.phase(at: now), .done); XCTAssertEqual(a.running(at: now)?.id, "redes")
-        XCTAssertEqual(hours(a, "redes"), [11.7, 13.2])
+        a.start("danza", now: now, calendar)
+        XCTAssertEqual(a.block("pagos")!.phase(at: now), .done); XCTAssertEqual(a.running(at: now)?.id, "danza")
+        XCTAssertEqual(hours(a, "danza"), [11.7, 13.2])
     }
     func testStartNextToAMeetingStillRuns() {
         var a = Agenda(blocks: [Block(id: "x", title: "X", start: at(16), end: at(17)), Block(id: "r", title: "R", start: at(12), end: at(13), isEvent: true)])
@@ -194,7 +194,7 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(read("Enviar la factura el viernes").target, .list(today.adding(4, calendar)))
         XCTAssertEqual(read("dentista a las 5").target, .calendar(today, minutes: 17 * 60, duration: 60))
         XCTAssertEqual(read("Cumpleaños de Luis el 14 de marzo").target, .remember(Day(year: 2027, month: 3, day: 14)))
-        XCTAssertEqual(read("Correos #cutmax").project, "CutMax"); XCTAssertEqual(read("   ").target, .nothing)
+        XCTAssertEqual(read("Correos #tienda").project, "Tienda"); XCTAssertEqual(read("   ").target, .nothing)
         let text = "Llamar a Marta mañana a las 10"
         XCTAssertEqual(read(text).title, "Llamar a Marta"); XCTAssertEqual(read(text).parts.map { (text as NSString).substring(with: $0) }.joined(separator: " "), "mañana a las 10")
         XCTAssertNotNil(read("yoga cada martes a las 9:00").notice, "what it cannot keep, it says")
