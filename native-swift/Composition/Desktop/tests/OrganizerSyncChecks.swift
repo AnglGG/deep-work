@@ -503,7 +503,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let started = Date()
     try again.perform((0..<5).map { .createBlock(id: "junto-\($0)", title: "Junto", span: span(Double($0) * 0.25, Double($0) * 0.25 + 0.25), tasks: []) } + [.changeBlock(id: "lento", from: span(13, 14), to: span(12, 13)), .changeBlock(id: "hecho", from: span(8, 9), to: span(7, 8))]); pass()
     print("sync: seven changes with Google at 0,3 s each", Date().timeIntervalSince(started))
-    try check("sync: a batch waits for Google once, not change by change", Date().timeIntervalSince(started) < 2.5 && google("Junto").count == 5 && again.notices.isEmpty)
+    try check("sync: a batch waits for Google once, not change by change", inTime(Date().timeIntervalSince(started), under: 2.5) && google("Junto").count == 5 && again.notices.isEmpty)
     try again.perform([.changeBlock(id: "lento", from: span(12, 13), to: span(13, 14))]); pass()
     service.writeDelay = 0; service.createsShown = false
 
@@ -519,7 +519,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     wait { await claude.sync() }
     spin(timeout: 5) { wait { await claude.sync() }; return claude.outcome(of: plan.id) != nil }
     let took = Date().timeIntervalSince(asked); print("sync: a batch of Claude answered in s", took)
-    try check("sync: Claude's batch goes in whole, without waiting for the minute", claude.outcome(of: plan.id) == .done && google("Preparar examen").count == 1 && claude.picture.blocks.first { $0.id == "lento" }?.span == span(14, 15) && took < 3)
+    try check("sync: Claude's batch goes in whole, without waiting for the minute", claude.outcome(of: plan.id) == .done && google("Preparar examen").count == 1 && claude.picture.blocks.first { $0.id == "lento" }?.span == span(14, 15) && inTime(took, under: 3))
     try claude.undo(plan.id); wait { await claude.sync() }; spin(timeout: 15) { wait { await claude.sync() }; return claude.pending.isEmpty }; pass()
     try check("sync: and one undo takes it all back, also on the phone", google("Preparar examen").isEmpty && claude.notices.isEmpty && !claude.picture.tasks.contains { $0.id == "c1" } && again.picture == claude.picture)
 

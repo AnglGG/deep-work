@@ -60,7 +60,7 @@ func backgroundCalendarsChecks(_ root: URL, _ checks: Checks) throws {
     app = try launch(first)
     let began = Date(), unread = app.controller.events(in: CalendarRange(start: day, end: end))
     try checks.check("Mac calendars never read: the day says it is loading, at once, not empty nor without permission",
-        unread.status == "loading" && unread.error.isEmpty && unread.warning.isEmpty && Date().timeIntervalSince(began) < 1)
+        unread.status == "loading" && unread.error.isEmpty && unread.warning.isEmpty && inTime(Date().timeIntervalSince(began), under: 1))
     var seen = app.notices(); first.answer(); spin { app.notices() > seen }
     // The list is known; the events of the day are asked for now.
     seen = app.notices(); var query = app.controller.events(in: CalendarRange(start: day, end: end))
