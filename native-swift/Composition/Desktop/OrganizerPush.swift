@@ -30,6 +30,8 @@ extension DesktopOrganizer {
         guard let event = known(plan.block.id) else { render(); return }
         let same = Self.same(event.start, CalendarDates.text(plan.block.start)) && Self.same(event.end, CalendarDates.text(plan.block.end))
         guard !same else { apply(plan, moving: false, notice: notice, withTask: withTask, also: also); return }
+        // Before anything is asked: he was at it, though he cancels.
+        if runningBlock?.eventID == event.eventID { stillHere() }
         var fields = event; fields.start = CalendarDates.text(plan.block.start); fields.end = CalendarDates.text(plan.block.end)
         // A series asks how much of it moves: only «Solo este» also pushes the day (a series has no «Deshacer»).
         withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, fields in

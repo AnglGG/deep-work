@@ -883,6 +883,8 @@ struct OrganizerState: Codable, Equatable {
     func complete(_ id: String, inBlock block: String? = nil, unit: String = UUID().uuidString, settled: ((_ refusal: String?, _ queued: Bool) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
                   offer: Bool = true) {
         guard let item = tasks.item(id: id) else { settled?("La tarea ya no está", false); return }
+        // Without an offer it is not a gesture here: the iPhone or T3 asked for it.
+        if offer { stillHere(task: id) }
         let change: TaskChange = item.completed ? .uncomplete : .complete
         // What completing changes here (done mark, the block's outcome, the task in focus) comes back if the origin
         // refuses the write or «Deshacer» runs: the task, its block and the notch always agree.
@@ -1052,10 +1054,18 @@ struct OrganizerState: Codable, Equatable {
         finishOpen()
     }
 
+    /// Something Ángel did on this Mac with the open session (or with a task of its block) that leaves no trace in its hours: he was at it, whatever the
+    /// iPhone says later of an earlier hour. Not pausing nor ending it: that may be only to stop what he had already ended there.
+    func stillHere(task: String? = nil) {
+        guard let open = openSession else { return }
+        if let task { guard let block = runningBlock, checklist(block).contains(task) else { return } }
+        sync?.touched(open.id)
+    }
+
     /// «Pausar» and «Seguir» on the running block.
     func pauseBlock(_ id: String) {
         guard let open = openSession, sessionBlock(open) == id else { return }
-        do { if open.phase == "paused" { try runtime.commands.resume() } else { try runtime.commands.pause() } } catch { shell?.notify(error.localizedDescription) }
+        do { if open.phase == "paused" { try runtime.commands.resume(); stillHere() } else { try runtime.commands.pause() } } catch { shell?.notify(error.localizedDescription) }
         render()
     }
 

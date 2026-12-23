@@ -42,6 +42,8 @@ extension DesktopOrganizer {
         /// How much of a session's end that is, for the iPhone's «Deshacer».
         struct Lent: Codable, Equatable { var session: String, minutes: Int }
         var lent: Lent?
+        /// The last thing Ángel did on this Mac with each session, by id.
+        var hand: [String: Date]?
         /// Tasks' changes that had not left yet when their order was given as done, by step.
         var owed: [String]?
     }
@@ -562,6 +564,7 @@ extension DesktopOrganizer {
         memory.names = memory.names.filter { $0.value.start > old }; memory.kept = memory.kept.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
         memory.grown = memory.grown?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         memory.begun = memory.begun?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
+        memory.hand = memory.hand?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         // Lost, the marks in the events still name them.
         try? store.save(SyncCoding.encode(memory))
     }
@@ -748,6 +751,7 @@ extension DesktopOrganizer {
             event = moved; end = new
         }
         if now.timeIntervalSince(from) > Self.slack { _ = record(title, from, step.until ?? now, event, step.id) }
+        let already = organizer.openSession.map { $0.phase == "running" && organizer.sessionBlock($0) == event.eventID } ?? false
         do {
             if let past = organizer.finishedRecord(for: event) {
                 guard OrganizerPlan.resumable(past, end: end, now: now) else { return .refused("«\(title)» ya está terminado") }
@@ -755,7 +759,8 @@ extension DesktopOrganizer {
             } else { organizer.startBlock(event, focus: nil) }
         } catch { return .refused(Self.words(error)) }
         guard let open = organizer.openSession, open.phase == "running", organizer.sessionBlock(open) == event.eventID else { return .refused("No se pudo empezar «\(title)» en el Mac") }
-        begun()
+        // Under way here already, by his hand: that stretch is not of this order.
+        if !already { begun() }
         return .done
     }
     private func begun() { if let open = organizer.openSession { remember { $0.begun = ($0.begun ?? [:]).merging([open.id: now]) { $1 } } } }
@@ -776,16 +781,22 @@ extension DesktopOrganizer {
         let ahead = max(0, at.timeIntervalSince(now)), until = at.addingTimeInterval(-ahead), from = since?.addingTimeInterval(-ahead)
         let late = now.timeIntervalSince(until) > Self.slack
         if let open = organizer.openSession, organizer.sessionBlock(open).map({ $0 == event?.eventID ?? id }) ?? false || Self.sessionID(open) == id {
-            do {
+            // He went on with it here after that: it goes on, and nothing of it is taken away.
+            if !late || !wentOn(open, after: until) { do {
                 if end { try runtime.commands.finish() } else if open.phase == "running" { try runtime.commands.pause() }
                 if late, end { cut(open.id, until) }
                 // Only a session that has ended can be cut: it ends, and is paused again where the iPhone paused it.
-                else if late, open.phase == "running", counted(open, past: until) || idle(open, until) { try runtime.commands.finish(); cut(open.id, until); try? runtime.commands.undoFinish(recordID: open.id) }
-            } catch { return .refused(Self.words(error)) }
-        } else if late, organizer.openSession == nil, let event, let past = organizer.finishedRecord(for: event), counted(past, past: until) || idle(past, until) {
-            // Without news of the iPhone it reached its end by itself: the same.
+                else if late, counted(open, past: until) || idle(open, until) { try runtime.commands.finish(); cut(open.id, until); try? runtime.commands.undoFinish(recordID: open.id) }
+            } catch { return .refused(Self.words(error)) } }
+        } else if late, let past = event.flatMap(organizer.finishedRecord) ?? runtime.sessions.records().first(where: { Self.sessionID($0) == id }), !wentOn(past, after: until), counted(past, past: until) || idle(past, until) {
+            // Without news of the iPhone it reached its end by itself, or he closed it here: the same, and closed by hand it is said.
             cut(past.id, until)
-            if !end { try? runtime.commands.undoFinish(recordID: past.id) }
+            if end, past.mode == "timer", past.elapsedMs < past.targetMs - 5000 {
+                let at = calendar.dateComponents([.hour, .minute], from: until)
+                organizer.shell?.notify("«\(past.objective.isEmpty ? "Deep work" : past.objective)» termina a la\(at.hour == 1 ? "" : "s") \(String(format: "%d:%02d", at.hour!, at.minute!)), como en el iPhone.")
+            }
+            // Another one may be going on here by now: that one stays.
+            if !end, organizer.openSession == nil { try? runtime.commands.undoFinish(recordID: past.id) }
         }
         guard let from, until > from else { return .done }
         // Its start came alone, and what followed was written down as worked until this was known.
@@ -797,6 +808,16 @@ extension DesktopOrganizer {
         if result == .done, let (made, holder) = short(id, SyncSpan(start: from, end: until), event, step.id), holder != nil { tell(title, made, holder) }
         return result
     }
+    /// Ángel went on with it here after `until`: what it counted since is his. Either its last stretch began after, and not because a client said so
+    /// (`begun`), or he did something else with it. One that reached its end by itself, or that this Mac paused on its own (asleep, restarted), says nothing
+    /// of him; nor does something done almost at that same time, with two clocks.
+    private func wentOn(_ record: SessionRecord, after until: Date) -> Bool {
+        func after(_ date: Date) -> Bool { date.timeIntervalSince(until) > Self.slack }
+        if let hand = memory.hand?[record.id], after(hand) { return true }
+        guard let start = record.segments?.last(where: { $0.removed != true }).flatMap({ CalendarDates.parse($0.start) }), after(start) else { return false }
+        return memory.begun?[record.id].map { abs($0.timeIntervalSince(start)) >= 60 } ?? true
+    }
+    func touched(_ session: String) { remember { $0.hand = ($0.hand ?? [:]).merging([session: now]) { $1 } } }
     /// Its last stretch was already going on then: what follows is of more.
     private func counted(_ record: SessionRecord, past until: Date) -> Bool {
         guard let last = record.segments?.last(where: { $0.removed != true }), let start = CalendarDates.parse(last.start) else { return false }

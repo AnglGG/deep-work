@@ -86,6 +86,7 @@ extension DesktopOrganizer {
         if !list.contains(where: { $0.taskID == id }) { list.append(BlockTask(taskID: id, minutes: 0)) }
         state.blockTasks[event.eventID] = list; noteBlockDay(event.eventID); saveState()
         if let session = openSession, sessionBlock(session) == event.eventID {
+            stillHere()
             // Its session paused: dropping a task means working on it now.
             if session.phase == "paused" {
                 do { try runtime.commands.resume() } catch { shell?.notify(error.localizedDescription); render(); return }
