@@ -39,13 +39,16 @@ public final class KeychainGoogleCredentialStore: GoogleCredentialStore {
     private let lock = NSLock()
     /// nil: not known yet (never read, or the read failed): the next read asks again.
     private var known: GoogleAccess?
+    /// When it last did not answer: every query of the calendar asks, and it is not asked again for two seconds.
+    private var silent = Date.distantPast
     public init() {}
     public func read() -> GoogleAccess {
-        if let known = lock.withLock({ known }) { return known }
+        if let known = lock.withLock({ known ?? (abs(silent.timeIntervalSinceNow) < 2 ? .unreadable : nil) }) { return known }
         var item: CFTypeRef?
         var search = query; search[kSecReturnData as String] = true; search[kSecMatchLimit as String] = kSecMatchLimitOne
         let answer = Self.access(SecItemCopyMatching(search as CFDictionary, &item), item as? Data)
         if case .granted = answer { return lock.withLock { if known == nil { known = answer }; return known! } }
+        if answer == .unreadable { lock.withLock { silent = Date() } }
         return answer
     }
     static func access(_ status: OSStatus, _ data: Data?) -> GoogleAccess {
@@ -76,6 +79,23 @@ final class GoogleSession {
         self.store = store; self.transport = transport; self.clock = clock
     }
     var connected: Bool { store.read() != .absent }
+    /// With the keychain silent the last day stays on screen. Past a minute it is no longer true that all is well: it is said as when
+    /// Google asks to sign in again, with the same way out, and signing in writes the account anew.
+    static let patience: TimeInterval = 60
+    private let waiting = NSLock()
+    private var silentSince: Date?
+    /// The minute began: whoever shows the calendar looks again when it is over.
+    var onSilence: () -> Void = {}
+    var permission: CalendarPermission {
+        let access = store.read(), now = clock()
+        guard access == .unreadable else { waiting.withLock { silentSince = nil }; return access == .absent ? .unknown : .fullAccess }
+        let (since, first) = waiting.withLock { () -> (Date, Bool) in
+            if let silentSince { return (silentSince, false) }
+            silentSince = now; return (now, true)
+        }
+        if first { onSilence() }
+        return now.timeIntervalSince(since) < Self.patience ? .fullAccess : .unknown
+    }
     /// The saved calendar's account, while the keychain does not say which it is.
     var savedAccount = ""
     var account: String { store.load()?.account ?? savedAccount }
