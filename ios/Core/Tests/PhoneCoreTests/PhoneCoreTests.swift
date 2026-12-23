@@ -125,6 +125,9 @@ final class PhoneCoreTests: XCTestCase {
         var plan = a.plan(for: a.block("x")!); plan.start = at(17.5, 2); plan.length = 3600
         XCTAssertNotNil(a.save(plan, now: now, calendar)); XCTAssertEqual(a.block("x")?.start, at(20, 2)); XCTAssertEqual(a.block("x")?.end, at(21, 2)); XCTAssertEqual(a.task("t")?.due, today.adding(2, calendar))
         XCTAssertEqual(a.taken("x", since: before, now: now, calendar), "El miércoles a las 20:00, X"); XCTAssertNil(before.taken("x", since: before, now: now, calendar))
+        // Another day chosen, and «Empezar»: it begins now, and that day is never touched.
+        a = before; plan.start = at(16, 1); XCTAssertNotNil(a.save(plan, starting: true, now: now, calendar)); a.start("x", now: now, calendar)
+        XCTAssertEqual(hours(a, "x"), [11.7, 12.7]); XCTAssertEqual(hours(a, "y"), [16, 17]); XCTAssertEqual(a.task("t")?.due, today)
         a = before; plan.start = at(23.5, 1); XCTAssertNil(a.save(plan, now: now, calendar)); XCTAssertEqual(a, before)
         a.blocks.append(Block(id: "m", title: "M", start: at(15, 1), end: at(16, 1), isEvent: true)); XCTAssertEqual(says("x"), "Mañana a las 16:00", "it says where it lands")
         a.blocks.append(Block(id: "todo", title: "T", start: at(15, 1), end: at(24, 1), isEvent: true)); XCTAssertNil(says("x"), "no room: it is not offered to say no")

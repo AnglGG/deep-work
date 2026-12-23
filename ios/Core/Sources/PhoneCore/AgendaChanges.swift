@@ -169,8 +169,10 @@ extension Agenda {
     }
     public func tasks(of plan: BlockPlan) -> [TaskEntry] { plan.tasks.compactMap { id in task(id) ?? plan.fresh.first { $0.id == id } } }
     /// Makes the block, or leaves it as the editor says, pushing the next ones. nil: it fits nowhere, and nothing changes.
-    public mutating func save(_ plan: BlockPlan, now: Date, _ calendar: Calendar) -> (id: String, others: Int)? {
-        var copy = self
+    /// `starting`: it is about to begin, now; the day and the hour chosen meanwhile would push others and move its tasks for nothing.
+    public mutating func save(_ plan: BlockPlan, starting: Bool = false, now: Date, _ calendar: Calendar) -> (id: String, others: Int)? {
+        var copy = self, plan = plan
+        if starting, let own = plan.id.flatMap(block) { plan.start = own.start }
         let own = tasks(of: plan), typed = plan.title.trimmingCharacters(in: .whitespacesAndNewlines), title = typed.isEmpty ? name(for: own) : typed
         copy.tasks.insert(contentsOf: plan.fresh.filter { plan.tasks.contains($0.id) }, at: 0)
         let project = own.first { !$0.project.isEmpty }?.project ?? "", end = plan.start.addingTimeInterval(plan.length)
