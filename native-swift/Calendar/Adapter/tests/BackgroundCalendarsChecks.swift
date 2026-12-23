@@ -227,9 +227,9 @@ func backgroundCalendarsChecks(_ root: URL, _ checks: Checks) throws {
     let partly = SlowMac(); partly.uni = false; partly.events = [event("Clase", 9)]
     app = try launch(partly); _ = day1(); for _ in 0..<3 { partly.answer() }; spin { _ = day1(); return !app.controller.calendars.isEmpty && !app.controller.calendars.contains { $0.id == "ek-uni" } }
     try app.controller.saveSettings(enabled: true, destination: "ek-cal", visibleIDs: ["ek-cal", "ek-uni"])
-    let kept = app.controller.settings.visibleIDs, without = day1()
+    let kept = app.controller.settings.visibleIDs, lacked = day1()
     partly.uni = true; partly.onChange(); for _ in 0..<3 { partly.answer() }; spin { titles(day1()).count == 2 }
-    try checks.check("Saving while an account has not loaded keeps its calendar, and it is back by itself", kept == ["ek-cal", "ek-uni"] && !without.warning.isEmpty && Set(titles(day1())) == ["Clase", "De Google"] && day1().warning.isEmpty)
+    try checks.check("Saving while an account has not loaded keeps its calendar, and it is back by itself", kept == ["ek-cal", "ek-uni"] && !lacked.warning.isEmpty && Set(titles(day1())) == ["Clase", "De Google"] && day1().warning.isEmpty)
     // Two of Google's with one title, and one of them hidden: which one this Mac's id is, nobody knows.
     google.calendarItems.append(["id": "gemelo", "summary": "Deep Work pruebas", "accessRole": "owner"])
     let twins = SlowMac(); twins.events = [event("Clase", 9)]
