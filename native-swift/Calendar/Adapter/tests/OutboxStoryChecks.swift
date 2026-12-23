@@ -221,6 +221,11 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
             }
         }
     } }
+    try checks.check("A series ends before a day, or not, however its end is written", GoogleCalendarBackend.over(["RRULE:FREQ=DAILY;UNTIL=20261222T185959Z"], by: CalendarDates.parse("2026-12-23T20:00:00+01:00")!)
+        && !GoogleCalendarBackend.over(["RRULE:FREQ=DAILY;UNTIL=20261223T185959Z"], by: CalendarDates.parse("2026-12-23T19:30:00+01:00")!) && !GoogleCalendarBackend.over(["RRULE:FREQ=DAILY;UNTIL=20261223"], by: CalendarDates.parse("2026-12-23T20:00:00+01:00")!)
+        && !GoogleCalendarBackend.over(["RRULE:FREQ=DAILY;COUNT=3"], by: Date.distantFuture))
+    func says(_ reason: String) -> Bool { GoogleCalendarBackend.refused(["code": 403, "errors": [["reason": reason]]]) }
+    try checks.check("Not allowed is a refusal, too many requests is not", says("forbiddenForNonOrganizer") && says("requiredAccessLevel") && !says("rateLimitExceeded") && !says("quotaExceeded") && !GoogleCalendarBackend.refused([:]))
     // Another change of the same series before Google has the first one: refused and said, and it goes once the first is there.
     let pair = try OutboxStory(0, root.appendingPathComponent("series-pair"), calm: true), google = pair.google, start = pair.day.addingTimeInterval(20 * 3600)
     google.globalRev += 1
@@ -244,6 +249,23 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     let names = google.rawByCal["cal"]!.values.filter { !$0.deleted && $0.isMaster }.compactMap { $0.json["summary"] as? String }.sorted()
     try checks.check("One change of a series at a time: the next one waits for Ángel, and no day is twice (\(said.first ?? "-"), \(names))",
         said.count == 2 && said.allSatisfy { $0.contains("aún no ha llegado a Google") } && names == ["Desde mañana", "Desde pasado", "Serie"])
+    // Two «Todos» in a row with no network: both, in order, though they were said from different days.
+    let both = try OutboxStory(0, root.appendingPathComponent("series-both"), calm: true)
+    both.google.globalRev += 1
+    both.google.rawByCal["cal"]!["ser"] = .init(id: "ser", json: ["id": "ser", "etag": "\"v\(both.google.globalRev)\"", "status": "confirmed", "summary": "Serie", "organizer": ["self": true],
+        "start": ["dateTime": CalendarDates.text(start), "timeZone": "Europe/Madrid"], "end": ["dateTime": CalendarDates.text(start.addingTimeInterval(3600)), "timeZone": "Europe/Madrid"],
+        "recurrence": ["RRULE:FREQ=DAILY;COUNT=10"]], revision: both.google.globalRev, deleted: false, isMaster: true, seriesID: nil)
+    both.backend.syncNow(force: true)
+    try both.spin("la serie") { both.shown().filter { $0.title == "Serie" }.count > 2 }
+    let its = both.shown().filter { $0.title == "Serie" }.sorted { $0.start < $1.start }
+    var named = its[1], painted = its[2]; named.title = "Otra"; painted.colorID = "5"
+    _ = try both.backend.saveSeriesInBackground(named, occurrence: its[1], scope: .all) { _ in }
+    try both.rest(); let passed = both.gate.passed; both.gate.open(.lost); try both.spin("la respuesta") { both.gate.passed > passed }
+    _ = try both.backend.saveSeriesInBackground(painted, occurrence: its[2], scope: .all) { _ in }
+    try both.settle()
+    let left = both.google.rawByCal["cal"]!["ser"]!.json, order = both.google.snapshotCalls().filter { $0.method == "PATCH" && $0.status == 200 }.count
+    try checks.check("Two «Todos» in a row are both made (\(left["summary"] ?? "-"), \(left["colorId"] ?? "-"))", left["summary"] as? String == "Otra" && left["colorId"] as? String == "5" && order == 2)
+
     if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
     try checks.check("«Este y los siguientes» leaves one new series with its room, whatever fails or closes on the way (\(wrong.first ?? "30"))", wrong.isEmpty)
 }
