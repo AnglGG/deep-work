@@ -713,6 +713,11 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try check("kept: a task of a block has its name from the first moment, and refused after opening again it leaves no row (\(inside ?? "-"))",
               inside == "Dentro" && story.organizer.state.blockTasks["block1"] == nil && there("Dentro").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Dentro" })
 
+    // «Deshacer» of one made in a block comes with it, not when its list answers.
+    try begin("inside"); story.organizer.createTaskInBlock("block1", title: "Dentro", minutes: 25); spin(timeout: 0.1) { false }
+    story.app.shell.undoLast(); let out = story.organizer.state.blockTasks["block1"] == nil; try story.revive(try story.moment()); spin(timeout: 10) { quiet() }
+    try check("kept: a task made in a block is undone at once, and does not come back", out && there("Dentro").isEmpty && story.organizer.state.blockTasks["block1"] == nil && !story.organizer.tasks.items.contains { $0.title == "Dentro" })
+
     // The tasks could not be read: what he has just written down is still there.
     try begin("unread"); story.organizer.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }; story.organizer.createTask(noted)
     let torn = try story.moment(); try Data("{".utf8).write(to: torn.appendingPathComponent("Organizer/tasks.json")); try story.revive(torn); spin(timeout: 10) { quiet() }

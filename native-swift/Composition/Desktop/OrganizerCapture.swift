@@ -188,7 +188,7 @@ extension DesktopOrganizer {
         if let priority, (1...3).contains(priority) { changes.append(.setPriority(priority)) }
         let rest = changes.map { TaskWriteUnit(title: title, writes: [TaskWrite($0, taskID: create.taskID)], dependsOn: [made.id]) }
         tasks.keep([made] + rest)
-        return NewTask(id: create.taskID, sent: Task {
+        return NewTask(id: create.taskID, steps: ([made] + rest).map { .unit($0.id) }, sent: Task {
             var (result, steps) = await confirm(made, source: source), left = rest.map(\.id)
             // Refused: what was going behind it does not go.
             defer { tasks.forget(left) }
