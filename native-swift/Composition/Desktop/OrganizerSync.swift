@@ -268,7 +268,13 @@ extension DesktopOrganizer {
             guard let destination else { return .refused("Conecta Todoist, Notion o Recordatorios en el Mac") }
             var made = await create(id, title, due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id)
             let more = [detail?.minutes.map { TaskChange.setEstimate($0) }, detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }].compactMap { $0 }
-            if made == .done, !more.isEmpty { made = await confirm(step.id + "/detail", title, more.map { TaskWrite($0, taskID: id) }, destination.label) }
+            if made == .done, !more.isEmpty {
+                // The task may still wait to go (seen here, not yet in its origin): this goes behind it, by itself, and the rest of
+                // the order (its block) does not wait for it.
+                let waits = organizer.tasks.units.contains { $0.id == step.id && $0.status.isPending }
+                made = await confirm(step.id + "/detail", title, more.map { TaskWrite($0, taskID: id) }, destination.label, after: waits ? step.id : nil)
+                if waits, case .later = made { made = .done }
+            }
             result = made
         case let .completeTask(id, done): result = await complete(id, done)
         case let .setDue(id, _, to):
@@ -332,8 +338,8 @@ extension DesktopOrganizer {
         return await confirm(step, title, [write], destination.label)
     }
     /// The same write goes through the task engine once, whatever times it is asked: the ledger knows it by `id`.
-    private func confirm(_ id: String, _ title: String, _ writes: [TaskWrite], _ source: String) async -> SyncResult {
-        let stored = await organizer.tasks.confirm(TaskWriteUnit(id: id, title: title, writes: writes))
+    private func confirm(_ id: String, _ title: String, _ writes: [TaskWrite], _ source: String, after: String? = nil) async -> SyncResult {
+        let stored = await organizer.tasks.confirm(TaskWriteUnit(id: id, title: title, writes: writes, dependsOn: after.map { [$0] } ?? []))
         guard let stored else { return .later("\(source) no responde") }
         switch stored.status {
         case .applied: return .done

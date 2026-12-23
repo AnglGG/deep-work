@@ -157,20 +157,21 @@ extension DesktopOrganizer {
 
     /// A new task in `origin`; its estimate follows in the next engine unit (the engine only writes tasks it
     /// knows). Both units are returned for undo, newest last, with the new task's id.
-    /// The estimate and the priority follow in their own engine units, after the create.
+    /// The estimate and the priority follow in their own engine units, after the create; with no connection they wait behind it.
     func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?, place: String? = nil,
                     priority: Int? = nil, link: String? = nil) async -> (OrganizerWriteResult, [OrganizerUndoStep], String) {
         let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil, place: place, link: link))
-        var (result, steps) = await confirm(TaskWriteUnit(title: title, writes: [create]), source: OrganizerText.source(origin: origin))
-        guard result == .applied else { return (result, steps, create.taskID) }
+        let made = TaskWriteUnit(title: title, writes: [create]), source = OrganizerText.source(origin: origin)
+        var (result, steps) = await confirm(made, source: source)
+        guard Self.reached(result) else { return (result, steps, create.taskID) }
         var changes: [TaskChange] = []
         if let minutes { changes.append(.setEstimate(minutes)) }
         if let priority, (1...3).contains(priority) { changes.append(.setPriority(priority)) }
         for change in changes {
-            guard let item = tasks.item(id: create.taskID) else { break }
-            let (next, more) = await confirm(TaskWriteUnit(title: title, writes: [TaskWrite(change, taskID: item.id)]), item)
-            result = next; steps += more
-            guard next == .applied else { break }
+            let (next, more) = await confirm(TaskWriteUnit(title: title, writes: [TaskWrite(change, taskID: create.taskID)], dependsOn: result == .applied ? [] : [made.id]), source: source)
+            steps += more
+            if result == .applied || !Self.reached(next) { result = next }
+            guard Self.reached(next) else { break }
         }
         return (result, steps, create.taskID)
     }

@@ -163,6 +163,27 @@ private func stopChecks(_ checks: Checks, _ root: URL) async throws {
                      both[0].status == .waiting(on: [first.id]) && h.source.remote["i"]!.title == "i")
     await h.engine.resume()
     try checks.check("Waiting unit is sent once its prerequisite applies", h.engine.status(of: second.id) == .applied && h.engine.status(of: first.id) == .applied)
+    // What is said of a task whose creation has not left yet goes behind it, also through a restart.
+    func born(_ title: String) -> (made: TaskWriteUnit, urgent: TaskWriteUnit) {
+        let create = TaskWrite(.create(title: title, due: nil, origin: .todoist, parent: nil)), made = unit(title, [create])
+        return (made, unit(title, [TaskWrite(.setPriority(1), taskID: create.taskID)], dependsOn: [made.id]))
+    }
+    let call = born("Llamar"), offline = [TaskSourceError.network("x"), .network("x"), .network("x")]
+    h.source.applyErrors = offline
+    _ = await h.engine.confirm(units: [call.made]); let queued = await h.engine.confirm(units: [call.urgent])
+    _ = try h.restart()
+    let kept = h.engine.status(of: call.urgent.id) == .waiting(on: [call.made.id])
+    await h.engine.resume()
+    try checks.check("The priority of a task still to be created waits behind it, survives a restart and goes with it",
+        queued[0].status == .waiting(on: [call.made.id]) && kept && h.source.remote.values.filter { $0.title == "Llamar" }.map(\.priority) == [1] && h.engine.pending.isEmpty)
+    // Todoist refuses the task: nothing is left waiting for it.
+    let spam = born("Rechazada")
+    h.source.applyErrors = offline
+    _ = await h.engine.confirm(units: [spam.made]); _ = await h.engine.confirm(units: [spam.urgent])
+    h.source.applyErrors = [.rejected(status: 403, message: "forbidden")]
+    await h.engine.resume(); await h.engine.resume()
+    try checks.check("A refused creation takes what waited behind it along, and nothing stays pending for ever",
+        h.engine.status(of: spam.made.id) == .failed && h.engine.status(of: spam.urgent.id) == .undone && h.engine.pending.isEmpty && !h.source.remote.values.contains { $0.title == "Rechazada" })
 }
 
 private func uncertainChecks(_ checks: Checks, _ root: URL) async throws {
