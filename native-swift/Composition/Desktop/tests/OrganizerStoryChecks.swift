@@ -174,7 +174,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     /// `calm`: the network fails, but nobody refuses anything nor touches the Mac. `undoing`: calm, Todoist goes for a while, and what was
     /// just done is taken back, often before it ever left.
     init(_ seed: Int, _ root: URL, calm: Bool, undoing: Bool = false) throws {
-        self.root = root.appendingPathComponent("story"); try? FileManager.default.removeItem(at: self.root)
+        // Its own: one that is over may still be writing down what it had, and the next would open with it.
+        self.root = root.appendingPathComponent("story-\(UUID().uuidString)")
         dice = Dice(seed); fickle = Dice(seed &+ 555_555); self.calm = calm; self.undoing = undoing
         let starts = ["2026-12-21T09:00:00+01:00", "2026-12-21T21:40:00+01:00", "2027-03-28T00:20:00+01:00", "2027-10-31T00:50:00+02:00"]
         clock.now = CalendarDates.parse(starts[seed % 4])!.timeIntervalSince1970 * 1000
@@ -319,7 +320,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         case 5, 6: try run("el iPhone") { [self] in await phone.sync() }
         case 7, 8, 9: try desk(); note("el Mac; Google \(google.live.compactMap { $0["summary"] as? String }.sorted()); avisos \(phone.notices.map(\.reason)); órdenes \(phone.pending.count)")
         // A session open when the app closes is paused until Ángel looks at it: its hours are then of another story.
-        case 10: guard dice.chance(35), running == nil, organizer.openSession == nil else { return }; close(); spin(timeout: 0.02) { false }; try open(); note("el Mac se reinicia"); stats["reinicios", default: 0] += 1
+        case 10: guard dice.chance(35), running == nil, organizer.openSession == nil else { return }; close(); spin(timeout: 0.02) { false }; root = try moment(); try open(); note("el Mac se reinicia"); stats["reinicios", default: 0] += 1
         default:
             guard !calm else { return }
             serial += 1
