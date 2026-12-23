@@ -148,9 +148,32 @@ final class PlannerItemView: NSView {
     func hour(_ y: CGFloat) -> Double { placement.topHour + Double(y / max(1, placement.scale)) }
     /// The worked stretches inside the box, in its coordinates.
     var worked: [NSRect] {
-        let inside = placement.fills.map { $0.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY).intersection(bounds) }.filter { $0.height > 0 }
+        var inside = placement.fills.map { $0.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY).intersection(bounds) }.filter { $0.height > 0 }
         // The lowest box, once finished, is all work: half of it would cut its words. Not when it was done at another hour.
-        return look == .done && !inside.isEmpty && bounds.height <= PlannerGeometry.minimumHeight + 0.5 ? [bounds] : inside
+        if look == .done, !inside.isEmpty, bounds.height <= PlannerGeometry.minimumHeight + 0.5 { return [bounds] }
+        if look == .done, placement.short, inside.count == 1, let clear = clearOfTitle(inside[0].minY, inside[0].maxY) {
+            inside[0].origin.y = clear.from; inside[0].size.height = clear.to - clear.from
+        }
+        return inside
+    }
+    /// One line has no room over nor under an edge near the middle of its box: the work's edges give way by the least that
+    /// lets it through whole, 6 pt between the two at most: a week's block says no minutes. nil when nothing cuts it, or nothing that near helps.
+    private func clearOfTitle(_ from: CGFloat, _ to: CGFloat) -> (from: CGFloat, to: CGFloat)? {
+        let height = bounds.height, line = titleLine, rest = titleTop, bottom = height + 1
+        func cut(_ from: CGFloat, _ to: CGFloat) -> Bool {
+            let edges = [from > 1 ? from : nil, to < height - 1 ? to : nil].compactMap { $0.map { $0...$0 } }
+            let top = rest + Self.aside([(rest, line)], edges: edges, bottom: bottom)[0]
+            return edges.contains { top < $0.lowerBound - 0.5 && top + line > $0.lowerBound + 0.5 }
+        }
+        guard cut(from, to) else { return nil }
+        // The last place that leaves the line under it, and the first that leaves it over.
+        let under = bottom - line - 0.1, over = line - 5 + 0.1
+        var best: (from: CGFloat, to: CGFloat)?, least = CGFloat.infinity
+        for a in [from, 0, under, over] { for b in [to, under, over, height] where b - a >= 3 {
+            let moved = abs(a - from) + abs(b - to)
+            if moved <= 6, moved < least, !cut(a, b) { best = (a, b); least = moved }
+        } }
+        return best
     }
     /// The text at the right of the title: the hours, or the time worked.
     var trailing: String? {
