@@ -33,6 +33,10 @@ import os
         // iCloud, the notch and the updates: nothing of them is in the window, and they made it wait.
         onLaunch()
     }
+    /// What macOS opens to put Writing Tools in «Edición» as the menu bar is set: 0.1 s of the main thread, with the window waiting.
+    /// Asked for as the process begins, another thread has it by then. Elsewhere in some macOS to come, it is as if nobody had asked.
+    nonisolated static let writingTools = "/System/Library/PrivateFrameworks/WritingToolsUI.framework/WritingToolsUI"
+    nonisolated public static func warmUp() { DispatchQueue.global(qos: .userInteractive).async { _ = dlopen(writingTools, RTLD_LAZY) } }
     /// Milliseconds since macOS created this process.
     private static func sinceBorn() -> Int {
         var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]

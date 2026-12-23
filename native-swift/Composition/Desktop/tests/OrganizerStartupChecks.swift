@@ -23,6 +23,7 @@ import TasksDomain
     launch.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     NSApp.mainMenu = menuBefore
     try check("Opening: the global keys, the whole menu bar, the window, and then the rest (\(order))", order == ["teclas", "resto, con el menú entero"] && !launch.window.window.isVisible)
+    try check("The library got ready as the process begins is the one that the menu bar loads", dlopen(DesktopLaunch.writingTools, RTLD_LAZY | RTLD_NOLOAD) != nil)
     try organizerFirstFrameChecks(root, check)
 }
 

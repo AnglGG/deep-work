@@ -1,6 +1,7 @@
 import AppKit
 import DesktopComposition
 
+DesktopLaunch.warmUp()
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
