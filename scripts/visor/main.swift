@@ -1,6 +1,6 @@
 import AppKit
 @testable import AppShell
-import CaptureUI
+@testable import CaptureUI
 @testable import DesktopComposition
 @testable import PlannerUI
 @testable import TasksUI
@@ -69,6 +69,7 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             // The way in, frame by frame: nothing false on the way.
             for frame in 1...4 { await photo("captura-entra-\(frame)") }
             await wait(0.8); await photo("captura-vacia")
+            await Hand.click(Hand.screen(organizer.capture.priorityChip, 0.5, 0.5)); await photo("captura-prioridad"); await Hand.key(53)
             await Hand.type("Llamar a Marta mañana a las 10"); await photo("captura-escrita"); await Hand.key(53); await Hand.key(53)
         }),
         ("semana", { [self] in await Hand.key(19, .maskCommand); await photo("tres-dias"); await Hand.key(20, .maskCommand); await photo("semana"); await Hand.key(18, .maskCommand) }),
