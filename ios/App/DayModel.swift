@@ -22,7 +22,7 @@ import WidgetKit
     /// `Opening` keeps it in a `@Shown`, which asks whether it is still the same one.
     nonisolated static func == (a: DayModel, b: DayModel) -> Bool { a === b }
 
-    enum Tab: Hashable { case day, tasks, capture }
+    enum Tab: Hashable { case day, tasks, search, capture }
     enum Sheet: Identifiable, Hashable { case capture, task(String), plan; var id: Self { self } }
     struct Toast: Equatable { var id = UUID(); var text: String; var undo: AgendaUndo? }
 
