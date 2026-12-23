@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -64,9 +65,9 @@ class TestTurn(unittest.TestCase):
             def run_nice(): return subprocess.run([sys.executable, '-c', f"""import sys; sys.path.insert(0, {str(PROJECT / 'scripts')!r}); import turno
 turno.room = lambda running=1: True
 sys.exit(turno.main(['9', 'sh', '-c', 'exit $(ps -o nice= -p $$)']))"""], env=env).returncode
-            usual = os.nice(0); self.assertEqual(run_nice(), usual + 10)
+            usual = os.nice(0); self.assertEqual(run_nice(), min(19, usual + 10))  # 19 is the last: inside a turn it is already near.
             with open(Path(folder) / turno.LANES[0], 'a') as first:
-                turno.fcntl.flock(first, turno.fcntl.LOCK_EX); self.assertEqual(run_nice(), usual + 15)
+                turno.fcntl.flock(first, turno.fcntl.LOCK_EX); self.assertEqual(run_nice(), min(19, usual + 15))
             self.assertEqual([json.loads(line)['orden'][:5] for line in Path(folder, 'x').read_text().splitlines()], ['sh -c'] * 2)
 
     def test_what_was_asked_for_a_turn_is_not_passed_on(self):
@@ -115,6 +116,20 @@ class TestLanes(unittest.TestCase):
     def test_the_third_is_judged_as_the_third_in_whatever_lane_it_goes(self):
         self.go(self.MAC); second = self.go(self.MAC); self.go(self.MAC); self.leave(second)
         self.assertIsNone(self.go(self.MAC, room=[1])); self.assertTrue(self.go(self.MAC, room=[2]))
+
+    def test_beside_a_simulator_only_one_more(self):
+        phone = self.go(self.PHONE); self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
+        self.leave(phone); self.assertTrue(self.go(self.MAC)); self.assertTrue(self.go(self.MAC))
+
+    def test_a_simulator_waits_with_its_lane_until_only_one_is_beside(self):
+        first, second, third = (self.go(self.MAC) for _ in range(3)); self.leave(first); got = []
+        phone = threading.Thread(target=lambda: got.append(turno.grant(self.PHONE, [], lambda running: True, every=0.02))); phone.start()
+        for _ in range(100):
+            if not turno.empty(turno.LANES[0]): break
+            time.sleep(0.01)
+        time.sleep(0.1); self.assertEqual(got, []); self.assertIsNone(self.go(self.MAC))
+        self.leave(second); phone.join(5); self.assertTrue(got and got[0]); self.held.append(got[0])
+        self.assertIsNone(self.go(self.MAC)); self.leave(third); self.assertTrue(self.go(self.MAC))
 
     def test_the_third_waits_until_the_last_one_has_taken_its_memory(self):
         with mock.patch.object(turno, 'SETTLE', 20):
@@ -174,6 +189,18 @@ class TestLanes(unittest.TestCase):
             seen.append(turno.queue()); rename(path, target); seen.append(turno.take(target))
         with mock.patch.object(Path, 'rename', renamed): self.held.append(turno.turn(['true'], 1, room=lambda lane: True)[1])
         self.assertEqual(seen, [[], None])
+
+    def test_a_queue_that_is_not_the_real_one_never_turns_the_simulator_off(self):
+        with mock.patch.object(turno, 'read', return_value='1') as said: turno.quiet_phone()
+        said.assert_not_called()
+        with mock.patch.object(turno, 'read', return_value='1') as said, mock.patch.object(turno, 'FOLDER', Path(tempfile.gettempdir())), mock.patch.object(turno, 'queue', return_value=[]): turno.quiet_phone()
+        self.assertIn('shutdown', said.call_args.args)
+
+    def test_asking_where_the_sdk_is_is_no_simulator(self):
+        for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador'),
+                           ('xcodebuild test-without-building -xctestrun x.xctestrun', 'simulador')):
+            process = subprocess.Popen(['/bin/bash', '-c', f'exec -a "{said}" sleep 5']); self.addCleanup(process.wait); self.addCleanup(process.kill)
+            time.sleep(0.2); self.assertEqual(turno.doing(process.pid), kind)
 
     def test_one_that_starts_a_simulator_in_the_second_lane_is_stopped(self):
         with contextlib.redirect_stderr(io.StringIO()) as said:
