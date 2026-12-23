@@ -73,6 +73,16 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
         }
     }
 }
+/// One life of the app on the network: once it dies nothing it asked for gets an answer.
+private final class Line: GoogleTransport, @unchecked Sendable {
+    let google: GoogleDouble; private let end = NSCondition(); private var dead = false
+    init(_ google: GoogleDouble) { self.google = google }
+    func cut() { end.lock(); dead = true; end.unlock() }
+    func send(_ request: URLRequest) throws -> GoogleResponse {
+        end.lock(); while dead { end.wait() }; end.unlock()
+        return try google.send(request)
+    }
+}
 /// Todoist: a command id asked twice is one, and the answers get lost too.
 private final class TodoistDouble: TaskSource, @unchecked Sendable {
     let cursorKey = "todoist", idempotentCreates = true; private let lock = NSLock()
@@ -109,10 +119,10 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 
 /// The Mac as it is, over its files, with Google and Todoist in memory, and the iPhone's orders arriving.
 @MainActor private final class MacStory {
-    let clock = Clock(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), root: URL, calm: Bool
+    let clock = Clock(), keys = Keys(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), root: URL, calm: Bool
     var dice: Dice, runtime: NativeRuntime!, app: DesktopApplication!, phone: SyncClient!, log: [String] = [], rough = true, serial = 0, stats: [String: Int] = [:]
     /// What the phone wrote, and what somebody took away or renamed on purpose.
-    var lastBlock = "", written: [String] = [], binned = Set<String>()
+    var line: Line!, lastBlock = "", written: [String] = [], binned = Set<String>()
     /// The stretch under way on the iPhone, that closes by itself after `left`.
     var worked: [DateInterval] = [], running: (from: Date, left: TimeInterval)?, logged: [String: SyncSpan] = [:]
     var organizer: DesktopOrganizer { app.organizer! }
@@ -137,8 +147,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         try open()
     }
     /// The app opens over what is on disk.
-    func open() throws {
-        let service = makeGoogleCalendarService(store: Keys(), transport: google, local: { nil }, pollInterval: nil, background: true, cacheDirectory: root.appendingPathComponent("Calendar"))
+    func open(signedIn: Bool = true) throws {
+        line = Line(google)
+        let service = makeGoogleCalendarService(store: keys, transport: line, local: { nil }, pollInterval: nil, background: true, cacheDirectory: root.appendingPathComponent("Calendar"))
         runtime = try NativeRuntime(directory: root, clock: clock, service: service)
         try runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
         var services = OrganizerServices(directory: root.appendingPathComponent("Organizer"), sources: [todoist], origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist")], refreshInterval: 3600)
@@ -146,7 +157,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         let pulse = Pulse(); app = try DesktopApplication(runtime: runtime, clock: clock, factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
         organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: [todoist], now: organizer.now, calendar: organizer.calendar, sleep: { _ in }))
         try app.start(); try wait("arrancar") { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
-        _ = organizer.read(range); try wait("Google") { runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status == "ready" }
+        _ = organizer.read(range); if signedIn { try wait("Google") { runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status == "ready" } }
         try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3
     }
     var range: DateInterval { let start = Calendar.current.startOfDay(for: now); return DateInterval(start: start.addingTimeInterval(-86400), duration: 15 * 86400) }
@@ -287,4 +298,69 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         try check(calm ? "\(seeds) stories of the iPhone's orders on the real organizer with Google, Todoist and the network failing: nothing lost, nothing twice, the hours once"
                        : "\(seeds) stories with refusals and changes on the Mac, in Google and in Todoist: nothing lost without saying it", failures.isEmpty)
     }
+}
+
+/// What Google refuses once the app has been closed and opened again: it is said, on the device that asked, until it has been read.
+@MainActor func organizerRefusalChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    var story = try MacStory(0, root.appendingPathComponent("start"), calm: true)
+    let day = Calendar.current.startOfDay(for: story.now), no: () -> (applied: Bool, status: Int)? = { (false, 400) }, busy: () -> (applied: Bool, status: Int)? = { (false, 503) }
+    func hour(_ h: Double) -> Date { day.addingTimeInterval(h * 3600) }
+    func span(_ a: Double) -> SyncSpan { SyncSpan(start: hour(a), end: hour(a + 2)) }
+    func begin(_ name: String) throws { story.line.cut(); story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; story.google.fate = busy; story.organizer.sync!.patience = 0.05; story.organizer.render() }
+    /// Killed and opened again; `looking`: with the window in front of Ángel.
+    func reopen(_ fate: @escaping () -> (applied: Bool, status: Int)?, looking: Bool = true, signedIn: Bool = true) throws {
+        spin(timeout: 0.1) { false }; story.line.cut(); story.close(); story.google.fate = fate
+        try story.open(signedIn: signedIn); story.organizer.refusalSeconds = 60
+        if looking { look() }
+    }
+    func look() { story.app.shell.windowVisible = true; story.app.shell.applicationActive = true; story.organizer.render() }
+    func notice() -> String { story.app.shell.notice }
+    func there(_ id: String) -> Date? { (story.google.events[id]?["start"] as? [String: Any]).flatMap { $0["dateTime"] as? String }.flatMap(CalendarDates.parse) }
+    func shown(_ id: String) -> Date? { story.organizer.event(id).flatMap { CalendarDates.parse($0.start) } }
+    func round() throws { for _ in 0..<2 { try story.run("los dos") { await story.phone.sync(); await story.organizer.sync!.desk.sync(); await story.phone.sync() } } }
+    let moved = "Google no movió «Bloque 1» (hoy a las 16:00): Google rechazó el cambio (400)."
+
+    try begin("mac"); defer { story.line.cut(); story.close() }
+    story.organizer.changeBlock("block1", start: hour(16), end: hour(18))
+    try reopen(no); spin(timeout: 3) { notice() == moved && shown("block1") == hour(13) }
+    try check("refused after reopening: the notice says which block and what was not saved, and the block is where Google has it", notice() == moved && shown("block1") == hour(13))
+    story.app.shell.view.frame.size = NSSize(width: 1280, height: 800); try snapshot(story.app.shell.view, root.appendingPathComponent("refused-after-reopening.png"))
+    try reopen({ nil }, looking: false); spin(timeout: 0.6) { false }
+    let unseen = notice(); look()
+    try check("closed without having seen it, it is said the next time, when he is looking", unseen.isEmpty && notice() == moved && there("block1") == hour(13))
+    story.app.shell.undoNotice(); spin(timeout: 3) { there("block1") == hour(16) }
+    try check("«Reintentar» asks for the same hours again", there("block1") == hour(16) && shown("block1") == hour(16))
+    try reopen({ nil }); spin(timeout: 0.6) { false }
+    try check("and it is not said twice", notice().isEmpty)
+
+    try begin("read")
+    let id = try story.runtime.calendar.createInBackground(CalendarEvent(calendarID: "work", title: "Cena", start: CalendarDates.text(hour(20)), end: CalendarDates.text(hour(21))), done: { _ in })!.eventID
+    _ = try story.runtime.calendar.removeInBackground(story.organizer.event("block2")!, done: { _ in })
+    try reopen(no, looking: false); spin(timeout: 3) { shown(id) == nil && shown("block2") != nil }
+    story.organizer.refusalSeconds = 0.2; look(); let first = notice(); spin(timeout: 3) { !notice().isEmpty && notice() != first }; let second = notice(); spin(timeout: 3) { notice().isEmpty }
+    try check("several, one after the other, each until it has been read", [first, second].sorted().map { $0.components(separatedBy: ":")[0] } == ["Google no creó «Cena» (hoy a las 20", "Google no quitó «Bloque 2» (hoy a las 16"] && notice().isEmpty)
+    try reopen({ nil }); spin(timeout: 0.3) { false }
+    try check("read, they are gone for good", notice().isEmpty)
+
+    try begin("phone"); try round()
+    let lot = try story.phone.perform([.changeBlock(id: "block1", from: span(13), to: span(17)), .changeBlock(id: "block2", from: span(16), to: span(20))]); try round()
+    let believed = story.phone.outcome(of: lot.id) == .done
+    story.google.edit("block1") { $0["summary"] = "Otro nombre" }
+    try reopen({ nil }); spin(timeout: 3) { there("block2") == hour(20) && shown("block1") == hour(13) }; spin(timeout: 0.5) { false }; try round(); spin(timeout: 3) { there("block2") == hour(16) }; try round()
+    try check("an order of the iPhone refused after reopening goes back whole, and the iPhone says so once; the Mac does not repeat it",
+              believed && story.phone.notices.map(\.id) == [lot.id] && there("block1") == hour(13) && there("block2") == hour(16) && notice().isEmpty)
+    try story.phone.dismiss(lot.id); try reopen({ nil }); try round()
+    try check("nor is it said again once seen there", story.phone.notices.isEmpty && notice().isEmpty)
+
+    try begin("claude")
+    try story.run("Claude") { _ = try? await story.organizer.orders().desk.submit([.changeBlock(id: "block1", from: span(13), to: span(16))], id: "plan", title: "Organizar la tarde") }
+    try reopen(no); spin(timeout: 3) { notice() == moved }
+    try check("one of Claude's is said on the Mac, that has nobody else to say it", notice() == moved)
+
+    try begin("signed-out")
+    story.organizer.changeBlock("block1", start: hour(16), end: hour(18))
+    story.keys.value = nil; try reopen({ nil }, signedIn: false); spin(timeout: 0.6) { false }
+    let queue = String(decoding: try Data(contentsOf: story.root.appendingPathComponent("Calendar/google-calendar-outbox.json")), as: UTF8.self)
+    try check("with Google signed out nothing is refused: the change waits on disk and the bar asks him to sign in", story.organizer.screen.barNotice == .reconnect
+        && notice().isEmpty && queue.contains("\"block1\"") && !queue.contains("\"refused\"") && there("block1") == hour(13))
 }

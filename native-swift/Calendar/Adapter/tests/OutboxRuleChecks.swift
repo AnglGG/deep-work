@@ -50,6 +50,19 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Nor does it write over what changed in Google while the app was closed", try t.there("Otro nombre") == [10])
     t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.remove(t.onScreen("Bloque 1")!); try t.net(.fine)
     try checks.check("Google refuses to remove what changed there: it is on screen again, with its new name", try t.there("Otro nombre") == [10] && t.failed.count == 1 && t.onScreen("Otro nombre") != nil)
+    // Refused with nobody left to answer: the app was closed in between.
+    t = try Table(root); block = t.onScreen("Bloque 1")!; try t.move(block, 21); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.story.die(arrived: false)
+    let waiting = t.story.backend.refusals.isEmpty; try t.net(.fine); let said = t.story.backend.refusals
+    try checks.check("Refused after opening the app again: which block, what was asked and why", waiting && said.count == 1 && said[0].change == .change && said[0].before?.title == "Bloque 1"
+        && CalendarDates.parse(said[0].event.start) == t.story.day.addingTimeInterval(21 * 3600) && said[0].reason.contains("cambió en Google") && said[0].orders == [""])
+    try t.story.die(); t.failed = []; try t.move(t.onScreen("Otro nombre")!, 22); try t.net(.fine)
+    try checks.check("It is still there after closing again, is not sent again and does not hold up what follows", t.story.backend.refusals == said && t.story.backend.outbox.isEmpty && t.failed.isEmpty && (try t.there("Otro nombre")) == [22])
+    let folderNow = t.story.root.appendingPathComponent("\(t.story.lives)"); GoogleCalendarOutbox(directory: folderNow).clear()
+    try checks.check("Nor does clearing what was left of a sign-out take it away", GoogleCalendarOutbox(directory: folderNow).untold.count == 1)
+    t.story.backend.keepRefusal(said[0].id, for: []); try t.story.die()
+    try checks.check("Told, it is forgotten for good", t.story.backend.refusals.isEmpty)
+    t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.move(t.onScreen("Bloque 1")!, 21); try t.net(.fine); let told = t.failed.count; try t.story.die()
+    try checks.check("With the app open whoever asked is answered, and it is not said again", told == 1 && t.story.backend.refusals.isEmpty)
     let folder = root.appendingPathComponent("outbox-damaged"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try Data("[{".utf8).write(to: folder.appendingPathComponent("google-calendar-outbox.json")); _ = GoogleCalendarOutbox(directory: folder)
     try checks.check("A queue that cannot be read is set aside, not lost", try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") })

@@ -108,6 +108,8 @@ public enum SyncResult: Equatable, Sendable {
     private var syncing = false, again = false, applying = false
     /// How long an answered order is remembered once its record is gone, and how long a photo keeps answering a lost phone.
     static let memory: TimeInterval = 30 * 86400, lateMemory: TimeInterval = 7 * 86400
+    /// The device of the orders made here.
+    static let mac = "mac"
     /// The Mac did not know orders this new.
     static let updateText = "Actualiza Deep Work en el Mac"
 
@@ -143,7 +145,7 @@ public enum SyncResult: Equatable, Sendable {
     /// other. The same `id` again is the same order. nil and a text: it waits, and goes on by itself.
     public func submit(_ ops: [SyncOp], id: String, reading: [SyncReading] = [], undoes: String? = nil, title: String? = nil) async throws -> (outcome: SyncOutcome?, waiting: String?) {
         if log.entries[id] == nil, !log.inbox.contains(where: { $0.parcel.id == id }) {
-            let device = "mac", last = log.inbox.filter { $0.header.device == device }.map(\.header.number).max() ?? 0
+            let device = Self.mac, last = log.inbox.filter { $0.header.device == device }.map(\.header.number).max() ?? 0
             let order = SyncOrder(id: id, device: device, number: max(last, log.arrived[device] ?? 0) + 1, at: now(), ops: ops, reading: reading, undoes: undoes, title: title)
             let parcel = try SyncParcel(order), header = try SyncCoding.decode(SyncOrderHeader.self, parcel.data)
             log.inbox.append(Waiting(parcel: parcel, header: header, via: ""))
@@ -158,9 +160,10 @@ public enum SyncResult: Equatable, Sendable {
     }
 
     /// Google or Todoist refused, minutes or days later, something already answered as done: the rest of its order goes
-    /// back too, on the next pass, and its client is told.
-    public func refuse(_ order: String, reason: String) throws {
-        guard let entry = log.entries[order] else { return }
+    /// back too, on the next pass, and its client is told. False: it has no client elsewhere to tell (an order of this Mac, or one already forgotten).
+    @discardableResult public func refuse(_ order: String, reason: String) throws -> Bool {
+        // Not answered yet, or already going back: it is told when it settles.
+        guard let entry = log.entries[order] else { return log.inbox.contains { $0.parcel.id == order && $0.header.device != Self.mac } }
         if let parcel = entry.parcel, let header = try? SyncCoding.decode(SyncOrderHeader.self, parcel.data), let content = try? SyncCoding.decode(SyncOrder.self, parcel.data) {
             log.entries[order] = nil
             log.inbox.append(Waiting(parcel: parcel, header: header, via: entry.via, steps: Array(content.ops.indices), late: true, back: .refused(reason)))
@@ -169,6 +172,7 @@ public enum SyncResult: Equatable, Sendable {
         }
         changed()
         try save()
+        return entry.device != Self.mac
     }
 
     private func fail(_ error: Error) { problem = error as? SyncTransportError ?? .blocked("No se pudo guardar el registro de sincronización") }

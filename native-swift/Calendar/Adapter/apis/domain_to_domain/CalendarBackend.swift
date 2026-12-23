@@ -26,6 +26,9 @@ public protocol CalendarBackend: AnyObject {
     /// Series delete off the main thread (`scope` = `.following` or `.all`). False: synchronous only.
     func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
                                   completion: @escaping (Error?) -> Void) throws -> Bool
+    /// See `CalendarService`.
+    var refusals: [CalendarRefusal] { get }
+    func keepRefusal(_ id: String, for orders: [String])
     /// Triggers an immediate incremental sync (debounced unless `force` is true) and drains any pending outbox.
     func syncNow(force: Bool)
     /// Informs the backend whether the app window is actively visible (adapts background refresh cadence).
@@ -52,6 +55,8 @@ extension CalendarBackend {
                                        completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool { false }
     public func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
                                          completion: @escaping (Error?) -> Void) throws -> Bool { false }
+    public var refusals: [CalendarRefusal] { [] }
+    public func keepRefusal(_ id: String, for orders: [String]) {}
     public func syncNow(force: Bool) {}
     public func setForeground(_ foreground: Bool) {}
 }

@@ -75,6 +75,8 @@ struct OrganizerState: Codable, Equatable {
     var googleNotice: OrganizerNotice?
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
+    /// A refusal from before the app was closed is on the notice (`tellRefusals`), and how long it takes to be read.
+    var tellingRefusal = false, refusalSeconds: TimeInterval = 10
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
     /// needs signing in again (Reconectar).
     var googleCache: [CalendarEvent] = []
@@ -464,6 +466,7 @@ struct OrganizerState: Codable, Equatable {
         rendered()
         followOvertime()
         followMeetings()
+        tellRefusals()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read (none: not one of them could).

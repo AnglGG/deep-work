@@ -443,10 +443,10 @@ extension DesktopOrganizer {
             organizer.render()
         }
         return google(step) { answered in
-            guard let shown = try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
+            guard let shown = try CalendarAsker.$order.withValue(step.order, operation: { try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
                 if error != nil, let made { self?.drop(made) }
                 answered(error); self?.organizer.render()
-            }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
+            }) }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
             note(shown); return true
         }
     }
@@ -468,10 +468,10 @@ extension DesktopOrganizer {
         if reading.worked[event.eventID] != nil { return organizer.replanSessions(from: event, to: fields) == nil ? .refused("Este bloque no se puede mover") : .done }
         var replanned: (() -> Void)?
         return google(step) { answered in
-            let queued = try runtime.calendar.updateInBackground(event, to: fields, done: { error in
+            let queued = try CalendarAsker.$order.withValue(step.order) { try runtime.calendar.updateInBackground(event, to: fields, done: { error in
                 if error != nil { replanned?(); noted(day) }
                 answered(error)
-            })
+            }) }
             if !queued { try runtime.calendar.update(event, to: fields, scope: .this) }
             replanned = organizer.replanSessions(from: event, to: fields)
             remember { $0.names[event.eventID]?.start = to.start }
@@ -499,10 +499,10 @@ extension DesktopOrganizer {
         guard !worked else { return .refused("Ya guarda tiempo trabajado: su nombre se cambia en el Historial del Mac") }
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
         return google(step) { answered in
-            let queued = try runtime.calendar.updateInBackground(event, to: fields, done: { error in
+            let queued = try CalendarAsker.$order.withValue(step.order) { try runtime.calendar.updateInBackground(event, to: fields, done: { error in
                 if error != nil { keep(old, day) }
                 answered(error)
-            })
+            }) }
             if !queued { try runtime.calendar.update(event, to: fields, scope: .this) }
             note()
             return queued
@@ -521,10 +521,10 @@ extension DesktopOrganizer {
             organizer.state.blockTasks[event.eventID] = tasks; organizer.state.blockDays[event.eventID] = day; organizer.saveState()
         }
         let result = google(step) { answered in
-            let queued = try runtime.calendar.removeInBackground(event, done: { error in
+            let queued = try CalendarAsker.$order.withValue(step.order) { try runtime.calendar.removeInBackground(event, done: { error in
                 if error != nil { restore() }
                 answered(error)
-            })
+            }) }
             if !queued { try runtime.calendar.remove(event, scope: .this) }
             organizer.googleCache.removeAll { $0.eventID == event.eventID }
             organizer.state.blockTasks[event.eventID] = nil; organizer.state.blockDays[event.eventID] = nil; organizer.saveState()

@@ -984,7 +984,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     private func enqueueOutboxOp(_ op: GoogleOutboxOp, delay: TimeInterval,
                                  callback: @escaping (Result<CalendarEvent?, Error>) -> Void) {
         // Over the version of an answer that has just come: it goes to disk with it.
-        var op = op
+        var op = op; op.orders = [CalendarAsker.order]
         stateLock.withLock { if let own = ownTags[op.eventID], op.expectedEtag.map(own.contains) ?? true { op.expectedEtag = own.last } }
         let outcome = outbox.enqueue(op)
         switch outcome {
@@ -1095,7 +1095,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 }
 
             case .permanentFailure(let error):
-                outbox.completeInFlight(op.opID)
+                outbox.refuseInFlight(op.opID, reason: error.localizedDescription)
                 DispatchQueue.main.async { [weak self] in
                     self?.finishOutboxOpFailure(op, error: error)
                 }
@@ -1249,8 +1249,18 @@ final class GoogleCalendarBackend: CalendarBackend {
         onChange()
     }
 
+    /// What Google refused with nobody left to answer: the app was closed since it was asked.
+    var refusals: [CalendarRefusal] {
+        outbox.untold.filter { opCallbacks[$0.opID] == nil }.map { op in
+            let change: CalendarRefusal.Change = switch op.kind { case .create: .create; case .patch, .saveSeries: .change; case .delete, .deleteSeries: .remove }
+            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", orders: op.orders ?? [""])
+        }
+    }
+    func keepRefusal(_ id: String, for orders: [String]) { outbox.keepRefusal(id, for: orders) }
+
     private func finishOutboxOpFailure(_ op: GoogleOutboxOp, error: Error) {
         let callbacks = opCallbacks.removeValue(forKey: op.opID) ?? []
+        if !callbacks.isEmpty { outbox.keepRefusal(op.opID, for: []) }
         switch op.kind {
         case .create, .patch:
             if var pending = pendingWrites[op.eventID] {

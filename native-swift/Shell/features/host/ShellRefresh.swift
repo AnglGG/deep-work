@@ -38,6 +38,9 @@ extension ShellHost {
         view.notice.stringValue = text; view.undoButton.isHidden = true; view.needsLayout = true
         reconcilePulse()
     }
+    /// What the notice says now, and whether it (or ⌘Z) still offers something.
+    public var notice: String { view.notice.stringValue }
+    public var offers: Bool { undoAction != nil }
     public func offerUndo(_ message: String, action: @escaping () throws -> Void) {
         offer(message, button: "Deshacer", seconds: 8, action: action)
     }

@@ -65,6 +65,8 @@ public final class CalendarController {
         var next = settings.overrides; next[overrideKey(event)] = kind
         try persist(SettingsPatch(["calendarOverrides": .object(next.mapValues(StoredValue.string))]))
     }
+    public var refusals: [CalendarRefusal] { service.refusals }
+    public func keepRefusal(_ id: String, for orders: [String]) { service.keepRefusal(id, for: orders) }
     /// The day whose events `schedule` keeps for edits and undo.
     public func setRange(_ date: Date) { range = CalendarDates.range(date) }
 }

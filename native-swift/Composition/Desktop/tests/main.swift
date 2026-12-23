@@ -20,6 +20,7 @@ do {
         if CommandLine.arguments.contains("--switching-only") { try organizerSwitchingChecks(root.appendingPathComponent("organizer/switching"), check); return }
         if CommandLine.arguments.contains("--cielo-only") { try organizerCieloChecks(root.appendingPathComponent("cielo"), check); return }
         if CommandLine.arguments.contains("--energy-only") { try organizerEnergyChecks(root.appendingPathComponent("energy"), check); return }
+        if CommandLine.arguments.contains("--refusals-only") { try organizerRefusalChecks(root.appendingPathComponent("refusals"), check); return }
         if CommandLine.arguments.contains("--stories-only") { try organizerStoryChecks(root.appendingPathComponent("stories"), check); return }
         if CommandLine.arguments.contains("--assistant-serve") { try organizerAssistantServe(root); return }
         if CommandLine.arguments.contains("--orders-only") {
@@ -47,6 +48,7 @@ do {
         try historyMailboxChecks(root.appendingPathComponent("history-mailbox"), check)
         try notchFeedChecks(check)
         try organizerSwitchingChecks(root.appendingPathComponent("organizer/switching"), check)
+        try organizerRefusalChecks(root.appendingPathComponent("refusals"), check)
         try organizerStoryChecks(root.appendingPathComponent("stories"), check)
         try oldDataChecks(root.appendingPathComponent("old-data"), check)
         try calendarSettingsChecks(root.appendingPathComponent("calendar-settings"), check)
