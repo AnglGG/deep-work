@@ -899,6 +899,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             }
             return
         }
+        guard !splitAway(expected) else { DispatchQueue.main.async { completion(.failure(Self.stillGoing)) }; return }
         saveShown(plan, expected, completion)
     }
 
@@ -973,6 +974,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     func deleteShown(_ value: CalendarEvent, completion: @escaping (Error?) -> Void) {
+        guard !splitAway(value) else { DispatchQueue.main.async { completion(Self.stillGoing) }; return }
         let id = value.eventID
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[id] = gen }
@@ -997,12 +999,24 @@ final class GoogleCalendarBackend: CalendarBackend {
         guard outbox.snapshotAll().contains(where: { op in
             (op.kind == .saveSeries || op.kind == .deleteSeries) && op.expected?.seriesID == id && !(whole && op.kind == .saveSeries && op.scope == CalendarScope.all.rawValue && !(moves && op.expected.map { Self.moves($0, to: op.event) } == true))
         }) else { return }
-        throw CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
+        throw Self.stillGoing
+    }
+    private static let stillGoing = CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
+    /// A day that a «Este y los siguientes» on its way takes out of its series, or removes: a change of it alone would go where it no longer is.
+    private func splitAway(_ day: CalendarEvent) -> Bool {
+        func first(_ event: CalendarEvent) -> Date? { CalendarDates.parse(event.originalStart.isEmpty ? event.start : event.originalStart) }
+        // Also when it was cut to stop repeating, and that day reads already as one alone.
+        guard !day.seriesID.isEmpty, let at = first(day) else { return false }
+        return outbox.snapshotAll().contains { op in
+            guard op.kind == .saveSeries || op.kind == .deleteSeries, op.scope == CalendarScope.following.rawValue, let from = op.expected, from.seriesID == day.seriesID, let cut = first(from) else { return false }
+            return at >= cut
+        }
     }
 
     func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> {
-        Set([CalendarScope.following, .all].filter { scope in
-            (try? seriesFree(occurrence.seriesID, whole: fields != nil && scope == .all, moves: fields.map { Self.moves(occurrence, to: $0) } ?? false)) == nil
+        Set(CalendarScope.allCases.filter { scope in
+            guard scope != .this else { return splitAway(occurrence) }
+            return (try? seriesFree(occurrence.seriesID, whole: fields != nil && scope == .all, moves: fields.map { Self.moves(occurrence, to: $0) } ?? false)) == nil
         })
     }
     private static func moves(_ event: CalendarEvent, to fields: CalendarEvent) -> Bool {

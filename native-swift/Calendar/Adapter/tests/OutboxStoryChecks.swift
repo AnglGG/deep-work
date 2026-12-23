@@ -324,7 +324,12 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     var first = days[1], later = days[2]; first.title = "Desde mañana"; later.title = "Desde pasado"
     _ = try pair.backend.saveSeriesInBackground(first, occurrence: days[1], scope: .following) { _ in }
     try pair.rest()
-    let kept = (pair.backend.held(days[2], to: later), pair.backend.held(days[2], to: nil))
+    let kept = [pair.backend.held(days[2], to: later), pair.backend.held(days[2], to: nil), pair.backend.held(days[0], to: later)]
+    // That day by itself is going to the new series: neither.
+    var alone: [String] = [], only = days[2]; only.title = "Solo hoy"
+    pair.backend.saveInBackground(only, replacing: days[2]) { if case let .failure(error) = $0 { alone.append(error.localizedDescription) } }
+    pair.backend.deleteShown(days[2]) { if let error = $0 { alone.append(error.localizedDescription) } }
+    try pair.spin("los dos avisos") { alone.count == 2 }
     var said: [String] = []
     do { _ = try pair.backend.saveSeriesInBackground(later, occurrence: days[2], scope: .following) { _ in } } catch { said.append(error.localizedDescription) }
     do { _ = try pair.backend.deleteSeriesInBackground(days[2], scope: .all) { _ in } } catch { said.append(error.localizedDescription) }
@@ -335,7 +340,7 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     try pair.settle()
     let names = google.rawByCal["cal"]!.values.filter { !$0.deleted && $0.isMaster }.compactMap { $0.json["summary"] as? String }.sorted()
     try checks.check("One change of a series at a time: the next one waits for Ángel, and no day is twice (\(said.first ?? "-"), \(names))",
-        kept == ([.following, .all], [.following, .all]) && said.count == 2 && said.allSatisfy { $0.contains("aún no ha llegado a Google") } && names == ["Desde mañana", "Desde pasado", "Serie"])
+        kept == [[.this, .following, .all], [.this, .following, .all], [.following, .all]] && alone.allSatisfy { $0.contains("aún no ha llegado a Google") } && said.count == 2 && said.allSatisfy { $0.contains("aún no ha llegado a Google") } && names == ["Desde mañana", "Desde pasado", "Serie"])
     // Two «Todos» in a row with no network: both, in order, though they were said from different days.
     let both = try OutboxStory(0, root.appendingPathComponent("series-both"), calm: true)
     both.google.globalRev += 1
@@ -349,6 +354,7 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     _ = try both.backend.saveSeriesInBackground(named, occurrence: its[1], scope: .all) { _ in }
     try both.rest(); let passed = both.gate.passed; both.gate.open(.lost); try both.spin("la respuesta") { both.gate.passed > passed }
     _ = try both.backend.saveSeriesInBackground(painted, occurrence: its[2], scope: .all) { _ in }
+    let open = both.backend.held(its[0], to: painted)
     // Both move it, over the hours it had: the second would go on from the first.
     func moved(_ event: CalendarEvent, _ hours: Double) -> CalendarEvent {
         var fields = event; fields.start = CalendarDates.text(CalendarDates.parse(event.start)!.addingTimeInterval(hours * 3600)); fields.end = CalendarDates.text(CalendarDates.parse(event.end)!.addingTimeInterval(hours * 3600)); return fields
@@ -358,7 +364,7 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     do { _ = try both.backend.saveSeriesInBackground(moved(its[2], 2), occurrence: its[2], scope: .all) { _ in }; added = true } catch {}
     try both.settle()
     let left = both.google.rawByCal["cal"]!["ser"]!.json, order = both.google.snapshotCalls().filter { $0.method == "PATCH" && $0.status == 200 }.count
-    try checks.check("Two «Todos» in a row are both made (\(left["summary"] ?? "-"), \(left["colorId"] ?? "-"))", left["summary"] as? String == "Otra" && left["colorId"] as? String == "5" && order == 3 && !added
+    try checks.check("Two «Todos» in a row are both made (\(left["summary"] ?? "-"), \(left["colorId"] ?? "-"))", left["summary"] as? String == "Otra" && left["colorId"] as? String == "5" && order == 3 && !added && open == [.following]
         && ((left["start"] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse) == start.addingTimeInterval(3600))
 
     if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
