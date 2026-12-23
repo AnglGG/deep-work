@@ -19,6 +19,9 @@ final class CalendarServiceFake: CalendarService {
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     /// A read still on its way, as the first one after launch.
     var loading = false
+    var outdated: String?, gap: CalendarGap?, synced = 0
+    func missing(_ ids: [String]) -> CalendarGap? { gap }
+    func syncNow(force: Bool) { synced += 1 }
     /// A token Google no longer accepts while it is still stored: reads answer «permission» (Reconectar Google) and
     /// writes still queue, as Google's outbox keeps them.
     var readDenied = false
