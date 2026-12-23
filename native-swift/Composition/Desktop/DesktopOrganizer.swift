@@ -116,6 +116,8 @@ struct OrganizerState: Codable, Equatable {
     var endNoticeHide: DispatchWorkItem?
     /// The quarter of an hour the running session last pushed the day to (`followOvertime`), by session id.
     var overtimePushed: [String: Date] = [:]
+    /// The blocks already said to have no room while a session goes past its end.
+    var overtimeStuck = Set<String>()
     /// «¿Qué haces a las 13:00?»: the free slot waiting for a task (`OrganizerPicking`).
     var picking: DateInterval? { didSet { if picking != oldValue { screen.planner.picking = picking; screen.column.filling = picking?.start; screen.needsLayout = true } } }
     var endNoticeShown: String?
@@ -154,7 +156,7 @@ struct OrganizerState: Codable, Equatable {
     init(services: OrganizerServices, runtime: NativeRuntime, now: @escaping () -> Date) {
         self.services = services; self.runtime = runtime; self.now = now
         anchor = now()
-        let engine = TaskSyncEngine(store: TaskStore(directory: services.directory), sources: services.sources, now: now, calendar: services.calendar)
+        let engine = TaskSyncEngine(store: TaskStore(directory: services.directory), sources: services.sources, now: now, calendar: services.calendar, sleep: services.pause)
         tasks = OrganizerTasks(engine: engine)
         let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: OrganizerScreen.columnWidth, height: 600), today: anchor, calendar: services.calendar)
         let planner = PlannerView(state: PlannerState(mode: .day, anchor: anchor, now: anchor, calendar: services.calendar))
@@ -234,7 +236,7 @@ struct OrganizerState: Codable, Equatable {
         applyDestinationChoice()
         // Read again here: Ajustes may have changed them while the keychain answered.
         (catalog, projectsFile) = services.savedProjects?() ?? (value.catalog, value.projectsFile)
-        tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar))
+        tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar, sleep: services.pause))
         renderStatus()
     }
 

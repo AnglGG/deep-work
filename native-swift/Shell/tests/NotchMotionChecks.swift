@@ -22,6 +22,6 @@ func notchMotionChecks(_ root: URL, _ checks: Checks) throws {
         "visible":panel.isVisible,"active":NSApp.isActive,"scope":"real hover event, production NSAnimation, hidden panel; no compositor claim"]
     try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:root.appendingPathComponent("notch-motion.json"))
     defer { animation?.stop(); panel.orderOut(nil) }
-    try checks.expect("Notch hover responds synchronously without a blocked handler", view.state.isOpen && handlerMs < 50)
+    try checks.expect("Notch hover responds synchronously without a blocked handler", view.state.isOpen && inTime(handlerMs, under: 50))
     try checks.expect("Original notch spring settles without a trailing animation", !animation!.isAnimating && abs(panel.frame.height-destination.height) < 0.5)
 }

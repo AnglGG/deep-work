@@ -83,7 +83,7 @@ import RoutinesDomain
     let reminders = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     try check("Without Reminders the field knows it cannot keep birthdays", !capture.context.birthdays)
     organizer.services.sources.append(reminders); organizer.services.destinations = [DesktopOrganizer.remindersDestination]
-    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: calendar))
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: calendar, sleep: shortPause))
     organizer.openCapture()
     capture.text = "Cumpleaños de Luis mañana"; capture.confirm()
     try check("A birthday is written to Reminders to repeat every year", spin { reminders.writes.contains {

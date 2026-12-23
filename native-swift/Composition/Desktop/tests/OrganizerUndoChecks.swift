@@ -261,21 +261,6 @@ import TasksDomain
         try check("\(name) refused later by Google: ⌘Z goes on to the task and makes no second block (\(late.notice))",
             spin(timeout: 2) { !late.done("t1") } && late.fixture.service.events.map(\.title) == ["Informe"] && late.fixture.service.events[0].colorID.isEmpty)
     }
-
-    // A block pushed out of the day comes back as a new event: the step before still finds it.
-    let pushed = try UndoDay(root.appendingPathComponent("pushed"))
-    pushed.move(18)
-    let other = pushed.fixture.event("Redes", pushed.fixture.at(15), pushed.fixture.at(16))
-    pushed.fixture.service.events.append(other); pushed.fixture.runtime.calendar.refresh(); pushed.organizer.render()
-    pushed.organizer.rearrange(PlannerRearrangement(block: .init(id: other.eventID, start: pushed.fixture.at(17), end: pushed.fixture.at(18)), overflow: [pushed.block.eventID]))
-    spin { pushed.hour == nil && pushed.fixture.source.items.values.contains { $0.title == "Informe" } }; pushed.wait()
-    try check("The block that no longer fits leaves the day", pushed.hour == nil)
-    pushed.undo(); spin(timeout: 2) { pushed.hour != nil && !pushed.fixture.source.items.values.contains { $0.title == "Informe" } }
-    let returned = pushed.fixture.service.events.first { $0.title == "Informe" }
-    try check("⌘Z brings it back as a new event", pushed.hour == pushed.fixture.at(18) && returned?.eventID != pushed.block.eventID)
-    pushed.undo()
-    try check("…and the next one takes that same block to where it was (\(pushed.notice))", pushed.hour == pushed.fixture.at(16)
-        && pushed.fixture.service.events.filter { $0.title == "Informe" }.count == 1)
 }
 
 /// What the bar is saying.

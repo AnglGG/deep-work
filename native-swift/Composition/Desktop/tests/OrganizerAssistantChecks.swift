@@ -221,14 +221,14 @@ extension StoredValue {
     door.fixture.clock.now += 30 * 60000
     try check("A plan whose first hour went by is refused", try door.apply(late.value).error == "hora_pasada")
 
-    // Late at night nothing fits: what is pushed out goes back to the list, never lost.
+    // Late at night nothing fits: what is there stays at its hour, and it is said. Only «quitar» takes a block away.
     door.fixture.service.events = [door.fixture.event("Lectura", door.fixture.at(23), door.fixture.at(23, 45))]
     let full = try door.plan([["accion": "crear", "titulo": "Entrega", "inicio": "23:00", "duracion_min": 45]])
     _ = try door.apply(full.value)
-    try check("What no longer fits before midnight becomes a task for that day", door.hours == ["23:00–23:45 Entrega"]
-        && door.fixture.source.items.values.contains { $0.title == "Lectura" && $0.due?.date == OrganizerFixture.day(door.fixture.today) })
+    try check("What no longer fits before midnight stays, and it is said (\(full.value?["choques"]?.list.compactMap(\.text) ?? []))", door.hours == ["23:00–23:45 Entrega", "23:00–23:45 Lectura"]
+        && full.value?["choques"]?.list.compactMap(\.text).contains { $0.contains("«Lectura»") && $0.contains("se queda a su hora") } == true && !door.fixture.source.items.values.contains { $0.title == "Lectura" })
     _ = try door.ask("assistant_undo")
-    try check("…and undo brings the block back and takes that task away", door.hours == ["23:00–23:45 Lectura"] && !door.fixture.source.items.values.contains { $0.title == "Lectura" })
+    try check("…and undo takes away only the new one", door.hours == ["23:00–23:45 Lectura"])
 }
 
 @MainActor private func failureChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -356,7 +356,7 @@ extension StoredValue {
     try check("Without Reminders a birthday is not lost: it says so or is a dated task", try { let answer = try door.ask("assistant_note", ["texto": "Cumpleaños de Luis el 14 de marzo"]); return answer.error != nil || !items("Cumpleaños de Luis").isEmpty }())
     let memos = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     door.organizer.services.sources.append(memos); door.organizer.services.destinations.append(DesktopOrganizer.remindersDestination)
-    door.organizer.tasks.replace(TaskSyncEngine(store: door.organizer.tasks.store, sources: door.organizer.services.sources, now: door.organizer.now, calendar: door.organizer.calendar))
+    door.organizer.tasks.replace(TaskSyncEngine(store: door.organizer.tasks.store, sources: door.organizer.services.sources, now: door.organizer.now, calendar: door.organizer.calendar, sleep: shortPause))
     let birthday = try door.ask("assistant_note", ["texto": "Cumpleaños de Marta el 14 de marzo"])
     try check("A birthday is a yearly reminder", birthday.error == nil && birthday.value?["cada_ano"]?.flag == true && memos.items.values.first?.repeats == TaskRepeat.yearly && memos.items.values.first?.due?.date.hasSuffix("-03-14") == true)
     _ = try door.ask("assistant_undo")

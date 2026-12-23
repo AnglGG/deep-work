@@ -71,12 +71,14 @@ extension Agenda {
         var seen = Set<String>()
         return Array(all.filter { Spanish.fold($0).contains(wanted) && seen.insert(Spanish.fold($0)).inserted }.prefix(limit))
     }
-    /// What a change pushed, by its name: «Llamar al gestor pasa a las 18:00, y 2 más». nil: nothing else moved.
+    /// What a change pushed, by its name: «Llamar al gestor pasa a las 18:00, y 2 más», or what it came over and had no room. nil: nothing else changed.
     public func pushed(since old: Agenda, by id: String, _ calendar: Calendar) -> String? {
         let all = old.blocks.sorted { ($0.start, $0.id) < ($1.start, $1.id) }.compactMap { was -> String? in
             guard !was.isEvent, was.id != id else { return nil }
-            guard let now = block(was.id) else { return "\(was.title) vuelve a la lista" }
-            return now.start == was.start ? nil : "\(was.title) pasa a las \(Spanish.clock(now.start, calendar))"
+            guard let now = block(was.id) else { return nil }
+            if now.start != was.start { return "\(was.title) pasa a las \(Spanish.clock(now.start, calendar))" }
+            func over(_ agenda: Agenda) -> Bool { agenda.blocks.contains { !$0.isEvent && $0.id != now.id && $0.start < now.end && $0.end > now.start } }
+            return over(self) && !over(old) ? "\(was.title) no cabe y se queda a las \(Spanish.clock(now.start, calendar))" : nil
         }
         return all.first.map { $0 + (all.count > 1 ? ", y \(all.count - 1) más" : "") }
     }

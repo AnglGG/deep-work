@@ -20,8 +20,11 @@ import threading
 import time
 
 LOG = Path(os.environ.get('TURNO_LOG') or Path.home() / 'Library/Logs/deep-work-turno.jsonl')
-# What a turn is doing: the first of these that any of its processes says. `xcodebuild` alone is not a simulator: `xcrun` calls it to ask for the SDK.
-KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')), ('simulador', ('-scheme ', '-xctestrun ', 'simctl')),
+# What gives a simulator away is its destination. `xcodebuild` alone only asks for the SDK, and one for `generic/platform=…`, simulator or phone, only
+# compiles. One that builds a scheme and does not say for where is taken for a simulator.
+SIMULATED = (r'simctl', r'-xctestrun\b', r'(?<!generic/)platform=iOS Simulator', r'xcodebuild\b(?!.*(?:generic/platform=|platform=macOS)).*-scheme\b')
+# What a turn is doing: the first of these that any of its processes says.
+KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool', 'generic/platform=')), ('simulador', SIMULATED),
          ('medir', ('/bench', '/sample ', 'xctrace')), ('pruebas', ('/checks/', 'xctest', 'unittest'))]
 
 
@@ -31,7 +34,8 @@ FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
 LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock')
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
 SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
-PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
+# `ios/build.sh` only compiles unless it is told a simulator (`DESTINO`) or to test.
+PHONE = SIMULATED + (r'''DESTINO=(?!["']?generic/|["']{2}|\s|$).''', r'ios/build\.sh\b[^\n;&|]*\stest\b')
 ALONE = ('bench.py', 'xctrace')
 # They speak of simulators and of bench.py without starting them.
 OURS = ('turno.py', 'turno.sh', 'test_turno.py', 'verify.py', 'swift_targets.py')
@@ -62,7 +66,9 @@ def said(command, folder=None):
 
 def needs(command):
     text = said(command)
-    return {'phone': os.environ.get('TURNO_IPHONE') == '1' or any(sign in text for sign in PHONE),
+    # Without its comments, which say how to use it, and with each order in one line.
+    orders = re.sub(r'\\\n', ' ', re.sub(r'(?m)^\s*#.*$', '', text)) + f"\nDESTINO={os.environ.get('DESTINO', '')}"
+    return {'phone': os.environ.get('TURNO_IPHONE') == '1' or any(re.search(sign, orders) for sign in PHONE),
             'alone': os.environ.get('TURNO_SOLO') == '1' or any(sign in text for sign in ALONE)}
 
 
@@ -191,7 +197,7 @@ def stop(pids, how):
 
 
 def kind(commands):
-    return next((kind for kind, signs in KINDS if any(sign in command for command in commands for sign in signs)), 'otro')
+    return next((kind for kind, signs in KINDS if any(re.search(sign, command) for command in commands for sign in signs)), 'otro')
 
 
 def doing(root):
