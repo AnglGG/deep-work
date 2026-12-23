@@ -285,7 +285,7 @@ extension DesktopOrganizer {
             for record in organizer.runtime.sessions.records() where step.undoes.map({ record.id.hasPrefix($0 + "@") }) ?? logged(record, step.op) { _ = try? organizer.runtime.history.delete(id: record.id) }
             result = .done
         case let .addReminder(reminder): result = await keep(reminder, step)
-        case let .removeReminder(reminder): result = organizer.tasks.item(id: reminder.id) == nil ? .done : await delete(reminder.id, step)
+        case let .removeReminder(reminder): result = await settle(reminder, step)
         }
         // Drawn before answering: the photo that says «done» has it.
         organizer.render()
@@ -665,7 +665,14 @@ extension DesktopOrganizer {
 
     /// «Que no se te olvide» lives in the «Deep Work» list of Apple Reminders, as the birthdays noted in the window.
     private func keep(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
+        // «Deshacer» of a delivery's «Hecho»: the same task, open again.
+        if organizer.tasks.item(id: reminder.id)?.completed == true { return await complete(reminder.id, false) }
         guard organizer.services.destinations.contains(where: { $0.origin == .reminders }) else { return .refused("Da a Deep Work acceso a Recordatorios en el Mac") }
         return await create(reminder.id, reminder.title, reminder.due, DesktopOrganizer.remindersDestination, reminder.yearly ? TaskRepeat.yearly : nil, nil, step.id)
+    }
+    /// «Hecho» on a delivery completes its task: it is Ángel's, in Todoist or Notion. Only a yearly one («Quitar») and the undo of having written it down delete.
+    private func settle(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
+        guard let item = organizer.tasks.item(id: reminder.id) else { return .done }
+        return item.repeats == TaskRepeat.yearly || step.undoes != nil ? await delete(reminder.id, step) : await complete(reminder.id, true)
     }
 }

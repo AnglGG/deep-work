@@ -225,6 +225,22 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try again.undo(kept.id); pass()
     try check("sync: a birthday is a yearly reminder, apart from the list, and can be taken back", shown && !listed && yearly == TaskRepeat.yearly && memos.items.isEmpty && again.notices.isEmpty)
 
+    // Deliveries. The iPhone's «Hecho» goes as `removeReminder`, also from one still queued by an older app.
+    let board = TaskOrigin.notion(workspace: "w", database: "d"), soon = TaskDue(date: OrganizerFixture.day(hour(9), 2))
+    let pages = TaskSourceFake(origin: board, key: "notion/w", items: [TaskItem(origin: board, originID: "n1", title: "Entregar la memoria", labels: ["entrega"], due: soon, version: "v1")])
+    source.items["e1"] = TaskItem(origin: .todoist, originID: "e1", title: "Entregar la práctica", labels: ["entrega"], due: soon, version: "v1")
+    organizer.services.sources.append(pages)
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: organizer.calendar))
+    wait { await organizer.refresh() }; pass()
+    for (place, key, title) in [(source, "e1", "Entregar la práctica"), (pages, "n1", "Entregar la memoria")] {
+        guard let delivery = again.picture.reminders.first(where: { $0.title == title }) else { try check("sync: the iPhone has «\(title)»", false); continue }
+        try again.perform([.removeReminder(delivery)]); pass()
+        let done = place.items[key]?.completed, gone = !again.picture.reminders.contains { $0.id == delivery.id }
+        try again.perform([.addReminder(delivery)]); pass()
+        try check("sync: «Hecho» on «\(title)» completes it, never deletes it, and «Deshacer» opens it again", done == true && gone && place.items[key]?.completed == false
+            && again.picture.reminders.contains(delivery) && !place.writes.contains { $0.change == .delete && $0.originID == key } && memos.items.isEmpty && again.notices.isEmpty)
+    }
+
     // Beyond the photo, and with a project and priority.
     source.items["t2"]?.project = "CutMax"
     let far = try again.perform([.createTask(id: "lejos-t", title: "Presentar cuentas", due: nil, detail: SyncTaskDetail(project: "cutmax", priority: 1)),
