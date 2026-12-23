@@ -24,6 +24,8 @@ struct BlockView: View {
     private var room: CGFloat { height / scale }
     private var tight: Bool { room < 34 }
     private var big: Bool { live && room > 96 }
+    /// With height to spare, a long title is read whole. Not while it runs: its lines step aside for the level.
+    private var wraps: Bool { !live && steps.isEmpty && room > 76 }
     /// With very large text the countdown goes under the title instead of beside it.
     private var stacked: Bool { big && scale > 1.4 }
     private var steps: [TaskEntry] {
@@ -91,14 +93,14 @@ struct BlockView: View {
         return ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(block.title).font(.system(size: 16 * scale, weight: .semibold)).foregroundStyle(title).lineLimit(1)
+                    Text(block.title).font(.system(size: 16 * scale, weight: .semibold)).foregroundStyle(title).lineLimit(wraps ? 3 : 1)
                     Spacer(minLength: 0)
                     if !big, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.transition(.identity) }
-                }.frame(height: 22 * scale).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil ? actionWidth : small ? 98 : 0).offset(y: lift[0])
+                }.frame(minHeight: 22 * scale, maxHeight: wraps ? nil : 22 * scale).layoutPriority(1).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil ? actionWidth : small ? 98 : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
-                else if !about.isEmpty && room >= 48 { Text(about).font(.system(size: 13 * scale)).lineLimit(1).frame(height: 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
+                else if !about.isEmpty && room >= 48 { Text(about).font(.system(size: 13 * scale)).lineLimit(wraps ? 2 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
-            }.contentTransition(.identity).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
+            }.contentTransition(.identity).frame(maxHeight: wraps ? height - 18 * scale : nil, alignment: .top).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
             if big && !stacked && clock { corner }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 HStack(spacing: 11) {
