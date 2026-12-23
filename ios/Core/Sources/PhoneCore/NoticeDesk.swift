@@ -50,7 +50,7 @@ public struct NoticeRecord: Equatable, Sendable {
         var covered = false
         for given in await centre.given() where agenda.knows(given) {
             if let block = given.block { if !agenda.stands(block, now: now) { centre.withdraw([given.id]) } }
-            else if let again = NoticePlan.again(given.id, given.things, agenda, now: now, calendar) { if again.title != given.title || again.body != given.body { await centre.correct(again); covered = true } }
+            else if let again = NoticePlan.again(given.id, given.things, agenda, now: now, calendar) { if again.title != given.title || again.body != given.body || again.buttons != given.buttons { await centre.correct(again); covered = true } }
             else { centre.withdraw([given.id]) }
         }
         // What is put right goes on top, and hid the block's, that is the one with «Empezar».
@@ -105,5 +105,5 @@ extension Agenda {
 }
 extension PlannedNotice {
     /// Its buttons, by the name of their group.
-    public var buttons: String { offer != nil ? "regalo" : block.map { $0.join != nil ? "reunion" : later ? "bloque" : "bloque-justo" } ?? "" }
+    public var buttons: String { offer != nil ? "regalo" : alone.map { $0.moves ? "vence" : "entrega" } ?? block.map { $0.join != nil ? "reunion" : later ? "bloque" : "bloque-justo" } ?? "" }
 }

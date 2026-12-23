@@ -22,6 +22,8 @@ import UserNotifications
     var open: (BlockNotice, _ join: Bool) -> Void = { _, _ in }
     /// The app's: «Empezar» opens it, and there it says what it pushed, or that it has not begun.
     var say: (String) -> Void = { _ in }
+    /// The app's: opens the list.
+    var list: () -> Void = {}
     /// Whether he is looking.
     var active: () -> Bool = { false }
     private var last: Task<Void, Never>?, again: Task<Void, Never>?
@@ -34,10 +36,10 @@ import UserNotifications
         let yes = UNNotificationAction(identifier: "si", title: "Sí, apúntalo", options: [])
         let start = UNNotificationAction(identifier: "empezar", title: "Empezar", options: [.foreground]), later = UNNotificationAction(identifier: "luego", title: "En 15 min", options: [])
         let join = UNNotificationAction(identifier: "unirse", title: "Unirse", options: [.foreground])
-        center.setNotificationCategories([UNNotificationCategory(identifier: "regalo", actions: [yes], intentIdentifiers: []),
+        center.setNotificationCategories(Set(Self.due + [UNNotificationCategory(identifier: "regalo", actions: [yes], intentIdentifiers: []),
             UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: "bloque-justo", actions: [start], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [])])
+            UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [])]))
     }
     /// He has just put or moved something that will have its notice. iOS lets nobody say why in its own question, so ours goes first, once.
     func needed() async {
@@ -94,6 +96,7 @@ import UserNotifications
         let content = UNMutableNotificationContent()
         content.title = notice.title; content.body = notice.body; content.sound = .default; content.categoryIdentifier = notice.buttons; content.threadIdentifier = notice.pile
         if !notice.things.isEmpty { content.userInfo = ["cosas": notice.things.map(\.id)] }
+        if let thing = notice.alone, let data = try? JSONEncoder().encode(thing) { content.userInfo["cosa"] = data }
         if let offer = notice.offer, let data = try? JSONEncoder().encode(offer) { content.userInfo = ["tarea": data] }
         if let block = notice.block, let data = try? JSONEncoder().encode(block) { content.userInfo = ["bloque": data]; content.interruptionLevel = level }
         return content
@@ -120,7 +123,7 @@ import UserNotifications
         let request = response.notification.request, action = response.actionIdentifier
         do {
             if let block = Self.block(request.content) { return try await answer(action, block) }
-            guard action == "si", let task = (request.content.userInfo["tarea"] as? Data).flatMap({ try? JSONDecoder().decode(TaskEntry.self, from: $0) }) else { return }
+            guard action == "si", let task = (request.content.userInfo["tarea"] as? Data).flatMap({ try? JSONDecoder().decode(TaskEntry.self, from: $0) }) else { return try await settle(action, request.content) }
             try Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
             _ = sync(); Place.changed(); await schedule()
         } catch {
@@ -133,8 +136,8 @@ import UserNotifications
             try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
         }
     }
+    var reply: NoticeReply { NoticeReply(Place.store, now: { Place.now }, Place.calendar, sync: sync) }
     private func answer(_ action: String, _ block: BlockNotice) async throws {
-        let reply = NoticeReply(Place.store, now: { Place.now }, Place.calendar, sync: sync)
         switch action {
         case "empezar": try await reply.start(block) { others in Place.changed(); show(block); if let others { say(others) }; await schedule() }
         case "luego": if let agenda = try await reply.later(block, saved: { Place.changed(); await schedule() }) { await full(block, agenda) }

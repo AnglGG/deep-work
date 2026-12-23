@@ -57,6 +57,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
             // The call needs no agenda.
             if join, let call = notice.join { application.open(call) }
         }
+        Notices.shared.list = { if let model = Opening.shared.model { Telling.together { model.close(); model.tab = .tasks } } }
         if Place.cloud != nil { application.registerForRemoteNotifications() }
         return true
     }

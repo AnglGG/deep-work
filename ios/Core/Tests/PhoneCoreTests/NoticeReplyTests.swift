@@ -19,6 +19,14 @@ import XCTest
         let full = try await reply(store, { self.silent }).later(notice) { self.order.append("avisos"); XCTAssertEqual(store.read().block("a")!.start, self.at(10.25)) }
         XCTAssertNil(full); XCTAssertEqual(order, ["al Mac con otra hora", "avisos"], "kept, sent without waiting, and its new notice before iOS is told that it is done")
     }
+    func testDoneAndTomorrowToo() async throws {
+        for answer in [DueAnswer.done, .tomorrow] {
+            let store = MemoryAgendaStore(Agenda(tasks: [TaskEntry(id: "luz", title: "Luz", due: today)])); var kept: [Bool] = []
+            func has() -> Bool { let task = store.read().task("luz")!; return answer == .done ? task.done : task.due == today.adding(1, calendar) }
+            try await NoticeReply(store, now: { self.at(10) }, calendar, sync: { kept.append(has()); return self.silent }).settle(DueThing(id: "luz", task: true, moves: true), answer) { kept.append(has()) }
+            XCTAssertEqual(kept, [true, true], "kept before the Mac hears of it, that never answers")
+        }
+    }
     func testLaterWithNoRoomSaysSo() async throws {
         let store = MemoryAgendaStore(Agenda(blocks: [block("a", 10, 24)])), notice = BlockNotice(store.read().blocks[0])
         let full = try await reply(store, { self.silent }).later(notice) {}
@@ -40,7 +48,8 @@ import XCTest
         let reply = NoticeReply(store, now: { self.at(10) }, calendar) { sent += 1; return Task {} }
         do { _ = try await reply.later(notice) { saved += 1 }; XCTFail("taken for moved") } catch { XCTAssertTrue(error is NoticeReply.Unknown) }
         do { try await reply.start(notice) { _ in saved += 1 }; XCTFail("taken for begun") } catch { XCTAssertTrue(error is NoticeReply.Unknown) }
-        XCTAssertEqual(sent, 2); XCTAssertEqual(saved, 0); store.update { $0.blocks = [self.block("a", 10, 11)]; $0.removeBlock("a") }
+        do { try await reply.settle(DueThing(id: "luz", task: true, moves: true), .done) { saved += 1 }; XCTFail("taken for done") } catch { XCTAssertTrue(error is NoticeReply.Unknown) }
+        XCTAssertEqual(sent, 3); XCTAssertEqual(saved, 0); store.update { $0.blocks = [self.block("a", 10, 11)]; $0.removeBlock("a") }
         let full = try await reply.later(notice) { saved += 1 }; XCTAssertNil(full); XCTAssertEqual(saved, 1)
     }
     /// Begun late it pushes the next one, and one with no room stays under it: both are said in the app it opens.
