@@ -291,7 +291,7 @@ import SwiftUI
             return Haptic.settle()
         }
     }
-    func edit(_ block: Block) { plan = saved.plan(for: block); sheet = .plan }
+    func edit(_ block: Block) { plan = saved.plan(for: block); sheet = .plan; if block.work == nil { scroll(to: block.start) } }
     func pick(_ id: String) {
         Haptic.pick(light: true)
         withAnimation(Move.quick) { if let i = plan?.tasks.firstIndex(of: id) { plan?.tasks.remove(at: i) } else { plan?.tasks.append(id) } }
