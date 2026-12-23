@@ -6,8 +6,8 @@ import CaptureUI
 @testable import TasksUI
 
 // The app as it looks on a screen, with invented data: `scripts/visor/run.sh` opens it on GitHub's Mac and photographs each scene.
-// It never shows a window anywhere else.
-guard ProcessInfo.processInfo.environment["CI"] == "true" else { print("Solo en la máquina de GitHub: aquí abriría ventanas. Usa scripts/visor.sh"); exit(64) }
+// Anywhere else it shows nothing: it composes the app hidden, says whether the scenes find what they touch, and ends.
+let visible = ProcessInfo.processInfo.environment["CI"] == "true"
 
 @MainActor final class Visor {
     let sample: Sample, camera: Camera
@@ -80,6 +80,15 @@ guard ProcessInfo.processInfo.environment["CI"] == "true" else { print("Solo en 
         }),
     ]
 
+    /// Hidden, before asking GitHub for a machine: the app starts and the sample is all there.
+    func rehearse() async {
+        sample.launch.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        await wait(2); window.contentView?.layoutSubtreeIfNeeded()
+        let blocks = ["Correos de la tienda", "Reunión diaria", "Conectar pagos", "Práctica 4 de Redes", "Llamar al gestor"].filter { block($0) == nil }
+        let found = rows(column).compactMap { $0.accessibilityLabel() }
+        print("ensayo: faltan bloques \(blocks), filas \(found), ventanas a la vista \(NSApp.windows.filter(\.isVisible).count)")
+        exit(blocks.isEmpty && found.contains { $0.contains("Revisar la campaña") } ? 0 : 1)
+    }
     func run(_ only: [String]) async {
         NSApp.activate(ignoringOtherApps: true); NSApp.hideOtherApplications(nil)
         await wait(3)
@@ -93,16 +102,16 @@ guard ProcessInfo.processInfo.environment["CI"] == "true" else { print("Solo en 
 }
 
 let app = NSApplication.shared
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(visible ? .regular : .prohibited)
 var visor: Visor?
 MainActor.assumeIsolated {
     do {
-        let sample = try Sample(FileManager.default.temporaryDirectory.appendingPathComponent("visor-\(UUID().uuidString)"))
-        let output = URL(fileURLWithPath: ProcessInfo.processInfo.environment["VISOR_OUT"]!, isDirectory: true)
+        let sample = try Sample(FileManager.default.temporaryDirectory.appendingPathComponent("visor-\(UUID().uuidString)"), visible: visible)
+        let output = URL(fileURLWithPath: ProcessInfo.processInfo.environment["VISOR_OUT"] ?? NSTemporaryDirectory(), isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        visor = Visor(sample, Camera(folder: output)); app.delegate = sample.launch
+        visor = Visor(sample, Camera(folder: output)); if visible { app.delegate = sample.launch }
     } catch { print("no arranca: \(error)"); exit(1) }
     let only = (ProcessInfo.processInfo.environment["VISOR_SCENES"] ?? "").split(separator: ",").map(String.init)
-    Task { @MainActor in await visor!.run(only) }
+    Task { @MainActor in if visible { await visor!.run(only) } else { await visor!.rehearse() } }
 }
 app.run()

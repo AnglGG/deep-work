@@ -17,7 +17,8 @@ final class SampleNotch: ShellNotchPreferences { var notchEnabled = true }
 
 /// The whole app over invented data (the only data here: the repository is public), composed as `DesktopProduction` does.
 @MainActor final class Sample {
-    let launch: DesktopLaunch, notch: SystemNotchSurface, source: TaskSourceFake, calendar = CalendarServiceFake(), clock = SampleClock()
+    let launch: DesktopLaunch, source: TaskSourceFake, calendar = CalendarServiceFake(), clock = SampleClock()
+    private(set) var notch: SystemNotchSurface!
     var tabs: OrganizerNotch?
     let today = Calendar.current.startOfDay(for: Date())
     var organizer: DesktopOrganizer { launch.application.organizer }
@@ -25,7 +26,7 @@ final class SampleNotch: ShellNotchPreferences { var notchEnabled = true }
     func at(_ hour: Double, day: Int = 0) -> Date { Calendar.current.date(byAdding: .day, value: day, to: today)!.addingTimeInterval(hour * 3600) }
     private func key(_ day: Int) -> String { RoutineDays.key(at(12, day: day), .current) }
 
-    init(_ directory: URL) throws {
+    init(_ directory: URL, visible: Bool) throws {
         let day = Calendar.current.startOfDay(for: Date())
         func due(_ offset: Int, _ time: String? = nil) -> TaskDue { TaskDue(date: RoutineDays.key(Calendar.current.date(byAdding: .day, value: offset, to: day)!, .current), time: time) }
         func task(_ id: String, _ title: String, _ project: String, _ when: TaskDue? = nil, minutes: Int? = nil, priority: Int = 4, parent: String? = nil, done: Bool = false) -> TaskItem {
@@ -52,12 +53,12 @@ final class SampleNotch: ShellNotchPreferences { var notchEnabled = true }
         let preferences = SampleNotch()
         var surface: SystemNotchSurface?
         let factories = ShellAdapterFactories(pulse: { ShellTimerPulse() }, surfaces: { action in
-            surface = SystemNotchSurface(preferences: preferences, watchesScreenCapture: false, action: action); return [surface!]
+            surface = SystemNotchSurface(preferences: preferences, present: { if visible { $0.orderFrontRegardless() } }, watchesScreenCapture: false, action: action); return [surface!]
         })
         let application = try DesktopApplication(runtime: runtime, clock: clock, factories: factories, organizer: services)
-        launch = DesktopLaunch(application: application, presentationAllowed: true)
-        notch = surface!
+        launch = DesktopLaunch(application: application, presentationAllowed: visible)
         launch.onLaunch = { [unowned self] in
+            notch = surface!
             organizer.showWindow = { [weak self] in self?.launch.window.reopen() }
             tabs = OrganizerNotch(notch: notch, organizer: organizer, keepAwake: nil)
         }

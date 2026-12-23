@@ -7,9 +7,10 @@ python3 scripts/visor/build.py
 build/visor/display > build/visor/display.txt 2>&1 & sleep 4; cat build/visor/display.txt
 sudo systemsetup -setusingnetworktime off >/dev/null 2>&1 || true
 sudo systemsetup -settimezone Europe/Madrid >/dev/null 2>&1 || true
-sudo date 122111422026
+real=$(date +%s); SECONDS=0
+sudo TZ=Europe/Madrid date 122111422026
 defaults write com.apple.menuextra.clock IsAnalog -bool true
 print 'sistema:' $(sw_vers -productVersion) $(date)
 VISOR_OUT=$PWD/build/visor/fotos build/visor/Visor.app/Contents/MacOS/Visor -AppleLanguages '(es)' -AppleLocale es_ES || fallo=$?
-sudo sntp -sS time.apple.com || true
+sudo date -u $(date -u -r $((real + SECONDS)) +%m%d%H%M%Y.%S)
 exit ${fallo:-0}
