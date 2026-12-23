@@ -736,6 +736,7 @@ extension DesktopOrganizer {
             event = moved; end = new
         }
         if now.timeIntervalSince(from) > Self.slack { _ = record(title, from, step.until ?? now, event, step.id) }
+        let already = organizer.openSession.map { $0.phase == "running" && organizer.sessionBlock($0) == event.eventID } ?? false
         do {
             if let past = organizer.finishedRecord(for: event) {
                 guard OrganizerPlan.resumable(past, end: end, now: now) else { return .refused("«\(title)» ya está terminado") }
@@ -743,7 +744,8 @@ extension DesktopOrganizer {
             } else { organizer.startBlock(event, focus: nil) }
         } catch { return .refused(Self.words(error)) }
         guard let open = organizer.openSession, open.phase == "running", organizer.sessionBlock(open) == event.eventID else { return .refused("No se pudo empezar «\(title)» en el Mac") }
-        begun()
+        // Under way here already, by his hand: that stretch is not of this order.
+        if !already { begun() }
         return .done
     }
     private func begun() { if let open = organizer.openSession { remember { $0.begun = ($0.begun ?? [:]).merging([open.id: now]) { $1 } } } }
@@ -776,7 +778,7 @@ extension DesktopOrganizer {
             cut(past.id, until)
             if end, past.mode == "timer", past.elapsedMs < past.targetMs - 5000 {
                 let at = calendar.dateComponents([.hour, .minute], from: until)
-                organizer.shell?.notify("«\(past.objective)» termina a la\(at.hour == 1 ? "" : "s") \(String(format: "%d:%02d", at.hour!, at.minute!)), como en el iPhone.")
+                organizer.shell?.notify("«\(past.objective.isEmpty ? "Deep work" : past.objective)» termina a la\(at.hour == 1 ? "" : "s") \(String(format: "%d:%02d", at.hour!, at.minute!)), como en el iPhone.")
             }
             // Another one may be going on here by now: that one stays.
             if !end, organizer.openSession == nil { try? runtime.commands.undoFinish(recordID: past.id) }

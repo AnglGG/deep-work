@@ -396,12 +396,12 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: with another session going on by then, the one ended on the iPhone ends there all the same (\(hours("antes")) s, \(organizer.openSession?.objective ?? "-"))", abs(hours("antes") - 1800) <= 4
         && organizer.openSession?.objective == "Otra cosa" && organizer.openSession?.phase == "running" && abs(here() - 720) <= 4)
     try fixture.runtime.commands.finish()
-    // Begun and ended there with this Mac knowing nothing, and begun again here: the one of here is his.
+    // Begun and ended there with this Mac knowing nothing, and begun again here seconds before all of it arrives: the one of here is his.
     stand(at: 51); try again.perform([.createBlock(id: "luego", title: "Luego", span: span(51, 53), tasks: [])]); pass()
     try again.perform([.startWork(block: "luego", at: hour(51))]); try again.perform([.finishWork(block: "luego", title: "Luego", since: hour(51), at: hour(51.5))])
     stand(at: 51.9); organizer.anchor = hour(51); organizer.render()
     if let block = organizer.knownEvents.first(where: { $0.title == "Luego" }) { organizer.startBlock(block, focus: nil) }
-    let begunHere = organizer.openSession?.phase == "running"; stand(at: 52.2); pass(); pass()
+    let begunHere = organizer.openSession?.phase == "running"; stand(at: 51.9 + 20.0 / 3600); pass(); stand(at: 52.2); pass(); pass()
     try check("sync: begun again here after ending it there, it goes on, and both hours count (\(here()) s, \(hours("luego")) s)", begunHere && organizer.openSession?.phase == "running" && abs(here() - 1080) <= 4
         && again.pending.isEmpty && again.notices.isEmpty && abs((again.picture.work?.done ?? 0) - 1800) <= 4)
     try fixture.runtime.commands.finish()

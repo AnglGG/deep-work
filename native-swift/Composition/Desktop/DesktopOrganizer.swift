@@ -1017,7 +1017,7 @@ struct OrganizerState: Codable, Equatable {
     /// «Pausar» and «Seguir» on the running block.
     func pauseBlock(_ id: String) {
         guard let open = openSession, sessionBlock(open) == id else { return }
-        do { if open.phase == "paused" { try runtime.commands.resume() } else { try runtime.commands.pause() } } catch { shell?.notify(error.localizedDescription) }
+        do { if open.phase == "paused" { try runtime.commands.resume(); stillHere() } else { try runtime.commands.pause() } } catch { shell?.notify(error.localizedDescription) }
         render()
     }
 
