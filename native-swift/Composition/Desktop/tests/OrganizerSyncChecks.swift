@@ -79,6 +79,17 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: asked again, it is reopened there", source.items["t5"]?.completed == false && phone.pending.isEmpty && phone.notices.isEmpty)
     try phone.perform([.completeTask(id: fixture.taskID("t5"), done: true)]); round()
 
+    // Two at once, and both opened again as they were said, not the other way round: neither leaves.
+    let pair = ["t4", "t5"].map { fixture.taskID($0) }
+    try phone.perform(pair.map { .completeTask(id: $0, done: false) }); round()
+    source.offline = ["t4", "t5"]; let sent = source.writes.count
+    try phone.perform(pair.map { .completeTask(id: $0, done: true) }); round()
+    try phone.perform(pair.map { .completeTask(id: $0, done: false) }); round(); round()
+    source.offline = []; wait { await organizer.refresh() }; round(); round()
+    try check("sync: two done and opened again without Todoist change nothing there", ["t4", "t5"].allSatisfy { source.items[$0]?.completed == false } && phone.pending.isEmpty && phone.notices.isEmpty
+        && !source.writes[sent...].contains { $0.change == .uncomplete })
+    try phone.perform([.completeTask(id: fixture.taskID("t5"), done: true)]); round()
+
     // Done, taken back and done again before Todoist hears any of it: the last one stands.
     let fifth = fixture.taskID("t5"); try phone.perform([.completeTask(id: fifth, done: false)]); round(); source.down = true
     try phone.perform([.completeTask(id: fifth, done: true)]); round()

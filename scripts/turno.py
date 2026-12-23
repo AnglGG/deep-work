@@ -190,13 +190,16 @@ def stop(pids, how):
         except ProcessLookupError: pass
 
 
+def kind(commands):
+    return next((kind for kind, signs in KINDS if any(sign in command for command in commands for sign in signs)), 'otro')
+
+
 def doing(root):
     lines = {}
     for line in subprocess.check_output(['ps', '-axo', 'pid=,command='], text=True, errors='replace').splitlines():
         pid, _, command = line.strip().partition(' ')
         lines[int(pid)] = command + ' '
-    commands = [lines.get(pid, '') for pid in family(root)]
-    return next((kind for kind, signs in KINDS if any(sign in command for command in commands for sign in signs)), 'otro')
+    return kind([lines.get(pid, '') for pid in family(root)])
 
 
 def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
@@ -208,10 +211,10 @@ def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
         except subprocess.TimeoutExpired: pass
         if spent is None: continue
         try:
-            kind = doing(process.pid); spent[kind] += time.monotonic() - begun
+            now = doing(process.pid); spent[now] += time.monotonic() - begun
             # Twice: `xcrun` calls xcodebuild for a moment to ask it where the SDK is.
-            if kind == forbidden == before: why = 'usa el simulador sin decirlo: lánzalo con TURNO_IPHONE=1'; break
-            before = kind
+            if now == forbidden == before: why = 'usa el simulador sin decirlo: lánzalo con TURNO_IPHONE=1'; break
+            before = now
         except (OSError, subprocess.SubprocessError, ValueError): pass  # Only the account is lost.
     else: why = f'más de {seconds / 60:.0f} minutos'
     print(f'turno.sh: {why}; se para y se suelta el turno: {" ".join(command)}', file=sys.stderr, flush=True)

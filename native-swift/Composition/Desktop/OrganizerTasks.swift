@@ -126,7 +126,7 @@ import TasksUI
     /// Units confirmed here whose origin has not answered yet.
     private var awaited: [TaskWriteUnit] = []
     /// Those on their way: the ones recorded and the ones leaving at this very moment, which are not in `units` yet.
-    var moving: [TaskWriteUnit] { units.filter(\.status.isPending) + awaited.filter { one in !units.contains { $0.id == one.id } } }
+    var moving: [TaskWriteUnit] { units.filter { $0.status.isPending || $0.status == .uncertain } + awaited.filter { one in !units.contains { $0.id == one.id } } }
     /// The last time it was done from here, when it repeats: it is open again, on its next date.
     func wentOn(_ id: String) -> TaskWriteUnit? {
         guard let item = item(id: id), !item.completed, item.repeats != nil else { return nil }

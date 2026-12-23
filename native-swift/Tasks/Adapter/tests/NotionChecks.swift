@@ -136,6 +136,14 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Notion create non-2xx is uncertain and never retried automatically",
                      result[0].status == .uncertain && posts == 1 && (marker?.first?["text"] as? [String: Any])?["content"] as? String == create.operationID
                      && (body["parent"] as? [String: Any])?["database_id"] as? String == "db-1")
+    // Neither of these got to be looked at: they are sent again, instead of left in doubt.
+    let again = TaskSourceWrite(operationID: "y", change: create.change, origin: essay.origin, originID: nil, localID: "y")
+    for (name, answer) in [("429", { _ in Reply(status: 429, headers: ["Retry-After": "3"]) }), ("sin red", { _ in throw TaskSourceError.unsent("-1009") })] as [(String, (URLRequest) throws -> Reply)] {
+        transport.handler = answer
+        var thrown: TaskSourceError?
+        do { _ = try await source.apply(again) } catch { thrown = error as? TaskSourceError }
+        try checks.check("A Notion create that was not taken is not in doubt (\(name))", thrown == (name == "429" ? TaskSourceError.retryable(status: 429, retryAfter: 3) : TaskSourceError.unsent("-1009")))
+    }
     transport.handler = { _ in Reply(status: 400, json: ["message": "Estado is not a property that exists."]) }
     do { _ = try await source.apply(TaskSourceWrite(operationID: "x", change: create.change, origin: essay.origin, originID: nil, localID: "x")); try checks.check("400 must throw", false) }
     catch { try checks.check("A clear validation error on create is a rejection, not uncertain", { if case .rejected(400, _)? = error as? TaskSourceError { true } else { false } }()) }

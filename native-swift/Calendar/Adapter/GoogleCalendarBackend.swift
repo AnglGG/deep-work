@@ -179,6 +179,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     var refreshing: Bool { listLoading || !windowsLoading.isEmpty }
+    var unsent: Bool { !outbox.isEmpty || !pendingWrites.isEmpty }
 
     /// Google event ids: base32hex (a–v, 0–9), 5–1024 characters.
     static func newID() -> String {

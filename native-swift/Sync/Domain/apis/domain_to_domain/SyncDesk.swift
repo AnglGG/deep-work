@@ -76,6 +76,8 @@ public enum SyncResult: Equatable, Sendable {
         var lateUntil: Date?
         /// Kept a day, to take the rest back if part of it is refused late.
         var parcel: SyncParcel?
+        /// Its changes regretted before they left, which it neither made nor takes back.
+        var dropped: [Int]?
     }
     struct Waiting: Codable, Equatable {
         var parcel: SyncParcel, header: SyncOrderHeader, via: String
@@ -83,8 +85,12 @@ public enum SyncResult: Equatable, Sendable {
         var steps: [Int] = []
         /// It had been given as done.
         var late: Bool?
+        /// Asked for in the Mac itself: refused after its answer, that is told too.
+        var told: Bool?
         /// It was refused half-way, so it only goes back from here, also after a cut.
         var back: SyncOutcome?
+        /// Its changes regretted while it waited: as if it had never asked for them.
+        var dropped: [Int]?
     }
     struct Log: Codable {
         var version = SyncVersion.current
@@ -118,6 +124,8 @@ public enum SyncResult: Equatable, Sendable {
     /// Transports whose photo is not the last one.
     private var behind: Set<String>
     private var syncing = false, again = false, applying = false
+    /// Orders of the Mac whose answer has not been given yet: it says by itself that they were refused.
+    private var answering: Set<String> = []
     /// How long an answered order is remembered once its record is gone, and how long a photo keeps answering a lost phone.
     static let memory: TimeInterval = 30 * 86400, lateMemory: TimeInterval = 7 * 86400
     /// The Mac did not know orders this new.
@@ -158,15 +166,58 @@ public enum SyncResult: Equatable, Sendable {
             let device = "mac", last = log.inbox.filter { $0.header.device == device }.map(\.header.number).max() ?? 0
             let order = SyncOrder(id: id, device: device, number: max(last, log.arrived[device] ?? 0) + 1, at: now(), ops: ops, reading: reading, undoes: undoes, title: title)
             let parcel = try SyncParcel(order), header = try SyncCoding.decode(SyncOrderHeader.self, parcel.data)
-            log.inbox.append(Waiting(parcel: parcel, header: header, via: ""))
+            log.inbox.append(Waiting(parcel: parcel, header: header, via: "", told: true))
             do { try save() } catch { log.inbox.removeAll { $0.parcel.id == id }; throw error }
         }
         guard let alive = owner else { return (nil, "Deep Work se está cerrando") }
         defer { withExtendedLifetime(alive) {} }
+        answering.insert(id); defer { answering.remove(id) }
         try await applyInbox()
         // The photo goes out by its own; the answer does not wait for iCloud.
         if !transports.isEmpty { Task { await sync() } }
         return (log.entries[id]?.outcome, waiting[id])
+    }
+
+    /// What an order that still waits is about.
+    public func name(_ order: String) -> String? { log.inbox.first { $0.parcel.id == order }?.header.title }
+    /// What an order of the Mac itself that still waits asks for. nil: it does not wait, or it is being taken back.
+    public func asked(_ order: String) -> [SyncOp]? { log.inbox.first { $0.parcel.id == order }.flatMap(asked) }
+    private func asked(_ item: Waiting) -> [SyncOp]? {
+        guard item.header.device == "mac", item.back == nil, let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { return nil }
+        return order.ops.indices.filter { item.dropped?.contains($0) != true }.map { order.ops[$0] }
+    }
+    /// The orders of the Mac itself that wait and ask for `op`.
+    public func asking(for op: SyncOp) -> [String] { log.inbox.filter { asked($0)?.contains(op) == true }.map(\.parcel.id) }
+    /// Ángel no longer wants `op`, of an order that waits: only that is taken out of it, before it leaves, and the rest goes on. False: it had been
+    /// done already, and undoing it is a change of its own.
+    public func drop(_ op: SyncOp, of order: String) async throws -> Bool {
+        guard let alive = owner else { return false }
+        defer { withExtendedLifetime(alive) {} }
+        while applying { try? await Task.sleep(nanoseconds: 5_000_000) }
+        applying = true; defer { applying = false }
+        guard let item = log.inbox.first(where: { $0.parcel.id == order }), asked(item)?.contains(op) == true,
+              let content = try? SyncCoding.decode(SyncOrder.self, item.parcel.data), let index = content.ops.firstIndex(of: op) else { return false }
+        let step = order + "/\(index)"
+        if host.waits(step) { guard await host.withdraw(step) != nil else { return false } } else if item.steps.contains(index) { return false }
+        guard let place = log.inbox.firstIndex(where: { $0.parcel.id == order }) else { return true }
+        log.inbox[place].dropped = (log.inbox[place].dropped ?? []) + [index]; log.inbox[place].steps.removeAll { $0 == index }
+        if log.inbox[place].dropped!.count == content.ops.count { try settle(log.inbox[place], .done) } else { try save() }
+        return true
+    }
+    /// An order of the Mac itself given as done.
+    public func stands(_ order: String) -> Bool { log.entries[order].map { $0.device == "mac" && $0.outcome == .done } ?? false }
+    /// What an order of the Mac itself, already answered, was about. nil: it came from a phone, which hears of it by itself.
+    public func title(_ order: String) -> String? { log.entries[order].flatMap { $0.device == "mac" ? $0.title : nil } }
+
+    /// The last order whose id begins with `prefix`, made since `date` or still `waiting`. nil: none, refused, or undone by one whose id is
+    /// its own and «-u…». It is read from the log, so it is remembered after closing the app.
+    public func last(_ prefix: String, since date: Date) -> (id: String, at: Date, waiting: Bool)? {
+        func undone(_ id: String) -> Bool {
+            log.entries.contains { $0.key.hasPrefix(id + "-u") && $0.value.outcome == .done } || log.inbox.contains { $0.parcel.id.hasPrefix(id + "-u") }
+        }
+        func own(_ id: String) -> Bool { id.hasPrefix(prefix) && !id.contains("-u") && !undone(id) }
+        if let held = log.inbox.last(where: { own($0.parcel.id) }) { return (held.parcel.id, now(), true) }
+        return log.entries.filter { $0.value.outcome == .done && $0.value.at >= date && own($0.key) }.max { $0.value.at < $1.value.at }.map { ($0.key, $0.value.at, false) }
     }
 
     /// Google or Todoist refused, minutes or days later, something already answered as done: the rest of its order goes
@@ -175,12 +226,14 @@ public enum SyncResult: Equatable, Sendable {
         guard let entry = log.entries[order] else { return }
         if let parcel = entry.parcel, let header = try? SyncCoding.decode(SyncOrderHeader.self, parcel.data), let content = try? SyncCoding.decode(SyncOrder.self, parcel.data) {
             log.entries[order] = nil
-            log.inbox.append(Waiting(parcel: parcel, header: header, via: entry.via, steps: Array(content.ops.indices), late: true, back: .refused(reason)))
+            log.inbox.append(Waiting(parcel: parcel, header: header, via: entry.via, steps: content.ops.indices.filter { entry.dropped?.contains($0) != true }, late: true, back: .refused(reason), dropped: entry.dropped))
         } else {
             log.entries[order]!.outcome = .refused(reason); log.entries[order]!.lateUntil = now().addingTimeInterval(Self.lateMemory); log.entries[order]!.parcel = nil
         }
         changed()
         try save()
+        // With more changes to take back, it is told once they are.
+        if log.entries[order] != nil { onLate(order, reason) }
     }
 
     private func fail(_ error: Error) { problem = error as? SyncTransportError ?? .blocked("No se pudo guardar el registro de sincronización") }
@@ -271,7 +324,9 @@ public enum SyncResult: Equatable, Sendable {
         guard let before = log.inbox.last(where: { $0.header.device == item.header.device && $0.header.number < item.header.number && !things.isDisjoint(with: $0.header.touches) }),
               waiting[before.parcel.id] != nil, let was = try? SyncCoding.decode(SyncOrder.self, before.parcel.data), let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { return nil }
         if case let .deleteTask(id, _, _)? = was.ops.first, case .createTask(id, _, _, _)? = order.ops.first, was.ops.count == 1, order.ops.count == 1 { return was.id }
-        return order.ops == was.undoing(at: order.at) ? was.id : nil
+        // The same changes the other way round, in whatever order they are said.
+        guard let back = was.undoing(at: order.at), back.count == order.ops.count else { return nil }
+        return Set(back) == Set(order.ops) ? was.id : nil
     }
     private func settle(_ item: Waiting, _ outcome: SyncOutcome) throws {
         // As it is now: its steps were noted while it was applied.
@@ -280,12 +335,13 @@ public enum SyncResult: Equatable, Sendable {
         var entry = Entry(outcome: outcome, device: item.header.device, title: item.header.title, via: item.via, at: now(), open: item.via != "")
         // Of one change alone there is no rest to take back.
         if outcome == .done, item.steps.count > 1 { entry.parcel = item.parcel }
+        entry.dropped = item.dropped
         if item.late == true { entry.lateUntil = now().addingTimeInterval(Self.lateMemory) }
         log.entries[item.parcel.id] = entry
         if log.applying == item.parcel.id { log.applying = nil }
         changed()
         try save()
-        if item.late == true, let reason = outcome.reason { onLate(item.parcel.id, reason) }
+        if item.late == true || item.told == true && !answering.contains(item.parcel.id), let reason = outcome.reason { onLate(item.parcel.id, reason) }
     }
 
     private enum Check: Equatable { case perform, already, stop(SyncResult) }
@@ -298,7 +354,10 @@ public enum SyncResult: Equatable, Sendable {
             }
         }
         var made = Set<String>(), steps: [SyncOp?] = [], own = own
+        let dropped = Set(log.inbox.first { $0.parcel.id == order.id }?.dropped ?? []), never = order.undoes.flatMap { log.entries[$0]?.dropped } ?? []
         for (index, op) in order.ops.enumerated() {
+            // Regretted before it left, or the undo of one that was: it is as somebody else left it.
+            if dropped.contains(index) || never.contains(order.ops.count - 1 - index) { steps.append(nil); continue }
             // What a block turned into («t-» and its id) is not made while the block is still there: it would be twice.
             var inDay = false
             if case let .createTask(id, _, _, _) = op, id.hasPrefix("t-"), case let block = String(id.dropFirst(2)), host.block(block, near: nil) != nil {
@@ -324,6 +383,7 @@ public enum SyncResult: Equatable, Sendable {
             default: break
             }
         }
+        var later: SyncResult?
         for (index, op) in steps.enumerated() {
             guard let op else { continue }
             let undone = order.undoes.map { Self.undone($0, order, index) }
@@ -333,11 +393,14 @@ public enum SyncResult: Equatable, Sendable {
             let result = await host.perform(SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order)))
             switch result {
             case .done: own.insert(index)
+            // Kept here and on its way: the rest of the order does not wait for it, or half of it would not be written anywhere.
+            case .later where host.waits(order.id + "/\(index)"): own.insert(index); later = later ?? result
             // It waits as it is and goes on from here: what is made is found made.
             case .later: return result
             case .conflict, .refused: return try await takeBack(order, own, result.outcome)
             }
         }
+        if let later { return later }
         let end = await host.finish(order.id)
         return end == .done ? .done : try await takeBack(order, own, end.outcome)
     }

@@ -144,6 +144,27 @@ import Foundation
     let undone = try await restarted.submit([.deleteTask(id: "s3", title: "Tres", due: nil)], id: "local-3u", undoes: "local-3")
     try checks.check("undoing does not take away what was changed later", undone.outcome == .conflict("«Tres, con más» ha cambiado después") && p.world.tasks["s3"] != nil)
 
+    // One change taken out of an order that waits: forgotten for good, also after restarting, by its undo and by a late refusal.
+    p = try Pair(); p.world.keeps = true
+    let away: (SyncOp) -> SyncResult? = { if case .completeTask = $0 { .later("Todoist no responde") } else { nil } }, a = SyncOp.completeTask(id: "a", done: true), b = SyncOp.completeTask(id: "b", done: true)
+    p.world.refuses = away
+    let waited = try await p.desk.submit([a, b], id: "two"), out = try await p.desk.drop(b, of: "two")
+    p.world.refuses = { _ in nil }
+    let reopened = try SyncDesk(transports: ["icloud": p.shelf], store: p.disk, host: p.world, now: { at(9) }); await reopened.sync()
+    try checks.check("what was taken out of an order that waits is not done after restarting", waited.outcome == nil && out && p.world.tasks["a"]?.done == true && p.world.tasks["b"]?.done == false && reopened.stands("two"))
+    p.world.tasks["b"]?.done = true
+    let undoing = try await reopened.submit([.completeTask(id: "b", done: false), .completeTask(id: "a", done: false)], id: "two-u", undoes: "two")
+    try checks.check("…nor opened by the undo of the rest, when somebody did it since", undoing.outcome == .done && p.world.tasks["a"]?.done == false && p.world.tasks["b"]?.done == true)
+    p.world.tasks["b"]?.done = false; p.world.refuses = away
+    _ = try await reopened.submit([a, b, .changeBlock(id: "x", from: span(10, 11), to: span(15, 16))], id: "three"); let gone = try await reopened.drop(b, of: "three")
+    p.world.refuses = { _ in nil }
+    // Every order starts a pass of its own, and one asked for meanwhile joins it: what is looked at is how it ends.
+    func until(_ over: () -> Bool) async { for _ in 0..<400 where !over() { await reopened.sync(); try? await Task.sleep(nanoseconds: 5_000_000) } }
+    await until { reopened.stands("three") }
+    let rest = p.world.tasks["a"]?.done == true && p.world.blocks["x"]?.span == span(15, 16)
+    p.world.tasks["b"]?.done = true; try reopened.refuse("three", reason: "Google no lo aceptó"); await until { reopened.inboxCount == 0 && !reopened.stands("three") }
+    try checks.check("…nor by a late refusal, that takes back the rest", gone && rest && p.world.tasks["a"]?.done == false && p.world.blocks["x"]?.span == span(10, 11) && p.world.tasks["b"]?.done == true)
+
     // A block that became a task, refused, and its task asked for again.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     let turned = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil)], id: "turned"), swapped = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil), .removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "swapped")

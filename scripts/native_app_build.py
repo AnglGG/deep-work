@@ -35,6 +35,13 @@ def cloud_entitlements(project, profile):
     return wanted
 
 
+def ai_door(project, resources):
+    """The MCP server travels with the app it talks to: same version, and a path no branch of a checkout can break."""
+    for name in ('mcp/deep-work-mcp', 'mcp/server.py', 'mcp/tools.py', 't3/dwt3/__init__.py', 't3/dwt3/control.py'):
+        (resources / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(project / 'integrations' / name, resources / name)
+
+
 def package(project, app, identity, log=None, profile=None):
     project, app = Path(project), Path(app)
     names = ordered(load(project), ['DesktopComposition'])
@@ -56,6 +63,7 @@ def package(project, app, identity, log=None, profile=None):
     power_watcher(project, contents / 'MacOS', identity, log)
     icon = ensure_icon(project, log)
     shutil.copy2(icon, resources / icon.name)
+    ai_door(project, resources)
     cloud = cloud_entitlements(project, profile) if profile else None
     version = release_info.info(project)
     if not updates: version = {key: version[key] for key in ('CFBundleVersion', 'CFBundleShortVersionString')}
