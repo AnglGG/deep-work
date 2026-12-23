@@ -36,13 +36,16 @@ static void forbidShowing(void) {
 
 // Una medida infinita o que no es un número (una división entre cero, un `CGRect.null`) no se ve: AppKit solo la anota en el registro y
 // la vista queda fuera de sitio. Aquí termina la prueba, y la pila dice qué vista es. Con CHECKS_KEEP_GOING las dice todas y sigue.
+static void note(NSString *what) {
+    fprintf(stderr, "✗ la prueba intentó %s\n", what.UTF8String);
+    void *stack[24];
+    backtrace_symbols_fd(stack, backtrace(stack, 24), STDERR_FILENO);
+}
 static void demandFinite(NSView *view, const char *what, const CGFloat *values, int count) {
     for (int i = 0; i < count; i++) if (!isfinite(values[i])) {
         NSString *said = [NSString stringWithFormat:@"poner a %@ una medida que no es finita (%s %d: %f)", view.class, what, i, values[i]];
         if (!getenv("CHECKS_KEEP_GOING")) refuse(said);
-        fprintf(stderr, "✗ la prueba intentó %s\n", said.UTF8String);
-        void *stack[24];
-        backtrace_symbols_fd(stack, backtrace(stack, 24), STDERR_FILENO);
+        note(said);
         return;
     }
 }
@@ -76,8 +79,9 @@ static void watchGeometry(void) {
     void (*set)(id, SEL, CGFloat) = (void *)class_getMethodImplementation(NSLayoutConstraint.class, constant);
     method_setImplementation(class_getInstanceMethod(NSLayoutConstraint.class, constant), imp_implementationWithBlock(^(NSLayoutConstraint *self, CGFloat value) {
         if (!isfinite(value) || fabs(value) > 1e6) {
-            NSView *view = [self.firstItem isKindOfClass:NSView.class] ? self.firstItem : nil;
-            CGFloat bad = INFINITY; demandFinite(view, "setConstant", &bad, 1);
+            NSString *said = [NSString stringWithFormat:@"poner a %@ una distancia imposible (setConstant: %g)", [self.firstItem class], value];
+            if (!getenv("CHECKS_KEEP_GOING")) refuse(said);
+            note(said);
         }
         set(self, constant, value);
     }));

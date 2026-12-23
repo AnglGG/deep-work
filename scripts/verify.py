@@ -89,7 +89,9 @@ def run_app(folder, log):
 def run_suite(binary, folder, log):
     result = subprocess.run([str(binary), str(folder)], cwd=PROJECT, stdout=log, stderr=subprocess.STDOUT, timeout=900)
     # `scripts/sin_ventanas.m`: the screen is of whoever is using this Mac, and nothing stays waiting.
-    if result.returncode == 97: raise RuntimeError(next((line for line in (folder / 'log.txt').read_text(errors='replace').splitlines() if line.startswith('✗ la prueba intentó')), 'intentó abrir algo en la pantalla'))
+    # With CHECKS_KEEP_GOING it only writes it down and goes on: it is a failure all the same.
+    tried = next((line for line in (folder / 'log.txt').read_text(errors='replace').splitlines() if line.startswith('✗ la prueba intentó')), None)
+    if tried or result.returncode == 97: raise RuntimeError(tried or 'intentó abrir algo en la pantalla')
     if result.returncode == -signal.SIGALRM: raise RuntimeError('pasó un rato sin avanzar ninguna comprobación y se cerró sola')
     count = 0
     for path in sorted(folder.rglob('native-*.json')):

@@ -58,11 +58,11 @@ class SinVentanas(unittest.TestCase):
                 self.assertTrue(result.stderr.startswith('✗ la prueba intentó abrir'), result.stderr)
 
     def test_no_view_takes_a_measure_that_is_not_finite(self):
-        for what in ['nula', 'cero entre cero', 'origen', 'regla']:
+        for what, said in [('nula', 'medida que no es finita'), ('cero entre cero', 'medida que no es finita'), ('origen', 'medida que no es finita'), ('regla', 'distancia imposible')]:
             with self.subTest(what):
                 result = self.run_probe(what)
                 self.assertEqual(result.returncode, 97, result.stderr)
-                self.assertTrue(result.stderr.startswith('✗ la prueba intentó poner a NSView una medida que no es finita'), result.stderr)
+                self.assertTrue(result.stderr.startswith('✗ la prueba intentó poner a NSView una ' + said), result.stderr)
 
     def test_the_rest_goes_on(self):
         for what in ['nada', 'quitar', 'grande']: self.assertEqual(self.run_probe(what).returncode, 0, what)
@@ -70,7 +70,7 @@ class SinVentanas(unittest.TestCase):
     def test_none_stays_waiting(self): self.assertEqual(self.run_probe('espera', limit='1').returncode, -signal.SIGALRM)
 
     def test_a_group_cut_short_fails_and_says_why(self):
-        for ending, said in [("echo '✗ la prueba intentó abrir un menú en la pantalla'; exit 97", 'la prueba intentó abrir un menú'), ('kill -ALRM $$', 'sin avanzar')]:
+        for ending, said in [("echo '✗ la prueba intentó abrir un menú en la pantalla'; exit 97", 'la prueba intentó abrir un menú'), ("echo '✗ la prueba intentó poner a NSView una medida que no es finita'; exit 0", 'una medida que no es finita'), ('kill -ALRM $$', 'sin avanzar')]:
             folder = Path(tempfile.mkdtemp(dir=self.folder.name)); script = folder / 'grupo'
             script.write_text('#!/bin/sh\n' + ending + '\n'); script.chmod(0o755)
             with (folder / 'log.txt').open('w') as log, self.assertRaises(RuntimeError) as raised: run_suite(script, folder, log)
