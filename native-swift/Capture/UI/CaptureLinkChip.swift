@@ -29,7 +29,7 @@ final class CaptureLinkChip: SpokenButton {
         text.append(NSAttributedString(string: link?.title ?? ""))
         text.addAttribute(.font, value: font!, range: NSRange(location: 0, length: text.length))
         attributedTitle = text
-        toolTip = link.map { $0.title + "\n" + $0.url }
+        toolTip = link.map { $0.title + "\n" + $0.url + "\n⌘L lo quita" }
         setAccessibilityLabel("Quitar el enlace " + (link?.title ?? ""))
         invalidateIntrinsicContentSize()
     }

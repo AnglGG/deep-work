@@ -245,8 +245,8 @@ final class EditorMenuItem: NSMenuItem {
 extension Motion {
     /// The editor card opens like the focused card of the widget panel: it grows from 0.96 with the «suave» spring and
     /// fades in. Reduce Motion: only the fade (`reveal` drops scale and blur there).
-    public static func openEditor(_ card: NSView, anchor: CGPoint = CGPoint(x: 0.5, y: 0)) {
-        reveal(card, rise: 0, scale: EditorTokens.entryScale, anchor: anchor, spring: EditorTokens.entry)
+    public static func openEditor(_ card: NSView) {
+        reveal(card, rise: 0, scale: EditorTokens.entryScale, anchor: CGPoint(x: 0.5, y: 0), spring: EditorTokens.entry)
     }
     /// A secondary field or a swapped content appears with opacity and blur, 4 pt of rise.
     public static func showEditorField(_ view: NSView, delay: Double = 0) {
