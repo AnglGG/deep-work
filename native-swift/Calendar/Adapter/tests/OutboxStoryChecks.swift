@@ -363,3 +363,78 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
     try checks.check("«Este y los siguientes» leaves one new series with its room, whatever fails or closes on the way (\(wrong.first ?? "30"))", wrong.isEmpty)
 }
+
+/// «Todos», with guests who are told: whatever happens to its answer it moves once and they hear of it once; and nobody he did not see is written to.
+func seriesWholeChecks(_ root: URL, _ checks: Checks) throws {
+    let guest: [String: Any] = ["email": "ana@example.com"]
+    func story(_ name: String) throws -> (OutboxStory, [CalendarEvent], Date) {
+        let story = try OutboxStory(0, root.appendingPathComponent(name), calm: true), google = story.google, start = story.day.addingTimeInterval(16 * 3600)
+        google.globalRev += 1
+        google.rawByCal["cal"]!["ser"] = .init(id: "ser", json: ["id": "ser", "etag": "\"v\(google.globalRev)\"", "status": "confirmed", "summary": "Serie", "organizer": ["self": true],
+            "start": ["dateTime": CalendarDates.text(start), "timeZone": "Europe/Madrid"], "end": ["dateTime": CalendarDates.text(start.addingTimeInterval(3600)), "timeZone": "Europe/Madrid"],
+            "recurrence": ["RRULE:FREQ=DAILY;COUNT=10"], "attendees": [guest]], revision: google.globalRev, deleted: false, isMaster: true, seriesID: nil)
+        story.backend.syncNow(force: true)
+        try story.spin("la serie") { story.shown().filter { $0.title == "Serie" }.count > 1 }
+        return (story, story.shown().filter { $0.title == "Serie" }.sorted { $0.start < $1.start }, start)
+    }
+    func later(_ event: CalendarEvent) -> CalendarEvent {
+        var fields = event; fields.tellsGuests = true
+        fields.start = CalendarDates.text(CalendarDates.parse(event.start)!.addingTimeInterval(3600)); fields.end = CalendarDates.text(CalendarDates.parse(event.end)!.addingTimeInterval(3600))
+        return fields
+    }
+    func begins(_ google: SyncTokenGoogleDouble) -> Date? { ((google.rawByCal["cal"]!["ser"]?.json["start"] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse) }
+    func mails(_ google: SyncTokenGoogleDouble) -> Int { google.snapshotCalls().filter { $0.method != "GET" && $0.status < 300 && $0.query.contains("sendUpdates=all") }.count }
+    enum Trouble { case dies(arrived: Bool), network(OutboxGate.End) }
+    var wrong: [String] = []
+    for (name, trouble) in [("se cierra, sin llegar", Trouble.dies(arrived: false)), ("se cierra, llegada", .dies(arrived: true)), ("sin red", .network(.lost)), ("respuesta perdida", .network(.answerLost)), ("ocupado", .network(.busy))] {
+        let (one, days, start) = try story("series-whole")
+        _ = try one.backend.saveSeriesInBackground(later(days[1]), occurrence: days[1], scope: .all) { _ in }
+        try one.rest()
+        switch trouble {
+        case let .dies(arrived): try one.die(arrived: arrived)
+        case let .network(end): let before = one.gate.passed; one.gate.open(end); try one.spin("la respuesta") { one.gate.passed > before }
+        }
+        try one.settle()
+        if begins(one.google) != start.addingTimeInterval(3600) || mails(one.google) != 1 { wrong.append("\(name): \(begins(one.google).map { "\($0.timeIntervalSince(start) / 3600) h" } ?? "-"), \(mails(one.google)) correos") }
+    }
+    if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
+    try checks.check("«Todos» moves the series once and its guests hear of it once, whatever happens to the answer (\(wrong.first ?? "5"))", wrong.isEmpty)
+
+    // A room added meanwhile is nobody to write to; and one that left the list, neither.
+    let (room, seen, first) = try story("series-room")
+    room.google.rawByCal["cal"]!["ser"]!.json["attendees"] = [["email": "sala@resource.calendar.google.com", "resource": true]]
+    _ = try room.backend.saveSeriesInBackground(later(seen[1]), occurrence: seen[1], scope: .all) { _ in }
+    try room.settle()
+    try checks.check("A room added meanwhile, or a guest gone, does not hold it", begins(room.google) == first.addingTimeInterval(3600))
+    // Moved in Google between two tries: neither where it was nor where he asked.
+    let (moved, theirs, was) = try story("series-moved"); var told = ""
+    _ = try moved.backend.saveSeriesInBackground(later(theirs[1]), occurrence: theirs[1], scope: .all) { if case let .failure(error) = $0 { told = error.localizedDescription } }
+    try moved.rest(); let answered = moved.gate.passed
+    moved.google.rawByCal["cal"]!["ser"]!.json["start"] = ["dateTime": CalendarDates.text(was.addingTimeInterval(-7200)), "timeZone": "Europe/Madrid"]
+    moved.gate.open(.lost); try moved.spin("la respuesta") { moved.gate.passed > answered }
+    try moved.settle()
+    try checks.check("Moved in Google meanwhile, it is left there and said (\(told))", begins(moved.google) == was.addingTimeInterval(-7200) && mails(moved.google) == 0 && told.contains("cambió en Google"))
+    // Queued by a version that knew neither.
+    var older = GoogleOutboxOp(opID: "1", kind: .saveSeries, calendarID: "cal", eventID: "ser", generation: 1, event: theirs[1], createdAt: Date()); older.tells = true; older.seriesStart = "x"
+    var plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(older)) as! [String: Any]; plain["tells"] = nil; plain["seriesStart"] = nil
+    let queue = root.appendingPathComponent("series-older"); try FileManager.default.createDirectory(at: queue, withIntermediateDirectories: true)
+    try JSONSerialization.data(withJSONObject: [plain]).write(to: queue.appendingPathComponent("google-calendar-outbox.json"))
+    let read = GoogleCalendarOutbox(directory: queue).snapshotAll()
+    try checks.check("A queue of a version before is read whole", read.count == 1 && read[0].tells == nil && read[0].seriesStart == nil && read[0].event == theirs[1])
+
+    let (added, days, start) = try story("series-added"); var said = ""
+    _ = try added.backend.saveSeriesInBackground(later(days[1]), occurrence: days[1], scope: .all) { if case let .failure(error) = $0 { said = error.localizedDescription } }
+    try added.rest(); let before = added.gate.passed
+    added.google.rawByCal["cal"]!["ser"]!.json["attendees"] = [guest, ["email": "luis@example.com"]]
+    added.gate.open(.lost); try added.spin("la respuesta") { added.gate.passed > before }
+    try added.settle()
+    try checks.check("Somebody invited meanwhile is not written to, and it is said (\(said))", begins(added.google) == start && mails(added.google) == 0 && said.contains("luis@example.com"))
+
+    let (cut, shown, _) = try story("series-cut"); var refused = ""
+    var fields = shown[1]; fields.title = "Desde mañana"; fields.tellsGuests = true
+    cut.google.force412EventID = "ser"
+    _ = try cut.backend.saveSeriesInBackground(fields, occurrence: shown[1], scope: .following) { if case let .failure(error) = $0 { refused = error.localizedDescription } }
+    try cut.settle()
+    let calls = cut.google.snapshotCalls().filter { $0.method != "GET" }, invited = calls.contains { $0.method == "POST" && $0.path.hasSuffix("/events") && $0.query.contains("sendUpdates=all") }
+    try checks.check("A new series taken back tells those it had invited, and he hears of it (\(refused))", refused.contains("se les ha avisado") && invited && calls.contains { $0.method == "DELETE" && $0.query.contains("sendUpdates=all") })
+}

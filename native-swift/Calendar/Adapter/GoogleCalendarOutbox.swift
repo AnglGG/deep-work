@@ -26,6 +26,8 @@ struct GoogleOutboxOp: Codable, Equatable {
     var createdAt: Date
     /// He agreed to write to its guests. nil: queued by a version that did not ask, and goes out as it did.
     var tells: Bool?
+    /// Where the whole series started when this change of it was about to leave for the first time: tried again, it aims at the same hours.
+    var seriesStart: String?
 }
 
 /// Thread-safe, crash-durable persistent outbox with coalescing rules:
@@ -158,6 +160,14 @@ final class GoogleCalendarOutbox {
             }
             let earliest = ops.compactMap(\.nextRetryAt).min()
             return (nil, earliest.map { max(0.01, $0.timeIntervalSince(now)) })
+        }
+    }
+
+    /// On disk before the request leaves.
+    func aim(_ opID: String, from start: Date) {
+        lock.withLock {
+            guard inFlight?.opID == opID, inFlight?.seriesStart == nil else { return }
+            inFlight!.seriesStart = CalendarDates.text(start); persistLocked()
         }
     }
 

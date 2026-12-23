@@ -1267,7 +1267,8 @@ final class GoogleCalendarBackend: CalendarBackend {
                 guard let occ = op.expected, let scope = op.scope.flatMap(CalendarScope.init(rawValue:)) else {
                     return .permanentFailure(CalendarFailure.invalid("Serie no válida."))
                 }
-                let result = try executeSaveSeriesHTTP(op.event, occurrence: occ, scope: scope, newID: op.opID.lowercased().filter { $0.isHexDigit }, tells: op.tells)
+                let result = try executeSaveSeriesHTTP(op.event, occurrence: occ, scope: scope, newID: op.opID.lowercased().filter { $0.isHexDigit }, tells: op.tells,
+                                                        from: op.seriesStart.flatMap(CalendarDates.parse)) { [outbox] in outbox.aim(op.opID, from: $0) }
                 let refresh = result.destCalendar != occ.calendarID ? [occ.calendarID, result.destCalendar] : [occ.calendarID]
                 return .done(event: result.event, newTag: result.etag, rawUpdated: [], refreshCalIDs: refresh)
 
@@ -1307,6 +1308,14 @@ final class GoogleCalendarBackend: CalendarBackend {
         there.title == asked.title && CalendarDates.parse(there.start) == CalendarDates.parse(asked.start) && CalendarDates.parse(there.end) == CalendarDates.parse(asked.end)
             && there.notes == asked.notes && there.url == asked.url && there.colorID == asked.colorID && there.location == asked.location
             && there.reminderMinutes == asked.reminderMinutes && Set(there.attendees.map(\.email)) == Set(asked.attendees.map(\.email))
+    }
+
+    /// The whole series is as this change asks. `rule`: nil, the change says nothing of it.
+    private static func has(_ there: CalendarEvent, _ asked: CalendarEvent, hours: Bool, rule: [String]?) -> Bool {
+        var asked = asked
+        if !hours { asked.start = there.start; asked.end = there.end }
+        func parts(_ rules: [String]) -> Set<Set<String>> { Set(rules.map { Set($0.split(whereSeparator: { ";:".contains($0) }).map(String.init)) }) }
+        return same(there, asked) && (rule.map { parts($0) == parts(there.recurrence) } ?? true)
     }
 
     private func finishOutboxOpSuccess(_ op: GoogleOutboxOp, event: CalendarEvent?, newTag: String?,
@@ -1596,7 +1605,8 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// Thread-safe HTTP execution for `.all` and `.following` series edits (used by both sync `saveSeries` and background outbox).
     /// `newID`: the series «Este y los siguientes» makes always has the same id for the same change, kept in the outbox: closed half way or
     /// with an answer lost, it goes on from where it was instead of making another.
-    private func executeSaveSeriesHTTP(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope, newID: String? = nil, tells: Bool?) throws -> (event: CalendarEvent, etag: String?, destCalendar: String) {
+    private func executeSaveSeriesHTTP(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope, newID: String? = nil, tells: Bool?,
+                                       from first: Date? = nil, aims: (Date) -> Void = { _ in }) throws -> (event: CalendarEvent, etag: String?, destCalendar: String) {
         let (json, path) = try master(occurrence)
         let rules = json["recurrence"] as? [String] ?? occurrence.recurrence
         let calendarID = occurrence.calendarID
@@ -1611,16 +1621,31 @@ final class GoogleCalendarBackend: CalendarBackend {
             guard let masterStart = date(json["start"] as? [String: Any] ?? [:]) else {
                 throw CalendarFailure.unavailable("Google devolvió una serie no válida.")
             }
+            // Tried again, it may be there already: the hours are counted from where the series was the first time, never from where this left it.
+            if first == nil { aims(masterStart) }
             var whole = fields
             if !removed {
-                let shifted = masterStart.addingTimeInterval(newStart.timeIntervalSince(CalendarDates.parse(occurrence.start) ?? oldStart))
+                let shifted = (first ?? masterStart).addingTimeInterval(newStart.timeIntervalSince(CalendarDates.parse(occurrence.start) ?? oldStart))
                 whole.start = CalendarDates.text(shifted); whole.end = CalendarDates.text(shifted.addingTimeInterval(newEnd.timeIntervalSince(newStart)))
             }
             let moved = removed || fields.allDay != occurrence.allDay || newStart != CalendarDates.parse(occurrence.start) || newEnd != CalendarDates.parse(occurrence.end)
             // Its first day is not this one: with the same hours there is nothing to say about them.
             if !moved { whole.start = occurrence.start; whole.end = occurrence.end }
-            var sent = try writeRaw("PATCH", path, Self.whole(body(whole, replacing: occurrence, rule: removed ? [] : unchanged || fields.recurrence.isEmpty ? nil : fields.recurrence, hours: moved), over: json),
-                                    etag: json["etag"] as? String, query: query(whole, replacing: occurrence, tells: tells))
+            let rule = removed ? [] : unchanged || fields.recurrence.isEmpty ? nil : fields.recurrence, asking = query(whole, replacing: occurrence, tells: tells)
+            let change = body(whole, replacing: occurrence, rule: rule, hours: moved), there = snapshot(json, calendarID: calendarID)
+            var sent = json
+            // Its answer was lost: written again, its guests would hear of it twice.
+            if first == nil || there.map({ Self.has($0, whole, hours: moved, rule: rule) }) != true {
+                if let first, moved, !removed, masterStart != first { throw CalendarFailure.conflict("La serie cambió en Google mientras tanto; no se ha tocado.") }
+                // Whom he saw is whom he agreed to write to, or left out: somebody added since is neither.
+                if tells == true && asking["sendUpdates"] == "all" || change["attendees"] != nil {
+                    let seen = Set((occurrence.attendees + fields.attendees).map { $0.email.lowercased() })
+                    if let new = there?.attendees.first(where: { !$0.isSelf && !seen.contains($0.email.lowercased()) }) {
+                        throw CalendarFailure.conflict("Alguien ha invitado a \(new.email) a «\(occurrence.title)» mientras tanto. No se ha cambiado: mírala y repítelo.")
+                    }
+                }
+                sent = try writeRaw("PATCH", path, Self.whole(change, over: json), etag: json["etag"] as? String, query: asking)
+            }
             if fields.calendarID != calendarID {
                 sent = try writeRaw("POST", "/calendars/\(escape(calendarID))/events/\(escape(occurrence.seriesID))/move",
                                     nil, etag: nil, query: moveQuery(whole, from: occurrence, tells: tells))
@@ -1671,8 +1696,11 @@ final class GoogleCalendarBackend: CalendarBackend {
                         // It is tried again, with this same new series: nothing is taken back.
                         if newID != nil, now == nil || Self.passes(error) { throw Self.passes(error) ? error : CalendarFailure.unavailable("Google no está disponible ahora; queda pendiente.") }
                         guard now != nil else { return (continuation, contJSON["etag"] as? String, next.calendarID) }
-                        _ = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String)
-                        throw error
+                        let told = asking["sendUpdates"] == "all", gone = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String,
+                                             query: told ? ["sendUpdates": "all"] : [:])
+                        // Only those this same change had invited, and he hears of it.
+                        guard told, gone != nil else { throw error }
+                        throw CalendarFailure.conflict(((error as? LocalizedError)?.errorDescription ?? "Google no aceptó el cambio.") + " Sus invitados recibieron la invitación, y se les ha avisado de que no vale.")
                     }
                 }
             }
