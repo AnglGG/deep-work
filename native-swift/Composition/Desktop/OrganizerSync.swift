@@ -252,7 +252,9 @@ extension DesktopOrganizer {
         organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
     }
     func stays(_ task: String) -> String? {
-        guard organizer.tasks.wentOn(task) != nil, let item = organizer.tasks.item(id: task) else { return nil }
+        // The last time asked for, though it was taken back before it left: a time before that one says nothing of it.
+        let last = organizer.tasks.units.last { $0.writes.contains { $0.taskID == task && [.applied, .cancelled].contains($0.state) && [.complete, .uncomplete].contains($0.change) } }
+        guard let went = organizer.tasks.wentOn(task), went.id == last?.id, let item = organizer.tasks.item(id: task) else { return nil }
         return "«\(item.title)» se repite y ya ha pasado a su siguiente fecha: cámbiala en \(OrganizerText.source(item))"
     }
     func task(_ id: String) -> SyncTask? { organizer.tasks.item(id: id).map { task($0) } }
