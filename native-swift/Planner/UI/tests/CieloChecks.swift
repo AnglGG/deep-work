@@ -238,6 +238,7 @@ private func lowChecks(_ folder:URL,_ checks:Checks)throws{
     let monday=utc.dateInterval(of:.weekOfYear,for:state.now)!.start;state.now=monday.addingTimeInterval(11.5*3600)
     let (view,window)=planner(state,width:1440)
     try checks.check("week: now's line never runs under its hour",view.grid.nowLine.flatMap{line in view.grid.nowLabel.map{$0.rect.maxX+2<=line.minX}}==true)
+    try checks.check("week: its hour keeps off the window's edge",view.grid.nowLabel.map{$0.rect.minX>=4}==true)
     try snapshot(view,folder.appendingPathComponent("semana-ahora.png"));window.close()
 }
 
