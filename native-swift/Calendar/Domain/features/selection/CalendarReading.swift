@@ -17,11 +17,11 @@ extension CalendarController {
             guard permission == .fullAccess else { throw CalendarFailure.permission }
             calendars = try service.calendars()
             let available = Set(calendars.map(\.id))
-            // After the list, which says the id each one has now.
             let chosen = settings.visibleIDs, ids = chosen.filter(available.contains), absent = chosen.filter { !available.contains($0) }
-            let missing = absent.isEmpty ? nil : service.missing(absent)
-            result.warning = absent.isEmpty ? "" : missing == .withheld ? "faltan calendarios que elegiste: macOS no da acceso a ellos"
-                : "ya no están algunos que elegiste: vuelve a guardar los que quieras ver en Ajustes"
+            // Chosen by an id it no longer has: he may have hidden it since by the new one. Only he can say.
+            let unclear = absent.contains { service.current($0) != $0 }
+            let missing = absent.isEmpty ? nil : unclear ? .unavailable : service.missing(absent)
+            result.warning = absent.isEmpty ? "" : "ahora no están todos los que elegiste: en Ajustes puedes esperarlos u olvidarlos"
             result.events = try service.read(start: range.start, end: range.end, calendarIDs: ids)
                 .filter { ids.contains($0.calendarID) }.sorted { $0.start < $1.start }
             // Without this Mac's list one of the chosen may be anything, also one of Google's by its id here. What is known is shown, never
@@ -29,7 +29,8 @@ extension CalendarController {
             let gap = missing == .withheld ? nil : missing
             if gap != nil || service.lacking {
                 result.status = "error"; result.updatedAt = clock()
-                result.error = gap == .unavailable ? "sin acceso a ellos no se sabe cuáles elegiste: vuelve a elegirlos en Ajustes"
+                result.error = unclear ? "alguno que elegiste tiene ahora otro identificador: vuelve a elegirlos en Ajustes"
+                    : gap == .unavailable ? "sin acceso a ellos no se sabe cuáles elegiste: vuelve a elegirlos en Ajustes"
                     : ids.isEmpty ? "macOS no contesta: no se sabe qué calendarios elegiste" : "macOS no contesta: faltan calendarios que elegiste"
                 result.outdated = result.error; result.gap = gap ?? .silent; result.syncing = service.refreshing
                 return result

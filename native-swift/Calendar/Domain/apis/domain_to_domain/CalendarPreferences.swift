@@ -7,6 +7,11 @@ extension CalendarController {
         calendars = try service.calendars()
         return calendars
     }
+    /// Which of these are not in the list and may be back. Not one that is there by another id, whose tick has the last word, nor one that
+    /// nobody can name any more: it would keep every day from being a whole one.
+    public func absent(_ ids: [String]) -> [String] {
+        ids.filter { id in !calendars.contains { $0.id == id } && service.current(id) == id && service.missing([id]) != .unavailable }
+    }
     public func saveSettings(enabled: Bool, destination: String, visibleIDs: [String]) throws {
         var visibleIDs = visibleIDs, destination = destination
         if enabled {
@@ -17,13 +22,8 @@ extension CalendarController {
                 throw CalendarFailure.unavailable("Elige un calendario editable como destino de escritura.")
             }
         }
-        // He has just chosen among the ones there are: ids of calendars that are gone, or that nobody can name any more, would keep the
-        // notice there for good. One by one: those that macOS only withholds come back with its permission.
-        if enabled {
-            visibleIDs = Set(visibleIDs.map(service.current)).filter { id in
-                calendars.contains { $0.id == id } || [.silent, .withheld].contains(service.missing([id]))
-            }.sorted()
-        }
+        // Of the ones that are not there, those that may be back stay: an account may not have loaded yet.
+        if enabled { visibleIDs = visibleIDs.filter { id in calendars.contains { $0.id == id } } + absent(visibleIDs) }
         try configure(enabled: enabled, destination: destination, visibleIDs: visibleIDs)
     }
 }

@@ -166,7 +166,7 @@ func googleBlockChecks(_ checks:Checks)throws{
     try checks.check("The first answer keeps the second move on screen",(try shown())?.start==secondMove.start)
     wait{second != nil}
     try checks.check("A refused second move goes back to the first, which Google confirmed",(try? second?.get())==nil
-        && (try shown())?.start==firstMove.start && (google.events[block.eventID]?["start"] as? [String:Any])?["dateTime"] as? String==firstMove.start)
+        && (try shown())?.start==firstMove.start && (google.events[block.eventID]?["start"] as? [String:Any])?["dateTime"] as? String==firstMove.start && google.refusals==1)
     google.patchDelay=0;google.refusedStart=nil
 
     // A change made elsewhere while a move is on its way is never overwritten, even when a poll brings its etag first.

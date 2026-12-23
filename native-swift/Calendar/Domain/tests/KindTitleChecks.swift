@@ -2,7 +2,18 @@ import Foundation
 import Sessions
 import CalendarDomain
 
+/// A session written down with the calendar's old id reaches it by the new one.
+func renamedCalendarChecks(_ checks: Checks) throws {
+    let service = Service(), clock = Clock(), sessions = try makeSessions(storage: MemorySessions(), clock: clock), calendar = try controller(MemorySettings(), service, sessions, clock)
+    try sessions.start(objective: "Correo"); clock.now += 60000; try sessions.finish()
+    service.fail = true; try? calendar.synchronize()
+    service.fail = false; service.options = [CalendarOption(id: "mac-work", title: "Trabajo")]; service.renamed = ["work": "mac-work"]
+    try calendar.synchronize()
+    try checks.check("A pending session crosses a change of its calendar's id", service.events.count == 1 && calendar.syncError.isEmpty)
+}
+
 func kindTitleChecks(_ checks: Checks) throws {
+    try renamedCalendarChecks(checks)
     for kind in ["deep", "shallow"] {
         for objective in ["", "Revisar correo"] {
             let settings = MemorySettings(), service = Service(), clock = Clock(), storage = MemorySessions()

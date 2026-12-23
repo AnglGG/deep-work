@@ -27,8 +27,9 @@ final class CombinedCalendarBackend: CalendarBackend {
     private static let writing = DispatchQueue(label: "deep-work.mac-calendar-names", qos: .utility)
     /// Id in this Mac → Google's id of the same calendar, or "" when it is of another account. Ids only: no title nor event.
     private var names: [String: String]
-    private func remember() {
+    private func remember(_ copies: [CalendarOption]) {
         var now = names
+        for copy in copies { now[copy.id] = "" }
         for calendar in others { now[calendar.id] = "" }
         for (google, mac) in aliases {
             // One each: macOS gives another id to an account taken away and put back, and the old one may be of one he has hidden since.
@@ -88,14 +89,16 @@ final class CombinedCalendarBackend: CalendarBackend {
             for (mac, id) in names where !id.isEmpty { aliases[id] = mac }
         } else if !account.isEmpty {
             aliases = [:]
-            for calendar in remote {
-                if let copy = copies.first(where: { $0.title == calendar.title }) { aliases[calendar.id] = copy.id }
+            // Two of one title cannot be told apart, and one may be hidden: neither is paired.
+            for calendar in remote where remote.filter({ $0.title == calendar.title }).count == 1 {
+                let same = copies.filter { $0.title == calendar.title }
+                if same.count == 1 { aliases[calendar.id] = same[0].id }
             }
         }
         others = all.filter { !mirrored.contains(sourceKey($0)) }.map {
             CalendarOption(id: $0.id, title: $0.title, source: $0.source, writable: false, isDefault: false)
         }
-        if !all.isEmpty { remember() }
+        if !all.isEmpty { remember(copies) }
         let combined = remote.map { CalendarOption(id: aliases[$0.id] ?? $0.id, title: $0.title, source: $0.source, writable: $0.writable, isDefault: $0.isDefault) } + others
         cachedRemoteKey = remoteKey
         cachedOptions = combined

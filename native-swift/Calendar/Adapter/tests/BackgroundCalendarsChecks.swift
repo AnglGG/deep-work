@@ -192,7 +192,7 @@ func backgroundCalendarsChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("…and also at the next launch", titles(day1()) == ["De Google"] && day1().status == "ready")
     try app.controller.saveSettings(enabled: true, destination: "ek-cal", visibleIDs: ["ek-cal", "ek-uni", "nadie"])
     try checks.check("Saving without permission lets go of what nobody knows, never of a calendar of the Mac that will be back",
-        app.controller.settings.visibleIDs == ["ek-cal", "ek-uni"] && day1().status == "ready" && day1().warning.contains("no da acceso"))
+        app.controller.settings.visibleIDs == ["ek-cal", "ek-uni"] && day1().status == "ready" && day1().warning.contains("no están todos") && app.controller.absent(["ek-cal", "ek-uni", "nadie"]) == ["ek-uni"])
     // The account taken away from the Mac and put back: Google's calendar has another id there, and by that one it is hidden.
     let again = SlowMac(); again.cal = "ek-otro"
     app = try launch(again, names: names); _ = day1(); again.answer(); again.answer(); spin { !day1().syncing && day1().status == "ready" }
@@ -212,13 +212,30 @@ func backgroundCalendarsChecks(_ root: URL, _ checks: Checks) throws {
     try app.controller.saveSettings(enabled: true, destination: "cal", visibleIDs: ["ek-cal", "ek-uni", "cal"])
     try checks.check("…and choosing is enough", app.controller.settings.visibleIDs == ["cal"] && titles(day1()) == ["De Google"] && day1().status == "ready" && day1().events[0].calendarID == "cal")
     // The permission is back, and macOS names again what he chose by Google's id.
-    revoked.allowed = true; app.controller.setForeground(true); revoked.answer(); spin { titles(day1()) == ["De Google"] && day1().events[0].calendarID == "ek-cal" }
+    revoked.allowed = true; app.controller.setForeground(true); revoked.answer(); spin { day1().error.contains("otro identificador") }
     query = day1()
-    try checks.check("Chosen while macOS named none, it is still chosen when it does, and new blocks go to it; the hidden one stays hidden",
-        titles(query) == ["De Google"] && query.status == "ready" && query.warning.isEmpty && app.controller.settings.visibleIDs == ["ek-cal"] && app.controller.settings.destination == "ek-cal")
-    try app.controller.saveSettings(enabled: true, destination: "cal", visibleIDs: ["cal", "ek-cal", "se-fue"])
-    try checks.check("…saved by either id it is one, and one that is gone from the Mac is let go", app.controller.settings.visibleIDs == ["ek-cal"] && app.controller.settings.destination == "ek-cal")
+    // He may have hidden it since, by its new id: that one is not shown for him, and the day is not taken for a whole one.
+    try checks.check("Chosen by the id it had: nothing he may have hidden comes back, it asks to choose again, and new blocks go where they did",
+        query.status == "error" && query.gap == .unavailable && query.events.isEmpty && app.controller.settings.destination == "ek-cal")
+    try app.controller.saveSettings(enabled: true, destination: "cal", visibleIDs: ["cal"])
+    try checks.check("…and saved with its row not ticked, it is hidden for good", app.controller.settings.visibleIDs.isEmpty && day1().events.isEmpty && day1().status == "ready" && day1().warning.isEmpty)
+    try app.controller.saveSettings(enabled: true, destination: "cal", visibleIDs: ["cal", "ek-cal"])
+    try checks.check("…and ticked it is seen, by one id", app.controller.settings.visibleIDs == ["ek-cal"] && titles(day1()) == ["De Google"] && day1().status == "ready" && day1().warning.isEmpty)
     spin { saved()?.calendars.isEmpty == false }
+    google.calendarItems.removeLast()
+    // Saved while an account has not loaded: its calendar goes on being chosen.
+    let partly = SlowMac(); partly.uni = false; partly.events = [event("Clase", 9)]
+    app = try launch(partly); _ = day1(); for _ in 0..<3 { partly.answer() }; spin { _ = day1(); return !app.controller.calendars.isEmpty && !app.controller.calendars.contains { $0.id == "ek-uni" } }
+    try app.controller.saveSettings(enabled: true, destination: "ek-cal", visibleIDs: ["ek-cal", "ek-uni"])
+    let kept = app.controller.settings.visibleIDs, without = day1()
+    partly.uni = true; partly.onChange(); for _ in 0..<3 { partly.answer() }; spin { titles(day1()).count == 2 }
+    try checks.check("Saving while an account has not loaded keeps its calendar, and it is back by itself", kept == ["ek-cal", "ek-uni"] && !without.warning.isEmpty && Set(titles(day1())) == ["Clase", "De Google"] && day1().warning.isEmpty)
+    // Two of Google's with one title, and one of them hidden: which one this Mac's id is, nobody knows.
+    google.calendarItems.append(["id": "gemelo", "summary": "Deep Work pruebas", "accessRole": "owner"])
+    let twins = SlowMac(); twins.events = [event("Clase", 9)]
+    app = try launch(twins); _ = day1(); for _ in 0..<3 { twins.answer() }; spin { !day1().syncing && titles(day1()) == ["Clase"] }
+    try checks.check("Two calendars of one title are never taken for each other: none is seen in the place of the other, and it is said",
+        titles(day1()) == ["Clase"] && !day1().warning.isEmpty && Set(["cal", "gemelo"]).isSubset(of: app.controller.calendars.map(\.id)) && !app.controller.calendars.contains { $0.id == "ek-cal" })
     google.calendarItems.removeLast()
     try JSONEncoder().encode(copy).write(to: file)
 

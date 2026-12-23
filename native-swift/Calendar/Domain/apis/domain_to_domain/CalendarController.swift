@@ -10,11 +10,12 @@ public final class CalendarController {
     let clock: () -> Date
     /// As they were saved.
     private var saved: CalendarSettings
-    /// Each calendar by the id it has now, whichever of its two he chose it by.
+    /// Where new blocks go, by the id it has now. The visible ones stay as saved: one chosen by the id it had may have been hidden since
+    /// by its new one, and a hidden calendar is never shown.
     public var settings: CalendarSettings {
-        guard ([saved.destination] + saved.visibleIDs).contains(where: { service.current($0) != $0 }) else { return saved }
-        var now = saved
-        now.destination = service.current(saved.destination); now.visibleIDs = Set(saved.visibleIDs.map(service.current)).sorted()
+        let destination = service.current(saved.destination)
+        guard destination != saved.destination else { return saved }
+        var now = saved; now.destination = destination
         return now
     }
     public func current(_ id: String) -> String { service.current(id) }

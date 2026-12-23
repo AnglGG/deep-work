@@ -34,6 +34,9 @@ final class Service:CalendarService {
     }
     func deleteSeries(_ occurrence:CalendarEvent,scope:CalendarScope)throws{series.append(".\(scope.rawValue):delete")}
     func requestPermission(_ completion:@escaping(CalendarPermission)->Void){permission = .fullAccess;signedOut=false;completion(permission)}
+    /// The id each calendar had → the one it has now.
+    var renamed:[String:String]=[:]
+    func current(_ id:String)->String{renamed[id] ?? id}
     func calendars()throws->[CalendarOption]{options}
     func read(start:Date,end:Date,calendarIDs:[String])throws->[CalendarEvent]{
         reads += 1;if fail{throw CocoaError(.fileReadUnknown)};if signedOut{throw CalendarFailure.permission}
