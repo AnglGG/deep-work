@@ -14,6 +14,7 @@ import Foundation
 /// - A time without a date is today if it has not passed yet, otherwise tomorrow. «medianoche» or «12 de la noche»
 ///   ends the named day (today by default), so it is 00:00 of the following day.
 /// - A repetition («cada día», «los lunes y miércoles») has nowhere to be kept: it stays as text.
+/// - How long («30 min») is a block's; a task keeps it written in its title.
 /// - «#nombre» matches a project ignoring case, accents, spaces and hyphens, or by a unique prefix of 3+ letters.
 ///   An unknown or ambiguous one stays in the title.
 /// - «/texto» only searches.
@@ -49,7 +50,7 @@ public enum CaptureParser {
             return result(.createBirthday(CaptureBirthday(title: title, day: key(day))), nil)
         }
         let birthdayNotice = !when.birthday ? nil : when.day == nil ? "Di qué día es y te lo recordaré cada año" : "Sin acceso a Recordatorios no se repetirá cada año"
-        return result(.createTask(CaptureTask(title: title, project: owner, destination: destination, day: when.day.map(key), durationMinutes: when.duration)),
+        return result(.createTask(CaptureTask(title: title, project: owner, destination: destination, day: when.day.map(key))),
                       when.notice ?? birthdayNotice)
     }
 
@@ -84,7 +85,8 @@ public enum CaptureParser {
             if day != nil, minutes == nil, !(birthday && context.birthdays), !destination.keepsDates {
                 scan = start; day = nil; notice = "\(destination.label) no guarda fechas: " + stays
             }
-            if duration == nil, minutes != nil || destination.keepsDurations, let (range, value) = CaptureParser.duration(scan, timed: minutes != nil) {
+            // How long only means something on a block: without an hour «30 min» is part of the title.
+            if duration == nil, minutes != nil, let (range, value) = CaptureParser.duration(scan) {
                 duration = value; scan.consume(range)
             }
         }
@@ -302,8 +304,8 @@ public enum CaptureParser {
         return nil
     }
 
-    /// `timed`: there is an hour, so «de 30 min» is how long the block lasts; without it «vídeo de 10 min» is its name.
-    static func duration(_ scan: CaptureScan, timed: Bool) -> (NSRange, Int)? {
+    /// How long a block lasts, once there is an hour: also «reunión de 30 min».
+    static func duration(_ scan: CaptureScan) -> (NSRange, Int)? {
         func number(_ text: String) -> Double { text == "una" ? 1 : Double(text.replacingOccurrences(of: ",", with: ".")) ?? 0 }
         let kinds: [(NSRegularExpression, (NSTextCheckingResult) -> Int)] = [
             (Patterns.hoursMinutes, { Int(number(scan.group($0, 1)!)) * 60 + Int(number(scan.group($0, 2)!)) }),
@@ -319,7 +321,7 @@ public enum CaptureParser {
                 // «llamar en 10 min», «hace 2 horas», «las 24 horas de Le Mans»: when, not how long.
                 if ["en", "hace", "cada", "los", "las", "unos", "unas", "a", "al", "tras", "dentro", "menos", "primeros", "ultimos"].contains(before) { continue }
                 if before == "de" {
-                    guard timed, let of = scan.previousWord(before: match.range) else { continue }
+                    guard let of = scan.previousWord(before: match.range) else { continue }
                     return (NSUnionRange(of, match.range), minutes)
                 }
                 return (match.range, minutes)

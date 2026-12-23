@@ -21,7 +21,6 @@ public final class RemindersSource: TaskSource {
 
     public var cursorKey: String { "reminders" }
     public func handles(_ origin: TaskOrigin) -> Bool { origin == .reminders }
-    public func keepsEstimates(_ origin: TaskOrigin) -> Bool { false }
 
     public static var authorized: Bool { EventKitReminders.authorized }
     public static var undetermined: Bool { EventKitReminders.undetermined }

@@ -93,6 +93,9 @@ import RoutinesDomain
     try check("Its undo removes it", spin { reminders.items.isEmpty })
     try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "CutMax", "Personal"])
         && capture.context.projects.allSatisfy { $0.destination.label.hasPrefix("Todoist · ") })
+    capture.text = "Ensayar 30 min"; capture.confirm()
+    try check("Without an hour «30 min» is part of the title: no length is noted anywhere", spin {
+        source.items.values.contains { $0.title == "Ensayar 30 min" && $0.estimateMinutes == nil } })
     capture.text = "Comprar cables #cutmax"
     capture.chosenPriority = 1
     capture.confirm()

@@ -597,7 +597,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             let parse = CaptureParser.parse(text, context: context)
             switch parse.intent {
             case let .createTask(task):
-                title = title ?? task.title; day = day ?? task.day; minutes = minutes ?? task.durationMinutes; project = task.project; priority = priority ?? task.priority
+                title = title ?? task.title; day = day ?? task.day; project = task.project; priority = priority ?? task.priority
             case let .createBlock(block):
                 title = title ?? block.title; day = day ?? block.day; time = time ?? block.time; minutes = minutes ?? block.durationMinutes
             case .none: throw AssistantProblem("no_entendido", (parse.notice ?? "No se entiende el texto") + ". Prueba con los campos titulo, fecha y hora.")

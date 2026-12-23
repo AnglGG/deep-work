@@ -49,6 +49,9 @@ import TasksDomain
     let priority = other.item.priority == 2 ? 3 : 2
     other.beginEditing(); other.editor!.choosePriority(priority); _ = other.editor!.save.accessibilityPerformPress()
     try check("The flag writes the priority through the organizer", spin { fixture.source.items["t2"]?.priority == priority })
+    try check("The length a task has in its origin is still read, and no edit here touches it",
+              fixture.source.items["t1"]?.estimateMinutes == 120 && fixture.source.items["t2"]?.estimateMinutes == 30
+              && organizer.tasks.item(id: fixture.taskID("t1"))?.estimateMinutes == 120)
 }
 
 /// Both deadline views live together: Todoist `deadline` flags under the day titles and the «entrega» marks of PR #7,
