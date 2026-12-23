@@ -662,7 +662,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 @MainActor func organizerKeptChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     var story = try MacStory(0, root.appendingPathComponent("start"), calm: true), ears: [TodoistDouble.Ear] = []
     defer { story.close(); ears.forEach { $0.shut = false } }
-    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; ears.append(story.todoist.ear); story.todoist.mute = true }
+    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; ears.append(story.todoist.ear); story.todoist.mute = true
+        try story.wait("los bloques") { story.organizer.render(); return story.organizer.event("block1") != nil }
+    }
     func there(_ title: String) -> [TaskItem] { story.todoist.items.values.filter { $0.title == title } }
     func task(_ n: Int) -> TaskItem { story.organizer.tasks.items.first { $0.originID == "t\(n)" }! }
     func quiet() -> Bool { !story.organizer.refreshing && story.organizer.tasks.moving.isEmpty }
