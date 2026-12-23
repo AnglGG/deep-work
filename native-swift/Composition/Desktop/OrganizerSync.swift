@@ -625,6 +625,7 @@ extension DesktopOrganizer {
 
     func sameDay(_ one: Date, _ other: Date) -> Bool { calendar.isDate(one, inSameDayAs: other) }
     private func lent(_ session: SessionRecord) -> Int { memory.lent?.session == session.id ? memory.lent!.minutes : 0 }
+    func keeps(_ id: String) -> Bool { organizer.runningBlock.map { $0.staysPut && (clientID($0) == id || $0.eventID == id) } == true }
     func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool {
         guard to.start == from.start, to.end < from.end, let open = organizer.openSession, let event = organizer.runningBlock, clientID(event) == id || event.eventID == id else { return false }
         return lent(open) >= Int(from.end.timeIntervalSince(to.end) / 60)
@@ -723,8 +724,8 @@ extension DesktopOrganizer {
             organizer.scheduleEndWarning(); return .done
         }
         if open != nil, memory.grown?[step.id] != nil { return .done }
-        // What was lent to the timer alone goes back from it alone, also with nobody in the block by now.
-        if let open, more < 0, !step.resumes, lent(open) >= -more { return lend(open) }
+        // What was lent to the timer alone goes back from it alone, also with nobody in the block by now. Never because of a pause next to a meeting.
+        if let open, more < 0, !step.resumes, !step.pauses, lent(open) >= -more { return lend(open) }
         if event.staysPut {
             let refusal = SyncResult.refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): cámbialo en el Mac")
             guard let open else { return refusal }

@@ -27,6 +27,8 @@ import Foundation
     func sameDay(_ one: Date, _ other: Date) -> Bool
     /// The timer alone was made longer, so the block already reads as this asks: the minutes are still to be taken back.
     func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool
+    /// Somebody else is in the block under way: its hours are not changed from the phone, only its timer.
+    func keeps(_ id: String) -> Bool
     /// Why a task done from here cannot be opened again, when it cannot: one that repeats has gone to its next date.
     func stays(_ task: String) -> String?
     /// What that step wrote is still here, on its way: undoing it takes it back before it leaves, whatever is seen meanwhile.
@@ -44,6 +46,7 @@ extension SyncHost {
     public func sameDay(_ one: Date, _ other: Date) -> Bool { Calendar.current.isDate(one, inSameDayAs: other) }
     public func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool { false }
     public func aside(_ id: String, from span: SyncSpan) -> Bool { false }
+    public func keeps(_ id: String) -> Bool { false }
     public func waits(_ step: String) -> Bool { false }
     public func withdraw(_ step: String) async -> SyncResult? { nil }
     public func finish(_ order: String) async -> SyncResult { .done }
@@ -435,7 +438,7 @@ public enum SyncResult: Equatable, Sendable {
             }
             // Not left yet, so nothing is seen of it, or it is seen as if it had: taking it back is asked for all the same.
             let waits = order.undoes.map { host.waits(Self.undone($0, order, index)) } ?? false
-            switch waits ? .perform : inDay ? .already : check(op, made: made, undoing: order.undoes != nil, ended: over, stays: stays) {
+            switch waits ? .perform : inDay || waited(op, order) ? .already : check(op, made: made, undoing: order.undoes != nil, ended: over, stays: stays) {
             case .perform: steps.append(op); own.remove(index)
             case .already: steps.append(nil)
             case let .stop(result): return own.isEmpty ? result : try await takeBack(order, own, result.outcome)
@@ -533,6 +536,15 @@ public enum SyncResult: Equatable, Sendable {
         case let .createBlock(id, _, _, _): "t-" + id
         default: nil
         }
+    }
+    /// It ends sooner on the phone because of a pause and a meeting behind. With somebody else in it neither its hours nor its timer change here, whatever the
+    /// phone thought they were: several pauses with no network each speak of the end the one before left. Nor if the Mac ends it at another time by now (begun
+    /// late, its pauses are in it already): refusing that would take the pause, or the going on, with it.
+    private func waited(_ op: SyncOp, _ order: SyncOrder) -> Bool {
+        guard case let .changeBlock(id, from, to) = op, to.start == from.start, to.end < from.end, case let what = working(op, order), what.on || what.off else { return false }
+        if host.keeps(id) { return true }
+        guard let span = host.block(id, near: from.start)?.span else { return false }
+        return span.start == from.start && span.end != from.end && span.end != to.end && !host.aside(id, from: from)
     }
     /// What the order does with the session of the block whose hours it changes.
     private func working(_ op: SyncOp, _ order: SyncOrder) -> (on: Bool, off: Bool) {
