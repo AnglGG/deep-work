@@ -230,6 +230,16 @@ func conflictChoiceChecks(_ checks: Checks) throws {
         try calendar.resolveSyncConflict(found[0], choice); try reconcileSessions(calendar, reading); service.onChange(.storeChanged)
         try checks.check("Resolved, it is not asked again", service.events == (choice == .leave ? [asked] : []) && settings.queue.isEmpty && service.refusals.isEmpty && calendar.syncConflicts.isEmpty)
     }
+    // By then another session has its hours in that block: taking them away is not what he had asked.
+    do {
+        var worked = plan; worked.start = stamp(45); worked.end = stamp(60); worked.notes = "Previsto\ndeepwork-session:otra"
+        var gone = worked; gone.notes = "Previsto\ndeepwork-session:ida"
+        let (calendar, service, _, _, _) = try planned([try record("otra", 45, 60, ["calendarPending": false, "calendarEvent": ["eventID": plan.eventID, "calendarID": "work", "separate": "false",
+            "writtenStart": worked.start, "writtenEnd": worked.end, "writtenTitle": worked.title, "writtenNotes": worked.notes]])], [worked])
+        service.refusals = [CalendarRefusal(id: "no", change: .change, event: plan, before: gone, reason: "Google rechazó el cambio (400)", steps: [""])]
+        service.onChange(.storeChanged)
+        try checks.check("A block that has the hours of another session is not offered back to its plan", calendar.syncConflicts.isEmpty && service.events == [worked])
+    }
     // The same with a planned block, that was to be as before the session.
     do {
         var worked = plan; worked.start = stamp(10); worked.end = stamp(40); worked.notes = "Previsto\ndeepwork-session:ida"

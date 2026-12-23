@@ -35,12 +35,20 @@ extension CalendarController {
             else if refusal.change == .change, !event.notes.contains(mark), let found = before.notes.components(separatedBy: mark).dropFirst().last?.split(whereSeparator: \.isWhitespace).first {
                 session = String(found); plan = event
             } else { continue }
+            // By now it may have the hours of another session.
+            guard !records.contains(where: { $0.id != session && ledgerItems($0).contains { $0.fields["calendarEvent"]?.object["eventID"]?.string == event.eventID } }) else { continue }
             // Brought back, it is not deleted any more.
             guard !records.contains(where: { record in plan != nil ? record.id == session : ledgerItems(record).contains { desiredEvent($0).url == event.url } }) else { continue }
             let operation = "late-" + refusal.id, prefix = ["Deep work · ", "Trabajo superficial · "].first { before.title.hasPrefix($0) }
             do {
                 var queue = try deletions.loadDeletions()
-                guard !queue.contains(where: { $0.object["calendarOperationID"]?.string == operation }) else { continue }
+                // Or not gone from the queue: then it is asked again from there.
+                func about(_ entry: [String: StoredValue]) -> Bool { entry["calendarEvent"]?.object["eventID"]?.string == event.eventID }
+                guard !queue.contains(where: { entry in
+                    if entry.object["calendarOperationID"]?.string == operation || about(entry.object) { return true }
+                    if case .array(let segments)? = entry.object["segments"] { return segments.contains { about($0.object) } }
+                    return false
+                }) else { continue }
                 func value<T: Encodable>(_ value: T) throws -> StoredValue { try JSONDecoder().decode(StoredValue.self, from: JSONEncoder().encode(value)) }
                 var raw: [String: StoredValue] = ["id": .string(session), "calendarOperationID": .string(operation), "phase": .string("finished"),
                     "objective": .string(prefix.map { String(before.title.dropFirst($0.count)) } ?? before.title), "startedAt": .string(before.start), "endedAt": .string(before.end),

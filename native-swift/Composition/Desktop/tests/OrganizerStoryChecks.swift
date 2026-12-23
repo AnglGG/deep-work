@@ -491,6 +491,17 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     spin(timeout: 5) { called("Deep work · Suelta").count == 1 }; spin(timeout: 0.5) { false }
     try check("…and resolved there they are in Google, once", called("Deep work · Suelta").count == 1 && story.runtime.calendar.syncConflicts.isEmpty && story.runtime.calendar.refusals.isEmpty)
 
+    // Deleted, closed before Google answers, and refused.
+    try begin("deleted"); story.google.fate = { nil }; try reopen({ nil }, looking: false)
+    try story.runtime.commands.start(objective: "Sobra"); story.clock.now += 1_200_000; try story.runtime.commands.finish(); spin(timeout: 5) { called("Deep work · Sobra").count == 1 }; spin(timeout: 0.3) { false }
+    story.google.fate = busy; if let record = story.runtime.sessions.records().first(where: { $0.objective == "Sobra" }) { _ = try story.runtime.history.delete(id: record.id) }; spin(timeout: 0.5) { false }
+    try reopen(no, looking: false); spin(timeout: 5) { !story.runtime.calendar.syncConflicts.isEmpty }; spin(timeout: 0.3) { false }
+    let stays = story.runtime.calendar.syncConflicts
+    try check("a deleted session whose event Google kept is in «Por resolver»", stays.map(\.title) == ["Sobra"] && stays.first?.deleting == true && stays.first?.choices == [.leave, .remove] && called("Deep work · Sobra").count == 1)
+    story.google.fate = { nil }; if let one = stays.first { try story.runtime.calendar.resolveSyncConflict(one, .remove); try? story.runtime.replay() }
+    spin(timeout: 5) { called("Deep work · Sobra").isEmpty }; spin(timeout: 0.5) { false }
+    try check("…and goes when he says so", called("Deep work · Sobra").isEmpty && story.runtime.calendar.syncConflicts.isEmpty)
+
     try begin("claude")
     try story.run("Claude") { _ = try? await story.organizer.orders().desk.submit([.changeBlock(id: "block1", from: span(13), to: span(16))], id: "plan", title: "Organizar la tarde") }
     let whole = "No se ha guardado «Organizar la tarde»: Google rechazó el cambio (400)."

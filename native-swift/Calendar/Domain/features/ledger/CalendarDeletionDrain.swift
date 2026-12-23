@@ -35,8 +35,9 @@ extension CalendarController {
                                         syncError = error.localizedDescription; onFailure(error)
                                     }
                                     onChange(.synchronized)
-                                    // Refused, another pass now would only ask the same again.
-                                    guard case .success = result else { return }
+                                    // Refused, another pass now would only ask the same again: unless somebody waited for the answer.
+                                    let asked = resyncAfterFlight.remove(item.key) != nil
+                                    if case .failure = result, !asked { return }
                                     if let requestSynchronization { requestSynchronization() } else { _ = try? synchronize() }
                                 }
                                 blocked = true; continue
@@ -59,7 +60,8 @@ extension CalendarController {
                                     try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])
                                 }
                                 onChange(.synchronized)
-                                guard error == nil else { return }
+                                let asked = resyncAfterFlight.remove(item.key) != nil
+                                guard error == nil || asked else { return }
                                 if let requestSynchronization { requestSynchronization() } else { _ = try? synchronize() }
                             }) {
                                 inFlight.insert(item.key)
