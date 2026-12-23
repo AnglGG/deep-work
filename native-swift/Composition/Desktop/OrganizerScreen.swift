@@ -8,10 +8,11 @@ import MotionSystem
 final class OrganizerTitle: NSView {
     static let size: CGFloat = 40, line: CGFloat = 44
     /// What it says whole («Lunes, 21 de diciembre»), for VoiceOver.
-    var text = "" { didSet { setAccessibilityLabel(text); needsDisplay = true } }
-    var ink = "", quiet = ""
+    var text = "" { didSet { if text != oldValue { setAccessibilityLabel(text) } } }
+    var ink = "" { didSet { if ink != oldValue { needsDisplay = true } } }
+    var quiet = "" { didSet { if quiet != oldValue { needsDisplay = true } } }
     /// The quiet part under the ink one; beside it in a week.
-    var stacked = true
+    var stacked = true { didSet { if stacked != oldValue { needsDisplay = true } } }
     /// The column draws the date over its list: here it is only what is pressed.
     var clear = false { didSet { if clear != oldValue { needsDisplay = true } } }
     var week = false { didSet { let help = week ? "Ver el día (⌘1)" : "Ver la semana (⌘3)"; toolTip = help; setAccessibilityHelp(help) } }
@@ -39,7 +40,13 @@ final class OrganizerTitle: NSView {
         return stacked ? max(ink, quiet) : ink + (self.quiet.isEmpty ? 0 : size * 0.24 + quiet)
     }
     /// The title's own width: the empty band beside it still moves the window.
-    var fittingWidth: CGFloat { ceil(width(Self.size)) + 2 + 2 * Self.air }
+    var fittingWidth: CGFloat {
+        if let measured, measured.ink == ink, measured.quiet == quiet, measured.stacked == stacked { return measured.width }
+        let width = ceil(width(Self.size)) + 2 + 2 * Self.air
+        measured = (ink, quiet, stacked, width)
+        return width
+    }
+    private var measured: (ink: String, quiet: String, stacked: Bool, width: CGFloat)?
     /// The size it is drawn at: smaller only where the whole title does not fit.
     var shownSize: CGFloat { min(Self.size, Self.size * (bounds.width - 2 * Self.air) / max(1, fittingWidth - 2 * Self.air)) }
     override func draw(_ dirtyRect: NSRect) {
@@ -196,10 +203,11 @@ final class OrganizerScreen: NSView {
         let rest = week ? 0 : Self.columnX + Self.columnWidth, dayTop = week ? Self.weekTop : planner.state.mode == .day ? Self.dayTop : Self.rangeTop
         planner.frame = NSRect(x: rest, y: dayTop, width: max(0, bounds.width - rest), height: max(0, bounds.height - dayTop - Self.bottom + 12))
         let width: CGFloat = 340, margin = detailBox.margin
-        if detailBox.superview === self {
+        // Closed, they are not measured; opening one lays the screen out.
+        if detailBox.superview === self, !detailBox.isHidden {
             detailBox.frame = NSRect(x: min(bounds.width - 16, notice.frame.maxX) - width - margin, y: Self.barHeight + 6 - margin, width: width + 2 * margin, height: detailBox.height(width: width))
         }
-        if reconnectBox.superview === self {
+        if reconnectBox.superview === self, !reconnectBox.isHidden {
             reconnectBox.frame = NSRect(x: min(bounds.width - 8 - OrganizerReconnect.width - margin, notice.frame.midX - OrganizerReconnect.width / 2 - margin),
                                         y: notice.frame.maxY + 10 - margin, width: OrganizerReconnect.width + 2 * margin, height: reconnectBox.height)
         }

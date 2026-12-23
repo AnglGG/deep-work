@@ -127,6 +127,7 @@ import RoutinesDomain
         && DesktopOrganizer.firstAction("signin")?.contains("Reconectar") == true && DesktopOrganizer.firstAction("ready") == "+ Crear un bloque"
         && DesktopOrganizer.firstAction("loading") == nil)
     let beforePlan = fixture.service.events
+    try check("An empty day offers a first block before any history", screen.planner.emptyAction == "+ Crear un bloque")
     screen.planner.onFirstBlock()
     try check("A first block is a one-hour draft", screen.blockEditor?.draft.title == ""
         && screen.blockEditor.map { $0.draft.end.timeIntervalSince($0.draft.start) } == 3600)
@@ -152,6 +153,7 @@ import RoutinesDomain
     try check("Ending it offers to mark the task done", shell.view.undoButton.title == "Marcar hecha" && !shell.view.undoButton.isHidden
         && shell.view.notice.stringValue.contains("Práctica 4 de Redes") && source.items["t1"]?.completed == false)
     try check("Ending a session asks nothing else in the notch", shell.notchNotice == nil)
+    try check("Once there is a session no day offers a first block", screen.planner.emptyAction == nil)
     shell.undoNotice()
     try check("«Marcar hecha» completes the task in its origin", spin { source.items["t1"]?.completed == true })
     try check("…and offers its undo", spin { shell.view.undoButton.title == "Deshacer" && !shell.view.undoButton.isHidden })
