@@ -60,7 +60,7 @@ Probados los dos (21/12/2026):
 
 Para compartir la app haría falta: Apple Developer Program de pago (99 $/año); certificado
 **Developer ID Application**; hardened runtime en todo (`--options runtime` ya está en Sparkle y el
-vigilante de Power; faltan la app y las dylib) y revisar entitlements (EventKit, Recordatorios,
+vigilante de Power; falta la app) y revisar entitlements (EventKit, Recordatorios,
 AppleEvents de MediaRemote); `xcrun notarytool submit --wait` con una API key de App Store Connect en
 secrets y `xcrun stapler staple`; cambiar el `TEAM_ID` y la identidad de `development_identity`. Sparkle
 acepta el cambio de firma si la clave EdDSA no cambia. Con eso el cask dejaría de chocar con Gatekeeper.

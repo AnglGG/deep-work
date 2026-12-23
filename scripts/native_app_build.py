@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from swift_targets import TARGET, build_modules, load, ordered
+from swift_targets import TARGET, build_modules, linking, load, ordered
 from app_icon import ICON_SOURCE_KEY, ensure_icon, icon_source_hash
 import release_info
 import sparkle
@@ -40,24 +40,19 @@ def package(project, app, identity, log=None, profile=None):
     names = ordered(load(project), ['DesktopComposition'])
     output = build_modules(project, ['DesktopComposition'], release=True, log=log)
     contents = app / 'Contents'
-    for name in ('MacOS', 'Frameworks', 'Resources'):
+    for name in ('MacOS', 'Resources'):
         (contents / name).mkdir(parents=True, exist_ok=True)
     # Only a published build updates itself: those are signed without iCloud, and one over Ángel's own app would cut its sync.
     updates = profile is None and bool(release_info.public_key(project))
-    subprocess.run(['xcrun', 'swiftc', '-O', '-target', TARGET, '-I', str(output), '-L', str(output), *('-l' + name for name in names),
-                    *(['-D', 'UPDATES', *sparkle.compile_flags()] if updates else []), '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
+    subprocess.run(['xcrun', 'swiftc', '-O', '-target', TARGET, '-I', str(output), *linking(output, names, release=True),
+                    *(['-D', 'UPDATES', *sparkle.compile_flags(), '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks'] if updates else []),
                     *sorted(str(path) for path in (project / 'native-entry').glob('*.swift')), '-o', str(contents / 'MacOS/DeepWork')], check=True, stdout=log, stderr=log)
-    shipped = {'lib' + name + '.dylib' for name in names}
-    # A bundle reused from an older build keeps nothing that is no longer part of the app.
-    for stale in (contents / 'Frameworks').iterdir():
-        if stale.name not in shipped: shutil.rmtree(stale) if stale.is_dir() and not stale.is_symlink() else stale.unlink()
+    # A bundle reused from an older build keeps nothing that is no longer part of the app; Sparkle is its only library.
+    shutil.rmtree(contents / 'Frameworks', ignore_errors=True)
     if updates: sparkle.embed(app, identity, log)
     resources = contents / 'Resources'
     for stale in resources.iterdir():
         if stale.name != 'AppIcon.icns': shutil.rmtree(stale) if stale.is_dir() else stale.unlink()
-    for name in sorted(shipped):
-        shutil.copy2(output / name, contents / 'Frameworks' / name)
-        subprocess.run(['codesign', '--force', '--sign', identity, str(contents / 'Frameworks' / name)], check=True, stdout=log, stderr=log)
     power_watcher(project, contents / 'MacOS', identity, log)
     icon = ensure_icon(project, log)
     shutil.copy2(icon, resources / icon.name)
