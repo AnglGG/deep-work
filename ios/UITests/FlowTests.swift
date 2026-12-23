@@ -293,8 +293,8 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(field.soon(patience) { (field.value as? String)?.lowercased() == "leer" }, "\(field.value ?? "")"); let written = field.value as? String
         let top = still(save); at(safari.frame.midX, top.midY).press(forDuration: 0.05, thenDragTo: at(safari.frame.midX, safari.frame.maxY - 20))
         XCTAssertTrue(save.leaves(within: patience), "no se ha bajado")
-        if !share.appears(within: 3) { press(menu) }
-        press(share); press(safari.cells["Deep Work"].firstMatch)
+        // What can be shared with is still up behind it.
+        press(safari.cells["Deep Work"].firstMatch)
         let place = still(save); XCTAssertEqual(field.value as? String, written)
         at(place.midX, place.midY).tap()
         XCTAssertTrue(save.leaves(within: patience))
