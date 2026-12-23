@@ -940,12 +940,25 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
 
+    /// Nothing goes over a series that is still being split or removed, nor splits one with a change on its way: «Este y los siguientes» leaves its
+    /// later days in another series, and the next change, made over the old one, would leave those days twice. Two «Todos» follow each other, unless both move it: said over the old hours, they would add up.
+    private func seriesFree(_ id: String, whole: Bool, moves: Bool = false) throws {
+        guard outbox.snapshotAll().contains(where: { op in
+            (op.kind == .saveSeries || op.kind == .deleteSeries) && op.expected?.seriesID == id && !(whole && op.kind == .saveSeries && op.scope == CalendarScope.all.rawValue && !(moves && op.expected.map { Self.moves($0, to: op.event) } == true))
+        }) else { return }
+        throw CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
+    }
+
+    private static func moves(_ event: CalendarEvent, to fields: CalendarEvent) -> Bool {
+        event.allDay != fields.allDay || CalendarDates.parse(event.start) != CalendarDates.parse(fields.start) || CalendarDates.parse(event.end) != CalendarDates.parse(fields.end)
+    }
     func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
                                 completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool {
         if scope == .this {
             saveInBackground(fields, replacing: occurrence, completion: completion)
             return true
         }
+        try seriesFree(occurrence.seriesID, whole: scope == .all, moves: Self.moves(occurrence, to: fields))
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[occurrence.seriesID] = gen }
 
@@ -976,6 +989,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             deleteShown(occurrence, completion: completion)
             return true
         }
+        try seriesFree(occurrence.seriesID, whole: false)
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[occurrence.seriesID] = gen }
 
@@ -1469,6 +1483,15 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
 
+    /// It ends before `day`.
+    static func over(_ rules: [String], by day: Date) -> Bool {
+        let limit = GoogleDateFormat.untilString(day)
+        let lines = rules.filter { $0.hasPrefix("RRULE:") }
+        return !lines.isEmpty && lines.allSatisfy { rule in
+            guard let end = rule.dropFirst(6).split(separator: ";").first(where: { $0.hasPrefix("UNTIL=") })?.dropFirst(6) else { return false }
+            return String(end) < String(limit.prefix(end.count))
+        }
+    }
     /// Already cut there. By its end alone: Google gives the parts of a rule back in its own order, and a weekly one never reads as it was written.
     static func ends(_ rules: [String], as cut: [String], allDay: Bool) -> Bool {
         func ends(_ lines: [String]) -> [String] {
@@ -1540,7 +1563,14 @@ final class GoogleCalendarBackend: CalendarBackend {
             return (event, sent["etag"] as? String, fields.calendarID)
         default:
             var next = fields; next.eventID = ""; next.seriesID = ""; next.originalStart = ""; next.recurrent = false
-            let contID = newID ?? makeID(), done = newID.flatMap { try? existing("/calendars/\(escape(next.calendarID))/events/\(escape($0))") }
+            let contID = newID ?? makeID(); var done: [String: Any]?
+            if let newID {
+                // Not there is an answer; no answer is not, and it is asked again later.
+                do { done = try existing("/calendars/\(escape(next.calendarID))/events/\(escape(newID))") } catch CalendarFailure.conflict {
+                    // Split at an earlier day by a change the screen has not read yet: cut again here it would grow back to this day.
+                    if Self.over(rules, by: oldStart) { throw CalendarFailure.conflict("Esta serie ya acaba antes de ese día. Espera a que se actualice y repítelo.") }
+                }
+            }
             if removed { next.recurrence = [] } else if done == nil, unchanged || fields.recurrence.isEmpty {
                 let counted = rules.contains { $0.hasPrefix("RRULE:") && $0.contains("COUNT=") }
                 next.recurrence = try Self.following(rules, before: counted ? occurrences(of: occurrence, before: oldStart) : 0)
@@ -1684,6 +1714,11 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     // MARK: - HTTP Wire Layer
 
+    /// Not allowed, and it will not be later either: any reason but having asked too much.
+    static func refused(_ error: [String: Any]) -> Bool {
+        let reasons = (error["errors"] as? [[String: Any]] ?? []).compactMap { $0["reason"] as? String }
+        return !reasons.isEmpty && !reasons.contains { $0.lowercased().contains("limit") || $0.lowercased().contains("quota") }
+    }
     func get(_ path: String, _ query: [String: String?]) throws -> [String: Any] { try write("GET", path, nil, etag: nil, query: query) }
 
     private func getRaw(_ path: String, _ query: [String: String?]) throws -> [String: Any] {
@@ -1713,6 +1748,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         case 200...299: return response.json
         case 409, 412: throw CalendarFailure.conflict("Conflicto: el evento cambió en Google; no se ha sobrescrito.")
         case 403 where (response.json["error"] as? [String: Any])?["status"] as? String == "PERMISSION_DENIED": throw CalendarFailure.permission
+        case 403 where method != "GET" && Self.refused(response.json["error"] as? [String: Any] ?? [:]): throw CalendarFailure.invalid("Google no te deja cambiar este evento.")
         case 410: throw HTTPError.gone
         case 404 where method == "DELETE": throw HTTPError.gone
         case 404: throw CalendarFailure.conflict("El evento ya no existe en Google.")
