@@ -38,8 +38,8 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
     /// For each write, in order: nil, it goes well.
     var fate: () -> (applied: Bool, status: Int)? = { nil }
     var events: [String: [String: Any]] { lock.withLock { kept } }
-    /// `tokens`: it tells only what changed since the last time, as Google does. `blind`: nothing can be read, though what is written gets there.
-    var tokens = false, blind = false
+    /// `blind`: nothing can be read, though what is written gets there. `slow`: what is read takes this long to arrive, and is then of before.
+    var blind = false, slow = 0.0
     /// Every event it was told to delete, by the id its client gave it.
     private var gone: [String] = []
     var removed: [String] { lock.withLock { gone } }
@@ -49,6 +49,11 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
     }
     func edit(_ id: String, _ change: (inout [String: Any]) -> Void) { lock.withLock { version += 1; if var event = kept[id] { change(&event); event["etag"] = "\"\(version)\""; kept[id] = event } } }
     func send(_ request: URLRequest) throws -> GoogleResponse {
+        let answer = answer(request)
+        if slow > 0, request.httpMethod ?? "GET" == "GET", request.url!.path.hasSuffix("/events") { Thread.sleep(forTimeInterval: slow) }
+        return answer
+    }
+    private func answer(_ request: URLRequest) -> GoogleResponse {
         lock.withLock {
             func reply(_ status: Int, _ body: Any) -> GoogleResponse { GoogleResponse(status: status, body: try! JSONSerialization.data(withJSONObject: body)) }
             let url = request.url!, path = url.path, method = request.httpMethod ?? "GET"
@@ -56,7 +61,8 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
             if path.hasSuffix("/calendarList") { return reply(200, ["items": [["id": "work", "summary": "Trabajo", "accessRole": "owner", "primary": true]]]) }
             let id = path.components(separatedBy: "/events").last!.replacingOccurrences(of: "/", with: "")
             if method == "GET", id.isEmpty, blind { return reply(503, [:]) }
-            if method == "GET", id.isEmpty, tokens {
+            // It tells only what changed since the last time, as Google does.
+            if method == "GET", id.isEmpty {
                 let since = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "syncToken" }?.value.flatMap(Int.init)
                 let items = kept.values.filter { event -> Bool in
                     guard let since else { return event["status"] as? String != "cancelled" }
@@ -64,7 +70,7 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
                 }
                 return reply(200, ["items": items, "nextSyncToken": "\(version)"])
             }
-            if method == "GET" { return id.isEmpty ? reply(200, ["items": kept.values.filter { $0["status"] as? String != "cancelled" }]) : kept[id].map { reply(200, $0) } ?? reply(404, [:]) }
+            if method == "GET" { return kept[id].map { reply(200, $0) } ?? reply(404, [:]) }
             func apply() -> GoogleResponse {
                 let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
                 if method == "POST" {
@@ -301,7 +307,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         try kept()
     }
     func settle() throws {
-        rough = false
+        // What it reads began before the orders that now get to the Mac, and arrives after them (1117: the block just made was gone from the screen).
+        rough = false; google.slow = 0.08
         // Its time over, the iPhone closes the block by itself as soon as it is looked at.
         if let going = running, going.from.addingTimeInterval(going.left) <= now { let end = stop(); try ask([.finishWork(block: lastBlock, title: "", since: going.from, at: end)]) }
         for _ in 0..<5 {
@@ -427,8 +434,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     func text(_ title: String, _ n: Int) -> SyncBlockText { SyncBlockText(title: title, tasks: [SyncBlockTask(id: task(n), title: "Tarea \(n)")]) }
     func called(_ title: String) -> [String] { story.google.live.filter { $0["summary"] as? String == title }.compactMap { $0["id"] as? String } }
     for closed in [false, true] {
-        // As Google does: what has not changed there is not told again.
-        try begin("twice-\(closed)"); story.google.fate = { nil }; story.google.tokens = true; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
+        try begin("twice-\(closed)"); story.google.fate = { nil }; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
         fill("block1", 1); let before = list("block1"); try round()
         if closed { story.google.fate = busy; story.organizer.sync!.patience = 0.05 }
         story.google.edit("block1") { $0["location"] = "Aula" }; story.google.blind = !closed
@@ -461,7 +467,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 
     // Taken away with Google not answering and brought back with «Deshacer», with another task; then Google, where it had changed, says no to the first.
     for closed in [false, true] {
-        try begin("undone-\(closed)"); story.google.fate = { nil }; story.google.tokens = true; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
+        try begin("undone-\(closed)"); story.google.fate = { nil }; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
         fill("block1", 1); try story.runtime.calendar.setKind("shallow", event: story.organizer.event("block1")!, otherSessionRuns: true); story.google.fate = busy
         story.organizer.deleteBlock("block1"); spin(timeout: 0.2) { false }; let went = shown("block1") == nil
         story.app.shell.undoLast(); spin(timeout: 0.2) { false }
