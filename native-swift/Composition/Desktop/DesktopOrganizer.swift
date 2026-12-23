@@ -884,7 +884,7 @@ struct OrganizerState: Codable, Equatable {
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { shell?.dropUndo(place); return }
-            offerUndo("Creada en \(destination.label).", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
         }
     }
 
@@ -1178,6 +1178,13 @@ struct OrganizerState: Codable, Equatable {
         } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription); render() }
     }
 
+    /// A title in a notice: which one it speaks of, without filling the window.
+    static func quoted(_ title: String) -> String {
+        guard title.count > 40 else { return "«\(title)»" }
+        // Cut between words.
+        let words = title.prefix(39).split(separator: " ").dropLast()
+        return "«" + (words.isEmpty ? String(title.prefix(39)) : words.joined(separator: " ")) + "…»"
+    }
     /// A series change has no «Deshacer»: ⌘Z says it and never goes on to the change before.
     /// `split`: «Este y los siguientes» made a new series; its room is asked for again, and Google decides.
     func seriesChanged(_ notice: String, _ place: UUID? = nil, split: CalendarEvent? = nil) {

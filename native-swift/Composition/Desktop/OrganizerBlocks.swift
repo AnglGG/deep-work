@@ -299,7 +299,7 @@ extension DesktopOrganizer {
             let failed: String? = if !Self.reached(result), case let .failed(reason) = result { reason } else { nil }
             guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(place); if let failed { shell?.notify(failed) }; return }
             // Made, though its list did not take the length: it is what ⌘Z takes back now.
-            offerUndo("Guardado en \(target.label) como tarea\(failed == nil ? "" : ", sin su duración").", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("\(Self.quoted(draft.title)) guardado en \(target.label) como tarea\(failed == nil ? "" : ", sin su duración").", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
         }
     }
     func saveDraft(_ draft: PlannerBlockDraft) {

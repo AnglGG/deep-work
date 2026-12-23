@@ -137,7 +137,8 @@ import TasksDomain
     try check("Choosing a colour in the block's menu writes the Google colour id", service.events.first { $0.eventID == own.eventID }?.colorID == "11")
 
     // Delete with «Deshacer».
-    planner.onDelete(copy.eventID)
+    // The colour's toast left as the block was deleted; its own is laid out on the next pass, as in the window.
+    planner.onDelete(copy.eventID); shell.view.layoutSubtreeIfNeeded()
     try check("⌫ deletes without asking and shows the «Deshacer» toast", !service.events.contains { $0.eventID == copy.eventID }
         && shell.view.notice.stringValue == "«Repasar redes (tema 4)» eliminado" && !shell.view.toast.isHidden)
     shell.view.undoButton.performClick(nil)
