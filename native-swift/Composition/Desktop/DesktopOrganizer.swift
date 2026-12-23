@@ -99,6 +99,8 @@ struct OrganizerState: Codable, Equatable {
     var planReturnID: String?
     var resultReturn: (mode: PlannerMode, anchor: Date, column: CGFloat, planner: CGFloat)?
     /// The last «Deshacer» offered (`offerUndo`) while its toast lasts: a new drag folds the toast and keeps it on ⌘Z.
+    /// Task → the day being written to its origin, for a second move that comes before the answer.
+    var dueOnItsWay: [String: (day: String, write: Task<String?, Never>?)] = [:]
     var liveUndo: (token: UUID, action: () throws -> Void, deadline: Date)?
     /// «Cambiar logo… · Imagen…»: the installed app shows an open panel; fixtures answer nil.
     var projectImageChooser: (@escaping (String?) -> Void) -> Void = { $0(nil) }
@@ -1130,7 +1132,14 @@ struct OrganizerState: Codable, Equatable {
             let bgDone: (Error?) -> Void = { [weak self] error in
                 // A later change of the same block took over: this one keeps its place in ⌘Z, without a notice.
                 guard let self else { return }
-                guard blockWrites[id]?.token == token else { if error != nil { shell?.dropUndo(place) }; return }
+                guard blockWrites[id]?.token == token else {
+                    // A newer move of the same block took its notice (⌃⌥→ twice): its task still goes with it, a step at a time.
+                    if error != nil { shell?.dropUndo(place) }
+                    else if !undone, scope == .this, let ticket, let back = followDay(event, start: start) {
+                        shell?.fillUndo(place, "Bloque y tarea movidos.") { [weak self] in try self?.undoCalendar(ticket); replanned?(); back(); self?.render() }
+                    }
+                    return
+                }
                 settleWrite(id, token: token, error: error)
                 if let error {
                     shell?.dropUndo(place); replanned?()
@@ -1183,12 +1192,20 @@ struct OrganizerState: Codable, Equatable {
     /// The task of a block taken to another day goes with it when it was due that day. Returns the way back.
     func followDay(_ event: CalendarEvent, start: Date) -> (() -> Void)? {
         guard let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let old = CalendarDates.parse(event.start),
-              !calendar.isDate(old, inSameDayAs: start), item.due?.date == RoutineDays.key(old, calendar) else { return nil }
+              !calendar.isDate(old, inSameDayAs: start), (dueOnItsWay[taskID]?.day ?? item.due?.date) == RoutineDays.key(old, calendar) else { return nil }
         return due(item, TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time))
     }
     /// Gives a task a day in its origin; the returned closure takes it back, also while the write is on its way.
     func due(_ item: TaskItem, _ due: TaskDue) -> () -> Void {
-        let write = Task { let unit = await tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)])); render(); return unit?.id }
+        // One after the other: two days in a row for the same task never cross on their way.
+        let before = dueOnItsWay[item.id]?.write
+        let write = Task { () -> String? in
+            _ = await before?.value
+            let unit = await tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)]))
+            if dueOnItsWay[item.id]?.day == due.date { dueOnItsWay[item.id] = nil }
+            render(); return unit?.id
+        }
+        dueOnItsWay[item.id] = (due.date, write)
         return { [weak self] in Task { if let id = await write.value { await self?.undoUnits([.unit(id)]) } } }
     }
 

@@ -178,6 +178,21 @@ import TasksDomain
     day.undo(); spin { day.fixture.source.items["t1"]?.due?.date != next }; spin(timeout: 0.3) { false }
     try check("⌘Z brings both back (\(day.notice))", start() == day.fixture.at(20) && day.fixture.source.items["t1"]?.due?.date == OrganizerFixture.day(day.fixture.today))
 
+    // ⌃⌥→ twice before Google answers the first: the task goes two days with its block, and comes back a day at a time.
+    let two = try UndoDay(root.appendingPathComponent("two-days"), delay: 0.2)
+    let walked = two.fixture.event("Práctica 4 de Redes", two.fixture.at(20), two.fixture.at(21), url: OrganizerPlan.blockURL(taskID: two.practice))
+    two.fixture.service.events.append(walked); two.fixture.runtime.calendar.refresh(); two.organizer.render()
+    func evening(_ days: Int) -> Date { Calendar.current.date(byAdding: .day, value: days, to: two.fixture.at(20))! }
+    func place() -> Date? { two.fixture.service.events.first { $0.eventID == walked.eventID }.flatMap { CalendarDates.parse($0.start) } }
+    func due() -> String? { two.fixture.source.items["t1"]?.due?.date }
+    for days in 1...2 { two.organizer.changeBlock(walked.eventID, start: evening(days), end: evening(days).addingTimeInterval(3600)) }
+    spin { due() == OrganizerFixture.day(two.fixture.today, 2) }
+    try check("Two days in two quick presses: the block and its task are together (\(due() ?? "-"))", place() == evening(2) && due() == OrganizerFixture.day(two.fixture.today, 2))
+    two.wait(); two.undo(); spin { due() == OrganizerFixture.day(two.fixture.today, 1) }
+    try check("⌘Z brings both back one day (\(two.notice))", place() == evening(1) && due() == OrganizerFixture.day(two.fixture.today, 1))
+    two.undo(); spin { due() == OrganizerFixture.day(two.fixture.today) }
+    try check("…and the next one, the other", place() == evening(0) && due() == OrganizerFixture.day(two.fixture.today))
+
     // «+15 min» on the block under way: ⌘Z takes the minutes, not the change before.
     let more = try UndoDay(root.appendingPathComponent("more"))
     let running = more.fixture.event("Redes", more.fixture.at(13, 30), more.fixture.at(15))
