@@ -33,6 +33,7 @@ do{
             ("durable-replay",{try durableReplayChecks(root,checks)}),
             ("outbox-rules",{try outboxRuleChecks(root,checks)}),
             ("room-cache",{try roomCacheChecks(root,checks)}),
+            ("late-reading",{try lateReadingChecks(root,checks)}),
             ("series-once",{try seriesOnceChecks(root,checks)}),
             ("boundary",{try boundaryChecks(checks)}),
         ]){checks.values.count}
