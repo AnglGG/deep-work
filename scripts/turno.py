@@ -1,9 +1,11 @@
 """Runs one command for at most so many seconds: past them it and everything it started are stopped, and the exit code is 124.
 
-Used by `turno.sh`, which keeps every other checkout waiting meanwhile: a command that hangs must not keep the turn.
+Used by `turno.sh`. Two lanes for every checkout of this Mac: the first is always open; the second only while there is memory, power and
+processor to spare, more of them if someone is at the Mac. One simulator at a time, and what measures runs alone. First come, first served.
 Each turn leaves a line in `~/Library/Logs/deep-work-turno.jsonl`, only in this Mac: who, how long it waited and what it worked on.
 """
 import collections
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,12 +14,104 @@ import signal
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
 LOG = Path(os.environ.get('TURNO_LOG') or Path.home() / 'Library/Logs/deep-work-turno.jsonl')
 # What a turn is doing: the first of these that any of its processes says.
 KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')), ('simulador', ('xcodebuild', 'simctl')),
          ('medir', ('/bench', '/sample ', 'xctrace')), ('pruebas', ('/checks/', 'xctest', 'unittest'))]
+
+
+FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
+# The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other.
+LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock')
+PHONE = 'deep-work-simulador.lock'
+SIMULATOR = 'iPhone 17e'
+
+
+def said(command):
+    """The command and the text of the scripts it names: what it is going to do is written there."""
+    text = [' '.join(command)]
+    for word in command:
+        try:
+            path = Path(word)
+            if path.is_file() and path.stat().st_size < 200_000: text.append(path.read_text(errors='ignore'))
+        except (OSError, ValueError): pass
+    return '\n'.join(text)
+
+
+def needs(command):
+    text = said(command)
+    return {'phone': any(sign in text for sign in ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')),
+            'alone': os.environ.get('TURNO_SOLO') == '1' or any(sign in text for sign in ('bench.py', 'xctrace'))}
+
+
+def room():
+    """Whether a second job fits now without getting in anyone's way."""
+    def read(*command): return subprocess.run(command, capture_output=True, text=True, timeout=5).stdout
+    try:
+        # The load average counts who waits, and a simulator is a crowd that does little: what is left of the processor, over a second.
+        free, spare = int(read('sysctl', '-n', 'kern.memorystatus_level')), int(read('iostat', '-n', '0', '-c', '2', '-w', '1').split()[-4])
+        idle = next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
+        if 'Battery Power' in read('pmset', '-g', 'batt'): return False
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError): return False
+    return free >= 30 and spare >= 10 if idle > 300 else free >= 40 and spare >= 30
+
+
+def take(name):
+    """That lock, or None if someone has it."""
+    file = open(FOLDER / name, 'a')
+    try: fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: file.close(); return None
+    return file
+
+
+def queue():
+    """Who waits, in order: (ticket, what it needs). One whose process is gone does not count."""
+    waiting = []
+    for path in (FOLDER / 'deep-work-cola').glob('*.json'):
+        try:
+            ticket = json.loads(path.read_text()); os.kill(ticket['pid'], 0); waiting.append((path, ticket))
+        except ProcessLookupError: path.unlink(missing_ok=True)
+        except (OSError, ValueError): pass
+    return sorted(waiting, key=lambda each: each[1]['since'])
+
+
+def turn(command, since, room=room, every=1.0):
+    """Waits for its lane. Returns the locks it holds; the lane is freed when they close, also if this process dies."""
+    own, folder = needs(command), FOLDER / 'deep-work-cola'
+    folder.mkdir(exist_ok=True)
+    ticket = folder / f'{os.getpid()}.json'
+    ticket.write_text(json.dumps({'pid': os.getpid(), 'since': since, **own}))
+    try:
+        while True:
+            held = grant(own, [each for path, each in queue() if path != ticket and each['since'] < since], room)
+            if held: return held
+            time.sleep(every)
+    finally: ticket.unlink(missing_ok=True)
+
+
+def grant(own, before, room):
+    """The locks to go now, or None. Whoever came before goes before, except one that waits for the simulator while another has it."""
+    held = []
+    def refuse():
+        for file in held: file.close()
+    if own['phone']:
+        if not (phone := take(PHONE)): return None
+        held.append(phone)
+    elif any(each['phone'] for each in before):
+        free = take(PHONE)
+        if free: free.close()
+        else: before = [each for each in before if not each['phone']]
+    if before: return refuse()
+    first = take(LANES[0])
+    if first: held.append(first)
+    if own['alone'] or not first:
+        if own['alone'] and not first or not own['alone'] and not room(): return refuse()
+        if not (second := take(LANES[1])): return refuse()
+        held.append(second)
+    return held
 
 
 def family(root):
@@ -97,12 +191,28 @@ def main(arguments):
     command, begun, spent = arguments[1:], time.time(), collections.Counter()
     try: queued = float(os.environ.pop('TURNO_DESDE').replace(',', '.'))
     except (KeyError, ValueError): queued = begun
-    code = run(command, float(arguments[0]), spent=spent)
+    held = turn(command, queued)
+    lane = 'los dos' if needs(command)['alone'] else '1' if any(file.name.endswith(LANES[0]) for file in held) else '2'
+    def leave(number, _):
+        # Stopped from outside: nothing it started goes on without a turn.
+        stop([pid for pid in family(os.getpid()) if pid != os.getpid()], signal.SIGTERM); sys.exit(128 + number)
+    for number in (signal.SIGTERM, signal.SIGHUP): signal.signal(number, leave)
+    begun = time.time()
+    # Two at once make each slower: only what runs alone is judged by the clock.
+    if needs(command)['alone']: os.environ.pop('DEEPWORK_TIMES', None)
+    else: os.environ['DEEPWORK_TIMES'] = 'off'
+    os.nice(10)
+    try: code = run(command, float(arguments[0]), spent=spent)
+    finally:
+        if needs(command)['phone'] and not any(ticket['phone'] for _, ticket in queue()):
+            # Starting it is the dearest thing there is: it stays for the next one that waits, and only then.
+            subprocess.run(['xcrun', 'simctl', 'shutdown', SIMULATOR], capture_output=True)
+        for file in held: file.close()
     code = code if code >= 0 else 128 - code  # Ended by a signal: as a shell says it.
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     ended = time.time()
     note({'fin': round(ended), 'espera': round(begun - queued, 1), 'trabajo': round(ended - begun, 1), 'cpu': round(used.ru_utime + used.ru_stime, 1),
-          'en': {kind: round(value, 1) for kind, value in spent.items()}, 'codigo': code, 'carpeta': Path.cwd().name, 'orden': ' '.join(command)[:300]})
+          'en': {kind: round(value, 1) for kind, value in spent.items()}, 'codigo': code, 'carril': lane, 'carpeta': Path.cwd().name, 'orden': ' '.join(command)[:300]})
     return code
 
 

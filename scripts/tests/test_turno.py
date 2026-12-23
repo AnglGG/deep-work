@@ -10,9 +10,11 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / 'scripts'))
+import turno
 from turno import note, run, summary
 
 
@@ -61,6 +63,67 @@ class TestTurn(unittest.TestCase):
         self.assertIn('2 turnos, 10 min de trabajo (ocupado el 67 %) · espera: mediana 5.5 min, peor 10.0', text)
         self.assertLess(text.index('simulador'), text.index('compilar'))
         self.assertNotIn('viejo', text)
+
+
+class TestLanes(unittest.TestCase):
+    MAC, PHONE, ALONE = ({'phone': False, 'alone': False}, {'phone': True, 'alone': False}, {'phone': False, 'alone': True})
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
+        patch = mock.patch.object(turno, 'FOLDER', Path(folder.name)); patch.start(); self.addCleanup(patch.stop)
+        self.held = []; self.addCleanup(lambda: [self.leave(each) for each in list(self.held)])
+
+    def go(self, own, before=(), room=True):
+        locks = turno.grant(own, list(before), lambda: room)
+        if locks: self.held.append(locks)
+        return locks
+
+    def leave(self, locks):
+        for file in locks: file.close()
+        self.held.remove(locks)
+
+    def test_two_at_once_only_if_there_is_room_and_never_three(self):
+        first = self.go(self.MAC); self.assertTrue(first)
+        self.assertIsNone(self.go(self.MAC, room=False))
+        self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
+        self.leave(first); self.assertTrue(self.go(self.MAC, room=False))
+
+    def test_one_simulator_and_the_rest_do_not_wait_for_it(self):
+        self.assertTrue(self.go(self.PHONE)); self.assertIsNone(self.go(self.PHONE))
+        self.assertTrue(self.go(self.MAC, before=[self.PHONE]))
+
+    def test_first_come_first_served(self):
+        self.assertIsNone(self.go(self.MAC, before=[self.MAC])); self.assertIsNone(self.go(self.MAC, before=[self.PHONE]))
+        self.assertTrue(self.go(self.MAC))
+
+    def test_what_measures_runs_alone(self):
+        first = self.go(self.MAC); self.assertIsNone(self.go(self.ALONE))
+        self.leave(first); self.assertTrue(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC))
+
+    def test_a_refusal_keeps_no_lock(self):
+        first, second = self.go(self.MAC), self.go(self.MAC)
+        self.assertIsNone(self.go(self.PHONE)); self.leave(second)
+        self.assertTrue(self.go(self.PHONE))
+
+    def test_it_respects_the_old_script(self):
+        old = subprocess.Popen(['/usr/bin/lockf', '-k', str(turno.FOLDER / turno.LANES[0]), 'sleep', '5'])
+        self.addCleanup(lambda: (old.terminate(), old.wait()))
+        for _ in range(100):
+            probe = turno.take(turno.LANES[0])
+            if not probe: break
+            probe.close(); time.sleep(0.02)
+        self.assertIsNone(self.go(self.MAC, room=False))
+
+    def test_what_it_needs_is_read_in_the_script(self):
+        script = turno.FOLDER / 'x.sh'; script.write_text('zsh ios/build.sh test')
+        self.assertEqual(turno.needs(['zsh', str(script)]), self.PHONE); self.assertEqual(turno.needs(['zsh', 'scripts/check.sh', '--all']), self.MAC)
+        self.assertEqual(turno.needs(['python3', 'scripts/bench.py']), self.ALONE)
+
+    def test_one_that_died_waiting_holds_nobody(self):
+        dead = subprocess.Popen(['true']); dead.wait()
+        folder = turno.FOLDER / 'deep-work-cola'; folder.mkdir()
+        (folder / 'x.json').write_text(json.dumps({'pid': dead.pid, 'since': 0, **self.MAC}))
+        self.assertEqual(turno.queue(), []); self.held.append(turno.turn(['true'], 1, room=lambda: True)); self.assertEqual(len(self.held[0]), 1)
 
 
 if __name__ == '__main__': unittest.main()
