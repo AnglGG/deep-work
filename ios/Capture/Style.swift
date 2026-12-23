@@ -13,7 +13,7 @@ import SwiftUI
 struct RowLabel: LabelStyle {
     @Environment(\.dynamicTypeSize) private var type
     func makeBody(configuration: Configuration) -> some View {
-        if type.isAccessibilitySize { HStack(alignment: .firstTextBaseline, spacing: 12) { configuration.icon; configuration.title } } else { Label(configuration) }
+        if type.isAccessibilitySize { HStack(alignment: .firstTextBaseline, spacing: 12) { configuration.icon.accessibilityHidden(true); configuration.title.multilineTextAlignment(.leading) } } else { Label(configuration) }
     }
 }
 

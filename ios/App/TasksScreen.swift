@@ -66,7 +66,7 @@ struct TasksScreen: View {
         let when = left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             // As wide as the circle of a task: one column of icons and one of words.
-            Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: r.yearly ? "gift" : "bell").foregroundStyle(.secondary) }
+            Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: r.yearly ? "gift" : "bell").foregroundStyle(.secondary) }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) { Text(r.title); Text(when + hour).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary) }
         }
             .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")

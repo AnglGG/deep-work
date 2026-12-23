@@ -33,7 +33,7 @@ struct TaskSheet: View {
                 Section { Button("Poner hora", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }.accessibilityIdentifier("ficha-Poner hora") }
                 Section { Button("Borrar tarea", role: .destructive) { model.remove(task) }.tint(.red).accessibilityIdentifier("ficha-Borrar") }
             }
-            .navigationTitle("Tarea").toolbarTitleDisplayMode(.inline)
+            .labelStyle(RowLabel()).navigationTitle("Tarea").toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Listo", systemImage: "checkmark") { model.close() }.accessibilityIdentifier("listo") }
             }
@@ -79,7 +79,7 @@ struct BlockSheet: View {
                     }
                     if let block, !live { Section { Button("Quitar del día", role: .destructive) { model.remove(block) }.tint(.red).accessibilityIdentifier("ficha-Quitar") } }
                 }
-                .navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
+                .labelStyle(RowLabel()).navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { model.close() }.accessibilityIdentifier("cancelar") }
                     ToolbarItem(placement: .confirmationAction) { Button(plan.id == nil ? "Poner" : "Guardar", systemImage: "checkmark") { add(); model.savePlan() }.accessibilityIdentifier("plan-guardar") }
@@ -113,7 +113,7 @@ struct BlockSheet: View {
                 }
             } icon: {
                 if completes { Check(on: task.done) } else { Image(systemName: on ? "minus.circle.fill" : "plus.circle.fill").symbolRenderingMode(.multicolor) }
-            }.labelStyle(RowLabel()).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }.buttonStyle(.plain)
             .swipeActions { if completes { Button("Quitar", systemImage: "minus.circle") { model.pick(task.id) }.tint(.gray) } }
             .accessibilityElement(children: .ignore).accessibilityLabel((completes ? (task.done ? "Desmarcar " : "Completar ") : on ? "Quitar " : "Añadir ") + [task.title, choice.detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
