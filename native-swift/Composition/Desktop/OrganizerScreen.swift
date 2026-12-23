@@ -165,6 +165,7 @@ final class OrganizerScreen: NSView {
     private func applyNotice() {
         notice.isHidden = barNotice == nil
         notice.title = barNotice?.title ?? ""
+        notice.quietSymbol = barNotice == .missing ? "calendar.badge.exclamationmark" : OrganizerButton.waiting
         notice.quiet = barNotice == .opening || barNotice == .syncing || barNotice == .missing
         notice.toolTip = barNotice == .syncing || barNotice == .missing ? nil : "El acceso a Google caduca cada 7 días mientras la app está en modo de prueba"
         switch barNotice { case .error?, .missing?: break; default: detailOpen = false }

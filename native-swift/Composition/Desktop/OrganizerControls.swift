@@ -40,11 +40,14 @@ final class OrganizerButton: SpokenButton {
         case plain
         /// The one action of a panel, on ↵ («Reconectar»).
         case primary
-        /// The window's notice («Reconectar Google», «Notion: 1 error · Ver»); `quiet` while it only waits.
+        /// The window's notice («Reconectar Google», «Notion: 1 error · Ver»); `quiet`, in grey, when nothing failed.
         case notice
     }
     let kind: Kind
     var quiet = false { didSet { if quiet != oldValue { configure() } } }
+    static let waiting = "arrow.triangle.2.circlepath"
+    /// The drawing of a quiet notice: the arrows only while something is under way.
+    var quietSymbol = OrganizerButton.waiting { didSet { if quietSymbol != oldValue { configure() } } }
     override var title: String { didSet { if title != oldValue { setAccessibilityLabel(title) } } }
     var handler: () -> Void
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
@@ -62,7 +65,7 @@ final class OrganizerButton: SpokenButton {
         if kind == .primary { tintProminence = .primary; keyEquivalent = "\r" }
         guard kind == .notice else { return }
         if quiet { bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true }
-        image = NSImage(systemSymbolName: quiet ? "arrow.triangle.2.circlepath" : "exclamationmark.triangle.fill", accessibilityDescription: nil)?
+        image = NSImage(systemSymbolName: quiet ? quietSymbol : "exclamationmark.triangle.fill", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(paletteColors: [quiet ? .secondaryLabelColor : .systemYellow]))
         imagePosition = .imageLeading
     }

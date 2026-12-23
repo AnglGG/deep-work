@@ -52,7 +52,7 @@ import TasksDomain
         && detail.contains("Todoist: al día") && detail.contains("Notion: sin configurar") && detail.contains("Google Calendar:"))
     let bar = fixture.organizer.screen, picked = fixture.organizer.runtime.calendar.settings.visibleIDs
     try fixture.organizer.runtime.calendar.configure(enabled: true, visibleIDs: picked + ["se-fue"]); fixture.organizer.render()
-    let quiet = bar.barNotice == .missing && !bar.notice.isHidden && bar.notice.quiet && !bar.detailOpen
+    let quiet = bar.barNotice == .missing && !bar.notice.isHidden && bar.notice.quiet && bar.notice.quietSymbol.hasPrefix("calendar") && bar.notice.image != nil && !bar.detailOpen
     bar.notice.handler(); let reads = bar.detailOpen && bar.detail.contains("vuelve a guardar los que quieras ver en Ajustes")
     try fixture.organizer.runtime.calendar.configure(enabled: true, visibleIDs: picked); fixture.organizer.render()
     try check("A chosen calendar that is gone is said in the bar with no error, its detail says what to do, and both leave with it", quiet && reads && bar.barNotice == nil && !bar.detailOpen)
