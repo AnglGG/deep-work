@@ -539,7 +539,13 @@ extension StoredValue {
     let full = try door.ask("assistant_note", ["titulo": "Revisar anuncios", "fecha": "mañana", "hora": "10:00", "duracion_min": 45, "proyecto": "cutmax", "prioridad": 1])
     try check("With fields: the task in its project with its priority, and its time in the calendar", full.error == nil && items("Revisar anuncios").first?.priority == 1
         && door.fixture.service.events.contains { $0.title == "Revisar anuncios" && !$0.url.isEmpty })
-    try check("An unknown project lists the ones there are and writes nothing", try door.ask("assistant_note", ["titulo": "Nada", "proyecto": "Marte"]).error == "proyecto_desconocido" && items("Nada").isEmpty)
+    door.fixture.source.items["huerto"] = TaskItem(origin: .todoist, originID: "huerto", title: "Regar", project: "Huerto de Inés", version: "v1"); door.settle()
+    let folder = try door.ask("assistant_note", ["titulo": "Con su carpeta", "proyecto": "huerto-de-ines"]), none = try door.ask("assistant_note", ["titulo": "Sin saberlo"])
+    try check("A project by its folder's name is found, and the answer says which; without one it says none (\(folder.error ?? "ok"))",
+        folder.value?["proyecto"]?.text == "Huerto de Inés" && items("Con su carpeta").count == 1 && none.error == nil && none.value?["proyecto"] == nil)
+    let part = try door.ask("assistant_note", ["titulo": "Con un trozo", "proyecto": "huerto"])
+    try check("Part of a name is proposed and nothing is written (\(part.value?.text ?? "-"))", part.error == "proyecto_desconocido" && part.value?.text?.contains("¿«Huerto de Inés»?") == true && items("Con un trozo").isEmpty)
+    try check("An unknown project lists the ones there are and writes nothing", try door.ask("assistant_note", ["titulo": "Nada", "proyecto": "Marte"]).error == "proyecto_desconocido" && (try door.ask("assistant_note", ["titulo": "Nada", "proyecto": "--"])).error == "proyecto_desconocido" && items("Nada").isEmpty)
     try check("Without Reminders a birthday is not lost: it says so or is a dated task", try { let answer = try door.ask("assistant_note", ["texto": "Cumpleaños de Luis el 14 de marzo"]); return answer.error != nil || !items("Cumpleaños de Luis").isEmpty }())
     let memos = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     door.organizer.services.sources.append(memos); door.organizer.services.destinations.append(DesktopOrganizer.remindersDestination)
