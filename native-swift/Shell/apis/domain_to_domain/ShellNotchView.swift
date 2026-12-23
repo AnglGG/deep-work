@@ -68,7 +68,7 @@ public final class ShellNotchView: NSView {
         self.state = state; self.action = action
         super.init(frame: NSRect(x: 0, y: 0, width: state.width, height: state.height))
         wantsLayer = true
-        stage.frame = bounds; stage.autoresizingMask = [.width, .height]; addSubview(stage)
+        stage.wantsLayer = true; stage.frame = bounds; stage.autoresizingMask = [.width, .height]; addSubview(stage)
         // Always black: the theme tokens resolve to their dark values here.
         appearance = NSAppearance(named: .darkAqua)
         buildControls()

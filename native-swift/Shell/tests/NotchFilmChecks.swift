@@ -45,7 +45,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
         begin()
         guard var spring = surface.transition else { try checks.expect("\(name) moves", false); return }
         spring.stop()
-        var frames: [NSBitmapImageRep] = [], index = 0, count = Int((spring.duration * 60).rounded(.up)), turned = false
+        var frames: [NSBitmapImageRep] = [], index = 0, count = Int((spring.duration * 60).rounded(.up)), turned = false, turn = 0
         while index <= count {
             spring.currentProgress = Float(index) / Float(count)
             view.layoutSubtreeIfNeeded()
@@ -53,17 +53,17 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
             let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
             rep.size = size; view.cacheDisplay(in: view.bounds, to: rep)
             if let fade = view.fade, let context = NSGraphicsContext(bitmapImageRep: rep) {
-                // The render draws the views; the fade is plain layers over them, hung from the top, and its mask cuts all.
+                // The fade is in the render already; its mask is not, and it cuts all.
                 try checks.expect("\(name), frame \(frames.count): cut to the notch's shape", view.layer?.mask === fade.shape && fade.shape.path?.boundingBox == view.bounds)
                 NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
-                context.cgContext.translateBy(x: 0, y: size.height); context.cgContext.scaleBy(x: 1, y: -1); fade.cover.render(in: context.cgContext)
+                context.cgContext.translateBy(x: 0, y: size.height); context.cgContext.scaleBy(x: 1, y: -1)
                 context.cgContext.setBlendMode(.clear); context.cgContext.addRect(view.bounds); context.cgContext.addPath(fade.shape.path!); context.cgContext.fillPath(using: .evenOdd)
                 NSGraphicsContext.restoreGraphicsState()
             }
             frames.append(rep)
             if watched, view.state.isOpen { try checks.expect("\(name), frame \(frames.count - 1): no press while what is seen is not in its place", (pressable() > 0) == !(view.fade != nil && view.bounds.width < 0.95 * view.state.width)) }
             if let back, !turned, index == back {
-                turned = true; view.mouseExited(with: event(.mouseExited))
+                turned = true; turn = frames.count; view.mouseExited(with: event(.mouseExited))
                 guard let next = surface.transition, next !== spring else { try checks.expect("\(name) turns round", false); return }
                 next.stop(); spring = next; index = 0; count = Int((spring.duration * 60).rounded(.up))
             } else { index += 1 }
@@ -86,6 +86,11 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 if index > 0 { let change = abs(light.sum - lights[index - 1].sum); try checks.expect("\(name), frame \(index): nothing comes or goes at once (\(change * 100 / most) % of its light)", change * 100 < 40 * most) }
                 // The row beside the camera is little light next to all the rest: on its own.
                 if index > 0, !rest { let change = abs(light.top - lights[index - 1].top); try checks.expect("\(name), frame \(index): the row beside the camera comes and goes little by little (\(change * 100 / row) %)", change * 100 < 40 * row) }
+            }
+            // Turning round goes on from what was seen: nothing dims nor lights up.
+            if back != nil {
+                let before = lights[turn - 1].sum, after = lights[turn].sum
+                try checks.expect("\(name): turning round keeps the light (\(before) and then \(after))", abs(after - before) * 100 <= 6 * max(before, after))
             }
             // The folded row does not move from its place: folding, turning round or at rest its first letter is where it ends.
             if !rest, name == "cerrar" || back != nil {

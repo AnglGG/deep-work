@@ -68,25 +68,17 @@ final class NotchFade {
 
 extension ShellNotchView {
     struct Leaving { let picture: CGImage?, size: NSSize, shrinks: Bool, start: Double }
-    /// What is seen at this very moment, a fade under way included.
-    func seen() -> NSBitmapImageRep? {
-        guard let rep = drawn() else { return nil }
-        if let fade, let context = NSGraphicsContext(bitmapImageRep: rep) {
-            context.cgContext.translateBy(x: 0, y: bounds.height); context.cgContext.scaleBy(x: 1, y: -1); fade.cover.render(in: context.cgContext)
-            context.flushGraphics()
-        }
-        return rep
-    }
-    /// The notch as big as it is now, without what is laid over it.
-    private func drawn() -> NSBitmapImageRep? {
+    /// What is seen at this very moment. A fade under way is one of its layers and comes in it: `clean` leaves it out.
+    func seen(clean: Bool = false) -> NSBitmapImageRep? {
         guard bounds.width > 0, bounds.height > 0, let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        if clean { CATransaction.begin(); CATransaction.setDisableActions(true); fade?.cover.isHidden = true; CATransaction.commit() }
         cacheDisplay(in: bounds, to: rep); return rep
     }
     /// Just before it opens or folds. Turned back half way, it goes on from what was seen: an opening from folded runs backwards
     /// (what was coming leaves, shrinking, over the folded row in its place); anything else, from a picture of both.
     func beginFade(to next: ShellNotchState) {
         let under = fade, back = !next.isOpen && fromFolded && under?.opening == true
-        let rep = back ? drawn() : seen()
+        let rep = seen(clean: back)
         endFade(); fromFolded = next.isOpen && under == nil
         guard let rep else { return }
         leaving = Leaving(picture: NotchFade.light(rep), size: bounds.size, shrinks: !next.isOpen && (back || under == nil || !state.sessionActive), start: back ? 1 - under!.coming : 0)
