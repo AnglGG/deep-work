@@ -33,6 +33,8 @@ public final class TaskRowView: NSView {
         var state: TaskRowState?
         /// The task of the block in progress.
         var active = false
+        /// Listed under «Hoy»: it says only its hour.
+        var underToday = false
         /// «Universidad · Todoist».
         var meta: [String] = []
         var project: TaskProject?
@@ -94,7 +96,7 @@ public final class TaskRowView: NSView {
 
     // MARK: Layout
 
-    static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 7, radius: CGFloat = 12
+    static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 5, radius: CGFloat = 12
     static let circle: CGFloat = 22, textX: CGFloat = 12 + 22 + 13
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .medium), titleLine: CGFloat = 20
     /// Where the title's first line stands, from the top of its line box.
@@ -107,6 +109,11 @@ public final class TaskRowView: NSView {
         if look.highlight != nil || look.placeholder { return nil }
         if look.active { return "ahora" }
         return item.completed ? nil : item.due.map { TaskText.when($0, today: today, calendar: calendar) }
+    }
+    /// What of it is seen: VoiceOver and the menus always say it whole.
+    var shownDate: String? {
+        guard look.underToday, !look.active, let dateText, dateText.hasPrefix("hoy") else { return dateText }
+        let hour = dateText.dropFirst(4); return hour.isEmpty ? nil : String(hour)
     }
     private var dateColor: NSColor {
         if look.active { return style.active }
@@ -148,12 +155,12 @@ public final class TaskRowView: NSView {
         for view in childBoxes + [keepButton, openButton].compactMap({ $0 }) { view.removeFromSuperview() }
         childBoxes = []; keepButton = nil; openButton = nil
         let title = item.title, tint = highlightInk, choice = look.filling ? "Poner «\(title)» en el hueco" : nil
-        dateWidth = !canDate ? 0 : dateText.map { style.width($0, dateFont) } ?? 22
+        dateWidth = !canDate ? 0 : shownDate.map { style.width($0, dateFont) } ?? 22
         checkbox.changes { checkbox.answers = look.filling; checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint }
         checkbox.setAccessibilityLabel(choice ?? (item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»"))
         checkbox.isHidden = look.placeholder || editor != nil
         if let hoverButtons { name(hoverButtons) }
-        dateButton.changes { dateButton.answers = look.filling; dateButton.title = dateText ?? ""; dateButton.tint = dateColor }
+        dateButton.changes { dateButton.answers = look.filling; dateButton.title = shownDate ?? ""; dateButton.tint = dateColor }
         dateButton.setAccessibilityLabel(choice ?? (item.due == nil ? "Poner fecha a «\(title)»" : "Cambiar la fecha de «\(title)», \(dateText ?? "")"))
         for child in look.placeholder ? [] : look.children {
             let box = TaskButton(.checkbox(done: child.completed, small: true),
@@ -209,7 +216,7 @@ public final class TaskRowView: NSView {
     func refreshControls() {
         if showsMore, hoverButtons == nil { _ = makeHoverButtons(); return }
         hoverButtons?.play.isHidden = !showsPlay; hoverButtons?.more.isHidden = !showsMore
-        dateButton.isHidden = !canDate || editor != nil || (dateText == nil && !showsMore)
+        dateButton.isHidden = !canDate || editor != nil || (shownDate == nil && !showsMore)
         dateButton.lively = showsMore; openButton?.lively = showsMore
         needsLayout = true; needsDisplay = true
     }
@@ -221,7 +228,7 @@ public final class TaskRowView: NSView {
         // Its words stand where the title's do, and in the same place with the bezel (which insets them 6 pt) and without it: the pointer
         // moves nothing. With no date yet, its symbol keeps clear of ▶.
         let baseline = dateButton.firstBaselineOffsetFromTop + (24 - dateButton.intrinsicContentSize.height) / 2  // Without its bezel it is shorter, in the middle.
-        let stand = dateText == nil ? -4 : ((Self.titleBaseline - baseline) * 2).rounded() / 2
+        let stand = shownDate == nil ? -4 : ((Self.titleBaseline - baseline) * 2).rounded() / 2
         dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 6 : 12), y: Self.padding + stand, width: dateWidth + 12, height: 24)
         let lower = Self.padding + titleHeight + Self.metaLine / 2 + 3.5
         hoverButtons?.play.frame = NSRect(x: right - 24, y: lower - 12, width: 24, height: 24)
