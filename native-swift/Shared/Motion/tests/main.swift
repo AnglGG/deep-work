@@ -28,6 +28,16 @@ do {
         card.contains(NSPoint(x: 100, y: 40)) && !card.contains(NSPoint(x: 0.5, y: 0.5)) && card.bounds.insetBy(dx: -0.01, dy: -0.01).contains(NSRect(x: 0, y: 0, width: 200, height: 80)))
     try expect("A huge radius clamps to a capsule", NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: 30, height: 18), radius: 40).contains(diagonal))
 
+    // What VoiceOver is given of a button: its kind and its state, and its words when its name is another.
+    func said(_ type: NSButton.ButtonType, _ title: String, label: String? = nil, on: Bool = false) -> String {
+        let button = SpokenButton(title: title, target: nil, action: nil); button.setButtonType(type); button.state = on ? .on : .off
+        if let label { button.setAccessibilityLabel(label) }
+        return [button.accessibilityRole()?.rawValue ?? "-", button.accessibilityLabel() ?? "-", button.accessibilityValue().map { "\($0)" } ?? "-"].joined(separator: "|")
+    }
+    let words = [said(.momentaryPushIn, "Guardar"), said(.radio, "Nunca", on: true), said(.pushOnPushOff, "Lun"), said(.switch, "Todo el día", on: true), said(.momentaryPushIn, "10 min antes", label: "Aviso")]
+    try expect("A button says its kind, its name and its state (\(words))",
+        words == ["AXButton|Guardar|-", "AXRadioButton|Nunca|1", "AXCheckBox|Lun|0", "AXCheckBox|Todo el día|1", "AXButton|Aviso|10 min antes"])
+
     // Springs: endpoints, near-critical overshoot and settling stay within the documented character.
     for spring in [MotionSpring.snappy, .smooth] {
         let samples = spring.samples()

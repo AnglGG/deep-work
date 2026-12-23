@@ -59,7 +59,7 @@ func columnChecks(_ checks: Checks) throws {
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }
     try checks.check("VoiceOver reads what the circle does, not its picture", spoken?.accessibilityLabel() == "Completar «\(essay.item.title)»"
-        && column.newTask.accessibilityRole() == .button)
+        && spoken?.accessibilityValue() as? Int == 0 && column.newTask.accessibilityRole() == .button)
     essay.checkbox.performClick(nil); column.rows["mail"]!.checkbox.performClick(nil)
     try checks.check("The circle completes; on a done task it reopens", recorder.completed == ["essay"] && recorder.edits.map(\.1) == [[.uncomplete]])
     essay.childBoxes[1].performClick(nil); essay.childBoxes[0].performClick(nil)

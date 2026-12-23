@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 /// The buttons of the notch, drawn here in the system's shapes and always lit. The notch's window never takes the
 /// keyboard, and AppKit paints its own controls greyed in such a window: the prominent one loses its fill and the switch its
