@@ -4,7 +4,7 @@ import AppKit
 /// Stays hidden (`height = 0`) when there are no all-day items in the visible days, preserving the exact layout
 /// of days without all-day events. Clicking an item opens its `PlannerBlockCard`; with the keyboard, ⇥ reaches the strip, the
 /// arrows go from one to another and ↵ opens it.
-final class PlannerAllDayStrip: NSView {
+final class PlannerAllDayStrip: NSView, NSViewToolTipOwner {
     static let top: CGFloat = 5, rowHeight: CGFloat = 22, rowGap: CGFloat = 3, inset: CGFloat = 0
     static let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
     var items: [PlannerItem] = [] { didSet { if items != oldValue { refresh() } } }
@@ -17,6 +17,7 @@ final class PlannerAllDayStrip: NSView {
     struct Pill: Equatable {
         var rect: NSRect, item: PlannerItem, more: [PlannerItem] = []
         var title: String { more.isEmpty ? item.title : "+\(more.count) más" }
+        var help: String { "Todo el día · " + (more.isEmpty ? item.title : more.map(\.title).joined(separator: " · ")) }
         var spoken: String { more.isEmpty ? item.title + ", todo el día" : "\(more.count) más, todo el día: " + more.map(\.title).joined(separator: ", ") }
     }
     static let rows = 3
@@ -67,7 +68,8 @@ final class PlannerAllDayStrip: NSView {
         }
         preferredHeight = maxRows == 0 ? 0 : Self.top * 2 + CGFloat(maxRows) * Self.rowHeight + CGFloat(max(0, maxRows - 1)) * Self.rowGap
         removeAllToolTips()
-        for pill in pills { addToolTip(pill.rect, owner: ("Todo el día · " + (pill.more.isEmpty ? pill.title : pill.more.map(\.title).joined(separator: " · "))) as NSString, userData: nil) }
+        // AppKit does not keep the owner: a text made here would be gone when the pointer asks for it.
+        for pill in pills { addToolTip(pill.rect, owner: self, userData: nil) }
         focused = min(focused, max(0, pills.count - 1))
         elements = pills.map { pill in
             let element = Element()
@@ -83,6 +85,9 @@ final class PlannerAllDayStrip: NSView {
 
     func rect(for id: String) -> NSRect? { pills.first { $0.item.id == id || $0.more.contains { $0.id == id } }?.rect }
 
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        pills.first { $0.rect.contains(point) }?.help ?? ""
+    }
     func menu(for pill: Pill) -> NSMenu {
         let menu = NSMenu()
         for item in pill.more { menu.addItem(PlannerMenuItem(item.title, key: "", modifiers: []) { [weak self] in self?.onOpen(item.id) }) }
