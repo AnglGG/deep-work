@@ -252,6 +252,11 @@ final class FlowTests: XCTestCase {
         tap("completar-f"); title("Hecha"); tap("deshacer"); XCTAssertTrue(find("tarea-f").appears(within: patience))
         bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mirar la factura de la luz' AND label CONTAINS 'Lo primero'")).firstMatch
         XCTAssertTrue(first.appears(within: patience)); picture("hueco-mantener"); first.tap(); title("Hoy a las 13:00, Mirar la factura de la luz")
+        // One that is not among the first: hold and touch it, further down.
+        tap("deshacer"); let gap = find("hueco-13:00"); XCTAssertTrue(gap.appears(within: patience)); gap.press(forDuration: 0.8)
+        let last = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Preparar los pedidos'")).firstMatch
+        for _ in 0..<4 where !(last.exists && last.isHittable) { app.swipeUp(velocity: .slow) }
+        picture("hueco-otra"); last.tap(); title("Hoy a las 13:00, Preparar los pedidos antes del viernes")
         find("horas").firstMatch.swipeLeft(velocity: .fast); title("Martes 22")
     }
     func testMoveStretchAndScroll() {

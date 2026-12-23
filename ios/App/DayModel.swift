@@ -334,10 +334,10 @@ import WidgetKit
         if day < today { day = today }
         for _ in 0..<14 { if let gap = gaps.first { return openPlan(at: gap.start, tasks: [task.id]) }; day = day.adding(1, calendar) }
     }
-    /// What a held gap offers: «lo primero» and the next ones of the list.
+    /// What a held gap offers: «lo primero» and the list, in its order. All of it: with only the next five, any other took three steps.
     var offers: [Choice] {
         let first = saved.first(now: now, calendar)
-        return (first.map { [Choice(task: $0.task, detail: $0.why)] } ?? []) + pending.filter { $0.id != first?.task.id }.prefix(5).map { Choice(task: $0, detail: $0.project.isEmpty ? nil : $0.project) }
+        return (first.map { [Choice(task: $0.task, detail: $0.why)] } ?? []) + pending.filter { $0.id != first?.task.id }.map { Choice(task: $0, detail: $0.project.isEmpty ? nil : $0.project) }
     }
     /// «Hoy a las 15:00».
     private func when(_ block: Block) -> String {

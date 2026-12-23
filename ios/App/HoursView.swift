@@ -135,11 +135,12 @@ struct HoursView: View {
         return ForEach(all, id: \.end) { gap in
             let height = max(10, gap.duration / 3600 * hour - 3)
             let hour_ = hour
-            // A tap asks what; holding offers the first tasks, and letting go on one puts it there: one gesture.
+            // A tap asks what; holding offers the tasks, and letting go on one puts it there: one gesture, or two if it is further down.
             Menu {
-                Section("A las \(gap.start.clock)") {
-                    ForEach(model.offers) { offer in Button { model.place(offer.task, in: gap) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } } }
-                }
+                let _ = NSLog("MENU-HUECO %@", gap.start.clock)
+                let offers = model.offers
+                Section("A las \(gap.start.clock)") { ForEach(offers.prefix(6)) { put($0, in: gap) } }
+                if offers.count > 6 { Section { ForEach(offers.dropFirst(6)) { put($0, in: gap) } } }
             } label: {
                 // The first one says what a gap is; the rest are the same black, and answer to the same touch.
                 // A long gap says it where it starts, or it would be off screen.
@@ -148,11 +149,14 @@ struct HoursView: View {
                 }
                     .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
             } primaryAction: { model.openPlan(at: gap.start) }
-                .menuStyle(.button).buttonStyle(.plain)
+                .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain)
                 .frame(height: min(height, max(44, 2 * hour_)), alignment: .top).offset(y: y(gap.start.hour, first) + 1.5)
                 .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityValue("\(Spanish.spokenDuration(gap.duration)) \(gap.duration == 3600 ? "libre" : "libres")").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
                 .transition(.opacity)
         }
+    }
+    private func put(_ offer: DayModel.Choice, in gap: DateInterval) -> some View {
+        Button { model.place(offer.task, in: gap) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } }
     }
     /// Where the block being made falls.
     @ViewBuilder private func ghost(_ first: Int) -> some View {
