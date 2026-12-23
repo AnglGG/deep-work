@@ -106,7 +106,7 @@ func storyChecks(_ checks: Checks, _ root: URL, seeds: Int) async throws {
     var stats: [String: Int] = [:]
     for notion in [false, true] {
         var failures: [String] = []
-        for seed in from..<from + seeds {
+        for seed in from..<from + seeds { advanced()
             let story = try Story(seed, root.appendingPathComponent("stories"), notion: notion)
             do {
                 await story.h.engine.refresh()

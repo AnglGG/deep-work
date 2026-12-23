@@ -189,14 +189,20 @@ def build_modules(project, names, release=False, log=None, testing=False):
 
 
 def build_harness(project, name, test, log=None, release=False):
-    """The checks' executable of one suite, linked against the debug modules (`release`: the optimised ones, for the bench)."""
+    """The checks' executable of one suite, linked against the debug modules (`release`: the optimised ones, for the bench).
+    Nothing it does reaches the screen (`scripts/sin_ventanas.m`), unless the suite says it `shows` its window."""
     project = Path(project).resolve()
     needed = ordered(load(project), [name, *test.get('dependencies', [])])
     output = build_modules(project, needed, release=release, log=log, testing=release).relative_to(project)
-    files = [path.relative_to(project) for path in harness_sources(project / test['harness'])]
+    files = [*(path.relative_to(project) for path in harness_sources(project / test['harness'])), Path('scripts/avance.swift')]
     binary = output / 'checks' / test['group']
     (project / binary).parent.mkdir(exist_ok=True)
+    guard = [] if test.get('shows') else [output / 'checks' / 'sin_ventanas.o']
+    if guard:
+        source = Path('scripts/sin_ventanas.m')
+        compiling = ['xcrun', 'clang', '-c', '-fobjc-arc', '-fmodules', '-Wall', '-Werror', '-target', TARGET, str(source), '-o', str(guard[0])]
+        compile_once(project, [project / guard[0]], fingerprint(project, compiling, [source], []), compiling, log)
     command = ['xcrun', 'swiftc', *flags(release, testing=release), '-module-name', 'Checks', '-I', str(output), '-L', str(output), *('-l' + n for n in needed),
-         '-Xlinker', '-rpath', '-Xlinker', '@executable_path/..', *map(str, files), '-o', str(binary)]
-    compile_once(project, [project / binary], fingerprint(project, command, files, [output / (n + '.swiftmodule') for n in needed]), command, log)
+         '-Xlinker', '-rpath', '-Xlinker', '@executable_path/..', *map(str, files), *map(str, guard), '-o', str(binary)]
+    compile_once(project, [project / binary], fingerprint(project, command, [*files, *guard], [output / (n + '.swiftmodule') for n in needed]), command, log)
     return project / binary

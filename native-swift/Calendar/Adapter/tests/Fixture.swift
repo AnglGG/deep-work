@@ -8,7 +8,7 @@ final class Clock:SessionClock{var now=1792843200000.0}
 final class Checks{
     var values:[[String:Any]]=[]
     func check(_ name:String,_ result:@autoclosure()throws->Bool)throws{
-        let value=try result();values.append(["name":name,"passed":value]);if !value{throw NSError(domain:name,code:1)}
+        advanced(); let value=try result();values.append(["name":name,"passed":value]);if !value{throw NSError(domain:name,code:1)}
     }
     func rejects(_ name:String,_ work:()throws->Void)throws{
         var rejected=false;do{try work()}catch{rejected=true};try check(name,rejected)

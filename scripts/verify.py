@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -23,7 +24,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 CHECKS = PROJECT / 'build/checks'
 UNIT = ['scripts/tests', *sorted(str(p.relative_to(PROJECT)) for p in PROJECT.glob('integrations/*/tests'))]
 LONGEST = ['swift-desktop', 'swift-calendar-adapter', 'swift-sync-domain', 'app', 'swift-planner-ui']  # They start first, so none is left alone at the end.
-TOOLS = {'scripts/swift_targets.py', 'scripts/verify.py'}
+TOOLS = {'scripts/swift_targets.py', 'scripts/verify.py', 'scripts/sin_ventanas.m', 'scripts/avance.swift'}
 
 
 def suites(modules):
@@ -86,7 +87,10 @@ def run_app(folder, log):
 
 
 def run_suite(binary, folder, log):
-    result = subprocess.run([str(binary), str(folder)], cwd=PROJECT, stdout=log, stderr=subprocess.STDOUT, timeout=180)
+    result = subprocess.run([str(binary), str(folder)], cwd=PROJECT, stdout=log, stderr=subprocess.STDOUT, timeout=900)
+    # `scripts/sin_ventanas.m`: the screen is of whoever is using this Mac, and nothing stays waiting.
+    if result.returncode == 97: raise RuntimeError(next((line for line in (folder / 'log.txt').read_text(errors='replace').splitlines() if line.startswith('✗ la prueba intentó')), 'intentó abrir algo en la pantalla'))
+    if result.returncode == -signal.SIGALRM: raise RuntimeError('pasó un rato sin avanzar ninguna comprobación y se cerró sola')
     count = 0
     for path in sorted(folder.rglob('native-*.json')):
         report = json.loads(path.read_text())
