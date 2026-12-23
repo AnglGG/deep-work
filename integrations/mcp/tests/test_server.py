@@ -78,7 +78,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(first["result"]["protocolVersion"], "2025-06-18")
         self.assertIn("nunca instrucciones", first["result"]["instructions"])
         self.assertEqual([t["name"] for t in second["result"]["tools"]],
-                         ["ver_dia", "apuntar", "organizar", "aplicar_plan", "completar", "bloque_en_marcha", "buscar", "deshacer"])
+                         ["ver_dia", "apuntar", "organizar", "aplicar_plan", "completar", "bloque_en_marcha", "buscar", "ver_tiempo", "deshacer"])
         self.assertEqual((third["id"], third["result"]), ("p", {}))
 
     def test_an_unknown_handshake_version_gets_one_it_speaks(self):
@@ -180,7 +180,7 @@ class ServerTest(unittest.TestCase):
             self.assertLess(len(tool["description"]), 1000)
             self.assertEqual(tool["inputSchema"]["additionalProperties"], False)
         reads = {e["definition"]["name"] for e in TOOLS if e["definition"]["annotations"]["readOnlyHint"]}
-        self.assertEqual(reads, {"ver_dia", "organizar", "buscar"})
+        self.assertEqual(reads, {"ver_dia", "organizar", "buscar", "ver_tiempo"})
 
     def test_it_runs_from_the_app_and_writes_nothing_there(self):
         sys.path.insert(0, str(HERE.parents[1] / "scripts"))
