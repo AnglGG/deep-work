@@ -22,6 +22,7 @@ import TasksDomain
     try regretManyChecks(root.appendingPathComponent("many"), check)
     try regretHalfChecks(root.appendingPathComponent("half"), check)
     try repeatChecks(root.appendingPathComponent("repeat"), check)
+    try repeatTroubleChecks(root.appendingPathComponent("trouble"), check)
     try threadChecks(root.appendingPathComponent("threads"), check)
     try alreadyDoneChecks(root.appendingPathComponent("already"), check)
     try dateElsewhereChecks(root.appendingPathComponent("date"), check)
@@ -391,6 +392,8 @@ extension StoredValue {
     source.down = false
     var over = false; Task { await door.organizer.refresh(); over = true }; spin(timeout: 10) { over }
     try check("…and when it comes back it is all there once: the task with its priority and its hour", spin(timeout: 12) { items("Dentista").map(\.priority) == [1] && door.fixture.service.events.count { $0.title == "Dentista" } == 1 })
+    // There, and the order still to be closed by its next pass: until then it goes on saying that it waits.
+    spin(timeout: 20) { door.organizer.sync?.desk.inboxCount == 0 && !door.organizer.tasks.moving.contains { $0.title == "Dentista" } }
     try check("…and only then it says since when it was noted", try door.ask("assistant_note", dentist).value?["apuntado_a_las"]?.text != nil)
     source.down = true
     let back = try door.ask("assistant_undo")
@@ -497,6 +500,48 @@ extension StoredValue {
         try check("Done yesterday, and today with no network done and undone: it keeps its date (\(tasks.count), \(asked.error ?? "ok"), \(regretted.error ?? "ok"))", asked.value?["pendiente"]?.text != nil && regretted.error == nil && regretted.value?["no_vuelve"] == nil
             && source.items["t1"]?.due == stood && source.items["t2"]?.completed == false && door.organizer.sync?.desk.inboxCount == 0)
     }
+}
+
+/// One that repeats, when things go wrong half-way: it moves one date, and what is said of it is so.
+@MainActor private func repeatTroubleChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    func day(_ name: String) throws -> (Door, TaskSourceFake, String, String, TaskDue?) {
+        let door = try Door(root.appendingPathComponent(name)) { fixture in afternoon(fixture); fixture.source.items["t1"]?.repeats = "every day" }
+        return (door, door.fixture.source, door.fixture.taskID("t1"), door.fixture.taskID("t2"), door.fixture.source.items["t1"]?.due)
+    }
+    func moves(_ source: TaskSourceFake) -> Int { source.writes.filter { $0.originID == "t1" && $0.change == .complete }.count }
+    // Its answer is lost: looked at again, it has moved.
+    let (lost, one, daily, _, before) = try day("lost")
+    defer { lost.mailbox.stop() }
+    one.losesNext = true
+    let done = try lost.ask("assistant_complete", ["tareas": [daily]]); lost.settle()
+    let once = one.items["t1"]?.due, back = try lost.ask("assistant_undo")
+    try check("With its answer lost it moves one date (\(done.error ?? "ok"), \(back.error ?? "ok"), \(moves(one)))", done.error == nil && moves(one) == 1 && once != before && one.items["t1"]?.due == once && back.error == "no_vuelve" && done.value?["siguiente"]?.text?.contains("Para volver atrás") == false)
+    // Asked for with no network, and there half an hour later: asked for again a minute after that, it is the same one.
+    let (slow, four, chore, _, start) = try day("slow")
+    defer { slow.mailbox.stop() }
+    four.down = true
+    let asked = try slow.ask("assistant_complete", ["tareas": [chore]])
+    slow.fixture.clock.now += 30 * 60_000; four.down = false; slow.settle(); slow.settle()
+    let arrived = four.items["t1"]?.due; slow.fixture.clock.now += 60_000
+    let repeated = try slow.ask("assistant_complete", ["tareas": [chore]])
+    try check("Half an hour on its way, and asked for again once there: it does not skip a date (\(asked.error ?? "ok"), \(repeated.value?["siguiente"]?.text ?? repeated.error ?? "-"))", asked.value?["pendiente"]?.text != nil && arrived != start
+        && repeated.value?["repetido"]?.flag == true && four.items["t1"]?.due == arrived && moves(four) == 1)
+    // It got there and the other waits: undone, that one does not leave.
+    let (half, two, first, other, _) = try day("half")
+    defer { half.mailbox.stop() }
+    two.offline = ["t2"]
+    let both = try half.ask("assistant_complete", ["tareas": [first, other]]), moved = two.items["t1"]?.due, undone = try half.ask("assistant_undo")
+    two.offline = []; half.settle(); spin(timeout: 1) { false }; half.settle()
+    try check("There already, and the other waiting: that one never leaves (\(both.error ?? "ok"), \(undone.error ?? "ok"))", both.value?["pendiente"]?.text != nil && undone.error == nil && undone.value?["no_vuelve"]?.list.count == 1
+        && two.items["t2"]?.completed == false && two.items["t1"]?.due == moved && half.organizer.sync?.desk.inboxCount == 0)
+    // He puts its date back by hand: done again soon after, it is done.
+    let (hand, three, task, _, due) = try day("hand")
+    defer { hand.mailbox.stop() }
+    _ = try hand.ask("assistant_complete", ["tareas": [task]])
+    three.items["t1"]?.due = due; three.items["t1"]?.version = "hand"; hand.settle()
+    hand.fixture.clock.now += 60_000
+    let again = try hand.ask("assistant_complete", ["tareas": [task]])
+    try check("With its date put back by hand it can be done again (\(again.error ?? "ok"))", again.error == nil && again.value?["repetido"] == nil && three.items["t1"]?.due != due)
 }
 
 /// Several threads write at once, and Ángel too: each takes back only its own, by its «cambio».

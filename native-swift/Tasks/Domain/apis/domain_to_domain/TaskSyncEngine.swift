@@ -225,9 +225,7 @@ public final class TaskSyncEngine {
             update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }; return .done
         }
         if observed(write.change, merged) != write.before { update(unitID, index) { $0.state = .conflict(value) }; return .stop }
-        if case let .setDue(due?) = write.change, TaskDates.passed(due, now: now(), calendar: calendar) {
-            update(unitID, index) { $0.state = .expired }; return .stop
-        }
+        // A date already past goes too: it waited here past its day, or it is where he takes the task back to. Late it is seen; unsaid it would be lost.
         noteOutsideEdit(merged)
         return .send
     }
@@ -770,7 +768,9 @@ public final class TaskSyncEngine {
 
     func update(_ unitID: String, _ index: Int, _ change: (inout TaskWrite) -> Void) {
         guard let unitIndex = self.index(of: unitID) else { return }
+        let before = store.units[unitIndex].writes[index].state
         change(&store.units[unitIndex].writes[index])
+        if before != .applied, store.units[unitIndex].writes[index].state == .applied { store.units[unitIndex].writes[index].appliedAt = now() }
         persist()
     }
 

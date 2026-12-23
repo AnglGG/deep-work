@@ -33,12 +33,12 @@ final class TaskDocumentView: NSView {
     override func isAccessibilityElement() -> Bool { false }
     /// Section titles and the empty message are read in place, between the rows.
     override func accessibilityChildren() -> [Any]? {
-        func text(_ label: String, _ rect: NSRect) -> (CGFloat, Any) {
-            let element = NSAccessibilityElement(); element.setAccessibilityRole(.staticText); element.setAccessibilityLabel(label)
+        func text(_ label: String, _ rect: NSRect, _ role: NSAccessibility.Role = .staticText) -> (CGFloat, Any) {
+            let element = NSAccessibilityElement(); element.setAccessibilityRole(role); element.setAccessibilityLabel(label)
             element.setAccessibilityParent(self); element.setAccessibilityFrameInParentSpace(rect)
             return (rect.minY, element)
         }
-        var children = sections.map { text($0.0, titleRect($0.1)) }
+        var children = sections.filter { !$0.0.hasPrefix(TaskListing.parkedTitle) }.map { text($0.0, titleRect($0.1), .init(rawValue: "AXHeading")) }  // «Más adelante» is its button.
         if let empty { children.append(text(empty, emptyRect(0))); if let emptyDetail { children.append(text(emptyDetail, emptyRect(1))) } }
         children += subviews.filter { view in !view.isHidden && !labels.contains { $0 === view } }.map { ($0.frame.minY, $0 as Any) }
         return children.sorted { $0.0 < $1.0 }.map(\.1)

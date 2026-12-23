@@ -30,14 +30,6 @@ enum TaskDates {
         return String(format: "%02d:%02d", parts.hour!, parts.minute!)
     }
 
-    /// A due moment strictly before `now`; a day without time expires once the day is over.
-    static func passed(_ due: TaskDue, now: Date, calendar: Calendar) -> Bool {
-        let today = day(now, calendar: calendar)
-        if due.date != today { return due.date < today }
-        guard let time = due.time else { return false }
-        return time < minute(now, calendar: calendar)
-    }
-
     /// Later due day (or same day, later time). Clearing or setting a first date is not a postponement.
     static func isLater(_ new: TaskDue?, than old: TaskDue?) -> Bool {
         guard let new, let old else { return false }
