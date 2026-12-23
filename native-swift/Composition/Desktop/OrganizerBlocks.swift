@@ -251,8 +251,9 @@ extension DesktopOrganizer {
         openEditor(draft)
     }
     func closeEditor() {
+        let id = screen.blockEditor?.draft.id
         screen.blockEditor = nil
-        if let id = planReturnID { planReturnID = nil; screen.column.focusRow(id) }
+        if let id = planReturnID { planReturnID = nil; screen.column.focusRow(id) } else if id != nil { screen.planner.takeKeyboard(id) }
     }
     /// The draft as Google fields over `base` (the event itself, or a new one in the chosen calendar). What the editor does
     /// not show (guests, place, colour) is written as `base` has it.
