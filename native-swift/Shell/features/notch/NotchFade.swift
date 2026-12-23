@@ -68,11 +68,19 @@ final class NotchFade {
 
 extension ShellNotchView {
     struct Leaving { let picture: CGImage?, size: NSSize, shrinks: Bool, start: Double }
-    /// What is seen at this very moment. A fade under way is one of its layers and comes in it: `clean` leaves it out.
+    /// What is seen at this very moment, a fade under way included unless `clean`.
     func seen(clean: Bool = false) -> NSBitmapImageRep? {
         guard bounds.width > 0, bounds.height > 0, let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
-        if clean { CATransaction.begin(); CATransaction.setDisableActions(true); fade?.cover.isHidden = true; CATransaction.commit() }
-        cacheDisplay(in: bounds, to: rep); return rep
+        cacheDisplay(in: bounds, to: rep, cover: !clean); return rep
+    }
+    /// AppKit draws a view's plain layers under its subviews, wherever they are on the screen: the fade is left out, and laid over all after.
+    func cacheDisplay(in rect: NSRect, to rep: NSBitmapImageRep, cover: Bool) {
+        guard let fade else { return cacheDisplay(in: rect, to: rep) }
+        func hide(_ hidden: Bool) { CATransaction.begin(); CATransaction.setDisableActions(true); fade.cover.isHidden = hidden; CATransaction.commit() }
+        hide(true); cacheDisplay(in: rect, to: rep); hide(false)
+        guard cover, let context = NSGraphicsContext(bitmapImageRep: rep) else { return }
+        context.cgContext.translateBy(x: 0, y: bounds.height); context.cgContext.scaleBy(x: 1, y: -1); fade.cover.render(in: context.cgContext)
+        context.flushGraphics()
     }
     /// Just before it opens or folds. Turned back half way, it goes on from what was seen: an opening from folded runs backwards
     /// (what was coming leaves, shrinking, over the folded row in its place); anything else, from a picture of both.
