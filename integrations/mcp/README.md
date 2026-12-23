@@ -58,18 +58,18 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ver_dia","
 
 Los hilos abiertos antes pueden no verla hasta empezar otro. **Quitarla:** la misma llamada con `"server": null`. No toca ni un dato: lo apuntado se queda donde está.
 
-Fuera de T3, el mismo `command`: `claude mcp add --scope user deep-work -- RUTA` y `claude mcp remove --scope user deep-work`; `codex mcp add deep-work -- RUTA` y
+Fuera de T3, el mismo `command`: `claude mcp add --scope user deep-work -- "RUTA"` y `claude mcp remove --scope user deep-work`; `codex mcp add deep-work -- "RUTA"` y
 `codex mcp remove deep-work`; en la app de Claude, `mcpServers` de `~/Library/Application Support/Claude/claude_desktop_config.json`.
 
 **Qué permite a los agentes:** ver el día y las tareas, apuntar, mover y quitar sus propios bloques, completar y llevar el temporizador. No puede borrar tareas ni tocar reuniones.
 
 | Si… | Pasa esto |
 | --- | --- |
-| Deep Work está cerrada | «NO está apuntado». El agente lo lleva a Todoist o Notion si puede, y lo dice; Deep Work lo lee al abrirse |
+| Deep Work está cerrada | «NO está apuntado». El agente lo lleva a Todoist o Notion si puede, y lo dice; Deep Work lo lee al abrirse. Salvo que ya lo hubiera pedido antes: entonces no, porque saldría dos veces |
 | Está abierta y nadie recoge la petición | Se retira, para que no se escriba más tarde, y dice que no se ha cambiado nada |
-| La recoge y no contesta en 60 s | Dice que puede estar hecho y que no lo repita: que mire el día |
+| La recoge y no contesta en 60 s | Dice que puede estar hecho y que no lo repita: que mire el día. También pasa si quien no responde es Todoist |
 | Google o Todoist fallan | Guardado en el Mac y «pendiente»; se reintenta solo |
-| El agente lo manda dos veces | En diez minutos, se escribe una. Cerrar la app borra esa memoria |
+| El agente lo manda dos veces | En diez minutos, se escribe una y se dice a qué hora ya estaba, también si Deep Work se cerró entre medias. Si se quitó, se vuelve a escribir |
 
 ## Piezas
 
