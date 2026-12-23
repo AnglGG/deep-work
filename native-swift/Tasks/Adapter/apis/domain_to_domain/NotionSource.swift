@@ -197,9 +197,12 @@ public final class NotionSource: TaskSource {
         body["properties"] = properties
         let data: Data, response: HTTPURLResponse
         do { (data, response) = try await transport.send(request("pages", "POST", body)) }
+        catch let error as TaskSourceError { if case .unsent = error { throw error }; throw TaskSourceError.uncertain(String(describing: error)) }
         catch { throw TaskSourceError.uncertain(String(describing: error)) }
         // A clear rejection (validation, auth, missing database) did not create anything.
         if [400, 401, 403, 404].contains(response.statusCode) { throw TaskSourceError.rejected(status: response.statusCode, message: HTTP.message(data)) }
+        // Too many requests: it was not even looked at.
+        if response.statusCode == 429 { _ = try HTTP.checked(data, response) }
         guard (200..<300).contains(response.statusCode),
               let id = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String else {
             throw TaskSourceError.uncertain("create answered \(response.statusCode)")

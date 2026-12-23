@@ -83,6 +83,8 @@ public enum SyncResult: Equatable, Sendable {
         var steps: [Int] = []
         /// It had been given as done.
         var late: Bool?
+        /// Asked for in the Mac itself: refused after its answer, that is told too.
+        var told: Bool?
         /// It was refused half-way, so it only goes back from here, also after a cut.
         var back: SyncOutcome?
     }
@@ -118,6 +120,8 @@ public enum SyncResult: Equatable, Sendable {
     /// Transports whose photo is not the last one.
     private var behind: Set<String>
     private var syncing = false, again = false, applying = false
+    /// Orders of the Mac whose answer has not been given yet: it says by itself that they were refused.
+    private var answering: Set<String> = []
     /// How long an answered order is remembered once its record is gone, and how long a photo keeps answering a lost phone.
     static let memory: TimeInterval = 30 * 86400, lateMemory: TimeInterval = 7 * 86400
     /// The Mac did not know orders this new.
@@ -158,16 +162,22 @@ public enum SyncResult: Equatable, Sendable {
             let device = "mac", last = log.inbox.filter { $0.header.device == device }.map(\.header.number).max() ?? 0
             let order = SyncOrder(id: id, device: device, number: max(last, log.arrived[device] ?? 0) + 1, at: now(), ops: ops, reading: reading, undoes: undoes, title: title)
             let parcel = try SyncParcel(order), header = try SyncCoding.decode(SyncOrderHeader.self, parcel.data)
-            log.inbox.append(Waiting(parcel: parcel, header: header, via: ""))
+            log.inbox.append(Waiting(parcel: parcel, header: header, via: "", told: true))
             do { try save() } catch { log.inbox.removeAll { $0.parcel.id == id }; throw error }
         }
         guard let alive = owner else { return (nil, "Deep Work se está cerrando") }
         defer { withExtendedLifetime(alive) {} }
+        answering.insert(id); defer { answering.remove(id) }
         try await applyInbox()
         // The photo goes out by its own; the answer does not wait for iCloud.
         if !transports.isEmpty { Task { await sync() } }
         return (log.entries[id]?.outcome, waiting[id])
     }
+
+    /// An order of the Mac itself given as done.
+    public func stands(_ order: String) -> Bool { log.entries[order].map { $0.device == "mac" && $0.outcome == .done } ?? false }
+    /// What an order of the Mac itself, already answered, was about. nil: it came from a phone, which hears of it by itself.
+    public func title(_ order: String) -> String? { log.entries[order].flatMap { $0.device == "mac" ? $0.title : nil } }
 
     /// The last order whose id begins with `prefix`, made since `date` or still `waiting`. nil: none, refused, or undone by one whose id is
     /// its own and «-u…». It is read from the log, so it is remembered after closing the app.
@@ -192,6 +202,8 @@ public enum SyncResult: Equatable, Sendable {
         }
         changed()
         try save()
+        // With more changes to take back, it is told once they are.
+        if log.entries[order] != nil { onLate(order, reason) }
     }
 
     private func fail(_ error: Error) { problem = error as? SyncTransportError ?? .blocked("No se pudo guardar el registro de sincronización") }
@@ -296,7 +308,7 @@ public enum SyncResult: Equatable, Sendable {
         if log.applying == item.parcel.id { log.applying = nil }
         changed()
         try save()
-        if item.late == true, let reason = outcome.reason { onLate(item.parcel.id, reason) }
+        if item.late == true || item.told == true && !answering.contains(item.parcel.id), let reason = outcome.reason { onLate(item.parcel.id, reason) }
     }
 
     private enum Check: Equatable { case perform, already, stop(SyncResult) }

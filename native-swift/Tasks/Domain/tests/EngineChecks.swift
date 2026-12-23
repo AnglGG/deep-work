@@ -8,6 +8,7 @@ func engineChecks(_ checks: Checks, _ root: URL) async throws {
     try await repeatingChecks(checks, root)
     try await sameFieldChecks(checks, root)
     try await uncertainChecks(checks, root)
+    try await unsentChecks(checks, root)
     try await undoChecks(checks, root)
     try await deleteChecks(checks, root)
     try await restartChecks(checks, root)
@@ -280,6 +281,19 @@ private func uncertainChecks(_ checks: Checks, _ root: URL) async throws {
     h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
     try checks.check("Uncertain create found by operation id counts as applied once",
                      h.engine.status(of: found[0].id) == .applied && h.engine.store.items.filter { $0.title == "Notion 2" }.count == 1)
+}
+
+/// Without a network nothing leaves: also Notion's create, which is never sent twice, goes when there is one.
+private func unsentChecks(_ checks: Checks, _ root: URL) async throws {
+    for (name, error) in [("sin red", TaskSourceError.unsent("-1009")), ("429", .retryable(status: 429, retryAfter: 1))] {
+        let h = try Harness(root, "unsent"); h.source.idempotentCreates = false
+        h.source.applyErrors = Array(repeating: error, count: 40)
+        let sent = await h.engine.confirm(units: [unit("Crear", [TaskWrite(.create(title: "Notion", due: nil, origin: .todoist, parent: nil))])])
+        let waiting = sent[0].status == .pending
+        _ = try h.restart(); h.source.applyErrors = []
+        await h.engine.refresh(); await h.engine.resume()
+        try checks.check("A create that never left goes later, once (\(name))", waiting && h.engine.status(of: sent[0].id) == .applied && h.source.remote.count == 1)
+    }
 }
 
 private func undoChecks(_ checks: Checks, _ root: URL) async throws {

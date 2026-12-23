@@ -296,8 +296,10 @@ public final class TaskSyncEngine {
                 return store.units[self.index(of: unitID)!].writes[index].state == .applied
             } catch let error as TaskSourceError {
                 switch error {
-                case .network, .retryable:
-                    update(unitID, index) { $0.lastError = String(describing: error) }
+                case .network, .unsent, .retryable:
+                    // Never taken by its origin: it is as if it had not been sent, also in the next pass.
+                    let never = switch error { case .unsent, .retryable(429, _): write.sentAt == nil; default: false }
+                    update(unitID, index) { $0.lastError = String(describing: error); if never { $0.sentAt = nil } }
                     guard attempt < maxAttempts else { return false }
                     await sleep(delay(attempt, error))
                 case let .rejected(status, message):
@@ -700,7 +702,7 @@ public final class TaskSyncEngine {
 
     func undoStop(_ unitID: String, _ index: Int, _ error: Error) {
         switch error as? TaskSourceError {
-        case .network?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
+        case .network?, .unsent?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
         case let .rejected(status, message)?: update(unitID, index) { $0.undo = .failed("\(status) \(message)") }
         case .uncertain?: update(unitID, index) { $0.undo = .conflict }
         default: update(unitID, index) { $0.undo = .failed(String(describing: error)) }
@@ -756,7 +758,7 @@ public final class TaskSyncEngine {
 
     func stop(_ unitID: String, _ index: Int, _ error: Error) -> Check {
         switch error as? TaskSourceError {
-        case .network?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
+        case .network?, .unsent?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
         case let .rejected(status, message)?: update(unitID, index) { $0.state = .failed("\(status) \(message)") }
         default: update(unitID, index) { $0.state = .failed(String(describing: error)) }
         }

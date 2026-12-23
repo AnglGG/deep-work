@@ -65,6 +65,8 @@ public struct TaskSourceWrite {
 public enum TaskSourceError: Error, Equatable {
     /// No response (offline, timeout): retried with the same operation id.
     case network(String)
+    /// It never left (no network, no server found): the origin has nothing of it, so even a create may go again.
+    case unsent(String)
     /// 5xx or 429; `retryAfter` from the `Retry-After` header.
     case retryable(status: Int, retryAfter: TimeInterval?)
     /// Any other 4xx (deleted, forbidden, missing property, revoked token): per-item error, never retried.
@@ -77,7 +79,7 @@ extension TaskSourceError {
     /// Why an origin could not refresh, in words Ángel can act on (the sync detail shows it next to the origin).
     public var reason: String {
         switch self {
-        case .network: "sin conexión"
+        case .network, .unsent: "sin conexión"
         case let .retryable(status, _): "el servicio no responde (\(status))"
         case .rejected(401, _): "el token no es válido: pégalo de nuevo en Ajustes"
         case .rejected(403, _), .rejected(404, _): "la conexión no tiene acceso a la base"
@@ -89,7 +91,7 @@ extension TaskSourceError {
 
     var isRetryable: Bool {
         switch self {
-        case .network, .retryable: true
+        case .network, .unsent, .retryable: true
         case .rejected, .uncertain: false
         }
     }

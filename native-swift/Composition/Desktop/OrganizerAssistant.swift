@@ -590,7 +590,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
 
     // MARK: Noting
 
-    private static let onItsWay = "Guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas ni lo lleves a otro sitio: se reintenta solo."
+    private static let onItsWay = "Guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas ni lo lleves a otro sitio: Deep Work sigue con ello."
 
     /// The same thing asked again soon (an answer that never arrived, also with the app closed in between) is written once,
     /// and it is said. What was noted is in the order's own id, which the log on disk remembers, and the task («id») and the
@@ -607,7 +607,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             }
         }
         if waiting || sync.onItsWay(id) || task && sync.onItsWay(task: made) || block && organizer.runtime.calendar.unsent {
-            return ["apuntado": name, "repetido": true, "pendiente": "Aún no ha llegado a su sitio. Se reintenta solo.", "siguiente": Self.onItsWay]
+            return ["apuntado": name, "repetido": true, "pendiente": "Aún no ha llegado a su sitio. Deep Work sigue con ello.", "siguiente": Self.onItsWay]
         }
         return ["apuntado": name, "repetido": true, "apuntado_a_las": clock(at),
                 "siguiente": "Ya estaba apuntado a las \(clock(at)) y no se ha escrito otra vez: díselo a Ángel. Si quiere dos iguales, repite con otra_igual."]
@@ -638,7 +638,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 let key = "cumple\u{1F}" + birthday.title + "\u{1F}" + birthday.day
                 if let same = try again(key, birthday.title, request) { return same }
                 let id = UUID().uuidString
-                let (receipt, waiting) = try await run([.addReminder(SyncReminder(id: id, title: birthday.title, due: SyncDue(day: birthday.day), yearly: true))], id: Self.noteID(key) + id, title: "Te lo recordaré cada año.", code: "no_guardado")
+                let (receipt, waiting) = try await run([.addReminder(SyncReminder(id: id, title: birthday.title, due: SyncDue(day: birthday.day), yearly: true))], id: Self.noteID(key) + id, title: "Te lo recordaré cada año.", about: birthday.title, code: "no_guardado")
                 return ["apuntado": birthday.title, "donde": "Que no se te olvide (Recordatorios)", "fecha": birthday.day, "cada_ano": true, "pendiente": waiting, "cambio": receipt.id, "siguiente": waiting != nil ? Self.onItsWay : "Hecho. Para quitarlo, deshacer."]
             default: throw AssistantProblem("no_admitido", "Eso es una búsqueda, no algo que apuntar. Usa buscar, o apunta una tarea con «titulo» y «fecha».")
             }
@@ -678,10 +678,11 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             ops.append(.createBlock(id: id + "-b", title: name, span: SyncSpan(whole), tasks: made.map { [SyncBlockTask(id: $0, title: name)] } ?? []))
         }
         let place = project.map { "\($0.name) · \($0.destination.label)" } ?? organizer.services.createIn?.label ?? ""
-        let (receipt, waiting) = try await run(ops, id: Self.noteID(key) + id, title: span == nil ? "Apuntada en \(place)." : "Apuntado en el calendario.")
+        let (receipt, waiting) = try await run(ops, id: Self.noteID(key) + id, title: span == nil ? "Apuntada en \(place)." : "Apuntado en el calendario.", about: name), lacks = organizer.sync?.lacks(Self.noteID(key) + id)
         return ["apuntado": name, "donde": span == nil ? "lista · " + place : listed ? "calendario y lista · " + place : "calendario", "fecha": day ?? "sin fecha", "horas": span.map { hours($0) },
-            "tarea": made, "choques": some(clash), "pendiente": waiting, "cambio": receipt.id,
+            "tarea": made, "choques": some(clash), "pendiente": waiting, "falta": lacks, "cambio": receipt.id,
             "siguiente": waiting != nil ? Self.onItsWay
+                : lacks != nil ? "Apuntado, pero falta algo: dilo con «falta»."
                 : clash.isEmpty ? "Hecho. Para quitarlo, deshacer." : "Hecho, pero coincide con algo: dilo y, si Ángel quiere, muévelo con organizar."]
     }
 
@@ -694,12 +695,21 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             guard let item = tasks.item(id: id) else { throw AssistantProblem("tarea_desconocida", "No existe la tarea «\(id)» y no se ha tocado ninguna. Usa el valor «tarea» que dan ver_dia o buscar, no el título.") }
             return item
         }
-        let pending = items.filter { $0.completed != done }, same = items.filter { $0.completed == done }.map(\.title)
-        guard !pending.isEmpty else { return ["tareas": same, "hecha": done, "repetido": true, "siguiente": "Ya estaban así: no había nada que cambiar."] }
+        // What is still on its way is not seen yet: the opposite of it does change something, and the same again does not.
+        func going(_ item: TaskItem, _ change: TaskChange) -> Bool {
+            tasks.moving.contains { $0.writes.contains { $0.taskID == item.id && $0.change == change && $0.undo == nil } }
+        }
+        let wanted: TaskChange = done ? .complete : .uncomplete, opposite: TaskChange = done ? .uncomplete : .complete
+        let asked = items.filter { going($0, wanted) }, pending = items.filter { going($0, opposite) || $0.completed != done && !going($0, wanted) }
+        let same = items.filter { item in !(pending + asked).contains { $0.id == item.id } }.map(\.title)
+        guard !pending.isEmpty else {
+            if !asked.isEmpty { return ["tareas": asked.map(\.title), "ya_estaban": some(same), "hecha": done, "repetido": true, "pendiente": "Aún no ha llegado a su sitio. Deep Work sigue con ello.", "siguiente": Self.onItsWay] }
+            return ["tareas": same, "hecha": done, "repetido": true, "siguiente": "Ya estaban así: no había nada que cambiar."]
+        }
         let word = done ? "hecha" : "reabierta"
         let (receipt, waiting) = try await run(pending.map { .completeTask(id: $0.id, done: done) },
-            title: pending.count == 1 ? "«\(pending[0].title)» \(word)." : "\(pending.count) tareas \(word)s.", code: "no_guardado")
-        return ["tareas": pending.map(\.title), "ya_estaban": some(same), "hecha": done, "cambio": receipt.id,
+            title: pending.count == 1 ? "«\(pending[0].title)» \(word)." : "\(pending.count) tareas \(word)s.", about: pending.count == 1 ? pending[0].title : "\(pending.count) tareas", code: "no_guardado")
+        return ["tareas": pending.map(\.title), "ya_estaban": some(same), "de_camino": some(asked.map(\.title)), "hecha": done, "cambio": receipt.id,
                 "pendiente": waiting, "siguiente": waiting != nil ? Self.onItsWay : "Hecho. Para volver atrás, deshacer."]
     }
 
@@ -794,32 +804,38 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let sync = try organizer.orders(); sync.patience = patience
         let answer = try await sync.desk.submit(ops, id: id, reading: reading, undoes: undoes, title: title)
         switch answer.outcome {
-        case .done: return sync.onItsWay(id) ? "Guardado en el Mac; falta que Google lo confirme. Se reintenta solo." : nil
-        case nil: return "Guardado en el Mac, pendiente: \(answer.waiting ?? "aún no se ha podido hacer"). Se reintenta solo."
+        case .done: return sync.onItsWay(id) ? "Guardado en el Mac; falta que Google lo confirme. Deep Work sigue con ello." : nil
+        case nil: return "Guardado en el Mac, pendiente: \(answer.waiting ?? "aún no se ha podido hacer"). Deep Work sigue con ello."
         case let .conflict(reason): throw AssistantProblem("dia_cambiado", "\(reason), así que no se ha tocado nada. Llama a ver_dia y rehazlo con lo nuevo.")
         case let .refused(reason):
             throw reason.contains("Una parte") ? AssistantProblem("plan_a_medias", reason + ". Dile a Ángel que lo revise y llama a ver_dia.")
                 : AssistantProblem(code, "No se ha cambiado nada: \(reason). Llama a ver_dia antes de volver a intentarlo.")
         }
     }
-    private func run(_ ops: [SyncOp], id: String = UUID().uuidString, reading: [SyncReading] = [], title: String, code: String = "plan_no_aplicado") async throws -> (Receipt, String?) {
-        let waiting = try await order(ops, id: id, reading: reading, title: title, code: code)
+    /// `about`: what it is, for a notice that comes later; `title` is what the app says now.
+    private func run(_ ops: [SyncOp], id: String = UUID().uuidString, reading: [SyncReading] = [], title: String, about: String? = nil, code: String = "plan_no_aplicado") async throws -> (Receipt, String?) {
+        let waiting = try await order(ops, id: id, reading: reading, title: about ?? title, code: code)
         organizer.render()
         let receipt = finish(title, id) { [weak self] in
             guard let self, let back = SyncOrder(device: "", number: 0, at: now, ops: ops).undoing(at: now) else { return nil }
-            do { return try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), undoes: id, title: title, code: "no_deshecho") }
+            do { return try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), undoes: id, title: about ?? title, code: "no_deshecho") }
             catch let problem as AssistantProblem where problem.code == "dia_cambiado" {
                 throw AssistantProblem(problem.message.contains("está en marcha") ? "en_marcha" : "cambio_despues", "No se ha deshecho nada: " + problem.message)
             }
         }
         return (receipt, waiting)
     }
-    /// Google refused an order after it was given as done: the executor already took all of it back, and Ángel is told.
+    /// An order given as done, or left waiting, was refused in the end: the executor already took all of it back, and Ángel is told. Also when
+    /// the app was closed in between and nothing here remembers it.
     func refusedLate(_ order: String, _ reason: String) {
-        guard let receipt = receipts.first(where: { $0.order == order }), !receipt.undone else { return }
-        receipt.withdraw(); organizer.shell?.dropUndo(receipt.token)
-        if organizer.liveUndo?.token == receipt.token { organizer.liveUndo = nil }
-        organizer.shell?.notify("Google no aceptó «\(receipt.title)» (\(reason)).")
+        if let receipt = receipts.first(where: { $0.order == order }) {
+            guard !receipt.undone else { return }
+            receipt.withdraw(); organizer.shell?.dropUndo(receipt.token)
+            if organizer.liveUndo?.token == receipt.token { organizer.liveUndo = nil }
+        }
+        guard let title = organizer.sync?.desk.title(order) else { return }
+        let name = title.isEmpty ? "Sin título" : title
+        organizer.shell?.notify("\(order.contains("-u") ? "No se ha podido deshacer" : "No se ha guardado") «\(name)»: \(reason).")
         organizer.render()
     }
 }
