@@ -14,7 +14,7 @@ struct TasksScreen: View {
         NavigationStack {
             List {
                 ForEach(groups, id: \.0) { name, tasks in
-                    Section { ForEach(tasks) { row($0, underToday: groups.count > 1 && name == "Hoy") } } header: { if groups.count > 1 { Text(name) } }
+                    Section { ForEach(tasks) { row($0, underToday: groups.count > 1 && name == "Hoy") } } header: { if groups.count > 1 { Text(name).padding(.top, name == groups[0].0 ? -16 : 0) } } // The screen's title is right above the first one.
                 }
                 if !rest.isEmpty { Section { ForEach(rest) { row($0) } } header: { if !dated.isEmpty { Text("Sin fecha") } } }
                 if !soon.isEmpty { Section("Que no se te olvide") { ForEach(soon, id: \.reminder.id) { reminder($0.reminder, $0.day) } } }
