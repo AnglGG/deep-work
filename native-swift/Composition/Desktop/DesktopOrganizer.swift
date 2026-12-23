@@ -80,6 +80,8 @@ struct OrganizerState: Codable, Equatable {
     /// Tasks whose «done» has been sent and has no answer yet.
     var completing: Set<String> = []
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
+    /// The event in the editor as it was when it opened; and as it was when he was told that it had changed, with what he was told.
+    var editing: (seen: CalendarEvent, now: CalendarEvent?, told: [String])?
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
     /// needs signing in again (Reconectar).
@@ -1191,7 +1193,7 @@ struct OrganizerState: Codable, Equatable {
             if let replanned { offerUndo("Bloque movido.", telling: { CalendarTelling(events: [id]) }) { [weak self] in replanned(); self?.render() } }
             return
         }
-        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
+        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
     }
     /// Writes one block's new hours: in the background with Google, or at once with a store that only writes synchronously.
     func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope, tells: Bool = false) {
