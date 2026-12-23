@@ -56,9 +56,9 @@ import Foundation
     // «A la lista» with something else that is refused; then the block cannot come back, nor the task go.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.refuses = { op in switch op { case .setTitle, .createBlock: .refused("Google no lo aceptó"); default: nil } }
-    let turned = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    let became = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
     try checks.check("a block that cannot come back stays as the task it turned into, and it is said", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Redes"
-        && p.phone.outcome(of: turned.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
+        && p.phone.outcome(of: became.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
 
     // Batches.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
