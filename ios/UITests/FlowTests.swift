@@ -69,6 +69,21 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Dentista'")).firstMatch.leaves(within: patience))
         tap("hoy"); title("Lunes 21")
     }
+    /// The control (Control Centre, lock screen, action button): the field ready to write, with the app closed, behind another and over an open sheet.
+    func testCaptureFromTheControl() {
+        let field = find("campo")
+        func ready(_ when: String) { XCTAssertTrue(field.appears(within: patience), when); XCTAssertTrue(app.keyboards.firstMatch.appears(within: patience), when) }
+        func control() { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("local.angel.deepwork.control" as CFString), nil, nil, true) }
+        launch(); app.terminate()
+        app.launchArguments += ["-control", "YES"]; app.launch(); ready("closed")
+        field.typeText("Comprar pan"); tap("guardar"); title("En la lista"); bar("Tareas"); XCTAssertTrue(find("tarea-b").appears(within: patience))
+        XCUIDevice.shared.press(.home); XCTAssertTrue(app.wait(for: .runningBackground, timeout: patience) || app.state == .runningBackgroundSuspended)
+        control(); app.activate(); ready("behind"); app.buttons["Cancelar"].firstMatch.tap(); XCTAssertTrue(field.leaves(within: patience))
+        // The same app as before: it is still in the list.
+        tap("tarea-b"); XCTAssertTrue(find("tarea-titulo").appears(within: patience)); control(); ready("over a sheet"); picture("control-sobre-ficha")
+        field.typeText("Llamar al banco"); tap("guardar")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Llamar al banco'")).firstMatch.appears(within: patience))
+    }
     private func picture(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
     private var question: XCUIElement { app.alerts["¿Te aviso cuando sea la hora?"] }
     private func write(_ text: String) {

@@ -11,6 +11,11 @@ struct DeepWorkApp: App {
         #if DEBUG || MEDIR
         Place.applyArguments()
         #endif
+        #if DEBUG
+        // What the control does, for the flows: they cannot press it in Control Centre, and opening an address starts the app again.
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in Task { _ = try? await OpenCaptureIntent().perform() } },
+                                        "local.angel.deepwork.control" as CFString, nil, .deliverImmediately)
+        #endif
         opening.open()
         Place.notices = { await Notices.shared.schedule() }
     }

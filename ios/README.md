@@ -29,5 +29,5 @@ DESTINO='platform=iOS Simulator,name=iPhone 17' zsh scripts/turno.sh zsh ios/bui
 zsh scripts/turno.sh zsh ios/upgrade.sh 8ef28ba0   # la app nueva encima de una anterior, con su permiso y sus avisos
 ```
 
-Solo en Debug: `-datos ejemplo|vacio|nuevo|ilegible` (nuevo: el Mac no ha mandado nada; ilegible: el archivo no se puede leer), `-ahora 2026-12-21T11:42:00`, `-sinPermisos YES`, `-preguntar YES` (la pregunta de los avisos, aunque ya se respondiera) y `-verAvisos YES` (lo que iOS tiene programado).
+Solo en Debug: `-datos ejemplo|vacio|nuevo|ilegible` (nuevo: el Mac no ha mandado nada; ilegible: el archivo no se puede leer), `-ahora 2026-12-21T11:42:00`, `-sinPermisos YES`, `-preguntar YES` (la pregunta de los avisos, aunque ya se respondiera), `-verAvisos YES` (lo que iOS tiene programado) y `-control YES` (como si se abriera desde el control «Apuntar»; con la app abierta, la señal `local.angel.deepwork.control`).
 En el iPhone de Ángel: `zsh scripts/turno.sh zsh ios/device.sh install`, solo si él lo pide ([iCloud](../docs/SYNC-CLOUDKIT.md)).
