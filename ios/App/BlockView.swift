@@ -45,7 +45,8 @@ struct BlockView: View {
         ZStack(alignment: .topLeading) {
             // The outline is the sky with the block's own ground over it: two flat layers. Stroking a gradient keeps a picture of each block, 1 MB.
             let ground = block.isEvent ? Color.surface : live ? Color(hex: 0x161618) : .black, inner = RoundedRectangle(cornerRadius: (tight ? 10 : 16) - 2, style: .continuous)
-            if held || live { shape.fill(ground).shadow(color: held ? .hour(from).opacity(0.55) : .hour(now.hour).opacity(phase == .paused ? 0.2 : 0.5), radius: held ? 23 : 20, y: held ? 0 : 10) }
+            // Done keeps it too, unseen: gone, its glow stayed behind at the old height while the block closed.
+            if held || live || phase == .done { shape.fill(ground).shadow(color: held ? .hour(from).opacity(0.55) : .hour(now.hour).opacity(phase == .paused ? 0.2 : 0.5), radius: held ? 23 : 20, y: held ? 0 : 10).opacity(held || live ? 1 : 0) }
             if block.isEvent { shape.fill(ground) }
             else if phase == .missed { shape.fill(Color(hex: 0x48484C)); inner.fill(ground).padding(2) }
             // Done keeps the outline without showing it: on «Terminar» what was left closes up to now, instead of another block coming in over this one.
@@ -110,7 +111,7 @@ struct BlockView: View {
                 HStack(spacing: 11) {
                     Check(on: step.done, ring: ink, fill: ink).font(.system(size: 19 * scale))
                     Text(step.title).font(.system(size: 15 * scale)).lineLimit(1)
-                }.frame(height: 34 * scale).padding(.leading, 14).padding(.trailing, !narrow && (i == steps.count - 1 || room - 59 - 34 * CGFloat(i + 1) < 50) ? 124 : 14).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2])
+                }.frame(height: 34 * scale).padding(.leading, 14).padding(.trailing, !narrow && (i == steps.count - 1 || room - 59 - 34 * CGFloat(i + 1) < 50) ? 124 : 14).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2]).transition(.identity)
             }
         }.foregroundStyle(ink).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).accessibilityHidden(true)
     }
@@ -183,7 +184,7 @@ struct BlockView: View {
                     Button(phase == .paused ? "Seguir" : "Pausar", systemImage: phase == .paused ? "play.fill" : "pause.fill") { model.togglePause() }.contentTransition(.symbolEffect(.replace)).accessibilityIdentifier("pausar")
                     Button("Terminar", systemImage: "stop.fill") { model.finish() }.accessibilityIdentifier("terminar")
                 }.labelStyle(.iconOnly).font(.system(size: 17, weight: .semibold)).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(small ? .small : .large)
-                    .padding(.trailing, 10).padding(.bottom, small ? 0 : 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: small ? .trailing : .bottomTrailing)
+                    .padding(.trailing, 10).padding(.bottom, small ? 0 : 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: small ? .trailing : .bottomTrailing).transition(.identity)
             }
         }.frame(height: height)
     }
