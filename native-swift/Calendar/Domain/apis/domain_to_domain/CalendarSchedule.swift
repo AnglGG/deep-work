@@ -26,9 +26,12 @@ public struct CalendarTelling {
     public var who: Set<String> = []
     /// The events it changes, by id.
     public var events: Set<String> = []
+    /// Its video call comes back with another link: Google gives no old one again.
+    public var newMeet = false
     public init(title: String = "", guests: Int = 0, listed: Bool = true, who: Set<String> = [], events: Set<String> = []) { self.title = title; self.guests = guests; self.listed = listed; self.who = who; self.events = events }
     public init(_ now: CalendarEvent, back: CalendarEvent) {
         self.init(title: now.title, guests: back.guestsTold(over: now), listed: back.guestsListed || now.guestsListed, who: now.others.union(back.others), events: [now.eventID])
+        newMeet = back.addMeet && !now.addMeet
     }
 }
 /// How to take back one change of the calendar, kept by whoever offers its «Deshacer»: the controller only remembers the last.
@@ -61,7 +64,9 @@ extension CalendarController {
     /// invited since. Nobody when it cannot be taken back: `undo` says why.
     public func telling(_ ticket: CalendarUndoTicket) -> CalendarTelling {
         // A deleted event invites its guests again.
-        if let back = ticket.receipt?.restore { return CalendarTelling(title: back.title, guests: back.guestsTold(over: nil), listed: back.guestsListed) }
+        if let back = ticket.receipt?.restore {
+            var told = CalendarTelling(title: back.title, guests: back.guestsTold(over: nil), listed: back.guestsListed); told.newMeet = back.addMeet; return told
+        }
         guard let before = ticket.receipt?.before, let after = ticket.receipt?.after, let now = try? asItIs(after, before: before),
               let back = try? Self.back(before, from: after, over: now) else { return CalendarTelling() }
         return CalendarTelling(now, back: back)
@@ -109,7 +114,10 @@ extension CalendarController {
         try give(\.notes, sameText); try give(\.location, sameText); try give(\.url); try give(\.colorID)
         try give(\.reminderMinutes); try give(\.attendees, sameGuests); try give(\.calendarID)
         // Any other change leaves the video call as it is, also the one still on its way.
-        if before.addMeet != after.addMeet || before.meetURL != after.meetURL { fields.meetURL = before.meetURL; fields.addMeet = false }
+        if before.addMeet != after.addMeet || before.meetURL != after.meetURL {
+            // One that was taken away is another now: its link is asked for again.
+            fields.meetURL = ""; fields.addMeet = before.addMeet || !before.meetURL.isEmpty
+        }
         return fields
     }
     /// Creating is taken back by deleting: never with something added since.

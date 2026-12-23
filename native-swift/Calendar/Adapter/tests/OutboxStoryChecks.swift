@@ -541,11 +541,28 @@ func meetTakenBackChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Another change meanwhile keeps the same video call", made != nil && (call(named)?["createRequest"] as? [String: Any])?["requestId"] as? String == made
         && named.google.rawByCal["cal"]!["cita"]!.json["summary"] as? String == "Otro nombre")
 
+    // Taken away and wanted back: another one is asked for; if its going never left, it is the same.
     let link: [String: Any] = ["entryPoints": [["entryPointType": "video", "uri": "https://meet.google.com/abc-defg-hij"]]]
     func linked(_ story: OutboxStory) throws {
         story.google.externalEdit(calID: "cal", eventID: "cita", summary: "Cita"); story.google.rawByCal["cal"]!["cita"]!.json["conferenceData"] = link
         story.backend.syncNow(force: true); try story.spin("el enlace") { story.shown().contains { $0.meetURL.hasSuffix("abc-defg-hij") } }
     }
+    var back: [String] = []
+    for (name, first) in [("quitada", OutboxGate.End.fine), ("sin red", .lost), ("respuesta perdida", .answerLost), ("sin salir", nil)] as [(String, OutboxGate.End?)] {
+        let (one, _) = try story("meet-back-\(name.count)")
+        try linked(one)
+        if first == nil { one.backend.coalesceDelay = 0.2 }
+        let event = one.shown().first { $0.title == "Cita" }!
+        var bare = event; bare.meetURL = ""; bare.tellsGuests = true
+        one.backend.saveInBackground(bare, replacing: event) { _ in }
+        if let first { try answer(one, first) }
+        let now = one.shown().first { $0.title == "Cita" }!; var again = now; again.addMeet = true; again.tellsGuests = true
+        one.backend.saveInBackground(again, replacing: now) { _ in }; try one.settle()
+        let same = (call(one)?["entryPoints"] as? [Any])?.isEmpty == false, new = call(one)?["createRequest"] != nil
+        if first == nil ? !same || new : !new { back.append("\(name): \(call(one).map { "\($0.keys.sorted())" } ?? "sin videollamada")") }
+    }
+    try checks.check("A video call taken away and wanted back is there again (\(back.first ?? "4"))", back.isEmpty)
+
     // «Este y los siguientes» without its video call: the new series asks for none. With it, for its own.
     var split: [String] = []
     for keeps in [false, true] {

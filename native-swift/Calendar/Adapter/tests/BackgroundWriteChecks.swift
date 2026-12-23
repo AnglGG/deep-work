@@ -220,4 +220,14 @@ func meetUndoneChecks(_ root:URL,_ checks:Checks)throws{
     try calendar.undo(asked,tellingGuests:true){errors.append($0.localizedDescription)}
     settle{!service.unsent && call()==nil}
     try checks.check("A video call Google has made and not shown yet is taken away (\(errors))",silent && who==1 && call()==nil && google.events["cita"] != nil && errors.isEmpty)
+    // One that was there, taken away and wanted back.
+    google.slowMeet=false;google.store("cita",google.events["cita"]!.merging(["conferenceData":["createRequest":["requestId":"1"]]]){$1})
+    service.syncNow(force:true);settle{block()?.meetURL.isEmpty==false}
+    guard let linked=block() else{throw NSError(domain:"unread link",code:1)}
+    google.slowMeet=true;var bare=linked;bare.meetURL="";bare.tellsGuests=true
+    _=try calendar.updateInBackground(linked,to:bare,done:done);let gone=calendar.undoTicket
+    settle{answers==2 && call()==nil && !service.unsent}
+    let another=calendar.telling(gone).newMeet;try calendar.undo(gone,tellingGuests:true){errors.append($0.localizedDescription)}
+    settle{!service.unsent && call() != nil}
+    try checks.check("…and one he had taken away is asked for again (\(errors))",another && call()?["createRequest"] != nil && errors.isEmpty)
 }

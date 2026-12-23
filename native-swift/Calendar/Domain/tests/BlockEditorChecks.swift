@@ -94,4 +94,10 @@ private func undoTicketChecks(_ checks:Checks)throws{
     video=now(quick);video.addMeet=true;_=try calendar.update(now(quick),to:video);let again=calendar.undoTicket
     outside(quick){$0.addMeet=false};try calendar.undo(again,tellingGuests:true)
     try checks.check("…and without it too: it says that there was one asked for",service.replaced?.addMeet==true && !now(quick).addMeet)
+    // Taken away and wanted back: another one, and it is known that its link is not the same.
+    outside(quick){$0.meetURL="https://meet.google.com/abc-defg-hij"}
+    var bare=now(quick);bare.meetURL="";_=try calendar.update(now(quick),to:bare);let gone=calendar.undoTicket
+    try checks.check("A video call taken away comes back as another",calendar.telling(gone).newMeet && calendar.telling(gone).guests==1)
+    try calendar.undo(gone,tellingGuests:true)
+    try checks.check("…asked for again",now(quick).addMeet && now(quick).meetURL.isEmpty)
 }

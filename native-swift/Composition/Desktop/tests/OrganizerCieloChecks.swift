@@ -520,6 +520,12 @@ import TasksDomain
     let wrote = service.told.count; day.shell.undoLast()
     let unsure = asks("Deshacer «Revisión»", "Se avisará a 2 invitados.", ["Deshacer y avisar", "Cancelar"]) && !day.notice.hasPrefix("Deshecho"); yes()
     try check("asked: one asked for and not seen yet, too", shows && unsure && spin { service.events.first { $0.eventID == id }?.addMeet == false } && service.told.count == wrote + 1)
+    // And one he had taken away: it comes back with another link, and it is said.
+    edit { $0.meetURL = "https://meet.google.com/abc-defg-hij" }; spin(timeout: 0.3) { false }
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.meetURL = ""; organizer.screen.blockEditor!.onSave(draft); yes()
+    _ = spin { service.events.first { $0.eventID == id }?.meetURL == "" && day.notice == "Guardado en Google Calendar." }
+    day.shell.undoLast(); let wanted = asks("Deshacer «Revisión»", "Se avisará a 2 invitados.", ["Deshacer y avisar", "Cancelar"]); yes()
+    try check("asked: a video call taken away comes back, and it says that its link may be another (\(day.notice))", wanted && spin { service.events.first { $0.eventID == id }?.addMeet == true } && day.notice == "Deshecho. Comprueba el enlace del Meet: puede ser nuevo.")
     // Its link comes with the editor open: what he saves is a name, and the call is the same.
     for before in [true, false] {
         edit { $0.addMeet = before; $0.meetURL = "" }; planner.onEdit(id); draft = organizer.screen.blockEditor!.draft

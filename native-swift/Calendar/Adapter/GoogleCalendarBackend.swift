@@ -836,9 +836,10 @@ final class GoogleCalendarBackend: CalendarBackend {
                 return entry
             }
         }
-        // Asked for by the change before, it may be there or not: another request would be another link, and to have none it is taken away.
+        // Asked for by the change before, it may be there or not: another request would be another link, and to have none it is taken away. One that
+        // is there and is wanted again stays: its going never left.
         let asked = expected?.addMeet == true
-        if value.addMeet && value.meetURL.isEmpty, !asked {
+        if value.addMeet && value.meetURL.isEmpty, !asked, expected?.meetURL.isEmpty != false {
             body["conferenceData"] = ["createRequest": ["requestId": makeID(), "conferenceSolutionKey": ["type": "hangoutsMeet"]]]
         } else if value.meetURL.isEmpty, !value.addMeet, asked || expected?.meetURL.isEmpty == false { body["conferenceData"] = NSNull() }
         if let rule { body["recurrence"] = rule }
