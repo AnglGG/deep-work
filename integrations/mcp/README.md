@@ -42,7 +42,7 @@ No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apunt
 - El canal protege de otras cuentas del Mac, no de otros procesos de la misma cuenta.
 - Lo que devuelve una herramienta va al proveedor de la IA que la llamó.
 
-## Encenderla (pendiente del sí de Ángel)
+## Encenderla
 
 Viaja dentro de la app, así que hace falta instalar antes una versión que la lleve. Compruébalo sin cambiar nada (con Deep Work abierta tiene que salir el día):
 
