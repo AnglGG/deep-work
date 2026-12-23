@@ -467,12 +467,12 @@ MainActor.assumeIsolated {
     let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     let hand: Hand
     do { hand = try Hand(folder, Sample.Kind(rawValue: CommandLine.arguments[2]) ?? .ejemplo) } catch { print("no arranca: \(error)"); exit(1) }
-    // An order is a file; its answer, another. Nobody asking for an hour ends it.
+    // An order is a file; its answer, another. Nobody asking for five minutes ends it.
     let order = folder.appendingPathComponent("orden"), answer = folder.appendingPathComponent("respuesta")
     var last = Date()
     Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { _ in
         MainActor.assumeIsolated {
-            if Date().timeIntervalSince(last) > 3600 { exit(0) }
+            if Date().timeIntervalSince(last) > 300 { exit(0) }
             guard let text = try? String(contentsOf: order, encoding: .utf8) else { return }
             try? FileManager.default.removeItem(at: order)
             last = Date()

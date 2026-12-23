@@ -1,13 +1,13 @@
 """The Mac app in your hand without a screen: sample data, doubles for every service, and a picture after each order.
 
   python3 scripts/mando.py abrir NOMBRE [ejemplo|vacio|lleno|largo]   (compiles first; run it through turno.sh)
-  python3 scripts/mando.py otra NOMBRE [datos]                        (la última compilada, sin esperar turno)
+  python3 scripts/mando.py otra NOMBRE [datos]                        (la última compilada; también con turno.sh)
   python3 scripts/mando.py NOMBRE ORDEN…
 
   ver · zoom X Y ANCHO ALTO · tocar X Y · doble X Y · derecho X Y · pasar X Y · arrastrar X1 Y1 X2 Y2 · rueda X Y ABAJO
   tecla intro|esc|tab|espacio|cmd+z|opt+espacio… · escribir TEXTO · minutos N · sin-red · con-red · ancho W H · voz · fin
 
-Several can be open at once, one per name. Pictures: `build/mando/NOMBRE/NNN.png`, 1440×924, whose coordinates are the ones the
+Several can be open at once, one per name; each closes by itself after five minutes without orders. Pictures: `build/mando/NOMBRE/NNN.png`, 1440×924, whose coordinates are the ones the
 orders take. No window is ever on screen, so glass, shadows and animations are not in them.
 """
 from pathlib import Path
