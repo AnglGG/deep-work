@@ -239,12 +239,14 @@ func lateReadingChecks(_ root: URL, _ checks: Checks) throws {
         // Until it arrives, what came from outside is not known.
         let ghost = "fantasma 15.0-16.0", before = screen(), early = (right.map { $0.replacingOccurrences(of: "de fuera", with: "fuera") } + [ghost]).sorted()
         late.hold(full: nil); spin { screen().contains("de fuera 13.0-14.0") }
-        let after = screen()
+        let after = screen(), calls = google.snapshotCalls().count
         try checks.check("A reading of \(reading) that began before does not take back what was made, moved, stretched, renamed, removed or undone meanwhile (\(before == early ? "" : "before: \(before); ")\(after); \(failed))",
                          failed.isEmpty && before == early && after.filter { $0 != ghost } == right)
         google.externalEdit(calID: "cal", eventID: "fuera", summary: "cambiado")
         let next = right.map { $0.replacingOccurrences(of: "de fuera", with: "cambiado") }.sorted()
         spin { backend.syncNow(force: true); return screen() == next }
+        let whole = google.snapshotCalls()[calls...].filter { $0.method == "GET" && $0.path.hasSuffix("/events") && $0.status == 200 && !$0.query.contains("syncToken=") }.count
+        try checks.check("…reading everything once more at most (\(whole))", whole <= (full ? 1 : 0))
         try checks.check("…and the next one of \(reading) goes on from there, without the one removed there (\(screen()))", screen() == next)
     }
 }

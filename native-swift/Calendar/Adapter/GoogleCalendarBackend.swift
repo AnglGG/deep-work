@@ -554,7 +554,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 } while page != nil
 
                 if items.isEmpty {
-                    return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, events: [], etags: [:], changed: false)
+                    return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, events: [], etags: [:], changed: false, began: syncToken)
                 }
                 var exotic: [String: (range: CalendarRange, events: [CalendarEvent])] = [:]
                 for item in items {
@@ -651,7 +651,8 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// `since`: the own writes there were when it began.
     private func applyFetchResult(_ id: String, _ result: FetchResult, range: CalendarRange, checked: Date, since: Int) {
         var putBack = false
-        if let token = result.syncToken { syncTokens[id] = token }
+        // One with nothing new says so from where it asked: over a copy left further back by another, that token would skip what is missing.
+        if let token = result.syncToken, result.changed || result.began == syncTokens[id] { syncTokens[id] = token }
         if !result.changed {
             touchingChecks = true
             windows[id]?.checked = checked
@@ -1279,10 +1280,15 @@ final class GoogleCalendarBackend: CalendarBackend {
         if !isStale {
             stateLock.withLock { appliedEventGeneration[op.eventID] = op.generation }
             // Update raw syncToken store cleanly so local expansion stays up to date immediately.
-            for (calID, record) in rawUpdated { noteOwn(calID, op.eventID, record) }
-            for (calID, record) in rawUpdated where rawByCalendar[calID] != nil {
-                if let record { rawByCalendar[calID]?[op.eventID] = record }
-                else { rawByCalendar[calID]?[op.eventID] = nil }
+            for (calID, record) in rawUpdated {
+                var record = record
+                if let hole = record?.event, hole.cancelled {
+                    // Google's own, if it came first; ours is found by the hours of the series, though that day had others.
+                    if let there = rawByCalendar[calID]?[op.eventID], there.event.cancelled { record = there }
+                    else if let master = rawByCalendar[calID]?.index.masters[hole.seriesID] { record?.event.allDay = master.allDay }
+                }
+                noteOwn(calID, op.eventID, record)
+                if rawByCalendar[calID] != nil { rawByCalendar[calID]?[op.eventID] = record }
             }
         }
 
