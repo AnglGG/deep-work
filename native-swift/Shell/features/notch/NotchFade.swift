@@ -83,8 +83,8 @@ extension ShellNotchView {
     }
     /// Once the state is the new one: what comes can be drawn.
     func startFade() {
+        defer { leaving = nil }
         guard let leaving, let host = layer else { return }
-        self.leaving = nil
         let fade = NotchFade(leaving.picture, size: leaving.size, scale: window?.backingScaleFactor ?? 2, shrinks: leaving.shrinks, start: leaving.start, arriving: state.isOpen ? arriving() : nil)
         self.fade = fade; host.addSublayer(fade.cover); host.mask = fade.shape
         // Whatever happens to the spring, the notch is never left under the veil.
