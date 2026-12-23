@@ -610,6 +610,49 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     organizer.finishOpen(); stand(at: 22.2)
     service.events.removeAll { $0.title == "Con Marta" }; organizer.render(); pass()
 
+    // A quarter lent, a meeting right behind and two pauses: the timer keeps what it had left however they come, and a quarter taken back goes back also in a pause.
+    // The orders are the ones the iPhone makes (`testEndingSoonerSaysWhetherItWasThePauses`).
+    func alba(_ name: String, left: Double, _ steps: (String, SyncSpan) throws -> Void) throws {
+        service.events += [fixture.event("Con Alba", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")), guests: true), fixture.event("Cita", hour(35.25), hour(36), foreign: true)]
+        stand(at: 34); organizer.render(); pass()
+        let block = again.picture.blocks.first { $0.title == "Con Alba" }!, before = again.notices.count
+        try again.perform([.startWork(block: block.id, at: hour(34))]); pass()
+        stand(at: 34.1); try again.perform([.changeBlock(id: block.id, from: block.span, to: span(34, 35.25))]); pass()
+        let lent = organizer.openSession.map { abs(organizer.secondsLeft($0) - 69 * 60) < 1 } == true
+        try steps(block.id, block.span); stand(at: 34.6); pass()
+        let rest = organizer.openSession.map { organizer.secondsLeft($0) } ?? -1
+        try check("sync: a quarter lent with a meeting behind, \(name) (\(rest / 60), \(again.notices.map(\.reason)))", lent && abs(rest - left * 60) < 2 && again.notices.count == before
+            && google("Con Alba").first.flatMap { CalendarDates.parse($0.end) } == hour(35) && service.told.isEmpty)
+        organizer.finishOpen(); stand(at: 22.2); service.events.removeAll { ["Con Alba", "Cita"].contains($0.title) }; organizer.render(); pass()
+    }
+    func rests(_ id: String, _ since: Double, _ at: Double) -> SyncOp { .pauseWork(block: id, title: "Con Alba", since: hour(since), at: hour(at)) }
+    for late in [false, true] {
+        try alba("paused twice with the app open, \(late ? "all of it late" : "each as it happens")", left: 54) { id, planned in
+            for (at, ops) in [(34.2, [rests(id, 34, 34.2)]), (34.3, [.changeBlock(id: id, from: planned, to: span(34, 34.9)), .startWork(block: id, at: hour(34.3))]), (34.4, [rests(id, 34.3, 34.4)]),
+                              (34.55, [.changeBlock(id: id, from: late ? span(34, 34.9) : planned, to: late ? span(34, 34.75) : span(34, 34.85)), .startWork(block: id, at: hour(34.55))])] as [(Double, [SyncOp])] {
+                stand(at: at); try again.perform(ops); if !late { pass() }
+            }
+        }
+    }
+    try alba("paused twice on the lock screen", left: 54) { id, planned in
+        stand(at: 34.6); try again.perform(all: [[rests(id, 34, 34.2)], [.startWork(block: id, at: hour(34.3))], [rests(id, 34.3, 34.4)], [.changeBlock(id: id, from: planned, to: span(34, 34.75)), .startWork(block: id, at: hour(34.55))]].map { ($0, "Con Alba") })
+    }
+    try alba("paused three times and still", left: 56) { id, planned in
+        stand(at: 34.6); try again.perform(all: [[rests(id, 34, 34.2)], [.startWork(block: id, at: hour(34.3))], [rests(id, 34.3, 34.4)], [.startWork(block: id, at: hour(34.55))], [rests(id, 34.55, 34.55 + 1.0 / 60), .changeBlock(id: id, from: planned, to: span(34, 34.75))]].map { ($0, "Con Alba") })
+    }
+    // The stretch this Mac never saw going on is written apart, and the timer does not have it.
+    try alba("gone on with and paused again before it could leave", left: 63) { id, planned in
+        stand(at: 34.2); try again.perform([rests(id, 34, 34.2)]); pass()
+        stand(at: 34.45); try again.perform([rests(id, 34.35, 34.45), .changeBlock(id: id, from: planned, to: span(34, 34.85))]); pass()
+    }
+    try alba("taken back in a pause", left: 48) { id, planned in
+        stand(at: 34.2); try again.perform([rests(id, 34, 34.2)]); pass()
+        try again.perform([.changeBlock(id: id, from: span(34, 35.25), to: planned)]); pass()
+    }
+    try alba("taken back and paused at once", left: 48) { id, planned in
+        stand(at: 34.2); try again.perform(all: [([.changeBlock(id: id, from: planned, to: span(34, 34.75))], "Con Alba"), ([rests(id, 34, 34.2)], "Con Alba")]); pass()
+    }
+
     // Deliveries. The iPhone's «Hecho» goes as `removeReminder`, also from one still queued by an older app.
     let board = TaskOrigin.notion(workspace: "w", database: "d"), soon = TaskDue(date: OrganizerFixture.day(hour(9), 2))
     let pages = TaskSourceFake(origin: board, key: "notion/w", items: [TaskItem(origin: board, originID: "n1", title: "Entregar la memoria", labels: ["entrega"], due: soon, version: "v1")])

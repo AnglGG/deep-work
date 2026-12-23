@@ -188,6 +188,30 @@ import XCTest
         try await settle(mac, store, phone)
         XCTAssertEqual(mac.picture.blocks.first { $0.id == "danza" }?.span.start, at(17.5)); XCTAssertEqual(mac.picture.blocks.first { $0.id == "danza" }?.worked, 1800)
     }
+    /// A meeting right behind makes it end sooner after every pause. The Mac is told why, however it leaves; what he asks for goes by itself.
+    func testEndingSoonerSaysWhetherItWasThePauses() async throws {
+        func sent(_ change: (inout Agenda) -> Void) async throws -> [[SyncOp]] {
+            clock = at(11.7); try? FileManager.default.removeItem(at: folder)
+            let (mac, store, phone) = try await pair()
+            // «Conectar pagos», until 13:00, with the quarter lent to the timer; at 13:15, a meeting.
+            mac.picture.work = SyncWork(block: "pagos", title: "Conectar pagos", since: at(11.7), done: 0, target: Int(1.55 * 3600))
+            mac.picture.blocks.append(SyncBlock(id: "cita", title: "Cita", span: SyncSpan(start: at(13.25), end: at(14)), own: false)); try await mac.work(clock); await phone.sync()
+            XCTAssertEqual(store.read().block("pagos")?.end, at(13.25))
+            store.update(change); await phone.sync(); XCTAssertEqual(store.read().block("pagos")!.remaining(at: clock), clock == at(12.2) ? 48 * 60 : 45 * 60, accuracy: 1, "in a pause the end moves, what is left does not")
+            return try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }.sorted { $0.number < $1.number }.map(\.ops)
+        }
+        let planned = SyncSpan(start: at(10), end: at(13)), sooner = SyncOp.changeBlock(id: "pagos", from: planned, to: SyncSpan(start: at(10), end: at(12.75)))
+        func pause(_ since: Double, _ to: Double) -> SyncOp { .pauseWork(block: "pagos", title: "Conectar pagos", since: at(since), at: at(to)) }
+        func twice(_ a: inout Agenda) { a.pause(now: at(12), calendar); a.resume(now: at(12.1), calendar); a.pause(now: at(12.3), calendar); a.resume(now: at(12.45), calendar) }
+        // On the lock screen, with the app asleep: all of it at once.
+        var orders = try await sent { twice(&$0); clock = at(12.5) }
+        XCTAssertEqual(orders, [[pause(11.7, 12)], [.startWork(block: "pagos", at: at(12.1))], [pause(12.1, 12.3)], [sooner, .startWork(block: "pagos", at: at(12.45))]])
+        orders = try await sent { twice(&$0); $0.pause(now: at(12.5), calendar); clock = at(12.6) }
+        XCTAssertEqual(orders.count, 5); XCTAssertEqual(orders.last, [pause(12.45, 12.5), sooner])
+        // The «+15 min» taken back, and paused before that could leave.
+        orders = try await sent { $0.resize("pagos", to: at(13), now: at(12), calendar); $0.pause(now: at(12.2), calendar); clock = at(12.2) }
+        XCTAssertEqual(orders, [[sooner], [pause(11.7, 12.2)]])
+    }
     /// Ended by mistake, undone six seconds later without network, and the block closed by itself: both stretches count.
     func testUndoingAnEndBeforeItLeavesKeepsWhatCameAfter() async throws {
         let (mac, store, phone) = try await pair()
