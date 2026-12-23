@@ -199,13 +199,17 @@ import TasksUI
     private func lanes(of origin: TaskOrigin?) -> Set<String>? { origin.flatMap(engine.lane).map { [$0] } }
     private func lanes(of unit: TaskWriteUnit) -> Set<String>? {
         let all = unit.writes.map { write -> String? in
-            let origin: TaskOrigin? = if case let .create(_, _, origin, _, _, _) = write.change { origin } else { item(id: write.taskID)?.origin ?? read.first { $0.id == write.taskID }?.origin ?? write.sentFrom?.origin }
+            let origin: TaskOrigin? = if case let .create(_, _, origin, _, _, _) = write.change { origin } else { item(id: write.taskID)?.origin ?? read.first { $0.id == write.taskID }?.origin ?? write.sentFrom?.origin ?? made(write.taskID) }
             return origin.flatMap(engine.lane)
         }
         return all.contains(nil) || all.isEmpty ? nil : Set(all.compactMap { $0 })
     }
     func origin(unit id: String) -> TaskOrigin? {
         unit(id)?.writes.lazy.compactMap { write in if case let .create(_, _, origin, _, _, _) = write.change { origin } else { self.item(id: write.taskID)?.origin ?? write.sentFrom?.origin } }.first
+    }
+    /// Where a task not seen by now was asked for: taken back, or refused.
+    private func made(_ task: String) -> TaskOrigin? {
+        (units + awaited + kept.units).lazy.flatMap(\.writes).compactMap { write in if write.taskID == task, case let .create(_, _, origin, _, _, _) = write.change { origin } else { nil } }.first
     }
     private func unit(_ id: String) -> TaskWriteUnit? { units.first { $0.id == id } ?? (awaited + kept.units).first { $0.id == id } }
 
@@ -244,12 +248,12 @@ import TasksUI
 
     /// Only with nothing going on in the engine.
     private func publish() { publish(engine.photo()) }
-    private var shown = 0
+    private var shown = 0, engineError: String?
     private func publish(_ photo: TaskSyncEngine.Photo) {
         // Two sources may end at once, and the older photo arrive last.
         if photo.number > shown {
             shown = photo.number; units = photo.units; read = photo.items; settleOpen()
-            unread = holding && photo.blank ? nil : photo.unread; sourceErrors = photo.sourceErrors; persistError = photo.persistError ?? keptError
+            unread = holding && photo.blank ? nil : photo.unread; sourceErrors = photo.sourceErrors; engineError = photo.persistError; persistError = engineError ?? keptError
         }
         draw()
         onChange()
@@ -282,7 +286,7 @@ import TasksUI
         return last?.movedOn(id) == true ? last : nil
     }
     /// Until those of that task have their answer, or wait for the origin: then `units` has them all.
-    func landed(_ task: String) async { while awaited.contains(where: { $0.writes.contains { $0.taskID == task } }) { await run(on: lanes(of: item(id: task)?.origin)) { _ in } } }
+    func landed(_ task: String) async { while let one = awaited.first(where: { $0.writes.contains { $0.taskID == task } }) { await run(on: lanes(of: one)) { _ in } } }
     /// When what the engine does now for each source began: behind it wait all the others of that source.
     private var began: [UUID: (lanes: Set<String>, at: Date)] = [:]
     /// An origin took it and does not answer: whoever has other things to do goes on with them. nil: any of them.
@@ -362,7 +366,7 @@ import TasksUI
         keep(undo: unitID)
         let unit = await run(on: unit(unitID).flatMap(lanes)) { engine in await engine.undo(unitID: unitID) }
         // What could not be taken back is there again before anybody asks for it.
-        if persistError == nil { forget(undo: unitID); draw(); onChange() }
+        if engineError == nil { forget(undo: unitID); draw(); onChange() }
         return unit
     }
 

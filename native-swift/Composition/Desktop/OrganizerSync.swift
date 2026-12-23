@@ -393,7 +393,9 @@ extension DesktopOrganizer {
         if let task = Self.task(op), let item = organizer.tasks.item(id: task) { return item.origin }
         switch op {
         case .addReminder: return .reminders
-        case let .createTask(_, _, _, detail): return detail?.project == nil ? organizer.services.createIn?.origin : nil
+        case let .createTask(_, _, _, detail): 
+            guard let name = detail?.project.map(OrganizerDeadlines.folded) else { return organizer.services.createIn?.origin }
+            return organizer.captureTargets().projects.first { OrganizerDeadlines.folded($0.name) == name }.flatMap { organizer.destination(id: $0.destination.id) }?.origin
         default: return nil
         }
     }

@@ -681,9 +681,14 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     story.organizer.edit(story.organizer.tasks.items.first { $0.originID == "t4" }!.id, [.setTitle("Desde el Mac")])
     let here = spin(timeout: 3) { there("Desde el Mac").count == 1 }
     try check("lists: …also what is done on the Mac", here && board.item.title == "Del tablero")
-    board.mute = false; spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; try round()
+    // One of Todoist that is no longer seen, and the iPhone asks for it again: it is not put behind Notion.
+    story.todoist.mute = true; let last = story.organizer.tasks.items.first { $0.originID == "t0" }!; story.organizer.edit(last.id, [.delete])
+    let late = try story.ask([.setDue(task: last.id, from: last.due.map { SyncDue(day: $0.date) }, to: SyncDue(day: OrganizerFixture.day(story.now, 2)))]); try round(); story.todoist.mute = false
+    story.organizer.edit(story.organizer.tasks.items.first { $0.originID == "t2" }!.id, [.setTitle("Detrás")])
+    try check("lists: …nor what comes behind a task that is gone", spin(timeout: 3) { there("Detrás").count == 1 && there("Tarea 0").isEmpty } && board.item.title == "Del tablero")
+    board.mute = false; spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; try round(); for notice in story.phone.notices where notice.id == late.id { try story.phone.dismiss(notice.id) }
     try check("lists: …and what was for Notion, as soon as it answers", waiting([theirs]) == [false] && board.item.title == "Otro título" && story.phone.notices.isEmpty)
-    board.blank = true; Task { await story.organizer.refresh() }; spin(timeout: 0.1) { false }; story.todoist.edit("t0") { $0?.title = "Cambiada fuera" }; Task { await story.organizer.tasks.refresh(now: story.now) }
+    board.blank = true; Task { await story.organizer.refresh() }; spin(timeout: 0.1) { false }; story.todoist.edit("t1") { $0?.title = "Cambiada fuera" }; Task { await story.organizer.tasks.refresh(now: story.now) }
     let fresh = spin(timeout: 3) { story.organizer.tasks.items.contains { $0.title == "Cambiada fuera" } }; board.blank = false; try story.wait("leer") { !story.organizer.refreshing }
     try check("lists: …and Todoist is read while Notion does not answer", fresh)
 
