@@ -64,7 +64,8 @@ final class OrganizerButton: SpokenButton {
         bezelStyle = .push; borderShape = .capsule
         if kind == .primary { tintProminence = .primary; keyEquivalent = "\r" }
         guard kind == .notice else { return }
-        if quiet { bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true }
+        if quiet { bezelStyle = .accessoryBarAction }
+        showsBorderOnlyWhileMouseInside = quiet
         image = NSImage(systemSymbolName: quiet ? quietSymbol : "exclamationmark.triangle.fill", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(paletteColors: [quiet ? .secondaryLabelColor : .systemYellow]))
         imagePosition = .imageLeading

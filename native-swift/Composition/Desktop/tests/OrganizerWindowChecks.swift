@@ -56,6 +56,10 @@ import TasksDomain
     bar.notice.handler(); let reads = bar.detailOpen && bar.detail.contains("vuelve a guardar los que quieras ver en Ajustes")
     try fixture.organizer.runtime.calendar.configure(enabled: true, visibleIDs: picked); fixture.organizer.render()
     try check("A chosen calendar that is gone is said in the bar with no error, its detail says what to do, and both leave with it", quiet && reads && bar.barNotice == nil && !bar.detailOpen)
+    let button = OrganizerButton("Aviso", kind: .notice), loud = !button.showsBorderOnlyWhileMouseInside
+    button.quiet = true; let grey = button.showsBorderOnlyWhileMouseInside
+    button.quiet = false
+    try check("An error after «Sincronizando…» has its border back", loud && grey && !button.showsBorderOnlyWhileMouseInside && button.bezelStyle == .push)
     fixture.organizer.mode = .week; fixture.organizer.render()
     let range = fixture.organizer.screen
     range.layoutSubtreeIfNeeded()
