@@ -32,6 +32,8 @@ import AppShell
         shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
         shell.onStartNext = { [weak organizer] in organizer?.startNext() }
         shell.viewMenuItems = { [weak organizer] in organizer?.viewMenuItems() ?? [] }
+        shell.choiceMenus = [("Tarea", { [weak organizer] in organizer?.screen.column.taskMenu() ?? NSMenu() }),
+                             ("Bloque", { [weak organizer] in organizer?.screen.planner.blockMenu() ?? NSMenu() })]
         runtime.drawsFirst = true
         shell.lifecycleSuspension = { [weak runtime] in try runtime?.commands.suspend(); runtime?.settleNow() }
         shell.onForeground = { [weak self] in self?.resumeForeground() }

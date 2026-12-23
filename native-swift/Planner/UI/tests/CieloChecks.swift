@@ -117,6 +117,15 @@ private func keyMoveChecks(_ checks:Checks)throws{
     try checks.check("earlier until it touches the match",hours("tfg")==[20.5,22] && hours("futbol")==[19,20.5])
     try checks.check("…and once more goes past it, which never moves",press(126) && hours("tfg")==[17.5,19] && hours("futbol")==[19,20.5])
     try checks.check("…and down again to the other side",press(125) && hours("tfg")==[20.5,22] && hours("futbol")==[19,20.5])
+    view.update(day(11.7,items));grid.select("redes",grip:false)
+    var pasted:[Date]=[];view.canPaste={true};view.onPaste={pasted.append($0)}
+    (view.blockMenu().items.first{$0.title=="Pegar"} as! PlannerMenuItem).run()
+    try checks.check("from the menu bar «Pegar» goes after the chosen block",pasted==[at(17)])
+    let moves=view.blockMenu().items.first{$0.title=="Mover"}!.submenu!.items.filter{!$0.isSeparatorItem}
+    try checks.check("the menu says each way of moving it with its keys [\(moves.map(\.title))]",moves.map(\.title)==["15 minutos antes","15 minutos después","Al día anterior","Al día siguiente","Alargar 15 minutos","Acortar 15 minutos"]
+        && moves[1].keyEquivalentModifierMask==[.control,.option] && !moves[3].isEnabled && moves[4].keyEquivalentModifierMask == .option)
+    (moves[1] as! PlannerMenuItem).run();(moves[4] as! PlannerMenuItem).run()
+    try checks.check("…and does it",hours("redes")==[15.75,17.5])
     view.update(day(11.7,items));grid.select("futbol",grip:false);alone=[];plans=[]
     try checks.check("someone else's event does not move",!press(125) && !press(124) && hours("futbol")==[19,20.5])
     grid.select("redes",grip:false)

@@ -156,6 +156,17 @@ public final class PlannerView: NSView {
     public func showHover(_ id: String?) { grid.hover(id: id) }
     public var selectedID: String? { grid.selectedID }
     public func select(_ id: String?) { grid.select(id) }
+    /// «Bloque» in the menu bar: what the right click offers for the chosen block, with its keys, and making a new one.
+    public func blockMenu() -> NSMenu {
+        let menu = grid.selectedItem.map { grid.contextMenu(for: $0, bar: true) } ?? NSMenu()
+        menu.autoenablesItems = false
+        if menu.items.isEmpty {
+            let hint = NSMenuItem(title: "Elige un bloque para ver qué puedes hacer", action: nil, keyEquivalent: ""); hint.isEnabled = false; menu.addItem(hint)
+        }
+        menu.insertItem(PlannerMenuItem("Nuevo bloque", key: "c", modifiers: []) { [weak self] in self?.grid.onQuickCreate() }, at: 0)
+        menu.insertItem(.separator(), at: 1)
+        return menu
+    }
     /// How far the hours are scrolled.
     public var position: CGFloat {
         get { scroll.contentView.bounds.minY }

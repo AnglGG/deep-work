@@ -140,7 +140,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     var changed:[(String,Date,Date)]=[];view.onChangeBlock={changed.append(($0,$1,$2))}
     try checks.check("⌥↓ adds 15 min",view.handleKey(key(125,flags:.option,window:window)) && changed.count==1 && changed[0].2==at(19.75))
     let menu=grid.contextMenu(for:grid.selectedItem)
-    try checks.check("context menu as BloqueGestos 4",menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["Abrir","Editar","Duplicar","Copiar","Pegar","Empezar ahora","Color","Eliminar"] &&
+    try checks.check("context menu as BloqueGestos 4",menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["Abrir","Editar","Duplicar","Copiar","Pegar","Empezar ahora","Mover","Color","Eliminar"] &&
         menu.items.first{$0.title=="Color"}?.submenu?.items.count==12)
     (menu.items.first{$0.title=="Color"}!.submenu!.items[8] as! PlannerMenuItem).run()
     try checks.check("Color ▸ Arándano",log.last=="color:design:9")

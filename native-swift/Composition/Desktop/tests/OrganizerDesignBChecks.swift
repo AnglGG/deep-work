@@ -45,6 +45,25 @@ import MotionSystem
     shell.view.frame.size = NSSize(width: 1440, height: 900); shell.view.layoutSubtreeIfNeeded()
     let mainMenu = shell.makeMenu()
     try check("The single screen's menu bar carries «Visualización»", mainMenu.items.contains { $0.submenu?.title == "Visualización" })
+    // «Tarea» and «Bloque»: made when they open, of what is chosen, showing the keys that already did it.
+    func opened(_ title: String) -> [NSMenuItem] {
+        let menu = mainMenu.items.compactMap(\.submenu).first { $0.title == title }!
+        menu.delegate?.menuNeedsUpdate?(menu); return menu.items.filter { !$0.isSeparatorItem }
+    }
+    fixture.window.window.makeFirstResponder(nil); planner.select(nil as String?)
+    try check("With nothing chosen they offer a new one and say how to get the rest", opened("Tarea").map(\.title) == ["Nueva tarea", "Elige una tarea para ver qué puedes hacer"]
+        && opened("Bloque").map(\.title) == ["Nuevo bloque", "Elige un bloque para ver qué puedes hacer"])
+    let first = column.orderedRows[0]; fixture.window.window.makeFirstResponder(first)
+    let offered = opened("Tarea"), date = offered.first { $0.title == "Fecha…" }
+    try check("«Tarea» shows the keys of the row with the focus (\(offered.map { $0.title + " " + $0.keyEquivalent }.joined(separator: " · ")))",
+        date?.keyEquivalent == "f" && date?.submenu == nil && offered.contains { $0.title == "Completar" && $0.keyEquivalent == " " }
+            && offered.contains { $0.title == "Planificar…" && $0.keyEquivalent == "p" })
+    try check("A letter stays a letter: these menus take no key", {
+        // Harmless letters: were they taken, a new task or a draft would open, never a menu.
+        _ = opened("Bloque"); _ = opened("Tarea")
+        return !mainMenu.performKeyEquivalent(with: key("n", code: 45)) && !mainMenu.performKeyEquivalent(with: key("c", code: 8)) && planner.grid.draft == nil
+    }())
+    fixture.window.window.makeFirstResponder(nil)
 
     // 2. One list by date, the undated last.
     organizer.render()

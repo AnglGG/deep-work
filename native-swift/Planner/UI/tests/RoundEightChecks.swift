@@ -249,8 +249,8 @@ private func workedMenuChecks(_ checks:Checks)throws{
         titles("past")==["Abrir","Copiar","Pegar",PlannerStartButton.resumeLabel])
     try checks.check("r8 menu: the running block offers Abrir, Copiar, Pegar and Terminar only [\(titles("run"))]",
         titles("run")==["Abrir","Copiar","Pegar",PlannerStartButton.finishLabel])
-    try checks.check("r8 menu: an editable block keeps Editar, Duplicar, Color and Eliminar [\(titles("focus"))]",
-        titles("focus")==["Abrir","Editar","Duplicar","Copiar","Pegar","Empezar ahora","Color","Eliminar"])
+    try checks.check("r8 menu: an editable block keeps Editar, Duplicar, Mover, Color and Eliminar [\(titles("focus"))]",
+        titles("focus")==["Abrir","Editar","Duplicar","Copiar","Pegar","Empezar ahora","Mover","Color","Eliminar"])
     let foreign=grid.contextMenu(for:event)
     try checks.check("r8 menu: a foreign event offers Abrir, Copiar, Pegar and ends on no separator [\(foreign.items.map(\.title))]",
         foreign.items.filter{!$0.isSeparatorItem}.map(\.title)==["Abrir","Copiar","Pegar"] && foreign.items.last?.isSeparatorItem==false)

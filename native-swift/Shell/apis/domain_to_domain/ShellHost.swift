@@ -54,6 +54,9 @@ public final class ShellHost: NSObject {
     var ownsKeyboard: Bool { keyWindow().map { $0 === view.window } ?? active() }
     /// The single screen's «Visualización» menu (navigation and view), from the content; nil: no menu.
     public var viewMenuItems: (() -> [NSMenuItem])?
+    /// «Tarea» and «Bloque»: what can be done with the one chosen, filled in each time they open.
+    public var choiceMenus: [(title: String, items: () -> NSMenu)] = []
+    var liveMenus: [ShellLiveMenu] = []
     /// The view Ajustes shows; its closure closes the popover.
     public var settingsPanel: (@escaping () -> Void) -> NSView = { _ in NSView() }
     /// The host notice shown in the notch while no session is open (close the day), if any.

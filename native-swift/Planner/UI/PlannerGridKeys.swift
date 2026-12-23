@@ -58,10 +58,7 @@ extension PlannerGrid {
         case (.command, _, "c"): onCopy(item.id)
         case (.option, 126, _), (.option, 125, _):
             guard editable else { return false }
-            let step = TimeInterval(PlannerGeometry.snapMinutes * 60) * (event.keyCode == 125 ? 1 : -1)
-            let end = max(item.start.addingTimeInterval(TimeInterval(PlannerGeometry.snapMinutes * 60)), item.end.addingTimeInterval(step))
-            guard end != item.end else { return true }
-            commit(arrange(item.id, start: item.start, end: end, resizing: true) ?? PlannerRearrangement(block: .init(id: item.id, start: item.start, end: end)))
+            stretch(item, longer: event.keyCode == 125)
         // ⌃⌥ and an arrow, Calendar's own: a quarter earlier or later, or the day before or after. One press, one step.
         case ([.control, .option], 123...126, _):
             guard editable, !detailOpen() else { return false }
@@ -70,8 +67,14 @@ extension PlannerGrid {
         }
         return true
     }
+    private func stretch(_ item: PlannerItem, longer: Bool) {
+        let step = TimeInterval(PlannerGeometry.snapMinutes * 60)
+        let end = max(item.start.addingTimeInterval(step), item.end.addingTimeInterval(longer ? step : -step))
+        guard end != item.end else { return }
+        commit(arrange(item.id, start: item.start, end: end, resizing: true) ?? PlannerRearrangement(block: .init(id: item.id, start: item.start, end: end)))
+    }
     /// Moves a block as dragging it there would, with the day stepping aside. False: that day is not in view.
-    private func moveByKey(_ item: PlannerItem, _ key: UInt16) -> Bool {
+    @discardableResult private func moveByKey(_ item: PlannerItem, _ key: UInt16) -> Bool {
         let change: PlannerRearrangement?
         if key == 123 || key == 124 {
             guard let start = state.calendar.date(byAdding: .day, value: key == 124 ? 1 : -1, to: item.start), geometry.dayIndex(start) != nil else { return false }
@@ -104,12 +107,13 @@ extension PlannerGrid {
 
     /// Abrir, Editar, Duplicar, Copiar, Pegar · Empezar ahora, Color · Eliminar; on free time Pegar (and, on past free
     /// time, «Apuntar trabajo aquí…»).
-    func contextMenu(for item: PlannerItem?) -> NSMenu {
+    /// `bar`: from the menu bar, where the pointer is nowhere on the day: «Pegar» goes after the block.
+    func contextMenu(for item: PlannerItem?, bar: Bool = false) -> NSMenu {
         let menu = NSMenu(); menu.autoenablesItems = false
         func add(_ title: String, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, enabled: Bool = true, _ run: @escaping () -> Void) {
             let entry = PlannerMenuItem(title, key: key, modifiers: modifiers, run: run); entry.isEnabled = enabled; menu.addItem(entry)
         }
-        let time = pointerTime
+        let time = bar ? item?.end : pointerTime
         guard let item else {
             add("Pegar", "v", enabled: canPaste() && time != nil) { [weak self] in if let time { self?.onPaste(time) } }
             // Past free time can be noted as work.
@@ -142,6 +146,25 @@ extension PlannerGrid {
             if menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.numberOfItems - 1) }
             return menu
         }
+        let moves = NSMenu(); moves.autoenablesItems = false
+        func arrow(_ code: Int) -> String { String(Character(UnicodeScalar(UInt16(code))!)) }
+        func move(_ title: String, _ key: Int, _ modifiers: NSEvent.ModifierFlags, enabled: Bool = true, _ run: @escaping (PlannerGrid, PlannerItem) -> Void) {
+            let entry = PlannerMenuItem(title, key: arrow(key), modifiers: modifiers) { [weak self] in
+                guard let self, let now = state.items.first(where: { $0.id == id }) else { return }
+                run(self, now)
+            }
+            entry.isEnabled = enabled; moves.addItem(entry)
+        }
+        func inView(_ days: Int) -> Bool { state.calendar.date(byAdding: .day, value: days, to: item.start).map { geometry.dayIndex($0) != nil } ?? false }
+        move("15 minutos antes", NSUpArrowFunctionKey, [.control, .option]) { $0.moveByKey($1, 126) }
+        move("15 minutos después", NSDownArrowFunctionKey, [.control, .option]) { $0.moveByKey($1, 125) }
+        move("Al día anterior", NSLeftArrowFunctionKey, [.control, .option], enabled: inView(-1)) { $0.moveByKey($1, 123) }
+        move("Al día siguiente", NSRightArrowFunctionKey, [.control, .option], enabled: inView(1)) { $0.moveByKey($1, 124) }
+        moves.addItem(.separator())
+        move("Alargar 15 minutos", NSDownArrowFunctionKey, .option) { $0.stretch($1, longer: true) }
+        move("Acortar 15 minutos", NSUpArrowFunctionKey, .option) { $0.stretch($1, longer: false) }
+        let place = NSMenuItem(title: "Mover", action: nil, keyEquivalent: ""); place.submenu = moves
+        menu.addItem(place)
         let colors = NSMenu()
         for (colorID, name, color) in [("", "Color del calendario", palette.muted)] + Theme.googleColors.map({ ($0.id, $0.name, $0.color) }) {
             let entry = PlannerMenuItem(name, key: "", modifiers: [], run: { [weak self] in self?.onColor(id, colorID) })
