@@ -119,6 +119,9 @@ class TestLanes(unittest.TestCase):
     def test_what_measures_runs_alone_and_nobody_slips_in_before_it(self):
         first = self.go(self.MAC); self.assertIsNone(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC, before=[self.ALONE]))
         self.assertIsNone(self.go(self.MAC, before=[{'phone': True, 'alone': True}]))
+        # Behind another that waits it is not the next yet, and meanwhile the lanes are used.
+        other = self.go(self.MAC, before=[self.PHONE, self.ALONE]); self.assertTrue(other); self.leave(other)
+        self.assertIsNone(self.go(self.MAC, before=[self.PHONE, self.ALONE, self.MAC]))
         self.leave(first); self.assertTrue(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC))
 
     def test_a_refusal_keeps_no_lock(self):
