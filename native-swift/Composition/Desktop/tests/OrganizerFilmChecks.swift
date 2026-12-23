@@ -82,4 +82,27 @@ import CalendarDomain
     try film("terminar") { planner.onFinish(block) }
     try check("terminar: none is", active() == nil)
     try check("Film fixture stays hidden", !fixture.window.window.isVisible && !NSApp.isActive)
+    try openingFilm(root, fixture, check)
+}
+
+/// Opened again on what it saved: the window goes up as soon as `start` returns, and that frame is the day as it will be. What comes
+/// from the calendar and the tasks' origins a moment later is the same, and must not move anything.
+@MainActor private func openingFilm(_ root: URL, _ old: OrganizerFixture, _ check: (String, Bool) throws -> Void) throws {
+    old.app.shell.stop()
+    let again = try OrganizerFixture(root.appendingPathComponent("state"), over: old.source)
+    again.service.events = old.service.events; again.clock.now = old.clock.now
+    let view = again.app.shell.view; view.frame.size = NSSize(width: 1200, height: 800)
+    defer { again.app.shell.stop() }
+    try again.app.start(); view.layoutSubtreeIfNeeded()
+    var frames = [srgbPixels(view)], times = [0]
+    try snapshot(view, root.appendingPathComponent("abrir-0.png"))
+    let start = ProcessInfo.processInfo.systemUptime
+    while ProcessInfo.processInfo.systemUptime - start < 1.5 {
+        _ = spin(timeout: 0.016) { false }
+        let next = srgbPixels(view); guard next != frames.last! else { continue }
+        frames.append(next); times.append(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
+        if frames.count < 8 { try snapshot(view, root.appendingPathComponent("abrir-\(frames.count - 1).png")) }
+    }
+    try check("abrir: it is up to date by then", again.organizer.tasks.refreshedAt != nil && !again.organizer.refreshing)
+    try check("abrir: its first frame is the last one (changed again at \(times.dropFirst()) ms)", frames.count == 1)
 }
