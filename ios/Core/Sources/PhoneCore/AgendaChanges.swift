@@ -84,7 +84,6 @@ extension Agenda {
     /// The running block asks for this end. A meeting stops it, unless that would leave it with nothing.
     private mutating func stretch(_ id: String, to end: Date, now: Date, _ calendar: Calendar) {
         resize(id, to: end, now: now, calendar)
-        // Its place in the list may have changed: the ones that no longer fit are gone.
         if let i = index(id), blocks[i].end.timeIntervalSince(now) < 300 { blocks[i].end = end }
     }
     public mutating func pause(now: Date, _ calendar: Calendar) {

@@ -201,10 +201,19 @@ import SwiftUI
 
     // MARK: Measuring
 
-    func start(_ id: String) { close(); change { $0.start(id, now: now, calendar) }; Haptic.settle() }
+    /// What it pushes, or comes over, is said.
+    func start(_ id: String) {
+        close(); var others: String?
+        change(others) { let before = $0; $0.start(id, now: now, calendar); others = $0.pushed(since: before, by: id, calendar) }
+        Haptic.settle()
+    }
     func togglePause() {
-        let paused = saved.running(at: now)?.openPause != nil
-        change { a in if paused { a.resume(now: now, calendar) } else { a.pause(now: now, calendar) } }
+        let running = saved.running(at: now), paused = running?.openPause != nil
+        var others: String?
+        change(others) { a in
+            let before = a
+            if paused { a.resume(now: now, calendar); others = running.flatMap { a.pushed(since: before, by: $0.id, calendar) } } else { a.pause(now: now, calendar) }
+        }
         Haptic.pick(light: true)
     }
     /// What was not done is back in the list, and it is said.
