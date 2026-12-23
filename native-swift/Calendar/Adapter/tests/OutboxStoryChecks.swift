@@ -148,13 +148,13 @@ final class OutboxStory {
     }
 }
 
-func outboxStoryChecks(_ root: URL, _ checks: Checks) throws {
+func outboxStoryChecks(_ root: URL, _ checks: Checks, calm kinds: [Bool] = [true, false]) throws {
     let environment = ProcessInfo.processInfo.environment, seeds = environment["SYNC_SEEDS"].flatMap(Int.init) ?? 40, from = environment["SYNC_FROM"].flatMap(Int.init) ?? 0
-    for calm in [true, false] {
+    for calm in kinds {
         var failures: [String] = [], stats: [String: Int] = [:]
-        for seed in from..<from + seeds { advanced()
+        for seed in from..<from + seeds { advanced("historia \(seed)")
             do {
-                let story = try OutboxStory(seed, root.appendingPathComponent("outbox-stories"), calm: calm)
+                let story = try OutboxStory(seed, root.appendingPathComponent(calm ? "outbox-stories" : "outbox-stories-google"), calm: calm)
                 defer { story.gate.close(arrived: false) }
                 for _ in 0..<35 { try story.step() }
                 try story.settle(); try story.verify(); stats.merge(story.stats, uniquingKeysWith: +)

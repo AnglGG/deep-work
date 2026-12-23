@@ -4,7 +4,7 @@ import AppKit
 final class Checks{
     var values:[[String:Any]]=[],failed=0
     func check(_ name:String,_ result:@autoclosure()throws->Bool)throws{
-        advanced(); let value=try result();values.append(["name":name,"passed":value])
+        advanced(name); let value=try result();values.append(["name":name,"passed":value])
         // CHECKS_KEEP_GOING lists every failure of a run instead of stopping at the first one.
         if !value{if ProcessInfo.processInfo.environment["CHECKS_KEEP_GOING"]==nil{throw NSError(domain:name,code:1)};failed+=1;fputs("✗ "+name+"\n",stderr)}
     }
