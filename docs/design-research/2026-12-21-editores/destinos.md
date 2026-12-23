@@ -1,23 +1,22 @@
 # Destinos de un elemento creado en Deep Work
 
 Rutas relativas a `native-swift/`. APIs: Todoist API v1 (`/api/v1/sync` item_add / `POST /api/v1/tasks`), Notion API 2022-06-28 (pages + property types), Google Calendar API v3 (Events resource).
-Tablero Notion leído por MCP: «Tareas» `collection://d5bc9659-f532-473e-9cf1-aa8387fded1a` (workspace Cutmax + Budky › Seguimiento › Tareas).
 
 ## 1. Campo × destino
 
 Leyenda: ✅ nativo · ◐ parcial/con pérdida · ✗ no existe · (DW hoy) = lo que ya escribe el adaptador.
 
-| Campo editor | Deep Work local | Todoist (API v1) | Notion «Tareas» (esquema real) | Google Calendar (Events v3) |
+| Campo editor | Deep Work local | Todoist (API v1) | Notion (tablero de tareas) | Google Calendar (Events v3) |
 |---|---|---|---|---|
 | Título | ✅ (no existe aún) | ✅ `content` (DW hoy) | ✅ `Tarea` (title) (DW hoy) | ✅ `summary` (DW hoy) |
 | Fecha | ✅ | ✅ `due.date` (DW hoy) | ◐ solo `Fecha límite` (date): DW la usa como fecha (NotionSchema la elige por nombre) → mezcla fecha y plazo. No hay «fecha de hacer» | ✅ `start.date`/`start.dateTime` (DW hoy) |
 | Hora inicio | ✅ | ✅ `due.datetime` / `due.date` con `T…` (DW hoy, floating) | ◐ `Fecha límite.start` con hora + `time_zone` (DW hoy) | ✅ `start.dateTime`+`timeZone` (DW hoy) |
-| Fin / duración | ✅ | ◐ `duration {amount, unit: minute\|day}` (no hay fin; DW hoy vía `setEstimate` tras crear) | ◐ `date.end` (rango) posible pero en «Fecha límite» no tiene sentido; `Story points` es complejidad, no minutos → ✗ | ✅ `end.dateTime` (DW hoy) |
+| Fin / duración | ✅ | ◐ `duration {amount, unit: minute\|day}` (no hay fin; DW hoy vía `setEstimate` tras crear) | ◐ `date.end` (rango) posible pero en «Fecha límite» no tiene sentido; no hay campo de minutos → ✗ | ✅ `end.dateTime` (DW hoy) |
 | Todo el día | ✅ | ◐ implícito: `due.date` sin hora | ◐ implícito: date sin hora (`is_datetime`=0) | ✅ `start.date`/`end.date` (DW hoy) |
 | Repetición | ✅ | ◐ `due.string` lenguaje natural («every mon») + `is_recurring`; no RRULE → traducción RRULE→texto con pérdida | ✗ (las plantillas repetidas de Notion no están en la API) | ✅ `recurrence[]` RRULE (DW hoy) |
 | Prioridad | ✅ | ✅ `priority` 1–4 (4 = urgente; DW invierte) (DW update, no en create) | ✅ `Prioridad` select P1–P4 (DW update, no en create) | ✗ |
-| Proyecto / lista / calendario | ✅ (lista local) | ✅ `project_id` + `section_id` (DW create: fijo `createProjectID`) | ◐ `Proyecto` (relation, DW solo lee); `Producto` select Cutmax/Budky/Ambos y `Área` select son lo más parecido | ✅ `calendarId` en la ruta (DW hoy, `draft.calendarID`) |
-| Etiquetas | ✅ | ✅ `labels[]` por nombre (DW update) | ◐ `Tipo` (select, 1 valor, opciones fijas) / `Métrica` (multi_select, opciones fijas); no hay etiquetas libres | ✗ (solo `extendedProperties.private` invisible) |
+| Proyecto / lista / calendario | ✅ (lista local) | ✅ `project_id` + `section_id` (DW create: fijo `createProjectID`) | ◐ `Proyecto` (relation, DW solo lee); un select de proyecto es lo más parecido | ✅ `calendarId` en la ruta (DW hoy, `draft.calendarID`) |
+| Etiquetas | ✅ | ✅ `labels[]` por nombre (DW update) | ◐ select o multi_select, con opciones fijas; no hay etiquetas libres | ✗ (solo `extendedProperties.private` invisible) |
 | Descripción | ✅ | ✅ `description` (DW solo lee) | ◐ cuerpo de la página (`children` bloques) — DW solo lee (`notes`) | ✅ `description` (DW hoy) |
 | Color | ✅ | ✗ (color solo en proyecto/etiqueta) | ✗ (color solo de opciones; como mucho `icon`) | ✅ `colorId` "1"–"11" (DW hoy) |
 | Ubicación | ✅ | ✗ (solo recordatorio por ubicación, `reminder type=location`) | ✗ | ✅ `location` (DW lee, **no escribe**) |
@@ -26,12 +25,11 @@ Leyenda: ✅ nativo · ◐ parcial/con pérdida · ✗ no existe · (DW hoy) = l
 | Recordatorios | ✅ (notificación local) | ◐ endpoint aparte (`reminder_add`, `minute_offset`), solo Pro | ✗ (no se pueden crear por API) | ✅ `reminders {useDefault, overrides[{method, minutes}]}` (DW hoy, al crear) |
 | Tarea vinculada (bloque) | ✅ | ✗ (es la tarea misma) | ✗ (es la tarea misma) | ◐ `extendedProperties.private.deepworkURL` (DW hoy; invisible en Google) |
 | Subtareas | ✅ | ✅ `parent_id` (DW hoy en create) | ◐ bloques `to_do` en el cuerpo; el tablero no tiene relación de subtarea | ✗ |
-| Estado / hecho | ✅ | ✅ `item_close` / `item_uncomplete` (DW hoy) | ✅ `Estado` status: Backlog, Por hacer, En curso, En revisión, Hecho, Cancelado (DW hoy: abre «Por hacer», cierra «Hecho») | ✗ (`status` es confirmed/tentative/cancelled, no «hecho») |
+| Estado / hecho | ✅ | ✅ `item_close` / `item_uncomplete` (DW hoy) | ✅ `status` (DW hoy lo abre y lo cierra) | ✗ (`status` es confirmed/tentative/cancelled, no «hecho») |
 | Tipo Deep / Shallow | ✅ | ✗ (◐ etiqueta) | ✗ (◐ `Tipo` no tiene esa opción) | ◐ hoy DW lo guarda **local** (`calendarOverrides`); en Google solo `eventType: focusTime` (calendario principal Workspace) o `extendedProperties.private` |
 | Fecha límite (deadline) | ✅ | ✅ `deadline {date}` solo fecha (DW solo en restore) | ✅ `Fecha límite` (date) — choca con «Fecha» arriba | ✗ |
 
-Tipos de propiedad del tablero: title (`Tarea`), status (`Estado`), select (`Prioridad` P1–P4, `Producto`, `Área`, `Tipo`), multi_select (`Métrica`), date (`Fecha límite`, `Empezado`, `Terminado`), number (`Story points`), people (`Responsable`, `Revisor`), checkbox (`Bloqueado`, `Sin revisión`), url (`PR`, `Origen`), relation (`Proyecto`, `Ciclo`, `Versión`, `Idea origen`), formula (`Ref`, `Aviso`, `Hace`, `Revisa`, `Orden`), created_time (`Creado`), unique_id (`ID`).
-**No tiene `Deep Work id` (rich_text)**, que `NotionSource.create` exige (NotionSource.swift:176, NotionSchema.swift:61-67): hoy Deep Work no puede crear en este tablero hasta añadirla (el setup ofrece crearla).
+`NotionSource.create` exige una propiedad `Deep Work id` (rich_text) (NotionSource.swift:176, NotionSchema.swift:61-67): sin ella no se puede crear en un tablero, y el setup ofrece añadirla.
 
 ## 2. Lo que ya escriben los adaptadores
 
@@ -45,7 +43,7 @@ Tipos de propiedad del tablero: title (`Tarea`), status (`Estado`), select (`Pri
 - `apply` :132, `create` :172-188: `title` + estado abierto + fecha + `Deep Work id`. Nada más.
 - `properties` :227-252: estado (done/open/someday/waiting/setStatus), title, date (con `time_zone`), `estimateProperty` number, `Prioridad` select P1–P4.
 - Proyecto solo lectura (`project` :292-304; relation → título). Cuerpo solo lectura (`notes` :107).
-- Huecos: no escribe cuerpo (`children`), ni proyecto/Producto/Área, ni personas, ni Story points; create no manda prioridad; falta `Deep Work id` en el tablero; `dateProperty` cae en «Fecha límite» (NotionSchema.swift:113, nombres :168) → fecha y deadline son la misma columna.
+- Huecos: no escribe cuerpo (`children`), ni proyecto, ni personas; create no manda prioridad; `dateProperty` cae en «Fecha límite» (NotionSchema.swift:113, nombres :168) → fecha y deadline son la misma columna.
 
 ### Google Calendar — `Calendar/Adapter/GoogleCalendarBackend.swift`
 - `body` :721-753: `summary`, `description`, `start`/`end` (date o dateTime+timeZone si se repite), `extendedProperties.private.deepworkURL`, `colorId`, `attendees`, `conferenceData.createRequest`, `recurrence`, `reminders` (solo al cambiar).
@@ -72,9 +70,9 @@ Tipos de propiedad del tablero: title (`Tarea`), status (`Estado`), select (`Pri
    - ✗ sin equivalente → el campo **no se oculta mientras tenga valor**: queda tachado/atenuado con «Se perderá al guardar en Todoist». Si está vacío, se oculta.
 2. **Aviso agrupado al guardar**: si hay campos ✗ con valor, el botón dice «Guardar en Notion · se perderán 3 campos» y un resumen lista cuáles (ubicación, Meet, invitados). Volver al destino anterior antes de guardar los recupera (el borrador conserva todo).
 3. **Pérdidas expresadas de forma explícita y legible**, nunca metidas en propiedades inventadas:
-   - Notion sin repetición: no escribir en una propiedad de texto (el tablero no la tiene y no se debe tocar su esquema sin permiso). Avisar «Se perderá: repetición» y, si el usuario quiere, añadir una línea al cuerpo («Se repite: cada lunes») — opción visible, no por defecto.
+   - Notion sin repetición: no escribir en una propiedad de texto (no se toca el esquema de un tablero sin permiso). Avisar «Se perderá: repetición» y, si el usuario quiere, añadir una línea al cuerpo («Se repite: cada lunes») — opción visible, no por defecto.
    - Descripción, Meet o ubicación hacia Todoist/Notion: opción «Añadir al texto» (descripción en Todoist, cuerpo en Notion) con prefijo claro («Lugar: …», «Meet: …»); si no, «se perderá».
    - Todo el día / duración en Notion: «Fecha límite» sin hora; duración ✗.
    - Deep/shallow hacia Google: guardarlo en `extendedProperties.private` (sin pérdida para Deep Work) y decirlo solo si el usuario abre el evento en otro sitio; hacia Todoist/Notion: ✗ con aviso.
-4. **Campos obligatorios del destino**: Notion «Tareas» pide (por norma del usuario) `Producto`, `Story points`, `Responsable`; al elegir ese destino aparecen como campos nuevos, y si falta `Deep Work id` se bloquea guardar con «Falta preparar el tablero».
+4. **Campos obligatorios del destino**: si un tablero de Notion los tiene, aparecen como campos nuevos al elegir ese destino, y si falta `Deep Work id` se bloquea guardar con «Falta preparar el tablero».
 5. **Tarea ↔ evento**: pasar de tarea a Google crea un evento (hora/fin obligatorios); de bloque a Todoist/Notion convierte invitados, Meet, color, ubicación y recordatorios en ✗ con aviso.

@@ -1,7 +1,7 @@
 # Diseño vigente: «Cielo»
 
 Aprobado por Ángel el 21/12/2026. Medidas, textos y comportamiento exactos: `docs/design-research/2026-12-21-cielo/`
-(`PLAN.md` manda sobre `prototipos/`; `capturas/` es cómo se ve). Los editores de bloque y captura salieron de
+(`PLAN.md` manda sobre `prototipos/`; `capturas/` enseña parte de las pantallas). Los editores de bloque y captura salieron de
 `docs/design-research/2026-12-21-editores/`.
 
 **Para qué.** Un segundo cerebro simple: apuntar al momento, ver el día, reajustarlo sin esfuerzo, no olvidar nada y medir lo
