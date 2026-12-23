@@ -278,7 +278,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         let sessions = google.live.filter { ($0["summary"] as? String)?.hasPrefix("Deep work") != true }
         let titles = todoist.items.values.map(\.title), blocks = sessions.compactMap { $0["summary"] as? String }
         let told = notices.flatMap { $0.order?.ops.map { "\($0)" } ?? [$0.title] }.joined(separator: " ")
-        for text in written where !binned.contains(text) { try need(titles.contains(text) || blocks.contains(text) || told.contains("\"\(text)\""), fail("«\(text)» no está en ningún sitio")) }
+        for text in written where !binned.contains(text) { try need(titles.contains(text) || blocks.contains(text) || told.contains("\"\(text)\""), fail("«\(text)» no está en ningún sitio; Google \(google.events.map { "\($0.key) \($0.value["status"] ?? "-") \($0.value["summary"] ?? "-")" }.sorted()); órdenes \(organizer.sync!.desk.inboxCount); el iPhone lo ve \(phone.picture.blocks.contains { $0.title == text })")) }
         try need(Set(titles).count == titles.count, fail("dos veces en Todoist: \(titles.sorted())"))
         // One session, one stretch of time: no two overlap.
         let records = runtime.sessions.records(), parts = records.flatMap { record -> [(DateInterval, String)] in

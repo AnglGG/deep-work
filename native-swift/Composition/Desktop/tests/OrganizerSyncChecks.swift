@@ -246,6 +246,24 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 28); pass()
     try again.perform([.finishWork(block: "coja", title: "Coja", since: hour(24.75), at: hour(25))]); pass()
     try check("sync: a start whose end comes later is worked only until its end", again.picture.blocks.first { $0.id == "coja" }.map { abs($0.worked - 900) <= 3 && $0.finished } == true)
+    // The start itself came when it had already ended: the session that begins here is of nobody.
+    stand(at: 29); try again.perform([.createBlock(id: "tardia", title: "Tardía", span: span(29, 31), tasks: [])]); pass()
+    try again.perform([.startWork(block: "tardia", at: hour(29))]); stand(at: 29.35); pass()
+    stand(at: 30); try again.perform([.finishWork(block: "tardia", title: "Tardía", since: hour(29), at: hour(29.2))]); pass()
+    let tardy = again.picture.blocks.first { $0.id == "tardia" }
+    try check("sync: also when the start comes after the end (\(tardy?.worked ?? -1) s)", tardy.map { abs($0.worked - 720) <= 3 && $0.finished } == true && organizer.openSession == nil)
+    // A session left running past its time, and «Lo hice» in another block: its hours are written down, and none twice.
+    stand(at: 31); try again.perform([.createBlock(id: "larga", title: "Larga", span: span(31, 31.5), tasks: []), .createBlock(id: "otra", title: "Otra", span: span(32, 33), tasks: [])]); pass()
+    try again.perform([.startWork(block: "larga", at: hour(31))]); pass()
+    stand(at: 34); try again.perform([.logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    try again.perform([.finishWork(block: "larga", title: "Larga", since: hour(31), at: hour(31.5))]); pass()
+    let hours = ["larga", "otra"].map { id in again.picture.blocks.first { $0.id == id }?.worked ?? -1 }
+    try check("sync: «Lo hice» while another session had been left running keeps its hours (\(hours))", abs(hours[0] - 1800) <= 3 && hours[1] == 3600 && again.notices.isEmpty)
+    // Asked for hours that another one does have: he is told.
+    try again.perform([.createBlock(id: "encima", title: "Encima", span: span(32.25, 32.75), tasks: [])]); pass()
+    try again.perform([.logWork(block: "encima", title: "Encima", span: span(32.25, 32.75))]); pass()
+    try check("sync: hours already counted are not taken in silence", again.notices.first?.reason == "Esas horas ya están contadas en «Otra»")
+    if let told = again.notices.first { try again.dismiss(told.id) }
     stand(at: 23.9)
 
     // Deleted on the iPhone and undone there: the whole task again, not only what the iPhone knew of it.

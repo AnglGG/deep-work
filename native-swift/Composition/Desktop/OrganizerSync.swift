@@ -37,6 +37,8 @@ extension DesktopOrganizer {
         var kept: [String: Kept] = [:]
         /// «+15 min» already in the timer of a block whose hours do not change, by step: the same order comes again after a cut, and nothing else would say so.
         var grown: [String: Date]?
+        /// Sessions, by id, that began here because a client said it had started, and when they did. If it had ended by then, all of it is of more.
+        var begun: [String: Date]?
     }
     static let days = 14
     /// Marks of what a client created, in the event's private url: they find it again if the app died right after.
@@ -337,7 +339,7 @@ extension DesktopOrganizer {
         case let .startWork(id, at): result = startWork(id, at, step)
         case let .pauseWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: false)
         case let .finishWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: true)
-        case let .logWork(id, title, span): result = record(title, span.start, span.end, event(id, near: span.start), step.id)
+        case let .logWork(id, title, span): result = logWork(title, span, event(id, near: span.start), step.id)
         case .unlogWork:
             for record in organizer.runtime.sessions.records() where step.undoes.map({ record.id.hasPrefix($0 + "@") }) ?? logged(record, step.op) { _ = try? organizer.runtime.history.delete(id: record.id) }
             result = .done
@@ -478,6 +480,7 @@ extension DesktopOrganizer {
         let old = now.addingTimeInterval(-60 * 86400)
         memory.names = memory.names.filter { $0.value.start > old }; memory.kept = memory.kept.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
         memory.grown = memory.grown?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
+        memory.begun = memory.begun?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         // Lost, the marks in the events still name them.
         try? store.save(SyncCoding.encode(memory))
     }
@@ -618,7 +621,7 @@ extension DesktopOrganizer {
             let from = min(at, now), until = step.until ?? now, left = work()?.remaining(at: now), late = now.timeIntervalSince(from) > Self.slack
             if late { _ = record(open.objective, from, until, event(id), step.id) }
             do {
-                try sessions.commands.resume()
+                try sessions.commands.resume(); begun()
                 // What it did before this arrived is already part of what it had left.
                 if late, let left { try? sessions.commands.retarget(endAtMs: now.addingTimeInterval(max(60, left - until.timeIntervalSince(from))).timeIntervalSince1970 * 1000, objective: nil) }
                 return .done
@@ -659,8 +662,10 @@ extension DesktopOrganizer {
             } else { organizer.startBlock(event, focus: nil) }
         } catch { return .refused(Self.words(error)) }
         guard let open = organizer.openSession, open.phase == "running", organizer.sessionBlock(open) == event.eventID else { return .refused("No se pudo empezar «\(title)» en el Mac") }
+        begun()
         return .done
     }
+    private func begun() { if let open = organizer.openSession { remember { $0.begun = ($0.begun ?? [:]).merging([open.id: now]) { $1 } } } }
 
     /// Seconds the ledger has in a block.
     private func worked(_ event: CalendarEvent) -> TimeInterval {
@@ -680,13 +685,13 @@ extension DesktopOrganizer {
         if let open = organizer.openSession, organizer.sessionBlock(open).map({ $0 == event?.eventID ?? id }) ?? false || Self.sessionID(open) == id {
             do {
                 if end { try runtime.commands.finish() } else if open.phase == "running" { try runtime.commands.pause() }
-                if late, end { trim(open.id, until) }
+                if late, end { cut(open.id, until) }
                 // Only a session that has ended can be cut: it ends, and is paused again where the iPhone paused it.
-                else if late, open.phase == "running", counted(open, past: until) { try runtime.commands.finish(); trim(open.id, until); try runtime.commands.undoFinish(recordID: open.id) }
+                else if late, open.phase == "running", counted(open, past: until) || idle(open, until) { try runtime.commands.finish(); cut(open.id, until); try? runtime.commands.undoFinish(recordID: open.id) }
             } catch { return .refused(Self.words(error)) }
-        } else if late, organizer.openSession == nil, let event, let past = organizer.finishedRecord(for: event), counted(past, past: until) {
+        } else if late, organizer.openSession == nil, let event, let past = organizer.finishedRecord(for: event), counted(past, past: until) || idle(past, until) {
             // Without news of the iPhone it reached its end by itself: the same.
-            trim(past.id, until)
+            cut(past.id, until)
             if !end { try? runtime.commands.undoFinish(recordID: past.id) }
         }
         guard let from, until > from else { return .done }
@@ -701,11 +706,43 @@ extension DesktopOrganizer {
         guard let last = record.segments?.last(where: { $0.removed != true }), let start = CalendarDates.parse(last.start) else { return false }
         return start <= until && (last.end.flatMap(CalendarDates.parse) ?? now) > until
     }
+    /// Its last stretch began here on hearing of a start whose end, at `until`, had already come: nobody was working in it.
+    private func idle(_ record: SessionRecord, _ until: Date) -> Bool {
+        // Gone on with by hand on the Mac since, that stretch is Ángel's.
+        guard let begun = memory.begun?[record.id], let last = record.segments?.last(where: { $0.removed != true }), let start = CalendarDates.parse(last.start), abs(start.timeIntervalSince(begun)) < 60 else { return false }
+        return until.timeIntervalSince(start) < 60
+    }
+    /// What it counted past `until` goes: the end of its last stretch, or all of it.
+    private func cut(_ id: String, _ until: Date) {
+        guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), idle(record, until), let index = record.segments?.lastIndex(where: { $0.removed != true }) else { return trim(id, until) }
+        let runtime = organizer.runtime
+        if record.segments!.filter({ $0.removed != true }).count == 1 { _ = try? runtime.history.delete(id: id) } else { _ = try? runtime.history.deleteSegment(id: id, index: index, expected: record) }
+    }
     private func trim(_ id: String, _ until: Date) {
         guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), let index = record.segments?.lastIndex(where: { $0.removed != true }),
               let segment = record.segments?[index], let start = CalendarDates.parse(segment.start), let end = segment.end.flatMap(CalendarDates.parse),
               end.timeIntervalSince(until) > Self.slack, until.timeIntervalSince(start) >= 60 else { return }
         _ = try? organizer.runtime.history.editSegment(id: id, index: index, expected: record, start: segment.start, end: CalendarDates.text(until), objective: record.objective)
+    }
+
+    /// «Lo hice»: he says what those hours were. A session left running past its time does not keep them; and if another has them, he is told.
+    private func logWork(_ title: String, _ span: SyncSpan, _ event: CalendarEvent?, _ id: String) -> SyncResult {
+        let commands = organizer.runtime.commands
+        if let open = organizer.openSession, open.phase == "running", let planned = open.overtimeFromMs ?? (open.mode == "timer" ? open.targetMs : nil) {
+            let beyond = OrganizerPlan.worked(open, start: now, end: now, now: now).reduce(0) { $0 + $1.duration } - planned / 1000, over = now.addingTimeInterval(-beyond)
+            if beyond > 0, span.end > over, span.start < now {
+                do { try commands.finish() } catch { return .refused(Self.words(error)) }
+                trim(open.id, max(span.start, over))
+                organizer.shell?.notify("«\(open.objective)» ha terminado: lo siguiente lo has apuntado en «\(title)».")
+            }
+        }
+        let result = record(title, span.start, span.end, event, id), records = organizer.runtime.sessions.records() + (organizer.openSession.map { [$0] } ?? [])
+        guard result == .done, !records.contains(where: { $0.id.hasPrefix(id + "@") }) else { return result }
+        let holder = records.first { record in
+            guard let start = CalendarDates.parse(record.startedAt) else { return false }
+            return OrganizerPlan.worked(record, start: start, end: max(start, record.endedAt.flatMap(CalendarDates.parse) ?? now), now: now).contains { $0.start < span.end && $0.end > span.start }
+        }
+        return holder.map { .refused("Esas horas ya están contadas en «\($0.objective)»") } ?? .done
     }
 
     /// Records the minutes of `start…end` that no session has, linked to their block. Asked again, there is nothing left to record.
