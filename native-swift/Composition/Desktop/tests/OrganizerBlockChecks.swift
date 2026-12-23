@@ -59,8 +59,8 @@ import TasksDomain
     var asTask = organizer.screen.blockEditor!.draft
     asTask.destination = "todoist"
     organizer.screen.blockEditor!.onSave(asTask)
-    try check("Saved in Todoist, the block becomes a task on its day at its time; nothing is written to Google",
-              spin { fixture.source.items.values.contains { $0.title == "Repasar apuntes" && $0.due == TaskDue(date: OrganizerFixture.day(fixture.today), time: "20:00") } }
+    try check("Saved in Todoist, the block becomes a task on its day at its time, with its length; nothing is written to Google",
+              spin { fixture.source.items.values.contains { $0.title == "Repasar apuntes" && $0.estimateMinutes == 60 && $0.due == TaskDue(date: OrganizerFixture.day(fixture.today), time: "20:00") } }
               && find("Repasar apuntes") == nil && organizer.screen.blockEditor == nil)
 
     // BloquePopover: what the card reads.

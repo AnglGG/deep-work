@@ -597,6 +597,10 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             let parse = CaptureParser.parse(text, context: context)
             switch parse.intent {
             case let .createTask(task):
+                // The hour came in its own field: the text is still a block's, and its «30 min» is how long it lasts.
+                if let time, case let .createBlock(block) = CaptureParser.parse(text + " a las " + time, context: context).intent {
+                    title = title ?? block.title; minutes = minutes ?? block.durationMinutes
+                }
                 title = title ?? task.title; day = day ?? task.day; project = task.project; priority = priority ?? task.priority
             case let .createBlock(block):
                 title = title ?? block.title; day = day ?? block.day; time = time ?? block.time; minutes = minutes ?? block.durationMinutes
