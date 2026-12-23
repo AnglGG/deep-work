@@ -249,6 +249,10 @@ extension DesktopOrganizer {
     func moving(_ task: String) -> Bool {
         organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
     }
+    func stays(_ task: String) -> String? {
+        guard organizer.tasks.wentOn(task) != nil, let item = organizer.tasks.item(id: task) else { return nil }
+        return "«\(item.title)» se repite y ya ha pasado a su siguiente fecha: cámbiala en \(OrganizerText.source(item))"
+    }
     func task(_ id: String) -> SyncTask? { organizer.tasks.item(id: id).map { task($0) } }
     func block(_ id: String, near: Date?) -> SyncBlock? {
         guard let event = event(id, near: near), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
@@ -382,6 +386,9 @@ extension DesktopOrganizer {
     private func confirm(_ id: String, _ title: String, _ writes: [TaskWrite], _ source: String, after: String? = nil) async -> SyncResult {
         let stored = await organizer.tasks.confirm(TaskWriteUnit(id: id, title: title, writes: writes, dependsOn: after.map { [$0] } ?? []))
         guard let stored else { return .later("\(source) no responde") }
+        return Self.result(stored, source)
+    }
+    private static func result(_ stored: TaskWriteUnit, _ source: String) -> SyncResult {
         switch stored.status {
         case .applied: return .done
         case .pending, .partial, .waiting, .uncertain: return .later("\(source) no responde")
@@ -397,6 +404,8 @@ extension DesktopOrganizer {
     private func complete(_ id: String, _ done: Bool, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: id) else { return done ? .done : .refused("La tarea ya no existe") }
         let source = OrganizerText.source(item), change: TaskChange = done ? .complete : .uncomplete
+        // One that repeats is open again once done: only the write itself knows that this order already did it.
+        if let unit = organizer.tasks.units.first(where: { $0.id == step.id }) { return unit.status == .undone ? .done : Self.result(unit, source) }
         // Asked for before and still on its way: the engine sends it by itself.
         func queued() -> Bool { organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == id && $0.change == change } } }
         if queued() { return .later("\(source) no responde") }

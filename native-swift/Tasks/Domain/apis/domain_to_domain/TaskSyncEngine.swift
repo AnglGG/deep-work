@@ -96,6 +96,7 @@ public final class TaskSyncEngine {
                     unit.writes[index].state = .failed("unknown task")
                 }
                 let write = unit.writes[index], item = store.item(id: write.taskID)
+                if write.change == .complete, item?.repeats != nil { unit.writes[index].asked = item?.due }
                 let ahead = store.units.filter(\.status.isPending).flatMap(\.writes).filter { $0.taskID == write.taskID && $0.state == .pending && $0.undo == nil && ($0.isCreate || field($0.change, item) == field(write.change, item)) }
                 if !ahead.isEmpty { unit.writes[index].behind = ahead.map(\.operationID) }
             }
@@ -199,6 +200,16 @@ public final class TaskSyncEngine {
         if write.sentAt == nil || write.behind != nil, observed(write.change, merged) != write.before, leftByEarlier(unitID, write, merged) {
             write.before = observed(write.change, merged); update(unitID, index) { $0.before = write.before }
         }
+        // One that repeats is never read as done. Closed by this write (its answer was lost), or by an earlier one that was still
+        // waiting when this was asked: closing it again would skip a date.
+        if write.change == .complete, write.sentFrom.map({ movedOn(merged, from: $0) }) ?? (merged.repeats != nil && leftByEarlier(unitID, write, merged, closing: true)) {
+            store.ownVersions[merged.id] = merged.version
+            update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }; return .done
+        }
+        if write.change == .complete, write.sentAt == nil, let asked = write.asked, merged.repeats != nil, TaskDates.isLater(merged.due, than: asked) {
+            noteOutsideEdit(merged)
+            update(unitID, index) { $0.state = .conflict(value) }; return .stop
+        }
         if value == write.change.target {
             if write.sentAt == nil {
                 noteOutsideEdit(merged)
@@ -223,13 +234,14 @@ public final class TaskSyncEngine {
 
     /// An earlier change of the same field was still waiting when this one was confirmed, it left first, and nobody has touched
     /// the task since: its version is the one Deep Work left.
-    private func leftByEarlier(_ unitID: String, _ write: TaskWrite, _ item: TaskItem) -> Bool {
+    /// `closing`: and that one was to complete it.
+    private func leftByEarlier(_ unitID: String, _ write: TaskWrite, _ item: TaskItem, closing: Bool = false) -> Bool {
         guard store.ownVersions[item.id] == item.version, let confirmed = store.units[index(of: unitID)!].confirmedAt else { return false }
         return store.units.prefix { $0.id != unitID }.flatMap(\.writes).contains { earlier in
             // It may have left before this one was confirmed and its answer been lost, so its time of leaving says nothing; units of an earlier version do not say more.
             earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (write.behind?.contains(earlier.operationID) ?? ((earlier.sentAt ?? .distantPast) >= confirmed))
                 // A task just made has what its origin gives a new one (Notion, a state): that is no edit either.
-                && (earlier.isCreate || field(earlier.change, item) == field(write.change, item))
+                && (closing ? earlier.change == .complete : earlier.isCreate || field(earlier.change, item) == field(write.change, item))
         }
     }
 
@@ -328,7 +340,7 @@ public final class TaskSyncEngine {
         // Any other field moving means someone edited between the read and the write.
         let moved = expected.map { !sameFields(merged, $0, except: field(write.change, $0)) } ?? false
         let value = write.change.value(of: merged)
-        if value == write.change.target && !moved {
+        if value == write.change.target && !moved || write.change == .complete && (previous.map { movedOn(merged, from: $0) } ?? false) {
             store.ownVersions[merged.id] = merged.version
             update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version; $0.originID = originID }
         } else if !moved, let previous, value == write.change.value(of: previous) {
@@ -337,6 +349,12 @@ public final class TaskSyncEngine {
         } else {
             update(unitID, index) { $0.state = .conflict(value); $0.originID = originID }
         }
+    }
+
+    /// A task that repeats, once done: still open, on a later date and with nothing else changed.
+    func movedOn(_ item: TaskItem, from previous: TaskItem) -> Bool {
+        guard previous.repeats != nil, !previous.completed, !item.completed, TaskDates.isLater(item.due, than: previous.due) else { return false }
+        return sameFields(item, previous, except: "due")
     }
 
     /// Nothing but the written field moved since the read right before the send.
@@ -513,6 +531,11 @@ public final class TaskSyncEngine {
             update(unitID, index) { $0.state = .failed("deleted"); $0.undo = .failed("deleted") }; return
         }
         let merged = store.merge(current, id: write.taskID)
+        // It got there, though it is open: it repeats.
+        if write.change == .complete, let from = write.sentFrom, movedOn(merged, from: from) {
+            store.ownVersions[merged.id] = merged.version
+            update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version; $0.undo = .failed("repeats") }; return
+        }
         guard write.change.value(of: merged) == write.change.target else {
             update(unitID, index) { $0.state = .cancelled; $0.undo = .undone }; return
         }
@@ -552,6 +575,10 @@ public final class TaskSyncEngine {
                     update(unitID, index) { $0.undo = .failed("deleted") }
                 }
                 return
+            }
+            // One that repeats went to its next date and is open: opening it again changes nothing, and that is not undoing it.
+            if write.change == .complete, let from = write.sentFrom, movedOn(current, from: from) {
+                store.merge(current); update(unitID, index) { $0.undo = .failed("repeats") }; return
             }
             if let restore, sent, restore.value(of: current) == restore.target {
                 // An earlier attempt reached the origin and its answer was lost.
