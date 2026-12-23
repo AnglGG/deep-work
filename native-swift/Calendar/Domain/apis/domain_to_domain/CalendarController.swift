@@ -30,6 +30,8 @@ public final class CalendarController {
     public var onFailure: (Error) -> Void = { _ in }
     /// Asks the owner of the synchronization passes for another one (an answer left work behind). Without an owner the controller runs it.
     public var requestSynchronization: (() -> Void)?
+    /// The calendar never let `original` go, so `copy`, that was bringing it back, was not made: what was kept by its id is of the first.
+    public var onKept: (_ copy: String, _ original: String) -> Void = { _, _ in }
     /// Ledger keys whose write was sent and not answered yet: one request per item at a time, so its events stay in order.
     var inFlight: Set<String> = []
     /// Keys a pass skipped (an item or its deletion) because their write was in flight: their own answer asks for another pass.
