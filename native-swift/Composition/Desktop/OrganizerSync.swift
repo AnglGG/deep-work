@@ -426,8 +426,11 @@ extension DesktopOrganizer {
         var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link))
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
+        let units = organizer.tasks.units
+        // An earlier one of it may have got there and is still being taken back: that one first, or there would be two.
+        if units.contains(where: { unit in unit.id != step && unit.status == .undoing && unit.writes.contains { $0.isCreate && $0.taskID == id } }) { return .later("\(destination.label) no responde") }
         // Deleted from here before: it comes back whole, with what the client never saw of it.
-        let units = organizer.tasks.units, before = units.last { unit in unit.id != step && unit.writes.contains { $0.taskID == id && $0.change == .delete && $0.state == .applied && $0.undo != .undone } }
+        let before = units.last { unit in unit.id != step && unit.writes.contains { $0.taskID == id && $0.change == .delete && $0.state == .applied && $0.undo != .undone } }
         if let before, let unit = await organizer.tasks.undo(unitID: before.id) {
             if unit.status == .undone { return .done }
             if unit.status == .undoing { return .later("\(destination.label) no responde") }
