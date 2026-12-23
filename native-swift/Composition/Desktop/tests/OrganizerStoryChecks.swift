@@ -166,7 +166,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         google.fate = { [unowned self] in fates.withLock { guard rough else { return nil }; if !calm, luck.chance(5) { return (false, 400) }; return luck.chance(18) ? (luck.chance(50), 503) : nil } }
         todoist.fate = { [unowned self] in fates.withLock { guard rough else { return nil }; if away { return (false, .network("sin red")) }; if !calm, luck.chance(5) { return (false, .rejected(status: 403, message: "no")) }; return luck.chance(18) ? (luck.chance(50), .network("sin red")) : nil } }
         todoist.deaf = { [unowned self] in fates.withLock { rough && away && deaf } }
-        shelf.fault = { [unowned self] in guard rough, dice.chance(20) else { return .none }; return [.lost, .answerLost, .partial][dice.roll(3)] }
+        // The desk of a story that is over may still be publishing.
+        shelf.fault = { [weak self] in guard let self, rough, dice.chance(20) else { return .none }; return [.lost, .answerLost, .partial][dice.roll(3)] }
         phone = try SyncClient(transport: shelf, queue: Paper(), photo: Paper(), now: { [unowned self] in now })
         try open()
         wished.tasks = organizer.sync!.picture().tasks
@@ -334,7 +335,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
             let end = wished.tasks.map { "\($0.title) \($0.done) \($0.priority) \($0.due?.day ?? "-")" }.sorted()
             try need(there == end, fail("Todoist no acaba como se pidió: sobra \(Set(there).subtracting(end).sorted()), falta \(Set(end).subtracting(there).sorted()); avisos \(notices.map { "\($0.title): \($0.reason)" }); escrituras \(organizer.tasks.units.suffix(6).map { "\($0.id.suffix(4)) \($0.status) \($0.writes.map { "\($0.change) \($0.state) \(String(describing: $0.undo))" })" })"))
         }
-        try need(notices.isEmpty, fail("solo, nada se rechaza: \(notices.map { "\($0.title): \($0.reason) \($0.order!.ops)" }) \(organizer.tasks.units.filter { unit in notices.contains { unit.id.hasPrefix($0.id) } }.map { "\($0.id.suffix(3)) \($0.status) \($0.writes.map { "\($0.change) \($0.state) \(String(describing: $0.undo)) \($0.lastError ?? "")" })" })"))
+        try need(notices.isEmpty, fail("solo, nada se rechaza; Google \(google.events.map { "\($0.key.prefix(8)) \($0.value["status"] ?? "-") \($0.value["summary"] ?? "-")" }.sorted()), el Mac ve \(organizer.read(range).events.map { "\($0.eventID.prefix(8)) \($0.title)" }.sorted()): \(notices.map { "\($0.title): \($0.reason) \($0.order!.ops)" }) \(organizer.tasks.units.filter { unit in notices.contains { unit.id.hasPrefix($0.id) } }.map { "\($0.id.suffix(3)) \($0.status) \($0.writes.map { "\($0.change) \($0.state) \(String(describing: $0.undo)) \($0.lastError ?? "")" })" })"))
         var sum = 0.0, until = Date.distantPast
         for part in worked.sorted(by: { $0.start < $1.start }) where part.end > until { sum += part.end.timeIntervalSince(max(until, part.start)); until = part.end }
         let open = organizer.openSession.map { OrganizerPlan.worked($0, start: now, end: now, now: now).reduce(0) { $0 + $1.duration } } ?? 0, running = running.map { min($0.left, now.timeIntervalSince($0.from)) } ?? 0
