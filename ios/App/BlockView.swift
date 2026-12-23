@@ -37,24 +37,24 @@ struct BlockView: View {
             (part.start.timeIntervalSince(block.start) / 3600 * hour, phase == .done && part.end >= block.end ? height : min(height, part.end.timeIntervalSince(block.start) / 3600 * hour))
         }
         let level = phase == .done ? 0 : worked.last?.bottom ?? 0
-        let lift = offsets(level)
+        let lift = offsets(level), full = worked.count == 1 && worked[0].top <= 0 && worked[0].bottom >= height
         ZStack(alignment: .topLeading) {
             // The outline is the sky with the block's own ground over it: two flat layers. Stroking a gradient keeps a picture of each block, 1 MB.
             let ground = block.isEvent ? Color.surface : live ? Color(hex: 0x161618) : .black, inner = RoundedRectangle(cornerRadius: (tight ? 10 : 16) - 2, style: .continuous)
             if held || live { shape.fill(ground).shadow(color: held ? .hour(from).opacity(0.55) : .hour(now.hour).opacity(phase == .paused ? 0.2 : 0.5), radius: held ? 23 : 20, y: held ? 0 : 10) }
-            if block.isEvent || phase == .done { shape.fill(ground) }
+            if block.isEvent { shape.fill(ground) }
             else if phase == .missed { shape.fill(Color(hex: 0x48484C)); inner.fill(ground).padding(2) }
-            else { LinearGradient.sky(from, to).clipShape(shape); inner.fill(ground).padding(2) }
-            if worked.count == 1, worked[0].top <= 0, worked[0].bottom >= height { LinearGradient.sky(from, to).clipShape(shape) }
-            else if !worked.isEmpty { LinearGradient.sky(from, to).mask(alignment: .top) { fills(worked) }.clipShape(shape) }
-            // A level crossing the block: the same text twice, over it in its ink and below it in light. Otherwise once, with nothing to cut.
-            if worked.isEmpty { words(lift, inside: false) }
-            else if worked.count == 1, worked[0].top <= 0, worked[0].bottom >= height { words(lift, inside: true) }
+            // Done keeps the outline without showing it: on «Terminar» what was left closes up to now, instead of another block coming in over this one.
+            else { ZStack { LinearGradient.sky(from, to).clipShape(shape); inner.fill(ground).padding(2) }.opacity(phase == .done ? 0 : 1) }
+            // A level crossing the block: the same text twice, over it in its ink and below it in light. Otherwise once.
+            // What changes from one state to another changes at once: fading, there were frames without a title.
+            if worked.isEmpty { words(lift, inside: false).transition(.identity) }
             else {
+                LinearGradient.sky(from, to).mask(alignment: .top) { fills(worked) }.clipShape(shape).transition(.identity)
                 // The countdown moves every second: under masks it would redraw the whole block with it.
-                words(lift, inside: false, clock: crossing(level)).mask { ZStack(alignment: .top) { Rectangle(); fills(worked).blendMode(.destinationOut) }.compositingGroup() }
-                words(lift, inside: true, clock: crossing(level)).mask(alignment: .top) { fills(worked) }
-                if big && !stacked && !crossing(level) { corner.foregroundStyle(level > 28 * scale ? .over(from + 0.2) : Color.ink).accessibilityHidden(true) }
+                if !full { words(lift, inside: false, clock: crossing(level)).mask { ZStack(alignment: .top) { Rectangle(); fills(worked).blendMode(.destinationOut) }.compositingGroup() }.transition(.identity) }
+                words(lift, inside: true, clock: crossing(level)).mask(alignment: .top) { fills(worked) }.transition(.identity)
+                if big && !stacked && !crossing(level) { corner.foregroundStyle(level > 28 * scale ? .over(from + 0.2) : Color.ink).accessibilityHidden(true).transition(.identity) }
             }
         }
         .frame(height: height).clipShape(Unclipped())
@@ -93,11 +93,12 @@ struct BlockView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(block.title).font(.system(size: 16 * scale, weight: .semibold)).foregroundStyle(title).lineLimit(1)
                     Spacer(minLength: 0)
-                    if !big, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil } }
+                    if !big, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.transition(.identity) }
                 }.frame(height: 22 * scale).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil ? actionWidth : small ? 98 : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
                 else if !about.isEmpty && room >= 48 { Text(about).font(.system(size: 13 * scale)).lineLimit(1).frame(height: 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
-            }.padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
+            // One line gives way to the next at once: fading, one was read over the other.
+            }.contentTransition(.identity).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
             if big && !stacked && clock { corner }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 HStack(spacing: 11) {

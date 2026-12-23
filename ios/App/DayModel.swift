@@ -143,7 +143,7 @@ import SwiftUI
     }
     private func undo(_ undo: AgendaUndo) {
         hiding?.cancel()
-        together { toast = nil; change(undoable: false) { undo.apply(to: &$0) } }
+        together { toast = nil; change(undoable: false) { undo.apply(to: &$0, now: now) } }
         Haptic.settle()
     }
 
