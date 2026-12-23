@@ -90,6 +90,12 @@ def take(path):
     return file
 
 
+def empty(name):
+    file = take(FOLDER / name)
+    if file: file.close()
+    return bool(file)
+
+
 def queue(own=None):
     """What those who wait need, in order. Each keeps its ticket locked while it lives: one that can be locked is nobody's."""
     waiting = []
@@ -116,14 +122,14 @@ def turn(command, since, room=room, every=1.0):
             own = needs(command)  # Each time: its script may change while it waits.
             if own != said_before:
                 ticket.seek(0); ticket.truncate(); ticket.write(json.dumps({'since': since, **own})); ticket.flush(); said_before = own
-            held = grant(own, [each for each in queue(path) if each['since'] < since], room)
+            held = grant(own, [each for each in queue(path) if each['since'] < since], room, every)
             if held and needs(command) == own: return own, held
             for file in held or []: file.close()
             time.sleep(every)
     finally: path.unlink(missing_ok=True); ticket.close()
 
 
-def grant(own, before, room):
+def grant(own, before, room, every=1.0):
     """The locks to go now, or None. The first lane is for whoever came first; the others, for the first of those without a simulator."""
     if not before and (first := take(FOLDER / LANES[0])):
         held = [first]
@@ -133,7 +139,10 @@ def grant(own, before, room):
                 return None
             held.append(more)
         # Said in the lock itself, for those who look at how many more fit.
-        first.truncate(0); first.write('simulador' if own['phone'] else ''); first.flush(); os.utime(first.fileno())
+        first.truncate(0); first.write('simulador' if own['phone'] else ''); first.flush()
+        # Two may be there already, let in beside another: it waits here, with its lane taken so that nobody else comes in, until one ends.
+        while own['phone'] and not own['alone'] and not any(empty(name) for name in LANES[1:]): time.sleep(every)
+        os.utime(first.fileno())
         return held
     # One that runs alone closes the other lanes only once it is the next: behind others, it would leave them empty all that time.
     if own['phone'] or own['alone'] or any(place == 0 if each['alone'] else not each['phone'] for place, each in enumerate(before)): return None
@@ -145,7 +154,8 @@ def grant(own, before, room):
         elif free or name == LANES[0]: file.close()
         else: free = file
     if not free: return None
-    # Beside a simulator only one: with two the processor was left at 6 % and the simulator did not even start its tests.
+    # Beside a simulator only one. With one its flows took 1.45 times what they take alone and with two 1.94 (23/12/2026, few runs), and it is
+    # who waits longest. None failed for it.
     if len(running) > 1 and LANES[0] in running and (FOLDER / LANES[0]).read_text(errors='ignore') == 'simulador': free.close(); return None
     entered = max((os.stat(FOLDER / name).st_mtime for name in running), default=0)
     if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
