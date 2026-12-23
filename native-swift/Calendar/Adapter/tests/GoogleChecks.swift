@@ -21,6 +21,8 @@ final class FakeGoogle:GoogleTransport{
     var losePatchAndRead=false,failNextGet=false
     /// Polls (`updatedMin`) find nothing new, as Google with an idle calendar.
     var quiet=false
+    /// A PATCH that starts then is refused, whenever it arrives.
+    var refusedStart:String?
     /// Seconds each PATCH takes to answer, as a slow connection.
     var patchDelay:TimeInterval=0
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
@@ -66,6 +68,7 @@ final class FakeGoogle:GoogleTransport{
         case("PATCH",_),("DELETE",_):
             guard let current=events[id] else{return reply(410,[:])}
             if method=="PATCH",failPatches>0{failPatches-=1;return reply(503,[:])}
+            if method=="PATCH",let refusedStart,(body["start"] as? [String:Any])?["dateTime"] as? String==refusedStart{return reply(503,[:])}
             if request.value(forHTTPHeaderField:"If-Match") != current["etag"] as? String{return reply(412,[:])}
             if method=="DELETE"{events[id]=nil;deleted.insert(id);return GoogleResponse(status:204,body:Data())}
             var merged=current;body.forEach{merged[$0.key]=$0.value}
