@@ -9,11 +9,13 @@ func conflictChoiceChecks(_ checks: Checks) throws {
     var plan = event("Bloque de ejemplo"); plan.originalStart = ""
     let base = CalendarDates.parse(plan.start)!
     func stamp(_ minutes: Double) -> String { CalendarDates.text(base.addingTimeInterval(minutes * 60)) }
-    func record(_ id: String, _ from: Double, _ to: Double, _ fields: [String: Any], on block: CalendarEvent? = nil) throws -> SessionRecord {
+    func record(_ id: String, _ from: Double, _ to: Double, _ fields: [String: Any], on block: CalendarEvent? = nil, stretch: Bool = false) throws -> SessionRecord {
         var values = fields; values["plannedEvent"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(block ?? plan))
-        return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: ["id": id, "objective": id, "kind": "deep",
-            "mode": "timer", "targetMs": 5400000, "elapsedMs": (to - from) * 60000, "startedAt": stamp(from), "endedAt": stamp(to),
-            "phase": "finished", "audioPaused": false, "calendarSync": ["values": values]] as [String: Any]))
+        var raw: [String: Any] = ["id": id, "objective": id, "kind": "deep", "mode": "timer", "targetMs": 5400000, "elapsedMs": (to - from) * 60000,
+            "startedAt": stamp(from), "endedAt": stamp(to), "phase": "finished", "audioPaused": false, "calendarSync": ["values": values]]
+        // As the app keeps them: what was written, in its stretch and in the session.
+        if stretch { raw["segments"] = [["start": stamp(from), "end": stamp(to), "elapsedMs": (to - from) * 60000, "calendarSync": ["values": fields]] as [String: Any]] }
+        return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: raw))
     }
     let settings = MemorySettings(), service = Service(), clock = Clock(), store = MemorySessions()
     var block = plan; block.start = stamp(10); block.end = stamp(40); service.events = [block]
@@ -205,7 +207,7 @@ func conflictChoiceChecks(_ checks: Checks) throws {
         var asked = plan; asked.start = stamp(10); asked.end = stamp(40); asked.notes = "Previsto\ndeepwork-session:primera"
         let wrote: [String: Any] = ["calendarPending": false, "calendarEvent": ["eventID": plan.eventID, "calendarID": "work", "separate": "false",
             "writtenStart": asked.start, "writtenEnd": asked.end, "writtenTitle": asked.title, "writtenNotes": asked.notes]]
-        let (calendar, service, _, _, sessions) = try planned([try record("primera", 10, 40, wrote), try record("siguiente", 45, 60, [:])], [plan])
+        let (calendar, service, _, _, sessions) = try planned([try record("primera", 10, 40, wrote, stretch: true), try record("siguiente", 45, 60, [:])], [plan])
         service.refusals = [CalendarRefusal(id: "no", change: .change, event: asked, before: plan, reason: "Google rechazó el cambio (400)", steps: [""])]
         service.onChange(.storeChanged)
         let found = calendar.syncConflicts
