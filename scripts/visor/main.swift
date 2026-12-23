@@ -87,6 +87,16 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             if organizer.openSession == nil, let block = block(task.title) { planner.onStart(block.item.id); await wait(1) }
             column.focusRow(task.id); await wait(0.5); await photo("tarea-y-su-bloque")
         }),
+        ("p-dia", { [self] in await corner(); await photo("p-dia") }),
+        ("p-semana", { [self] in await Hand.key(20, .maskCommand); await corner(); await photo("p-semana") }),
+        ("p-apuntar", { [self] in
+            organizer.openCapture(); await wait(1); await Hand.type("Solicitar el puesto en la sede de Valencia el lunes"); await wait(0.5); await photo("p-apuntar")
+        }),
+        ("p-completar", { [self] in await Hand.click(row("Call doctor", 0.05, 0.3)); await corner(); await photo("p-completar") }),
+        ("p-planificar", { [self] in
+            let grid = planner.grid, y = grid.geometry.y(hour: 14.75), to = grid.window!.convertPoint(toScreen: grid.convert(NSPoint(x: grid.bounds.midX, y: y), to: nil))
+            await Hand.drag(row("Call doctor"), to); await photo("p-planificar"); await Hand.drop(to); await wait(0.8); await photo("p-planificar-soltado")
+        }),
         ("estrecha", { [self] in
             let before = window.frame
             window.setContentSize(NSSize(width: 960, height: 600)); await wait(0.6); await photo("estrecha"); window.setFrame(before, display: true)
