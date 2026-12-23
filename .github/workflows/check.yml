@@ -1,10 +1,7 @@
-# Every push to main (only the last one goes on) and by hand (`gh workflow run check.yml --ref BRANCH`), on GitHub's free macOS runners. Publishes
-# nothing. Not on pull requests: there are few macOS 27 machines and the ones that photograph the app (visor.yml) can run nowhere else, while a
+# By hand (`gh workflow run check.yml --ref main`), on GitHub's free macOS runners. Publishes nothing. Not on every change: there are few macOS 27 machines and the ones that photograph the app (visor.yml) can run nowhere else, while a
 # pull request is checked on a Mac and says in its description on which commit. The iPhone's flows, slow there, are in iphone.yml.
 name: check
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

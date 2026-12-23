@@ -2,7 +2,7 @@
 
 **Desde el 23/12/2026 se publica a mano** (Actions › release › Run workflow). Una versión hecha en GitHub va firmada sin iCloud:
 puesta encima de la app de Ángel, el Mac dejaría de sincronizar con su iPhone. Por eso `build.sh`, cuando encuentra el perfil de
-iCloud, compila sin Sparkle ni feed. `check.yml` comprueba cada push a `main`, y a mano cualquier rama, sin publicar nada; una PR se comprueba en un Mac.
+iCloud, compila sin Sparkle ni feed. `check.yml` se lanza a mano y no publica nada; cada PR, y `main` antes de instalar, se comprueban en un Mac.
 
 Una sola línea de versiones, sin canales (decisión de Ángel, 21/12/2026): **cada ejecución publica una
 actualización** para todos. Versión corta `0.2.N`, `CFBundleVersion` N y release `build-N` en GitHub.
