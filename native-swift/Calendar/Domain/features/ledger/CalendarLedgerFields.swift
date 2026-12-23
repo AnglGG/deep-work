@@ -3,7 +3,8 @@ import Foundation
 extension CalendarController {
     func desiredEvent(_ item: CalendarLedgerItem) -> CalendarEvent {
         let reference = item.fields["calendarEvent"]?.object ?? [:]
-        let target = item.fields["calendarTarget"]?.string ?? reference["calendarID"]?.string ?? settings.destination
+        // Noted when it had another id, it is the same calendar.
+        let target = service.current(item.fields["calendarTarget"]?.string ?? reference["calendarID"]?.string ?? settings.destination)
         let prefix = item.record.kind == "shallow" ? "Trabajo superficial" : "Deep work"
         var event = CalendarEvent(calendarID: target, title: item.record.objective.isEmpty ? prefix : prefix + " · " + item.record.objective,
             start: item.start, end: item.end)
@@ -39,7 +40,9 @@ extension CalendarController {
         guard item.index == nil || item.index == 0,
               item.fields["calendarEvent"]?.object["separate"]?.string != "true",
               let value = item.record.calendarSync?.values["plannedEvent"] else { return nil }
-        return try? eventValue(value)
+        guard var plan = try? eventValue(value) else { return nil }
+        plan.calendarID = service.current(plan.calendarID)
+        return plan
     }
     func matchesWritten(_ event: CalendarEvent, reference: [String: CalendarValue]) -> Bool {
         ["Start":event.start,"End":event.end,"Title":event.title,"Notes":event.notes].allSatisfy { key, value in

@@ -14,8 +14,11 @@ public final class EventKitCalendarService: CalendarService {
     public var refreshing: Bool { loaded?.refreshing ?? false }
     public var outdated: String? { loaded?.outdated }
     public func missing(_ ids: [String]) -> CalendarGap? { loaded?.missing(ids) }
+    public func current(_ id: String) -> String { loaded?.current(id) ?? id }
     public var lacking: Bool { loaded?.lacking ?? false }
     public var unsent: Bool { loaded?.unsent ?? false }
+    public var refusals: [CalendarRefusal] { loaded?.refusals ?? [] }
+    public func keepRefusal(_ id: String, for steps: [String]) { loaded?.keepRefusal(id, for: steps) }
     public init() {
         authorization = Self.systemPermission
         request = { completion in

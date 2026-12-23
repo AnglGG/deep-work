@@ -43,6 +43,7 @@ extension CalendarChooser {
             if !tag.isEmpty { title.append(NSAttributedString(string: tag, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: style.muted])) }
             button.attributedTitle = title
         }
+        if let absentBox { absentBox.attributedTitle = NSAttributedString(string: absentBox.title, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: style.muted]) }
     }
     /// The popover follows the app's theme while it is open.
     func followAppearance() {
@@ -56,7 +57,7 @@ extension CalendarChooser {
         var y: CGFloat = 4
         var starts: [Int: NSTextField] = [:]
         for group in groups { starts[group.start] = group.label }
-        for (index, button) in visible.enumerated() {
+        for (index, button) in (visible + [absentBox].compactMap { $0 }).enumerated() {
             if let label = starts[index] {
                 if index > 0 { y += 8 }
                 label.frame = NSRect(x: 4, y: y + 10, width: width - 8, height: 14); y += Self.heading

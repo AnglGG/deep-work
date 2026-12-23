@@ -11,13 +11,15 @@ Habla por stdin/stdout con la IA y, por cada herramienta, deja una petición en 
 
 | Herramienta | Qué hace | ¿Escribe? |
 | --- | --- | --- |
-| `ver_dia` | Hoy u otro día: en marcha, bloques, eventos, huecos, tareas en orden, avisos y lo hecho. Da la `revision` | No |
+| `ver_dia` | Hoy u otro día: en marcha, bloques, eventos, huecos, tareas en orden, avisos y lo hecho. Da la `revision`. Hoy, también los bloques sin medir del último día que los tuvo (tres días atrás como mucho), para preguntarlo al organizar | No |
 | `apuntar` | Lenguaje natural o campos. Con hora → calendario; con día → lista con fecha; cumpleaños → Recordatorios, cada año; sin nada → lista | Sí |
 | `organizar` | Vista previa de un plan (crear, colocar, mover, estirar, quitar, fecha): cambios, choques y cómo queda | No |
 | `aplicar_plan` | Aplica ese plan, entero o nada | Sí |
 | `completar` | Marca hechas una o varias tareas, o las reabre | Sí |
 | `bloque_en_marcha` | Empezar, pausar, seguir, terminar | Sí |
 | `buscar` | Tareas, bloques, eventos y sesiones trabajadas | No |
+| `ver_tiempo` | Lo trabajado en unos días (los últimos 7 si no se dice; 31 como mucho), por título, y aparte los bloques pasados sin medir. El proyecto, solo si lo dicen sus tareas; lo que Ángel marcó como personal no cuenta | No |
+| `lo_hice` | Cuenta a sus horas previstas bloques pasados sin medir, como «Lo hice» en la app. Todos o ninguno | Sí |
 | `deshacer` | Quita entero el cambio que se le diga con `cambio`, el valor que recibió ese hilo al hacerlo. Sin él no deshace nada | Sí |
 
 No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apuntado sí retira la tarea que se creó.

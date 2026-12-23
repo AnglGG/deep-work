@@ -50,6 +50,67 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Nor does it write over what changed in Google while the app was closed", try t.there("Otro nombre") == [10])
     t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.remove(t.onScreen("Bloque 1")!); try t.net(.fine)
     try checks.check("Google refuses to remove what changed there: it is on screen again, with its new name", try t.there("Otro nombre") == [10] && t.failed.count == 1 && t.onScreen("Otro nombre") != nil)
+    // Refused with nobody left to answer: the app was closed in between.
+    t = try Table(root); block = t.onScreen("Bloque 1")!; try t.move(block, 21); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.story.die(arrived: false)
+    let waiting = t.story.backend.refusals.isEmpty; try t.net(.fine); try t.story.spin("el rechazo") { !t.story.backend.refusals.isEmpty }; let said = t.story.backend.refusals
+    try checks.check("Refused after opening the app again: which block, what was asked and why", waiting && said.count == 1 && said[0].change == .change && said[0].before?.title == "Bloque 1"
+        && CalendarDates.parse(said[0].event.start) == t.story.day.addingTimeInterval(21 * 3600) && said[0].reason.contains("cambió en Google") && said[0].steps == [""])
+    try t.story.die(); t.failed = []; try t.story.spin("el rechazo") { !t.story.backend.refusals.isEmpty }; try t.move(t.onScreen("Otro nombre")!, 22); try t.net(.fine)
+    try checks.check("It is still there after closing again, is not sent again and does not hold up what follows", t.story.backend.refusals == said && t.story.backend.outbox.isEmpty && t.failed.isEmpty && (try t.there("Otro nombre")) == [22])
+    let folderNow = t.story.root.appendingPathComponent("\(t.story.lives)"); GoogleCalendarOutbox(directory: folderNow).clear()
+    try checks.check("Nor does clearing what was left of a sign-out take it away", GoogleCalendarOutbox(directory: folderNow).untold.count == 1)
+    t.story.backend.keepRefusal(said[0].id, for: []); try t.story.die()
+    try checks.check("Told, it is forgotten for good", t.story.backend.outbox.untold.isEmpty)
+    t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.move(t.onScreen("Bloque 1")!, 21); try t.net(.fine); let told = t.failed.count; try t.story.die()
+    try checks.check("With the app open whoever asked is answered, and it is not said again", told == 1 && t.story.backend.outbox.untold.isEmpty)
+    // Refused without having changed there: Google, asked for what is new, would never say that it is still there.
+    t = try Table(root); t.story.google.force412EventID = "ev1"; try t.remove(t.onScreen("Bloque 1")!); try t.story.die(arrived: false)
+    t.story.gate.blind = true; try t.net(.fine); try t.story.spin("el rechazo en disco") { !t.story.backend.outbox.untold.isEmpty && !t.story.backend.refreshing }
+    let hidden = t.onScreen("Bloque 1") == nil && t.story.backend.refusals.isEmpty
+    try t.story.die(arrived: false); try t.story.spin("la relectura") { !t.story.backend.refusals.isEmpty }
+    try checks.check("A removal refused after opening the app again is not told until the block is known to be there, also if it is closed meanwhile",
+        hidden && t.story.backend.refusals.map(\.change) == [.remove] && t.onScreen("Bloque 1")?.eventID == "ev1" && (try t.there("Bloque 1")) == [10])
+    t = try Table(root); t.story.google.force412EventID = "ev1"; try t.remove(t.onScreen("Bloque 1")!); t.story.gate.blind = true; try t.net(.fine); try t.story.spin("la respuesta") { t.failed.count == 1 }
+    try checks.check("With the app open it is back at once, before anything is read again", t.onScreen("Bloque 1")?.eventID == "ev1")
+    // Taken away with no network and brought back; Google, changed meanwhile, then keeps it.
+    for closed in [false, true] {
+        t = try Table(root); block = t.onScreen("Bloque 1")!; try t.remove(block); try t.net(.lost); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Bloque 1")
+        var back = block; back.eventID = ""; back.seriesID = ""; back.originalStart = ""; var answered: CalendarEvent?
+        let copy = try CalendarAsker.$instead.withValue("ev1") { try t.story.backend.createInBackground(back) { answered = try? $0.get() } }!
+        try checks.check("Brought back while its removal waits, it is on screen, once\(closed ? ", closed meanwhile" : "")", t.story.shown().filter { $0.title == "Bloque 1" }.map(\.eventID) == [copy.eventID])
+        if closed { try t.story.die(arrived: false) } else { try t.story.rest() }
+        try checks.check("…and Google, that kept it, has only that one", try t.there("Bloque 1") == [10] && t.onScreen("Bloque 1")?.eventID == "ev1" && t.story.shown().filter { $0.title == "Bloque 1" }.count == 1)
+        if !closed { try checks.check("…which is the one that answers", answered?.eventID == "ev1") }
+    }
+    // What was changed in it since is only in the copy.
+    t = try Table(root); block = t.onScreen("Bloque 1")!; try t.remove(block); try t.net(.lost); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Bloque 1")
+    block.eventID = ""; block.seriesID = ""; block.originalStart = ""; block = try CalendarAsker.$instead.withValue("ev1") { try t.story.backend.createInBackground(block) { _ in } }!
+    try t.move(block, 20)
+    try checks.check("Moved after bringing it back, that is not lost", try t.there("Bloque 1") == [10, 20])
+    /// «Deshacer» of a removal.
+    func bring(_ event: CalendarEvent, _ id: String) throws -> CalendarEvent {
+        var back = event; back.eventID = ""; back.seriesID = ""; back.originalStart = ""
+        return try CalendarAsker.$instead.withValue(id) { try t.story.backend.createInBackground(back) { [t] in if case .failure(let error) = $0 { t.note(error) } } }!
+    }
+    // The same with what is not seen in the day, and with the app closed behind the change.
+    for closed in [false, true] {
+        t = try Table(root); block = t.onScreen("Bloque 1")!; try t.remove(block); try t.net(.lost); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Bloque 1")
+        block = try bring(block, "ev1"); if closed { try t.story.die(arrived: false); block = t.onScreen("Bloque 1")! }
+        var noted = block; noted.reminderMinutes = 15; t.story.backend.saveInBackground(noted, replacing: block) { [t] in if case .failure(let error) = $0 { t.note(error) } }; try t.story.rest()
+        let hours = try t.there("Bloque 1"), kept = t.story.google.rawByCal["cal"]![block.eventID]
+        try checks.check("Nor a reminder put in it\(closed ? ", closed in between" : "")", hours == [10, 10] && kept?.deleted == false && t.story.shown().contains { $0.eventID == block.eventID && $0.reminderMinutes == 15 })
+    }
+    // Moved, taken away and brought back behind another change: the hour it had is only in the copy.
+    t = try Table(root); try t.move(t.onScreen("Bloque 0")!, 8); try t.move(t.onScreen("Bloque 1")!, 21); block = t.onScreen("Bloque 1")!; try t.remove(block)
+    t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Bloque 1"); _ = try bring(block, "ev1")
+    try checks.check("Nor the hour it had been moved to", try t.there("Bloque 1") == [10, 21])
+    // Twice.
+    t = try Table(root); block = t.onScreen("Bloque 1")!; try t.remove(block); try t.net(.lost); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Bloque 1")
+    let once = try bring(block, "ev1"); try t.remove(once); _ = try bring(once, once.eventID)
+    try checks.check("Taken away and brought back twice, it is one", try t.there("Bloque 1") == [10] && t.onScreen("Bloque 1")?.eventID == "ev1" && t.story.shown().filter { $0.title == "Bloque 1" }.count == 1)
+    t = try Table(root); block = t.onScreen("Bloque 1")!; try t.remove(block); try t.net(.lost)
+    block.eventID = ""; block.seriesID = ""; block.originalStart = ""; _ = try CalendarAsker.$instead.withValue("ev1") { try t.story.backend.createInBackground(block) { _ in } }
+    try checks.check("Removed there after all, it is brought back", try t.there("Bloque 1") == [10] && t.onScreen("Bloque 1").map { $0.eventID != "ev1" } == true)
     let folder = root.appendingPathComponent("outbox-damaged"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try Data("[{".utf8).write(to: folder.appendingPathComponent("google-calendar-outbox.json")); _ = GoogleCalendarOutbox(directory: folder)
     try checks.check("A queue that cannot be read is set aside, not lost", try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") })

@@ -23,6 +23,7 @@ import TasksDomain
     try unreadChecks(root.appendingPathComponent("unread"), check)
     try regretManyChecks(root.appendingPathComponent("many"), check)
     try regretHalfChecks(root.appendingPathComponent("half"), check)
+    try timeChecks(root.appendingPathComponent("time"), check)
     try repeatChecks(root.appendingPathComponent("repeat"), check)
     try repeatTroubleChecks(root.appendingPathComponent("trouble"), check)
     try threadChecks(root.appendingPathComponent("threads"), check)
@@ -128,6 +129,93 @@ extension StoredValue {
     try JSONSerialization.data(withJSONObject: ["token": "x", "operation": "assistant_day"]).write(to: wrong)
     door.mailbox.process()
     try check("Without the channel's token nothing is read", try door.receive(wrong.deletingPathExtension().appendingPathExtension("response")).error == "unauthorized")
+}
+
+/// «¿En qué se me ha ido la semana?»: what was measured, by what it was, and always beside it what went by without measuring.
+@MainActor private func timeChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root), fixture = door.fixture
+    defer { door.mailbox.stop() }
+    func ago(_ days: Int, _ hour: Int, _ minute: Int = 0) -> Date { Calendar.current.date(byAdding: .day, value: -days, to: fixture.at(hour, minute))! }
+    let practice = fixture.taskID("t1")
+    let blocks = [fixture.event("Informe", ago(1, 9), ago(1, 11)), fixture.event("Informe", ago(2, 9), ago(2, 10)), fixture.event("Práctica", ago(1, 16), ago(1, 17), url: "deepwork://task/" + practice),
+                  fixture.event("Comer", ago(1, 14), ago(1, 15)), fixture.event("Gimnasio", ago(1, 19), ago(1, 20)), fixture.event("Tapado", ago(1, 9, 30), ago(1, 10)),
+                  fixture.event("De antes", ago(9, 9), ago(9, 10)), fixture.event("Luego", fixture.at(17), fixture.at(18))]
+    fixture.service.events = blocks; fixture.runtime.calendar.refresh(); door.organizer.render()
+    try fixture.runtime.calendar.setKind("personal", event: blocks[4])
+    try fixture.finishedSession(from: blocks[6], ago(9, 9), ago(9, 10)); try fixture.finishedSession(from: blocks[1], ago(2, 9), ago(2, 9, 40))
+    try fixture.finishedSession(from: blocks[0], ago(1, 9), ago(1, 10, 30)); try fixture.finishedSession(from: blocks[2], ago(1, 16), ago(1, 16, 45))
+    door.organizer.render()
+    let week = try door.ask("assistant_time"), value = week.value
+    func rows(_ key: String) -> [String] { value?[key]?.list.map { "\($0["titulo"]?.text ?? "") \($0["minutos"]?.int ?? -1) \($0["proyecto"]?.text ?? "-")" } ?? [] }
+    try check("The week's time, together by what it was, with a project only when its tasks say it (\(rows("medido")), \(week.error ?? "ok"))",
+        rows("medido") == ["Informe 130 -", "Práctica 45 Universidad"] && value?["medido_min"]?.int == 175 && value?["medido"]?.list.first?["dias"]?.list.count == 2)
+    try check("…and beside it what went by without measuring: not what is his own, nor what another session has, nor what is to come (\(rows("sin_medir")))",
+        rows("sin_medir") == ["Comer 60 -"] && value?["sin_medir_bloques"]?.int == 1 && value?["resumen"]?.text == "Medido: 2 h 55. 1 bloque pasado sin medir (1 h).")
+    let one = try door.ask("assistant_time", ["desde": "ayer", "hasta": "ayer"]).value
+    try check("One day alone, and the days to come do not count", one?["medido_min"]?.int == 135 && (try door.ask("assistant_time", ["hasta": "mañana"])).value?["hasta"]?.text == OrganizerFixture.day(fixture.today))
+    // The day says it too, so that it can be asked when it is organised: today only, and of the last day alone.
+    func before(_ day: String = "hoy") throws -> StoredValue? { try door.ask("assistant_day", ["dia": day]).value?["antes_sin_medir"] }
+    let lately = try before()
+    try check("Today says what went by the last day without measuring (\(lately?["bloques"]?.list.compactMap { $0["titulo"]?.text } ?? []))", lately?["dia"]?.text == OrganizerFixture.day(fixture.today, -1)
+        && lately?["bloques"]?.list.compactMap { $0["titulo"]?.text } == ["Comer"] && lately?["cuantos"]?.int == 1 && (try before("ayer")) == nil && (try before("mañana")) == nil)
+    // «Lo de ayer sí lo hice»: what went by counts at its hours, and one undo takes it back.
+    let lunch = value?["sin_medir"]?.list.first?["bloque"]?.text ?? ""
+    let claimed = try door.ask("assistant_claim", ["bloques": [lunch]]), after = try door.ask("assistant_time").value
+    try check("Said to be done, it counts at its hours (\(claimed.error ?? "ok"), \(after?["medido_min"]?.int ?? -1))", claimed.value?["cambio"]?.text != nil && after?["medido_min"]?.int == 235 && after?["sin_medir_bloques"]?.int == 0)
+    try check("…and the day no longer asks for it", try before() == nil)
+    let twice = try door.ask("assistant_claim", ["bloques": [lunch]])
+    try check("Said again, it is not counted twice", twice.value?["repetido"]?.flag == true && twice.value?["cambio"]?.text == nil && (try door.ask("assistant_time")).value?["medido_min"]?.int == 235)
+    let meal = { fixture.service.events.filter { $0.title == "Comer" }.map { "\($0.start)–\($0.end) \($0.notes)" } }, held = meal()
+    let back = try door.ask("assistant_undo", ["cambio": claimed.value?["cambio"]?.text ?? ""]), at = meal()
+    var before: StoredValue?
+    // Its block had the worked hours: it gets its own back with the next pass of the calendar.
+    let restored = spin(timeout: 5) { fixture.runtime.calendar.refresh(); door.organizer.render(); before = try? door.ask("assistant_time").value; return before?["sin_medir_bloques"]?.int == 1 }
+    try check("Its «cambio» takes it back, and the block is as it was (\(back.error ?? "ok"), \(before?["resumen"]?.text ?? "-"), \(held) → \(at) → \(meal()))",
+        back.error == nil && back.value?["siguiente"]?.text?.contains("ya no cuenta") == true && restored && before?["medido_min"]?.int == 175 && meal() == ["\(blocks[3].start)–\(blocks[3].end) "])
+    let none = [try door.ask("assistant_claim", ["bloques": [lunch, blocks[7].eventID]]).error, try door.ask("assistant_claim", ["bloques": [lunch, "x"]]).error, try door.ask("assistant_claim").error]
+    try check("With one that has not gone by, or unknown, none is counted (\(none))", none == ["aun_no_ha_pasado", "bloque_desconocido", "falta_bloque"] && (try door.ask("assistant_time")).value?["medido_min"]?.int == 175)
+    // With no answer from the calendar it is taken back all the same here, and its block comes back as it was, with its task, when it answers.
+    let errand = fixture.event("Encargo", ago(6, 11), ago(6, 12), url: "deepwork://task/" + practice); fixture.service.events.append(errand); fixture.runtime.calendar.refresh(); door.organizer.render()
+    _ = try door.ask("assistant_time"); let counted = try door.ask("assistant_claim", ["bloques": [errand.eventID]])
+    spin(timeout: 0.5) { false }; fixture.service.fails = true
+    let offline = try door.ask("assistant_undo", ["cambio": counted.value?["cambio"]?.text ?? ""]), then = try door.ask("assistant_time").value?["medido_min"]?.int
+    fixture.service.fails = false
+    func now() -> CalendarEvent? { fixture.service.events.first { $0.eventID == errand.eventID } }
+    let given = spin(timeout: 5) { fixture.runtime.calendar.refresh(); try? fixture.runtime.replay(); return now()?.notes == "" }
+    try check("Taken back with the calendar not writing, its time goes at once and its block is as it was later (\(counted.error ?? "ok"), \(offline.error ?? "ok"), \(then ?? -1), \(now()?.notes ?? "no está"))",
+        offline.error == nil && then == 175 && given && now()?.title == errand.title && now()?.start == errand.start && now()?.end == errand.end && now()?.url == errand.url)
+    fixture.service.events.removeAll { $0.eventID == errand.eventID }; fixture.runtime.calendar.refresh(); door.organizer.render()
+    // Only what is offered: not a whole day, nor his own with a task, nor the one under way past its hour. And of one half taken, only what was free.
+    var whole = fixture.event("Fiesta", ago(5, 0), ago(4, 0)); whole.allDay = true
+    let own = fixture.event("Recado", ago(5, 12), ago(5, 13), url: "deepwork://task/" + practice), going = fixture.event("Ahora", fixture.at(12), fixture.at(13))
+    let half = fixture.event("A medias", ago(5, 16), ago(5, 17)), over = fixture.event("Encima", ago(5, 16, 40), ago(5, 17, 30)), free = fixture.event("Libre", ago(5, 18), ago(5, 19))
+    fixture.service.events += [whole, own, going, half, over, free]; fixture.runtime.calendar.refresh(); try fixture.runtime.calendar.setKind("personal", event: own)
+    try fixture.finishedSession(from: over, ago(5, 16, 40), ago(5, 17, 30))
+    let clock = fixture.clock.now; fixture.clock.now = fixture.at(12).timeIntervalSince1970 * 1000; try fixture.runtime.commands.startPrepared(fixture.runtime.calendar.preparedSession(going)); fixture.clock.now = clock
+    door.organizer.render(); _ = try door.ask("assistant_time")
+    let refused = try [whole, own, going].map { try door.ask("assistant_claim", ["bloques": [free.eventID, $0.eventID]]).error }
+    try check("A whole day, one of his own and the one under way are not counted, nor what was asked with them (\(refused))", refused == ["no_se_cuenta", "no_se_cuenta", "no_se_cuenta"]
+        && (try door.ask("assistant_time")).value?["sin_medir"]?.list.contains { $0["titulo"]?.text == "Libre" } == true)
+    let some = try door.ask("assistant_claim", ["bloques": [half.eventID, free.eventID]])
+    try check("Of hours another session has some of, the ones that were free, and that is what it says (\(some.error ?? "ok"))", some.value?["contados"]?.list.compactMap { $0["minutos"]?.int } == [40, 60])
+    _ = try door.ask("assistant_undo", ["cambio": some.value?["cambio"]?.text ?? ""]); try fixture.runtime.commands.finish()
+    fixture.service.events.removeAll { [whole, own, going, half, over, free].map(\.eventID).contains($0.eventID) }
+    for record in fixture.runtime.sessions.records() where ["Encima", "Ahora"].contains(record.objective) { _ = try fixture.runtime.history.delete(id: record.id) }
+    fixture.runtime.calendar.refresh(); door.organizer.render()
+    // Over midnight each day has its own; marked as his own after measuring it, it is not work.
+    let late = fixture.event("Tarde", ago(4, 23), ago(3, 1)); fixture.service.events.append(late); fixture.runtime.calendar.refresh()
+    try fixture.finishedSession(from: late, ago(4, 23), ago(3, 0, 30)); door.organizer.render()
+    func day(_ days: Int) throws -> Int? { let key = OrganizerFixture.day(fixture.today, -days); return try door.ask("assistant_time", ["desde": key, "hasta": key]).value?["medido_min"]?.int }
+    let halves = [try day(4), try day(3)], both = try door.ask("assistant_time").value?["medido"]?.list.first { $0["titulo"]?.text == "Tarde" }?["dias"]?.list.count
+    try check("A session over midnight is shared between its two days (\(halves))", halves == [60, 30] && both == 2)
+    try fixture.runtime.calendar.setKind("personal", event: late); door.organizer.render()
+    try check("Marked as his own afterwards, it does not count", try door.ask("assistant_time").value?["medido_min"]?.int == 175)
+    let wrong = [try door.ask("assistant_time", ["desde": "hoy", "hasta": "ayer"]).error, try door.ask("assistant_time", ["desde": "2020-01-01"]).error]
+    try check("Days the wrong way round, or too many, are said (\(wrong))", wrong == ["rango_no_valido", "rango_largo"])
+    // What cannot be read is not nothing.
+    fixture.service.events = []; fixture.service.readDenied = true; fixture.clock.now += 3_600_000; fixture.runtime.calendar.refresh()
+    let blind = try door.ask("assistant_time", ["desde": OrganizerFixture.day(fixture.today, -20)]).value
+    try check("With the calendar unread it does not say that none went by (\(blind?["resumen"]?.text ?? "-"))", blind?["resumen"]?.text?.contains("Ningún") == false && blind?["sin_medir_bloques"] == nil && blind?["problemas"]?.list.isEmpty == false)
 }
 
 @MainActor private func planChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -339,6 +427,14 @@ extension StoredValue {
     let refused = try door.apply(try door.plan(changes).value)
     try check("When the task's origin refuses, the calendar is never touched", refused.error == "plan_no_aplicado" && door.hours == before)
     door.fixture.source.rejected = []
+    let calendar = door.organizer.runtime.calendar, chosen = calendar.settings.visibleIDs, whole = try door.revision()
+    try calendar.configure(enabled: true, visibleIDs: chosen + ["solo-del-mac"]); door.fixture.service.gap = .silent
+    let lacking = try door.ask("assistant_plan", ["dia": "hoy", "revision": whole, "cambios": changes])
+    let told = try ["assistant_day", "assistant_time"].map { try door.ask($0).value?["problemas"]?.list.compactMap(\.text).first { $0.hasPrefix("Calendarios del Mac: macOS no contesta") } }
+    try check("Why something is missing is said, and that it may be, in the day and in the time (\(told))", told.allSatisfy { $0?.contains("puede faltar algo, también de Google") == true })
+    door.fixture.service.gap = nil; try calendar.configure(enabled: true, visibleIDs: chosen)
+    try check("With calendars of this Mac missing nothing is planned, and it says that and not to look at the connection",
+        lacking.error == "calendario_no_disponible" && lacking.value?.text?.contains("macOS no contesta") == true && door.hours == before)
     door.fixture.service.readDenied = true; door.fixture.service.signsIn = true
     let revision = try door.revision()
     try check("With Google asking to sign in, the day is still read and says so, and nothing can be planned",

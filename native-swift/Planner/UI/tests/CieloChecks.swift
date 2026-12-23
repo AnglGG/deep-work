@@ -35,7 +35,7 @@ private func planner(_ state:PlannerState,width:CGFloat=1068,height:CGFloat=820)
 func cieloChecks(_ root:URL,_ checks:Checks)throws{
     let folder=root.appendingPathComponent("cielo");try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
     try lookChecks(folder,checks);try levelChecks(folder,checks);try pushChecks(folder,checks);try keyMoveChecks(checks);try gapChecks(folder,checks)
-    try lowChecks(folder,checks);try joinChecks(folder,checks);try lateChecks(folder,checks)
+    try lowChecks(folder,checks);try joinChecks(folder,checks);try lateChecks(folder,checks);try shortChecks(folder,checks);try hourChecks(folder,checks);try finishedChecks(folder,checks)
 }
 
 private func lookChecks(_ folder:URL,_ checks:Checks)throws{
@@ -286,7 +286,22 @@ private func joinChecks(_ folder:URL,_ checks:Checks)throws{
     own=running(at:11.7);own.joinURL=link;view.update(day(11.7,[own,comer]))
     let live=grid.itemViews["pagos"]!
     try checks.check("join: on the running block it covers neither its time nor its pills",[live.countdown,live.extend,live.pause,live.end].allSatisfy{$0!.isHidden==false && !$0!.frame.intersects(live.join!.frame)})
-    try snapshot(view,folder.appendingPathComponent("unirse-en-marcha.png"));window.close()
+    try snapshot(view,folder.appendingPathComponent("unirse-en-marcha.png"))
+    // In a short meeting it is drawn inside too, and it is itself again in a long one.
+    for minutes in [15,30,45,15]{
+        var short=event("corta","Reunión con el equipo",12,12+Double(minutes)/60);short.joinURL=link;view.update(day(11.9,[short]))
+        let box=grid.itemViews["corta"]!,join=box.join!
+        try checks.check("join: \(minutes) min, drawn inside \(join.frame) of \(box.bounds), \(join.intrinsicContentSize.height) tall",!join.isHidden && box.bounds.contains(join.frame) && join.intrinsicContentSize.height<=join.frame.height
+            && (join.intrinsicContentSize.height==24)==(minutes==45) && box.lines.allSatisfy{$0.x+PlannerText.width($0.text,$0.font)<=join.frame.minX})
+        try snapshot(view,folder.appendingPathComponent("unirse-\(minutes).png"))
+    }
+    // Nor out of an own quarter of an hour, wherever the level is.
+    for minute in 1...14{
+        let to=12+Double(minute)/60;var item=block("propia","Reunión con el equipo","Tienda",12,12.25);item.active=true;item.session=span(12,to);item.countdown = .running(until:at(12.25));item.joinURL=link
+        view.update(day(to,[item]));let box=grid.itemViews["propia"]!,join=box.join!
+        try checks.check("join: an own quarter at minute \(minute), inside \(join.frame) of \(box.bounds)",!join.isHidden && box.bounds.contains(join.frame) && join.intrinsicContentSize.height<=join.frame.height)
+    }
+    window.close()
 }
 
 /// A running block of one row, wherever its work began or its level is: time, title and pills stand whole on one ground.
@@ -307,4 +322,108 @@ private func lateChecks(_ folder:URL,_ checks:Checks)throws{
     }
     view.update(day(15.9,[late(15,15.9)]))
     try snapshot(view,folder.appendingPathComponent("empezado-tarde.png"));window.close()
+}
+
+/// Short blocks: a quarter of an hour done is one whole colour, and three quarters running keep their controls inside,
+/// uncut and in an ink that shows on the work under them.
+private func shortChecks(_ folder:URL,_ checks:Checks)throws{
+    let hours=[8.25,11.25,13.25,16.25,19.25,22.25]
+    var quarters=hours.map{worked(block("q\($0)","Enviar la factura","Tienda",$0,$0+0.25))}
+    quarters[1].session=span(11.25,11.4)
+    let (view,window)=planner(day(23,quarters)),grid=view.grid
+    for hour in hours{let box=grid.itemViews["q\(hour)"]!
+        try checks.check("a quarter done at \(hour) is one colour, words and all: \(box.worked)",box.look == .done && box.worked==[box.bounds] && box.edges.isEmpty)}
+    try snapshot(view,folder.appendingPathComponent("cuartos-hechos.png"))
+    // Done before its hour: its place stays empty, and the work is drawn where it was.
+    var early=worked(block("antes","Enviar la factura","Tienda",17,17.25));early.session=span(15,15.2)
+    view.update(day(23,[early]))
+    let away=grid.itemViews["antes"]!
+    try checks.check("a quarter done before its hour is not painted at it: \(away.worked)",away.look == .done && away.worked.isEmpty)
+    for start in [8.5,14.5,21.5]{
+        for step in 1...14{
+            let to=start+Double(step)*0.05
+            var item=block("corto","Preparar la demo","Tienda",start,start+0.75);item.active=true;item.session=span(start,to);item.countdown = .running(until:at(start+0.75))
+            view.update(day(to,[item]))
+            let box=grid.itemViews["corto"]!,pills=[box.pause!,box.end!],title=box.lines[0],level=box.worked.last!.maxY
+            // What is drawn, not only the frame: the button's own height, and the band its words take.
+            func words(_ pill:PlannerPill)->Bool{box.edges.allSatisfy{pill.frame.midY+5<=$0.lowerBound || pill.frame.midY-5>=$0.upperBound}}
+            try checks.check("45 min from \(start) at \(to): pills drawn inside, words uncut \(pills.map(\.frame)) level \(level) of \(box.bounds.height)",
+                box.smallPills && pills.allSatisfy{box.bounds.contains($0.frame) && $0.intrinsicContentSize.height<=$0.frame.height && words($0)})
+            try checks.check("45 min from \(start) at \(to): the level does not cut the title \(title.top)–\(title.top+title.height), level \(level)",
+                box.edges.allSatisfy{title.top+title.height<=$0.lowerBound+0.6 || title.top>=$0.upperBound-0.6} && title.top>=(-5) && title.top+title.height<=box.bounds.height+1)
+            let light=box.pause!.frame.midY<level && PlannerPalette.ink(on:box.hour(box.pause!.frame.midY))==Theme.black
+            try checks.check("45 min from \(start) at \(to): both pills are dark on light work and white on black",pills.allSatisfy{($0.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .aqua)==light})
+            if step==7||step==8||step==13{try snapshot(view,folder.appendingPathComponent("corto-\(Int(start))-\(step).png"))}
+        }
+    }
+    // «Unirse» steps aside too, and is itself again once the level is past.
+    var heights:[CGFloat]=[]
+    for to in [14.55,14.9,15.2]{
+        var item=block("meet","Repasar","Tienda",14.5,15.25);item.active=true;item.session=span(14.5,to);item.countdown = .running(until:at(15.25));item.joinURL="https://meet.example.com/a"
+        view.update(day(to,[item]));let box=grid.itemViews["meet"]!
+        heights.append(box.join!.intrinsicContentSize.height)
+        try checks.check("«Unirse» inside at \(to): \(box.join!.frame)",box.join!.isHidden==false && box.bounds.contains(box.join!.frame) && box.join!.frame.maxX<=box.pause!.frame.minX)
+    }
+    try checks.check("«Unirse» goes back to its size: \(heights)",heights[1]<heights[0] && heights[2]==heights[0])
+    // «Mover a…» and «Lo hice» in a short one that went by: drawn inside, apart, and clear of the title.
+    for minutes in [15,30,45]{
+        var item=block("corto","Llamar al gestor","Personal",17,17+Double(minutes)/60);item.moveTo=at(20.75)
+        view.update(day(20.7,[item]));let box=grid.itemViews["corto"]!,pills=[box.didIt!,box.move!],title=box.lines[0]
+        try checks.check("\(minutes) min gone by: «Mover» drawn inside \(pills.map(\.frame)) of \(box.bounds)",
+            pills.allSatisfy{!$0.isHidden && box.bounds.contains($0.frame) && $0.intrinsicContentSize.height<=$0.frame.height}
+            && box.move!.frame.maxX<box.didIt!.frame.minX && title.text==item.title && title.x+PlannerText.width(title.text,title.font)<box.move!.frame.minX)
+        try snapshot(view,folder.appendingPathComponent("mover-\(minutes).png"))
+    }
+    window.close()
+}
+
+/// A title is not cut while its box has a line to spare: the hours go under it. The week's blocks say theirs there too.
+private func hourChecks(_ folder:URL,_ checks:Checks)throws{
+    let long="Historia de la Moda: telas y patrones"
+    let items=[block("largo",long,"Universidad",9,11),block("bajo",long,"Universidad",12,12.5),block("corto","Danza","Universidad",15,17),event("tutor","Tutoría de "+long,18,20)]
+    var state=day(8,items);state.mode = .threeDays
+    let (view,window)=planner(state,width:960),grid=view.grid
+    func texts(_ id:String)->[String]{grid.itemViews[id]!.lines.map(\.text)}
+    try checks.check("three days: a long title is whole and its hours go under it: \(texts("largo"))",texts("largo").dropLast().joined(separator:" ")==long && texts("largo").last=="9:00 – 11:00 · Universidad" && grid.itemViews["largo"]!.trailingShown==nil)
+    try checks.check("a short title keeps its hours beside it: \(texts("corto"))",texts("corto")==["Danza","Universidad"] && grid.itemViews["corto"]!.trailingShown=="15:00 – 17:00")
+    try checks.check("half an hour has one line, hours beside: \(texts("bajo"))",texts("bajo").count==1 && grid.itemViews["bajo"]!.trailingShown=="12:00 – 12:30")
+    try checks.check("an event says its hours under its title too: \(texts("tutor"))",texts("tutor").last=="18:00 – 20:00")
+    state.now=at(23);view.update(state)
+    let claimed=grid.itemViews["largo"]!
+    try checks.check("«Lo hice» keeps clear of the title: \(claimed.didIt?.frame ?? .zero)",claimed.didIt?.isHidden==false && claimed.lines.filter{$0.role == .title}.allSatisfy{$0.x+PlannerText.width($0.text,$0.font)+12<=claimed.didIt!.frame.minX})
+    state.now=at(8);view.update(state)
+    try snapshot(view,folder.appendingPathComponent("tres-dias-horas.png"))
+    state.mode = .week;state.items=[block("w","Danza","Universidad",9,11),block("lleno",long,"Universidad",12,13),worked(block("hecho","Correos","Tienda",15,17))];view.update(state)
+    try checks.check("week: under the title, the hours where they fit: \(texts("w")) \(texts("lleno")) \(texts("hecho"))",
+        texts("w")==["Danza","9:00 – 11:00"] && !texts("lleno").contains{$0.contains("12:00")} && texts("hecho")==["Correos","2 h"])
+    for box in ["w","lleno","hecho"].map({grid.itemViews[$0]!}){try checks.check("week: every line inside its box",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height})}
+    state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
+    try checks.check("week: the widest hours fit in the smallest window: \(texts("w"))",texts("w").count==2)
+    grid.itemViews["w"]!.changing=true
+    try checks.check("week: and while it is dragged: \(texts("w"))",texts("w").last?.hasSuffix("…")==false);grid.itemViews["w"]!.changing=false
+    try snapshot(view,folder.appendingPathComponent("semana-horas.png"));window.close()
+}
+
+/// A short block begun up to five minutes late (three in a very tall window) and finished at any other: its colour never crosses its title, and its
+/// edges stay by where the work was. Also in the week's columns, with their own line.
+private func finishedChecks(_ folder:URL,_ checks:Checks)throws{
+    for (mode,height) in [(PlannerMode.day,760),(.day,820),(.day,1000),(.week,820)] as [(PlannerMode,CGFloat)]{
+        var state=day(20,[]);state.mode=mode
+        let (view,window)=planner(state,height:height),grid=view.grid
+        for minutes in [20,25,30,35,40,45]{
+            var cut:[String]=[],off:[String]=[]
+            for late in 0...(height>900 ? 3:5){for end in (late+1)..<minutes{
+                var item=block("fin","Preparar la demo","Tienda",10,10+Double(minutes)/60)
+                item.finished=true;item.session=span(10+Double(late)/60,10+Double(end)/60);item.realMinutes=end-late
+                state.items=[item];view.update(state)
+                let box=grid.itemViews["fin"]!,line=box.lines[0],drawn=box.worked[0],real=box.placement.fills[0].offsetBy(dx:0,dy:-box.placement.frame.minY)
+                guard box.placement.short,box.bounds.height>PlannerGeometry.minimumHeight+0.5 else{continue}
+                if !box.edges.allSatisfy({line.top+line.height<=$0.lowerBound+0.6 || line.top>=$0.upperBound-0.6}){cut.append("\(late)–\(end)")}
+                if abs(drawn.minY-max(0,real.minY))+abs(drawn.maxY-min(real.maxY,box.bounds.height))>6.01{off.append("\(late)–\(end)")}
+                if height==820,mode == .day,minutes==30,late==3,end==14{try snapshot(view,folder.appendingPathComponent("terminado-pronto.png"))}
+            }}
+            try checks.check("\(minutes) min finished early, \(mode) \(Int(height)) pt: the colour cuts its title at \(cut) and is off at \(off)",cut.isEmpty && off.isEmpty)
+        }
+        window.close()
+    }
 }

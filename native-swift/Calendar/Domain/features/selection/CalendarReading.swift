@@ -17,16 +17,22 @@ extension CalendarController {
             guard permission == .fullAccess else { throw CalendarFailure.permission }
             calendars = try service.calendars()
             let available = Set(calendars.map(\.id))
-            let ids = settings.visibleIDs.filter { available.contains($0) }
-            result.warning = ids.count == settings.visibleIDs.count ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
+            let chosen = settings.visibleIDs, ids = chosen.filter(available.contains)
+            // One saved by its two ids is there.
+            let absent = chosen.filter { !available.contains($0) && !ids.contains(service.current($0)) }
+            // Chosen by an id it no longer has: he may have hidden it since by the new one. Only he can say.
+            let unclear = absent.contains { service.current($0) != $0 }
+            let missing = absent.isEmpty ? nil : unclear ? .unavailable : service.missing(absent)
+            result.warning = absent.isEmpty ? "" : "ahora no están todos los que elegiste: en Ajustes puedes esperarlos u olvidarlos"
             result.events = try service.read(start: range.start, end: range.end, calendarIDs: ids)
                 .filter { ids.contains($0.calendarID) }.sorted { $0.start < $1.start }
             // Without this Mac's list one of the chosen may be anything, also one of Google's by its id here. What is known is shown, never
             // one that he did not choose, and the day is not a whole one: nothing is planned on it nor goes to the iPhone.
-            let gap = ids.count < settings.visibleIDs.count ? service.missing(settings.visibleIDs.filter { !available.contains($0) }) : nil
+            let gap = missing == .withheld ? nil : missing
             if gap != nil || service.lacking {
                 result.status = "error"; result.updatedAt = clock()
-                result.error = gap == .unavailable ? "sin acceso a ellos no se sabe cuáles elegiste: vuelve a elegirlos en Ajustes"
+                result.error = unclear ? "alguno que elegiste tiene ahora otro identificador: vuelve a elegirlos en Ajustes"
+                    : gap == .unavailable ? "sin acceso a ellos no se sabe cuáles elegiste: vuelve a elegirlos en Ajustes"
                     : ids.isEmpty ? "macOS no contesta: no se sabe qué calendarios elegiste" : "macOS no contesta: faltan calendarios que elegiste"
                 result.outdated = result.error; result.gap = gap ?? .silent; result.syncing = service.refreshing
                 return result
@@ -66,7 +72,7 @@ extension CalendarController {
         return event.calendarID + (id.map { ":series:" + $0 } ?? ":title:" + event.title.trimmingCharacters(in: .whitespaces).lowercased())
     }
     public func workKind(_ event: CalendarEvent) -> String {
-        let value = settings.overrides[overrideKey(event)] ?? "deep"
+        let value = overrides[overrideKey(event)] ?? "deep"
         return ["focus": "deep", "meeting": "shallow"][value] ?? value
     }
     public func eventKind(_ event: CalendarEvent) -> String? {

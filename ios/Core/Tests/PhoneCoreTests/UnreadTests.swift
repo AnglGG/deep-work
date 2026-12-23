@@ -77,10 +77,15 @@ import XCTest
         XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
         try store.update { $0.tasks.append(TaskEntry(id: "a", title: "Comprar pan")) }; await phone.sync(); try store.update { $0.complete("a", true) }; await phone.sync()
         XCTAssertNil(try store.read().lost); XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
+        XCTAssertFalse(try store.read().over("en marcha", at: now), "its card on the lock screen stays: nobody has said that it ended")
+        // Another one begun here meanwhile: its card would end that one.
+        var other = try store.read(), begun = Block(title: "Leer", start: now, end: now.addingTimeInterval(3600)); begun.work = Work(start: now); other.blocks.append(begun)
+        XCTAssertTrue(other.over("en marcha", at: now)); XCTAssertFalse(other.over(begun.id, at: now))
         let day = Day(now, calendar), picture = SyncPicture(days: SyncSpan(start: day.start(calendar), end: day.end(calendar)))
         try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: 1, takenAt: now, picture: picture, answers: [])))
         await phone.sync()
         XCTAssertEqual(Glance(try store.read(), at: now, calendar), .free(pending: 0)); XCTAssertNil(phone.trouble)
+        XCTAssertTrue(try store.read().over("en marcha", at: now), "the Mac does not have it either")
     }
     func testWhatAWidgetSays() {
         let sample = Agenda.sample(now: now, calendar), block = sample.running(at: now)!

@@ -29,6 +29,8 @@ struct OrganizerState: Codable, Equatable {
     var tasksDone: [String: Date] = [:]
     /// Block (event id) holding tasks → its local day, for the day log.
     var blockDays: [String: String] = [:]
+    /// Lists of blocks changed or taken away while Google has not said yes, by the step that did it, or the event id if it was Ángel.
+    var held: [String: HeldList] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -40,6 +42,7 @@ struct OrganizerState: Codable, Equatable {
         focusSwitches = (try? values.decodeIfPresent([String: [FocusSwitch]].self, forKey: .focusSwitches)) ?? [:]
         tasksDone = (try? values.decodeIfPresent([String: Date].self, forKey: .tasksDone)) ?? [:]
         blockDays = (try? values.decodeIfPresent([String: String].self, forKey: .blockDays)) ?? [:]
+        held = (try? values.decodeIfPresent([String: HeldList].self, forKey: .held)) ?? [:]
     }
 }
 
@@ -80,7 +83,11 @@ struct OrganizerState: Codable, Equatable {
     /// Tasks whose «done» has been sent and has no answer yet.
     var completing: Set<String> = []
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
+    /// The event in the editor as it was when it opened; and as it was when he was told that it had changed, with what he was told.
+    var editing: (seen: CalendarEvent, now: CalendarEvent?, told: [String])?
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
+    /// A refusal kept until he has read it has the turn on the notice (`tellRefusals`), and how long reading it takes.
+    var tellingRefusal = false, refusalSeconds: TimeInterval = 10
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
     /// needs signing in again (Reconectar).
     var googleCache: [CalendarEvent] = []
@@ -478,6 +485,7 @@ struct OrganizerState: Codable, Equatable {
         rendered()
         followOvertime()
         followMeetings()
+        tellRefusals()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read.
@@ -628,15 +636,16 @@ struct OrganizerState: Codable, Equatable {
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
         screen.setStatus(lines)
-        screen.barNotice = Self.notice(lines, google: googleNotice, syncing: calendarQuery.status == "loading" || calendarQuery.syncing)
+        screen.barNotice = Self.notice(lines, google: googleNotice, syncing: calendarQuery.status == "loading" || calendarQuery.syncing,
+                                       missing: !calendarQuery.warning.isEmpty)
     }
 
     /// One pill at a time: Google's reconnection first, then sync errors («Notion: 1 error», «2 errores»), then the
     /// calendar being read from Google («Sincronizando calendario…», while saved events are shown or on first launch).
-    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?, syncing: Bool = false) -> OrganizerNotice? {
+    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?, syncing: Bool = false, missing: Bool = false) -> OrganizerNotice? {
         if let google { return google }
         let failed = lines.filter { $0.tone == .error }
-        guard !failed.isEmpty else { return syncing ? .syncing : nil }
+        guard !failed.isEmpty else { return syncing ? .syncing : missing ? .missing : nil }
         let count = failed.count, word = count == 1 ? "1 error" : "\(count) errores"
         let names = Set(failed.map(\.name))
         return .error(names.count == 1 ? (names.first! + ": " + word) : word)
@@ -1038,7 +1047,9 @@ struct OrganizerState: Codable, Equatable {
         guard calendarQuery.status == "ready" || calendarQuery.gap != nil || reading.stale else { shell?.notify("Aún no se ha leído el calendario. Prueba en un momento.", expiresAfter: 8); return }
         let next = todayItems(now()).filter { $0.kind == .block && !$0.done && !$0.finished && $0.end > now() }.min { $0.start < $1.start }
         guard let id = next?.id, let event = event(id) ?? knownEvents.first(where: { $0.eventID == id }) else {
-            shell?.notify("Hoy no queda ningún bloque. Pulsa una hora libre para poner uno.", expiresAfter: 8); return
+            // Without all his calendars, none seen is not none.
+            shell?.notify(calendarQuery.gap == nil ? "Hoy no queda ningún bloque. Pulsa una hora libre para poner uno."
+                : "No se sabe si hoy queda algún bloque. Calendarios del Mac: \(calendarQuery.error).", expiresAfter: 8); return
         }
         startBlock(event, focus: nil)
     }
@@ -1188,7 +1199,7 @@ struct OrganizerState: Codable, Equatable {
             if let replanned { offerUndo("Bloque movido.", telling: { CalendarTelling(events: [id]) }) { [weak self] in replanned(); self?.render() } }
             return
         }
-        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
+        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
     }
     /// Writes one block's new hours: in the background with Google, or at once with a store that only writes synchronously.
     func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope, tells: Bool = false) {

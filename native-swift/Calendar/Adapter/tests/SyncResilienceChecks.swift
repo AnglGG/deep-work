@@ -269,6 +269,7 @@ final class SyncTokenGoogleDouble: GoogleTransport {
                     return GoogleResponse(status: 204, body: Data())
                 }
                 guard var entry = rawByCal[calID]?[tail], !entry.deleted else { return reply(410, [:]) }
+                if force412EventID == tail { force412EventID = nil; return reply(412, [:]) }
                 if let ifMatch = request.value(forHTTPHeaderField: "If-Match"), let cur = entry.json["etag"] as? String, ifMatch != cur {
                     return reply(412, [:])
                 }

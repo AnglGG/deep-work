@@ -56,7 +56,7 @@ Cada carpeta de `native-swift/` con `module.json` es una biblioteca Swift: ahí 
 
 En `Composition/Desktop`: `OrganizerPlan` (eventos → bloques), `OrganizerBlocks` (crear, mover y editar), `OrganizerDayPlan`
 (soltar tareas), `OrganizerPush` (empujar con un solo «Deshacer», «+15 min», pasarse del final, «Reajustar», «Mover a 17:00» de un bloque sin hacer),
-`OrganizerPicking` («¿Qué haces a las 13:00?»), `OrganizerMeeting` («Unirse»; qué enlace vale: `CalendarMeeting`), `OrganizerClaim` («Lo hice»: trabajo a mano ligado al bloque),
+`OrganizerRefusals` (lo que se rechazó tarde, tras reabrir la app o de una orden de Claude: se dice hasta que se lee), `OrganizerPicking` («¿Qué haces a las 13:00?»), `OrganizerMeeting` («Unirse»; qué enlace vale: `CalendarMeeting`), `OrganizerClaim` («Lo hice»: trabajo a mano ligado al bloque),
 `OrganizerFocus` (tiempo por tarea y registro diario), `OrganizerNotch`, `OrganizerProjects`,
 `OrganizerSync` (el único que ejecuta órdenes de fuera),
 `OrganizerProduction` (llavero, `organizer.json`, atajos globales), `LocalHistoryMailbox` y `Handle*Request` (canal local).

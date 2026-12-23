@@ -8,7 +8,18 @@ public final class CalendarController {
     let metadata: any SessionCalendarMetadata
     let deletions: any CalendarDeletionStorage
     let clock: () -> Date
-    public internal(set) var settings: CalendarSettings
+    /// As they were saved.
+    private var saved: CalendarSettings
+    /// Where new blocks go, by the id it has now. The visible ones stay as saved: one chosen by the id it had may have been hidden since
+    /// by its new one, and a hidden calendar is never shown.
+    public var settings: CalendarSettings {
+        let destination = service.current(saved.destination)
+        guard destination != saved.destination else { return saved }
+        var now = saved; now.destination = destination
+        return now
+    }
+    public func current(_ id: String) -> String { service.current(id) }
+    var overrides: [String: String] { saved.overrides }
     public internal(set) var calendars: [CalendarOption] = []
     public internal(set) var schedule = CalendarQuery()
     public internal(set) var syncError = "", conflict: CalendarEditConflict?
@@ -19,6 +30,8 @@ public final class CalendarController {
     public var onFailure: (Error) -> Void = { _ in }
     /// Asks the owner of the synchronization passes for another one (an answer left work behind). Without an owner the controller runs it.
     public var requestSynchronization: (() -> Void)?
+    /// The calendar never let `original` go, so `copy`, that was bringing it back, was not made: what was kept by its id is of the first.
+    public var onKept: (_ copy: String, _ original: String) -> Void = { _, _ in }
     /// Ledger keys whose write was sent and not answered yet: one request per item at a time, so its events stay in order.
     var inFlight: Set<String> = []
     /// Keys a pass skipped (an item or its deletion) because their write was in flight: their own answer asks for another pass.
@@ -37,14 +50,14 @@ public final class CalendarController {
         self.storage = storage; self.deletions = deletions; self.service = service
         self.reading = reading; self.metadata = metadata; self.clock = clock
         let loaded=try storage.load()
-        settings = CalendarSettings(loaded); range = CalendarDates.range(clock())
+        saved = CalendarSettings(loaded); range = CalendarDates.range(clock())
         if loaded["calendarVisibleIDs"] == nil, !settings.destination.isEmpty {
             try storage.apply(SettingsPatch(["calendarVisibleIDs":.array([.string(settings.destination)])]))
         }
         service.onChange = { [weak self] reason in self?.handleChange(reason) }
     }
     func persist(_ patch: SettingsPatch) throws {
-        try storage.apply(patch); settings = CalendarSettings(try storage.load()); onChange(.selection)
+        try storage.apply(patch); saved = CalendarSettings(try storage.load()); onChange(.selection)
     }
     public func configure(enabled: Bool, destination: String? = nil, visibleIDs: [String]? = nil) throws {
         var values: [String: StoredValue] = ["calendarEnabled": .bool(enabled)]
@@ -65,9 +78,11 @@ public final class CalendarController {
         try storeKind(kind, event: event)
     }
     func storeKind(_ kind: String, event: CalendarEvent) throws {
-        var next = settings.overrides; next[overrideKey(event)] = kind
+        var next = overrides; next[overrideKey(event)] = kind
         try persist(SettingsPatch(["calendarOverrides": .object(next.mapValues(StoredValue.string))]))
     }
+    public var refusals: [CalendarRefusal] { service.refusals }
+    public func keepRefusal(_ id: String, for steps: [String]) { service.keepRefusal(id, for: steps) }
     /// The day whose events `schedule` keeps for edits and undo.
     public func setRange(_ date: Date) { range = CalendarDates.range(date) }
 }

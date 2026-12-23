@@ -4,7 +4,7 @@ import re
 import unittest
 
 PROJECT = Path(__file__).resolve().parents[2]
-MEASURES = r'(?:Date\(\)\.timeIntervalSince\(|systemUptime\s*-|uptimeNanoseconds\s*-|\btimed\s*\{|\bms\s*\{|\bbest\s*\{)'
+MEASURES = r'(?:Date\(\)\.timeIntervalSince\(|systemUptime\s*-|uptimeNanoseconds\s*-|CACurrentMediaTime\(\)\s*-|\b\w+Ms\(|\btimed\s*\{|\bms\s*\{|\bbest\s*\{)'
 NAMED = re.compile(r'\b(\w+)\s*(?::\s*\w+\s*)?=(?!=)\s*(?:try\s+)?(?:await\s+)?[^;"=\n]*?' + MEASURES)
 DIRECT = re.compile(r'Date\(\)\.timeIntervalSince\(\w+\)\s*<=?\s*\d')
 # «… (12 ms)», «under 100 ms»: what the sentence promises is a time, however its number was reached.
@@ -33,6 +33,8 @@ class TestTimeLimits(unittest.TestCase):
                      'try check("a la vez", Date().timeIntervalSince(started) < 2.5 && ok)',
                      'let took = Date().timeIntervalSince(asked); print(took)\ntry check("junto", ok && took < 3)',
                      'handlerMs = (ProcessInfo.processInfo.systemUptime-before)*1000\ntry check("sin esperar", open && handlerMs < 50)',
+                     'let controls = frameMs(blurred: 15)\ntry expect("en un fotograma", controls < 16.7)',
+                     'let took = (CACurrentMediaTime() - began) * 1000\ntry check("a tiempo", took < 16)',
                      'try check("120 events draw within 150 ms", resize.frames < 0.15)'):
             self.assertTrue(bare_limits(text), text)
 

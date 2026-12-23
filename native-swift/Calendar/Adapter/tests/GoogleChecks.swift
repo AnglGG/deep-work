@@ -21,16 +21,27 @@ final class FakeGoogle:GoogleTransport{
     var losePatchAndRead=false,failNextGet=false
     /// Polls (`updatedMin`) find nothing new, as Google with an idle calendar.
     var quiet=false
+    /// A PATCH that starts then is refused, once `refuse` lets it: whoever checks what there is before does not race with it.
+    var refusedStart:String?,refusals=0
+    let refuse=DispatchSemaphore(value:0)
+    private func start(_ request:URLRequest)->String?{
+        let body=request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]};return (body?["start"] as? [String:Any])?["dateTime"] as? String
+    }
     /// Seconds each PATCH takes to answer, as a slow connection.
     var patchDelay:TimeInterval=0
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
     /// Calendars whose event list fails, and ones that answer late; requests may come from two threads at once.
     var brokenCalendars:Set<String>=[],lateCalendars:Set<String>=[]
     private let lock=NSLock()
+    /// PATCHes that have left, answered or not: a change made before is folded into the one that has not.
+    private var left=0
+    var patchesLeft:Int{lock.withLock{left}}
     func send(_ request:URLRequest)throws->GoogleResponse{
         let listed=request.url!.path.components(separatedBy:"/calendars/").last?.components(separatedBy:"/events").first ?? ""
         if lateCalendars.contains(listed){Thread.sleep(forTimeInterval:0.3)}
+        if request.httpMethod=="PATCH"{lock.withLock{left+=1}}
         if request.httpMethod=="PATCH",patchDelay>0{Thread.sleep(forTimeInterval:patchDelay)}
+        if request.httpMethod=="PATCH",let refusedStart,start(request)==refusedStart{_ = refuse.wait(timeout:.now()+20)}
         return try lock.withLock{try answer(request)}
     }
     func answer(_ request:URLRequest)throws->GoogleResponse{
@@ -66,6 +77,7 @@ final class FakeGoogle:GoogleTransport{
         case("PATCH",_),("DELETE",_):
             guard let current=events[id] else{return reply(410,[:])}
             if method=="PATCH",failPatches>0{failPatches-=1;return reply(503,[:])}
+            if method=="PATCH",let refusedStart,(body["start"] as? [String:Any])?["dateTime"] as? String==refusedStart{refusals+=1;return reply(503,[:])}
             if request.value(forHTTPHeaderField:"If-Match") != current["etag"] as? String{return reply(412,[:])}
             if method=="DELETE"{events[id]=nil;deleted.insert(id);return GoogleResponse(status:204,body:Data())}
             var merged=current;body.forEach{merged[$0.key]=$0.value}
