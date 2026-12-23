@@ -330,9 +330,10 @@ private func shortChecks(_ folder:URL,_ checks:Checks)throws{
             var item=block("corto","Preparar la demo","Tienda",start,start+0.75);item.active=true;item.session=span(start,to);item.countdown = .running(until:at(start+0.75))
             view.update(day(to,[item]))
             let box=grid.itemViews["corto"]!,pills=[box.pause!,box.end!],title=box.lines[0],level=box.worked.last!.maxY
-            func whole(_ rect:NSRect)->Bool{box.bounds.contains(rect) && box.edges.allSatisfy{rect.maxY<=$0.lowerBound+0.6 || rect.minY>=$0.upperBound-0.6}}
-            try checks.check("45 min from \(start) at \(to): pills inside and uncut \(pills.map(\.frame)) level \(level) of \(box.bounds.height)",
-                box.smallPills && pills.allSatisfy{whole($0.frame) && $0.frame.height>=15})
+            // What is drawn, not only the frame: the button's own height, and the band its words take.
+            func words(_ pill:PlannerPill)->Bool{box.edges.allSatisfy{pill.frame.midY+5<=$0.lowerBound || pill.frame.midY-5>=$0.upperBound}}
+            try checks.check("45 min from \(start) at \(to): pills drawn inside, words uncut \(pills.map(\.frame)) level \(level) of \(box.bounds.height)",
+                box.smallPills && pills.allSatisfy{box.bounds.contains($0.frame) && $0.intrinsicContentSize.height<=$0.frame.height && words($0)})
             try checks.check("45 min from \(start) at \(to): the level does not cut the title \(title.top)–\(title.top+title.height), level \(level)",
                 box.edges.allSatisfy{title.top+title.height<=$0.lowerBound+0.6 || title.top>=$0.upperBound-0.6} && title.top>=(-5) && title.top+title.height<=box.bounds.height+1)
             let light=box.pause!.frame.midY<level && PlannerPalette.ink(on:box.hour(box.pause!.frame.midY))==Theme.black

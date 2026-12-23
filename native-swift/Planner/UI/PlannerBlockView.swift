@@ -231,7 +231,7 @@ final class PlannerItemView: NSView {
             var right = large ? visibleWidth - 12 : (countdown.map { $0.isHidden ? visibleWidth - textInset : $0.frame.minX } ?? 0) - 16
             let top = large ? bounds.height - 11 - height : titleTop + (titleLine - height) / 2
             for pill in [end, pause, extend].compactMap({ $0 }) {
-                pill.compact = !large
+                pill.compact = !large; pill.small = false
                 let width = pill.fittingWidth
                 pill.frame = NSRect(x: right - width, y: top, width: width, height: height); right -= width + 6
             }
@@ -263,12 +263,13 @@ final class PlannerItemView: NSView {
         for (view, old) in before where !view.isHidden {
             var frame = view.frame; frame.origin.y += shift
             func crossed(_ frame: NSRect) -> ClosedRange<CGFloat>? { edges.first { frame.minY < $0.upperBound - 0.5 && frame.maxY > $0.lowerBound + 0.5 } }
-            if view is PlannerPill, let edge = crossed(frame) {
-                // A pill is taller than the words: a little lower, at the side of the edge the title took, or at the other.
-                let over = (CGFloat(1), edge.lowerBound), under = (edge.upperBound, bounds.height - 1), above = frame.midY <= (edge.lowerBound + edge.upperBound) / 2
-                let (near, far) = above ? (over, under) : (under, over)
-                let (top, bottom) = near.1 - near.0 >= min(17, far.1 - far.0) ? near : far, height = max(1, min(frame.height, 22, bottom - top))
-                frame.origin.y = bottom == edge.lowerBound ? bottom - height : top; frame.size.height = height
+            if let pill = view as? PlannerPill, let edge = crossed(frame) {
+                // The system's small one, at the side of the edge the title took, or at the other if it has more room. In the
+                // lowest box it may lean on the edge a little; its words never do.
+                let over = edge.lowerBound - 1, under = bounds.height - 1 - edge.upperBound, above = frame.midY <= (edge.lowerBound + edge.upperBound) / 2
+                pill.small = true; frame.size.height = PlannerPill.smallHeight
+                let up = above ? over >= min(PlannerPill.smallHeight, under) : over > under && under < PlannerPill.smallHeight
+                frame.origin.y = up ? edge.lowerBound - PlannerPill.smallHeight : edge.upperBound
             }
             // Never out of its box, however little room the level leaves.
             if view is PlannerPill { frame.origin.y = max(1, min(frame.minY, bounds.height - 1 - frame.height)) }
@@ -667,6 +668,9 @@ final class PlannerPill: SpokenButton {
     var compact = false { didSet { if compact != oldValue { resize() } } }
     /// In a block of half an hour.
     var low = false { didSet { if low != oldValue { resize() } } }
+    /// Where the level leaves no room for the regular one, which is drawn 24 pt tall whatever its frame says.
+    var small = false { didSet { if small != oldValue { resize() } } }
+    static let smallHeight: CGFloat = 20
     override var title: String { didSet { if title != oldValue { setAccessibilityLabel(title) } } }
     init(_ title: String, style: Style) {
         self.style = style
@@ -678,7 +682,7 @@ final class PlannerPill: SpokenButton {
     }
     required init?(coder: NSCoder) { fatalError() }
     private func resize() {
-        controlSize = low ? .mini : compact || style == .bare ? .regular : .large
+        controlSize = low ? .mini : small ? .small : compact || style == .bare ? .regular : .large
         font = .systemFont(ofSize: low ? 11 : NSFont.systemFontSize(for: controlSize), weight: .medium)
     }
     override var acceptsFirstResponder: Bool { false }
