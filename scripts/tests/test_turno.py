@@ -64,9 +64,9 @@ class TestTurn(unittest.TestCase):
             def run_nice(): return subprocess.run([sys.executable, '-c', f"""import sys; sys.path.insert(0, {str(PROJECT / 'scripts')!r}); import turno
 turno.room = lambda running=1: True
 sys.exit(turno.main(['9', 'sh', '-c', 'exit $(ps -o nice= -p $$)']))"""], env=env).returncode
-            usual = os.nice(0); self.assertEqual(run_nice(), usual + 10)
+            usual = os.nice(0); self.assertEqual(run_nice(), min(19, usual + 10))  # 19 is the last: inside a turn it is already near.
             with open(Path(folder) / turno.LANES[0], 'a') as first:
-                turno.fcntl.flock(first, turno.fcntl.LOCK_EX); self.assertEqual(run_nice(), usual + 15)
+                turno.fcntl.flock(first, turno.fcntl.LOCK_EX); self.assertEqual(run_nice(), min(19, usual + 15))
             self.assertEqual([json.loads(line)['orden'][:5] for line in Path(folder, 'x').read_text().splitlines()], ['sh -c'] * 2)
 
     def test_what_was_asked_for_a_turn_is_not_passed_on(self):
@@ -176,7 +176,8 @@ class TestLanes(unittest.TestCase):
         self.assertEqual(seen, [[], None])
 
     def test_asking_where_the_sdk_is_is_no_simulator(self):
-        for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador')):
+        for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador'),
+                           ('xcodebuild test-without-building -xctestrun x.xctestrun', 'simulador')):
             process = subprocess.Popen(['/bin/bash', '-c', f'exec -a "{said}" sleep 5']); self.addCleanup(process.wait); self.addCleanup(process.kill)
             time.sleep(0.2); self.assertEqual(turno.doing(process.pid), kind)
 
