@@ -212,10 +212,10 @@ public final class TaskRowView: NSView {
         super.layout()
         let right = bounds.width - Self.trailing
         checkbox.frame = NSRect(x: Self.leading - 4, y: Self.padding - 4, width: Self.circle + 8, height: Self.circle + 8)
-        // Its words stand where the title's do, and in the same place with the bezel (which insets them 4 pt) and without it: the pointer
-        // moves nothing. Its symbol, in the middle of that line.
-        let stand = dateText == nil ? 0 : ((Self.titleBaseline - dateButton.firstBaselineOffsetFromTop) * 2).rounded() / 2
-        dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 4 : 8), y: Self.padding + stand, width: dateWidth + 8, height: 20)
+        // Its words stand where the title's do, and in the same place with the bezel (which insets them 6 pt) and without it: the pointer
+        // moves nothing. With no date yet, its symbol keeps clear of ▶.
+        let stand = dateText == nil ? -4 : ((Self.titleBaseline - dateButton.firstBaselineOffsetFromTop) * 2).rounded() / 2
+        dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 6 : 12), y: Self.padding + stand, width: dateWidth + 12, height: 24)
         let lower = Self.padding + titleHeight + Self.metaLine / 2 + 3.5
         hoverButtons?.play.frame = NSRect(x: right - 24, y: lower - 12, width: 24, height: 24)
         hoverButtons?.more.frame = NSRect(x: right - (showsPlay ? 52 : 24), y: lower - 12, width: 24, height: 24)

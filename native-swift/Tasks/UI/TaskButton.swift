@@ -51,9 +51,8 @@ final class TaskButton: NSButton {
         case .switchTask: isBordered = false; symbol("arrow.left.arrow.right.circle.fill", 19, colors: [style.foreground, style.soft])
         case .more: isBordered = false; symbol("ellipsis.circle.fill", 19, colors: [style.foreground, style.soft])
         case .date:
-            // The small bezel around words of the row's size: it fits over ▶.
-            quiet(.small); isBordered = lively; alignment = .right; setAccessibilityRole(.popUpButton)
-            if title.isEmpty { symbol("calendar", 13) } else { imagePosition = .noImage; font = .systemFont(ofSize: 13, weight: tint == nil || tint == style.muted ? .regular : .semibold) }
+            quiet(.regular); isBordered = lively; alignment = .right; setAccessibilityRole(.popUpButton)
+            if title.isEmpty { symbol("calendar", 13) } else { imagePosition = .noImage; if tint != nil, tint != style.muted { font = .systemFont(ofSize: 13, weight: .semibold) } }
         case .text: push(.regular)
         case let .start(switching): push(.large); tintProminence = .primary; symbol(switching ? "arrow.left.arrow.right" : "play.fill", 11, .semibold)
         case .link: quiet(.small)
