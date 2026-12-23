@@ -79,6 +79,14 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             if let extend = sample.notch.view.buttons["extend"] { let at = Hand.screen(extend, 0.5, 0.5); await Hand.drag(at, at); await notchPhoto("notch-pulsado"); await Hand.drop(NSPoint(x: at.x, y: at.y - 200)) }
             sample.notch.view.state.hover(false); sample.notch.view.geometryChanged(); await wait(0.6); await notchPhoto("notch-cerrado")
         }),
+        ("enlace", { [self] in
+            // The task of the running block, which stays in the list: the keyboard on it borders the task and tints the block.
+            guard let task = organizer.tasks.items.first(where: { $0.title == "Conectar pagos" }), let at = sample.calendar.events.firstIndex(where: { $0.title == task.title }) else { return }
+            sample.calendar.events[at].url = OrganizerPlan.taskURL + "//" + task.id
+            organizer.render(); await wait(0.5)
+            if organizer.openSession == nil, let block = block(task.title) { planner.onStart(block.item.id); await wait(1) }
+            column.focusRow(task.id); await wait(0.5); await photo("tarea-y-su-bloque")
+        }),
         ("estrecha", { [self] in
             let before = window.frame
             window.setContentSize(NSSize(width: 960, height: 600)); await wait(0.6); await photo("estrecha"); window.setFrame(before, display: true)

@@ -228,7 +228,18 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     /// With the keyboard on the calendar, the system's ring hugs the selected box (or the visible grid with none). It has
     /// the window's first focus and takes it back from its cards: only ⇥ and ↑ ↓ show the ring, never a click or an opening.
     var showsFocus = false { didSet { if showsFocus != oldValue { focusRingType = showsFocus ? .exterior : .none; noteFocusRingMaskChanged() } } }
-    override func becomeFirstResponder() -> Bool { showsFocus = KeyboardFocus.tabbing; return true }
+    override func becomeFirstResponder() -> Bool { showsFocus = KeyboardFocus.tabbing; if showsFocus, selectedID == nil { arrive() }; return true }
+    /// The block that was selected when the keyboard left: ⇥ comes back to it.
+    private var place: String?
+    /// The white border says where the keyboard is: it goes with it.
+    func leave() { if selectedID != nil { place = selectedID; select(nil) } }
+    func forgetPlace() { place = nil; select(nil) }
+    /// ⇥ always lands on something that can be seen: that block, or what comes next.
+    func arrive() {
+        guard let id = place.flatMap({ itemViews[$0] == nil ? nil : $0 }) ?? upcoming?.id else { return }
+        select(id, grip: false)
+        if let view = itemViews[id] { scrollToVisible(view.frame.insetBy(dx: 0, dy: -24)) }
+    }
     override var focusRingMaskBounds: NSRect { selectedID.flatMap { itemViews[$0]?.frame } ?? visibleRect.insetBy(dx: 4, dy: 4) }
     override func drawFocusRingMask() { NSBezierPath(continuousRect: focusRingMaskBounds, radius: selectedID.flatMap { itemViews[$0]?.radius } ?? 14).fill() }
     func select(_ id: String?, grip: Bool = true) {

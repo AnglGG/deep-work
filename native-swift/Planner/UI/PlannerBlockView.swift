@@ -501,7 +501,7 @@ final class PlannerItemView: NSView {
         case .event:
             palette.soft.setFill(); shape.fill()
             if item.stale { outline { $0.setLineDash([4.5, 3], count: 2, phase: 0); palette.unmeasured.setStroke(); $0.stroke() } }
-        case .planned: palette.background.setFill(); shape.fill(); skyOutline()
+        case .planned: palette.background.setFill(); shape.fill(); tint(shape); skyOutline()
         case .running: palette.runningGround.setFill(); shape.fill(); skyOutline()
         case .unmeasured: palette.background.setFill(); shape.fill(); outline { palette.unmeasured.setStroke(); $0.stroke() }
         case .done:
@@ -518,7 +518,7 @@ final class PlannerItemView: NSView {
             }
             NSGraphicsContext.restoreGraphicsState()
         }
-        if selected || related { outline { palette.foreground.setStroke(); $0.stroke() } }
+        if selected { outline { palette.foreground.setStroke(); $0.stroke() } }
         if showsGrip {
             let bar = NSRect(x: bounds.midX - 14, y: bounds.maxY - 7, width: 28, height: 4)
             (fills.contains { $0.contains(NSPoint(x: bar.midX, y: bar.midY)) } ? PlannerPalette.ink(on: hour(bar.midY)) : palette.foreground).setFill()
@@ -544,6 +544,8 @@ final class PlannerItemView: NSView {
         let path = NSBezierPath(continuousRect: bounds.insetBy(dx: border / 2, dy: border / 2), radius: radius - border / 2)
         path.lineWidth = border; stroke(path)
     }
+    /// The planned block of the task the keyboard is on, in the list: its own hour behind it. Not the running one, where the fill is the time worked.
+    private func tint(_ shape: NSBezierPath) { if related { PlannerPalette.sky(hour(bounds.midY), 0.24).setFill(); shape.fill() } }
     private func skyOutline() {
         let ring = NSBezierPath(continuousRect: bounds, radius: radius)
         ring.append(NSBezierPath(continuousRect: bounds.insetBy(dx: border, dy: border), radius: radius - border)); ring.windingRule = .evenOdd

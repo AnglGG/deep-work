@@ -65,6 +65,28 @@ import AppKit
     screen.column.update(items: kept.filter { $0.id != back.item.id }, today: fixture.today)
     try check("Nor does the focus jump when nobody pressed a key", !(window.firstResponder is TaskRowView))
     screen.column.update(items: kept, today: fixture.today); window.makeFirstResponder(screen.column.rows[back.item.id])
+    // One white border at a time: where the keyboard is.
+    func bordered() -> [PlannerItemView] { grid.itemViews.values.filter(\.selected) }
+    window.makeFirstResponder(grid); grid.select(nil); press("\u{F701}", 125)
+    let block = grid.selectedID
+    try check("On the calendar, one block has the border", bordered().map(\.item.id) == [block])
+    window.makeFirstResponder(screen.column.orderedRows.first)
+    try check("On the list, no block has it", bordered().isEmpty && grid.selectedID == nil)
+    window.makeFirstResponder(grid); grid.arrive()
+    try check("Back on the calendar, it is the same block", grid.selectedID == block)
+    fixture.organizer.editBlock(block!)
+    try check("The editor opens", screen.blockEditor != nil)
+    fixture.organizer.closeEditor()
+    try check("Its editor closed, the block has the keyboard and not only the border", window.firstResponder === grid && bordered().map(\.item.id) == [block])
+    screen.planner.goToToday()
+    try check("⌘T leaves no border behind", bordered().count <= 1 && bordered().allSatisfy { Calendar.current.isDate($0.item.start, inSameDayAs: fixture.today) })
+
+    // ⌫ with the keyboard on a task: the next one takes it.
+    let open = screen.column.orderedRows.filter { !$0.item.completed }, gone = open[0], after = open[1]
+    window.makeFirstResponder(gone); press("\u{7F}", 51)
+    try check("⌫ deletes the task and the keyboard goes on with the next one", window.firstResponder === after
+        && spin { screen.column.rows[gone.item.id] == nil } && window.firstResponder === after)
+    window.makeFirstResponder(screen.column.rows[third.item.id])
     screen.planner.select(.week); screen.layoutSubtreeIfNeeded()
     try check("In the week the calendar has the keyboard", window.firstResponder === grid)
     screen.planner.select(.day); screen.layoutSubtreeIfNeeded(); press("\t", 48); press("\t", 48)
