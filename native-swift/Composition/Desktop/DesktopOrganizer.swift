@@ -765,7 +765,9 @@ struct OrganizerState: Codable, Equatable {
 
     /// Takes back one change of the calendar; refused later by Google, it is said and ⌘Z does not go on to an older one.
     func undoCalendar(_ ticket: CalendarUndoTicket) throws {
+        let renewed = runtime.calendar.telling(ticket).newMeet
         try runtime.calendar.undo(ticket, tellingGuests: undoTells) { [weak self] error in self?.undoRefused(error.localizedDescription) }
+        if renewed { shell?.notify("Deshecho. Comprueba el enlace del Meet: puede ser nuevo.", expiresAfter: 8) }
     }
     func undoRefused(_ reason: String) { shell?.forgetUndo(); shell?.notify("No se ha podido deshacer. " + reason); render() }
 

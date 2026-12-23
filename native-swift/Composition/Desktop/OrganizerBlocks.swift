@@ -150,7 +150,7 @@ extension DesktopOrganizer {
     func draft(_ event: CalendarEvent) -> PlannerBlockDraft? {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
         return PlannerBlockDraft(id: event.eventID, title: event.title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
-            calendarID: event.calendarID, calendars: calendarChoices, meetURL: event.meetURL, addMeet: false,
+            calendarID: event.calendarID, calendars: calendarChoices, meetURL: event.meetURL, addMeet: event.addMeet,
             task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes,
             deep: runtime.calendar.workKind(event) != "shallow", reminderMinutes: event.reminderMinutes)
     }
@@ -592,7 +592,15 @@ extension String {
             result.start = mine.start; result.end = mine.end; result.allDay = mine.allDay
         }
         take(\.title, "el título"); take(\.notes, "las notas"); take(\.recurrence, "la repetición"); take(\.calendarID, "el calendario"); take(\.url, "la tarea")
-        take(\.reminderMinutes, "el aviso"); take(\.colorID, "el color"); take(\.meetURL, "la videollamada"); take(\.addMeet, "la videollamada")
+        take(\.reminderMinutes, "el aviso"); take(\.colorID, "el color")
+        // Its video call is one thing, asked for or with its link by now: he takes it away or he wants one, and the one that is there does.
+        func has(_ event: CalendarEvent) -> Bool { event.addMeet || !event.meetURL.isEmpty }
+        if has(mine) != has(seen) || mine.meetURL != seen.meetURL {
+            if !has(mine) {
+                if !seen.meetURL.isEmpty, !meetURL.isEmpty, meetURL != seen.meetURL { clash.append("la videollamada") }
+                result.meetURL = ""; result.addMeet = false
+            } else if !has(self) { result.meetURL = mine.meetURL; result.addMeet = mine.addMeet }
+        }
         return (result, clash)
     }
 }

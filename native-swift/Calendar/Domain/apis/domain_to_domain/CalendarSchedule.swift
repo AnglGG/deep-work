@@ -26,9 +26,12 @@ public struct CalendarTelling {
     public var who: Set<String> = []
     /// The events it changes, by id.
     public var events: Set<String> = []
+    /// Its video call comes back with another link: Google gives no old one again.
+    public var newMeet = false
     public init(title: String = "", guests: Int = 0, listed: Bool = true, who: Set<String> = [], events: Set<String> = []) { self.title = title; self.guests = guests; self.listed = listed; self.who = who; self.events = events }
     public init(_ now: CalendarEvent, back: CalendarEvent) {
         self.init(title: now.title, guests: back.guestsTold(over: now), listed: back.guestsListed || now.guestsListed, who: now.others.union(back.others), events: [now.eventID])
+        newMeet = back.addMeet && !now.addMeet
     }
 }
 /// How to take back one change of the calendar, kept by whoever offers its «Deshacer»: the controller only remembers the last.
@@ -61,7 +64,9 @@ extension CalendarController {
     /// invited since. Nobody when it cannot be taken back: `undo` says why.
     public func telling(_ ticket: CalendarUndoTicket) -> CalendarTelling {
         // A deleted event invites its guests again.
-        if let back = ticket.receipt?.restore { return CalendarTelling(title: back.title, guests: back.guestsTold(over: nil), listed: back.guestsListed) }
+        if let back = ticket.receipt?.restore {
+            var told = CalendarTelling(title: back.title, guests: back.guestsTold(over: nil), listed: back.guestsListed); told.newMeet = back.addMeet; return told
+        }
         guard let before = ticket.receipt?.before, let after = ticket.receipt?.after, let now = try? asItIs(after, before: before),
               let back = try? Self.back(before, from: after, over: now) else { return CalendarTelling() }
         return CalendarTelling(now, back: back)
@@ -88,8 +93,14 @@ extension CalendarController {
             var copy = schedule.events.first { $0.eventID == id } ?? after; copy.eventID = id; return copy
         }
         catch CalendarFailure.loading { throw CalendarFailure.unavailable("El calendario aún se está leyendo.") }
-        guard let now = events.first(where: { $0.eventID == id }) else { throw CalendarFailure.conflict("El bloque ha cambiado de sitio o ya no está.") }
+        guard var now = events.first(where: { $0.eventID == id }) else { throw CalendarFailure.conflict("El bloque ha cambiado de sitio o ya no está.") }
+        // Google makes the video call after answering: asked for and not seen yet, it is there or on its way.
+        if after.addMeet, now.meetURL.isEmpty { now.addMeet = true }
         return now
+    }
+    /// What Google answered, with the video call it was asked for and does not show yet.
+    private static func asked(_ saved: CalendarEvent, by fields: CalendarEvent) -> CalendarEvent {
+        var saved = saved; if fields.addMeet, saved.meetURL.isEmpty { saved.addMeet = true }; return saved
     }
     /// What a change from `before` to `after` touched, back as it was; the rest as it is in `now`.
     private static func back(_ before: CalendarEvent, from after: CalendarEvent, over now: CalendarEvent) throws -> CalendarEvent {
@@ -102,8 +113,11 @@ extension CalendarController {
         try give(\.title); try give(\.start, sameTime); try give(\.end, sameTime); try give(\.allDay)
         try give(\.notes, sameText); try give(\.location, sameText); try give(\.url); try give(\.colorID)
         try give(\.reminderMinutes); try give(\.attendees, sameGuests); try give(\.calendarID)
-        if after.addMeet || before.meetURL != after.meetURL { fields.meetURL = before.meetURL }
-        fields.addMeet = false
+        // Any other change leaves the video call as it is, also the one still on its way.
+        if before.addMeet != after.addMeet || before.meetURL != after.meetURL {
+            // One that was taken away is another now: its link is asked for again.
+            fields.meetURL = ""; fields.addMeet = before.addMeet || !before.meetURL.isEmpty
+        }
         return fields
     }
     /// Creating is taken back by deleting: never with something added since.
@@ -196,7 +210,7 @@ extension CalendarController {
             guard !expected.recurrent || service.editsOccurrences else { throw CalendarFailure.invalid("Los cambios de serie se hacen en Calendario de macOS.") }
             let saved = try service.save(fields, replacing: expected)
             // An event that became a series has no undo, like any series change.
-            undoReceipt = saved.recurrent && !expected.recurrent ? nil : CalendarUndo(before: expected, after: saved)
+            undoReceipt = saved.recurrent && !expected.recurrent ? nil : CalendarUndo(before: expected, after: Self.asked(saved, by: fields))
             conflict = nil; refreshSchedule(); return saved
         } catch let error as CalendarFailure {
             if case .conflict = error { conflict = CalendarEditConflict(message: error.localizedDescription, expected: expected, fields: fields, deleting: false) }
@@ -222,7 +236,7 @@ extension CalendarController {
             switch result {
             case .success(let saved):
                 if !startsSeries && !(saved.recurrent && !expected.recurrent) {
-                    undoReceipt = CalendarUndo(before: expected, after: saved)
+                    undoReceipt = CalendarUndo(before: expected, after: Self.asked(saved, by: fields))
                 } else { undoReceipt = nil }
                 conflict = nil; refreshSchedule(); done(nil)
             case .failure(let error):
