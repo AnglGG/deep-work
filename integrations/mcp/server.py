@@ -24,6 +24,9 @@ DIRECTORY = Path(os.environ.get("DEEP_WORK_CONTROL") or control.DEFAULT_DIRECTOR
 READ_TIMEOUT, WRITE_TIMEOUT = 15.0, 60.0
 
 CLOSED = "Deep Work no está abierto en el Mac, así que no se puede ver ni cambiar nada. Dile a Ángel que lo abra y vuelve a intentarlo; no lo abras tú."
+# An idea is not lost because the app is closed: it goes where it went before, and Deep Work reads it from there.
+UNNOTED = ("NO está apuntado: Deep Work no está abierto en el Mac. Dilo así. Si tienes a mano el Todoist o el Notion de Ángel, apúntalo allí (Deep Work lo leerá al abrirse) y di "
+           "dónde ha quedado; si no, pídele que abra Deep Work y repite. No lo abras tú.")
 SILENT = "Deep Work está abierto pero no responde y no se ha cambiado nada. Espera unos segundos y repite; si sigue igual, díselo a Ángel."
 UNKNOWN = ("Deep Work no ha contestado a tiempo y el cambio puede haberse hecho. No lo repitas: llama a ver_dia y mira cómo ha quedado.")
 OLD = "La versión instalada de Deep Work es anterior a estas herramientas. Dile a Ángel que instale la nueva."
@@ -94,7 +97,7 @@ def call(name, arguments):
     except control.ControlTimeout:
         return text(SILENT if reads else UNKNOWN, failed=True)
     except control.ControlError as error:
-        return text({"Deep Work no está abierto": CLOSED, "Deep Work no responde": SILENT}.get(str(error), str(error)), failed=True)
+        return text({"Deep Work no está abierto": UNNOTED if name == "apuntar" else CLOSED, "Deep Work no responde": SILENT}.get(str(error), str(error)), failed=True)
     except (OSError, ValueError) as error:
         return text("No se ha podido hablar con Deep Work (%s). Llama a ver_dia antes de repetir nada." % type(error).__name__, failed=True)
     if answer.get("ok"):

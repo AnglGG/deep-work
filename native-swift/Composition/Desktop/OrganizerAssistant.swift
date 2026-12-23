@@ -145,7 +145,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         case "assistant_plan": return json(try await preview(request))
         default: break
         }
-        // Everything below writes: one at a time.
+        // Everything below writes: one at a time, each in its turn (two threads of T3 may ask at once).
+        for _ in 0..<400 where busy { try? await Task.sleep(nanoseconds: 50_000_000) }
         guard !busy else { throw AssistantProblem("ocupado", "Hay otro cambio en marcha. Espera un momento, mira el día con ver_dia y repite solo si no está hecho.") }
         busy = true; defer { busy = false }
         switch operation {
@@ -627,7 +628,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
 
         // The same thing asked twice in a row (an answer that never arrived) is written once.
         let key = [name, day ?? "", time ?? "", project?.name ?? "", String(priority ?? 4), String(minutes ?? 0)].joined(separator: "\u{1F}")
-        noted.removeAll { now.timeIntervalSince($0.at) > 120 || $0.receipt.undone }
+        noted.removeAll { now.timeIntervalSince($0.at) > 600 || $0.receipt.undone }
         if let same = noted.last(where: { $0.key == key }) {
             return same.answer.merging(["repetido": true, "siguiente": "Ya estaba apuntado hace un momento: no se ha escrito dos veces."]) { $1 }
         }
