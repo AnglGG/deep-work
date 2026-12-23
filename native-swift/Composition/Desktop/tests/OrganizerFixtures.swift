@@ -16,6 +16,9 @@ final class TaskSourceFake: TaskSource {
     private var kept: (items: [String: TaskItem], writes: [TaskSourceWrite]) = ([:], [])
     var items: [String: TaskItem] { get { lock.withLock { kept.items } } set { lock.withLock { kept.items = newValue } } }
     var writes: [TaskSourceWrite] { get { lock.withLock { kept.writes } } set { lock.withLock { kept.writes = newValue } } }
+    /// Takes the write and does not answer until it is taken out of here.
+    private var held: Set<String> = []
+    var silent: Set<String> { get { lock.withLock { held } } set { lock.withLock { held = newValue } } }
     var failPull = false, pulls = 0
     var rejected: Set<String> = []
     var offline: Set<String> = []
@@ -32,15 +35,16 @@ final class TaskSourceFake: TaskSource {
     func handles(_ origin: TaskOrigin) -> Bool { origin == self.origin }
     func pull(cursor: String?) async throws -> TaskPull {
         pulls += 1
-        if failPull { throw TaskSourceError.network("offline") }
+        if failPull || gone { throw TaskSourceError.network("offline") }
         return TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true)
     }
-    func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { items[originID] }
-    /// The origin answers nothing at all, not even a create.
-    var down = false
+    func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if gone { throw TaskSourceError.network("offline") }; return items[originID] }
+    /// No write gets there, not even a create, though it can be read; `gone`: nothing at all, no network.
+    var down = false, gone = false
     func apply(_ write: TaskSourceWrite) async throws -> String? {
-        if down { throw TaskSourceError.network("offline") }
+        if down || gone { throw TaskSourceError.network("offline") }
         writes.append(write)
+        while let id = write.originID, silent.contains(id) { try await Task.sleep(nanoseconds: 2_000_000) }
         // Todoist answers a command id it has already seen with what it answered then, and makes nothing.
         if let id = write.originID, offline.contains(id) || rejected.contains(id) {} else if let done = lock.withLock({ answered[write.operationID] }) { return done }
         let id = try make(write)
@@ -149,11 +153,12 @@ func seedSessions(_ directory: URL, count: Int) throws {
 
     /// `configured`: origins arrive through `OrganizerServices.configure` (read off the main thread at start) instead
     /// of up front; it records whether it ran on the main thread.
-    init(_ root: URL, tasks: [TaskItem]? = nil, configured: ConfigurationProbe? = nil) throws {
+    /// `over`: the app opened again, on the same files and with the same origin.
+    init(_ root: URL, tasks: [TaskItem]? = nil, configured: ConfigurationProbe? = nil, over source: TaskSourceFake? = nil) throws {
         let now = Date(timeIntervalSince1970: clock.now / 1000)
         today = Calendar.current.startOfDay(for: now)
         let key = Self.day(now)
-        source = TaskSourceFake(items: tasks ?? [
+        self.source = source ?? TaskSourceFake(items: tasks ?? [
             TaskItem(origin: .todoist, originID: "t1", title: "Práctica 4 de Redes", project: "Universidad", due: TaskDue(date: key), estimateMinutes: 120, version: "v1"),
             TaskItem(origin: .todoist, originID: "t2", title: "Revisar presupuesto", project: "CutMax", priority: 2, due: TaskDue(date: Self.day(now, -3)), estimateMinutes: 30, version: "v1"),
             TaskItem(origin: .todoist, originID: "t3", title: "Llamar al gestor", project: "Personal", due: TaskDue(date: key, time: "17:30"), estimateMinutes: 30, version: "v1"),
@@ -164,7 +169,7 @@ func seedSessions(_ directory: URL, count: Int) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         runtime = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: service)
         try runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
-        var services = OrganizerServices(directory: directory, sources: [source],
+        var services = OrganizerServices(directory: directory, sources: [self.source],
             origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist"), OrganizerOrigin(name: "Notion", off: "sin configurar")],
             refreshInterval: 3600)
         services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
