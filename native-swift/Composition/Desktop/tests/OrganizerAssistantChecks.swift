@@ -554,6 +554,8 @@ extension StoredValue {
     door.organizer.services.origins = [OrganizerOrigin(name: "Todoist", locked: "no se pudo leer el llavero")]
     let after = try problems()
     try check("An origin whose token could not be read is told in the day (\(after))", !before.contains { $0.contains("llavero") } && after.contains { $0.hasPrefix("Todoist: no se pudo leer el llavero") && $0.contains("pueden faltar") })
+    let found = try door.ask("assistant_search", ["texto": "nada con este nombre"]).value
+    try check("…and when nothing is found: it may be there", found?["tareas"]?.list.isEmpty == true && found?["problemas"]?.list.compactMap(\.text).contains { $0.hasPrefix("Todoist: no se pudo leer") } == true)
 }
 
 /// Several threads write at once, and Ángel too: each takes back only its own, by its «cambio».
