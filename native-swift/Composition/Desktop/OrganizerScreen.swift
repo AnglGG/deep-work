@@ -264,7 +264,7 @@ final class OrganizerScreen: NSView {
         if next !== planner.firstFocus { next.scrollToVisible(next.bounds) }
     }
     private func keyStop(after view: NSView, by step: Int) -> NSView? {
-        let stops = ([title, notice] as [NSView]).filter { !$0.isHidden } + (column.isHidden ? [] : column.keyStops) + [planner.firstFocus]
+        let stops = ([title, notice] as [NSView]).filter { !$0.isHidden } + (column.isHidden ? [] : column.keyStops) + planner.keyStops
         let at = column.keyStop(of: view) ?? view
         return stops.firstIndex { $0 === at }.map { stops[($0 + step + stops.count) % stops.count] }
     }

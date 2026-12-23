@@ -142,7 +142,7 @@ public final class TaskColumnView: NSView {
     }
 
     func render() {
-        let suggestion = suggestion, projects = projects, before = orderedIDs
+        let suggestion = suggestion, projects = projects
         let focused = (window?.firstResponder as? NSView).flatMap { view in rows.first { view.isDescendant(of: $0.value) }?.key }
         listing = TaskListing(items: items.filter { projects.shows($0.id) }, today: today, calendar: calendar, context: context, parkedOpen: parkedOpen,
                               filling: filling != nil, suggestion: suggestion?.id, first: { projects.isFirst($0.id) })
@@ -178,11 +178,19 @@ public final class TaskColumnView: NSView {
         if let id = detailID { rows[id] == nil ? closeDetail() : showDetail(id) }
         needsDisplay = true
         layoutFrames()
-        // Its task done or deleted, the keyboard goes on with the next one (or the one before, at the end).
-        if let focused, rows[focused] == nil, let at = before.firstIndex(of: focused) {
-            let next = (before[at...] + before[..<at].reversed()).first { rows[$0] != nil }
-            if next.map(focusRow) != true { window?.makeFirstResponder(newTask) }
+        // Answered with the keyboard, its task is done or gone: the keyboard goes on with the next one still open.
+        if let leaving, rows[leaving.id].map(\.item.completed) ?? true {
+            self.leaving = nil
+            let next = leaving.next.first { rows[$0].map { !$0.item.completed } ?? false }
+            if focused == leaving.id, next.map(focusRow) != true { window?.makeFirstResponder(newTask) }
         }
+    }
+    /// The task that had the keyboard when a key answered it, and those after it (then those before, nearest first). Nothing else
+    /// moves the focus: not a drag, nor a task that a sync takes away while its title is being written.
+    private var leaving: (id: String, next: [String])?
+    private func answered(_ id: String) {
+        let open = orderedIDs.filter { rows[$0].map { !$0.item.completed } ?? false }
+        leaving = open.firstIndex(of: id).map { (id, Array(open[($0 + 1)...]) + open[..<$0].reversed()) }
     }
 
     private func renderMemos() {
@@ -216,6 +224,7 @@ public final class TaskColumnView: NSView {
             if filling != nil { onPick(id) } else if detailID == id { closeDetail() } else if !closedByThisClick(id) { showDetail(id) }
         }
         row.onFocus = { [weak self] in self?.lastFocus = id; self?.onFocusTask(id) }
+        row.onAnswer = { [weak self] in $0 ? self?.answered(id) : (self?.leaving = nil) }
         if onPlan != nil { row.onPlan = { [weak self] in self?.onPlan?(id) } }
         row.blockOptions = { [weak self] in self?.context.blocks ?? [] }
         row.onAddToBlock = { [weak self] block in self?.onAddToBlock?(id, block) }
@@ -360,10 +369,13 @@ public final class TaskColumnView: NSView {
     /// Where ⇥ stops in the column, from top to bottom: the list once (the last task that had the keyboard, or
     /// the first; ↑ ↓ go through the rest) and what follows it.
     public var keyStops: [NSView] {
-        [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows + [newTask, filterButton].filter { !$0.isHidden }
+        [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows + [parkedToggle, emptyAction, newTask, filterButton].filter { !$0.isHidden }
     }
-    /// The stop `view` belongs to: any task stands for the list.
-    public func keyStop(of view: NSView) -> NSView? { view is TaskRowView && view.isDescendant(of: document) ? keyStops.first { $0 is TaskRowView } : keyStops.first { $0 === view } }
+    /// The stop `view` belongs to: any task and its buttons stand for the list. A row being edited has its own round.
+    public func keyStop(of view: NSView) -> NSView? {
+        guard let row = sequence(first: view, next: \.superview).lazy.compactMap({ $0 as? TaskRowView }).first else { return keyStops.first { view.isDescendant(of: $0) } }
+        return row.editor == nil ? keyStops.first { $0 is TaskRowView } : nil
+    }
     private func moveFocus(from row: TaskRowView, by step: Int) {
         let ordered = orderedRows
         guard let index = ordered.firstIndex(where: { $0 === row }), ordered.indices.contains(index + step) else { return }
