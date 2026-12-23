@@ -239,6 +239,15 @@ class TestLanes(unittest.TestCase):
             self.assertEqual((any('shutdown' in call.args for call in said.call_args_list), later.called), (now, after))
             if after: self.assertEqual(later.call_args.args[0][2:], ['--apagar', str(turno.WARM)])
 
+    def test_nobody_comes_in_while_a_simulator_starts(self):
+        for listing, young in (('  00:12 launchd_sim', True), ('01:29 launchd_sim', True), ('01:30 launchd_sim', False), ('01:00:05 launchd_sim', False), ('01-00:00:05 launchd_sim', False),
+                               ('00:05 launchd', False), ('10:00 launchd_sim\n00:03 launchd_sim', True), ('', False)):
+            with self.subTest(listing): self.assertEqual(turno.newborn(listing), young)
+        self.assertFalse(turno.newborn())  # Not the real queue.
+        with mock.patch.object(turno, 'newborn', side_effect=[True, True, False]) as asked, mock.patch.object(turno, 'grant', wraps=turno.grant) as granted:
+            self.held.append(turno.turn(['true'], 1, room=lambda lane: True, every=0.01)[1])
+        self.assertEqual((asked.call_count, granted.call_count), (3, 1))
+
     def test_it_goes_off_unless_another_turn_of_it_came_or_waits(self):
         first = turno.FOLDER / turno.LANES[0]
         def off(waiting=(), text='', later=False):

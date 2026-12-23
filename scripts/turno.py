@@ -35,6 +35,7 @@ FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
 LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock', 'deep-work-turno-4.lock', 'deep-work-turno-5.lock')
 BESIDE_PHONE = 3  # At most so many beside a simulator. It was one while each start of it, whole and from nothing, took the Mac for a minute.
 PATIENCE = 600  # Seconds that one that runs alone waits for the Mac to empty by itself before it closes the way to the rest.
+BORN = 90  # Seconds that a simulator takes the Mac when it starts: the same checks took 230 s without one being born and 726 s with it (23/12/2026).
 WARM = 600  # Seconds that the simulator stays on after its turn: starting it is the dearest thing there is.
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
 SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
@@ -93,6 +94,19 @@ def room(running=1):
     return free >= memory and spare >= processor
 
 
+def newborn(listing=None):
+    """Whether a simulator, of whoever, is starting. Only for the real queue: the checks have a folder of their own."""
+    if listing is None:
+        if FOLDER != Path(tempfile.gettempdir()): return False
+        try: listing = read('ps', '-axo', 'etime=,ucomm=')
+        except (OSError, subprocess.SubprocessError): return False
+    for line in listing.splitlines():
+        age, _, name = line.strip().partition(' ')
+        if name.strip() != 'launchd_sim' or '-' in age: continue
+        if sum(int(part) * 60 ** place for place, part in enumerate(reversed(age.split(':')))) < BORN: return True
+    return False
+
+
 def take(path):
     """That lock, or None if someone has it."""
     file = open(path, 'a')
@@ -133,6 +147,8 @@ def turn(command, since, room=room, every=1.0):
             own = needs(command)  # Each time: its script may change while it waits.
             if own != said_before:
                 ticket.seek(0); ticket.truncate(); ticket.write(json.dumps({'since': since, **own})); ticket.flush(); said_before = own
+            # Nobody comes in while one is starting: what is running already has enough with it.
+            if newborn(): time.sleep(every); continue
             held = grant(own, [each for each in queue(path) if each['since'] < since], room, every)
             if held and needs(command) == own: return own, held
             for file in held or []: file.close()
