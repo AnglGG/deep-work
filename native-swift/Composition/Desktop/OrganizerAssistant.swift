@@ -288,7 +288,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             return day.range.contains(at) && at < day.range.end
         }
         let worked = sessions.filter { minutes($0) > 0 }.sorted { $0.start < $1.start }
-        var problems = tasks.sourceErrors.sorted { $0.key < $1.key }.map { "\($0.key): no se pudo actualizar (\($0.value)); sus tareas pueden estar atrasadas." }
+        var problems = unread()
         if status == "signin" { problems.append("Google pide volver a entrar: los eventos son los últimos leídos y el día no se puede cambiar. Ángel tiene que pulsar «Reconectar Google» en Deep Work.") }
         else if status != "ready" { problems.append("El calendario no está disponible (\(status)): puede faltar algo en el día.") }
         if organizer.runtime.calendar.unsent { problems.append("Hay cambios del calendario que Google aún no tiene. Deep Work sigue con ellos.") }
@@ -301,6 +301,14 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                           "sesiones": worked.map { ["titulo": $0.title, "inicio": clock($0.start, in: day.range), "minutos": minutes($0)] as [String: Any?] },
                           "trabajado_min": worked.reduce(0) { $0 + minutes($1) }] as [String: Any?],
                 "problemas": some(problems)]
+    }
+
+    /// Which origins could not be read. Not read is not empty: the AI would say that there is nothing, or write a task down twice.
+    private func unread() -> [String] {
+        var problems = tasks.sourceErrors.sorted { $0.key < $1.key }.map { "\($0.key): no se pudo actualizar (\($0.value)); sus tareas pueden estar atrasadas." }
+        for origin in organizer.services.origins ?? [] where origin.locked { problems.append("\(origin.name): \(origin.off ?? "no se pudo leer"). Sus tareas pueden faltar o estar atrasadas.") }
+        if tasks.missing == nil { problems.append("Deep Work aún no ha leído las tareas: pueden faltar.") }
+        return problems
     }
 
     private func search(_ request: AssistantRequest) throws -> [String: Any?] {
@@ -333,6 +341,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let open = sorted(found.filter { !$0.completed }), done = found.filter(\.completed)
         return ["tareas": rows(open), "tareas_hechas": rows(done), "calendario": Array(blocks), "sesiones_hechas": Array(sessions),
                 "hay_mas": max(open.count, done.count) > 20 ? true : nil,
+                "problemas": some(unread()),
                 "alcance": "Tareas abiertas y las hechas que Deep Work guarda, calendario de los días ya leídos y todas las sesiones de trabajo."]
     }
 

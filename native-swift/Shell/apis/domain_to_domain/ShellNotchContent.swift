@@ -54,6 +54,9 @@ public struct ShellNotchUndoNotice: Equatable {
 /// What the notch's tabs show. Composition pushes it; the view redraws only what changed.
 public struct ShellNotchFeed: Equatable {
     public var tasks: [ShellNotchTask] = []
+    /// What `tasks` empty means: nil says nothing (they were not read yet), and only a list that was read is «Nada para hoy».
+    public var nothing: String?
+    public static let nothingToday = "Nada para hoy"
     /// Open tasks that did not fit in `tasks`.
     public var moreTasks = 0
     public var canCreate = false

@@ -1,6 +1,7 @@
 import AppKit
 @testable import DesktopComposition
 import Sessions
+@testable import AppShell
 import CalendarDomain
 import TasksDomain
 @testable import TasksUI
@@ -37,13 +38,18 @@ import TasksDomain
     first.source.failPull = true
     try check("First frame of a new Mac: neither «Nada pendiente» nor «Conecta Todoist» while nothing was read", words(first) == nil)
     try first.app.start()
-    try check("…nor once open, with the keychain still locked", words(first) == nil && first.organizer.tasks.list == .unread)
+    let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in }, watchesScreenCapture: false) { _ in }
+    let notch = OrganizerNotch(notch: surface, organizer: first.organizer, now: { Date(timeIntervalSince1970: first.clock.now / 1000) })
+    first.organizer.render()
+    try check("The notch does not say «Nada para hoy» either", surface.view.feed.nothing == nil && surface.view.feed.tasks.isEmpty)
+    try check("…nor once open, with the keychain still locked", words(first) == nil && first.organizer.tasks.missing == nil)
     keychain.open()
     try check("…and with no connection it says so, not that nothing is pending", spin { first.organizer.tasks.refreshedAt != nil && !first.organizer.refreshing }
-        && words(first) == "No se han podido leer tus tareas")
+        && words(first) == "No se han podido leer tus tareas" && surface.view.feed.nothing == words(first))
     first.source.failPull = false
     Task { @MainActor in await first.organizer.refresh() }
-    try check("The tasks arrive", spin { first.organizer.screen.column.items.count == 5 })
+    try check("The tasks arrive", spin { first.organizer.screen.column.items.count == 5 } && surface.view.feed.nothing == ShellNotchFeed.nothingToday)
+    notch.stop()
 
     let locked = ConfigurationProbe(locked: true), second = try OrganizerFixture(folder, configured: locked)
     try second.app.start()
@@ -81,6 +87,18 @@ import TasksDomain
     half.organizer.services.origins?.append(OrganizerOrigin(name: "Recordatorios", cursorKey: "reminders"))
     half.organizer.tasks.replace(TaskSyncEngine(store: half.organizer.tasks.store, sources: [half.source, reminders]))
     try check("With one origin read and empty, the one that failed is named", try half.start() && words(half) == "No se ha podido leer Recordatorios")
+    // A task for another day does not make up for the origin that was never read.
+    let halfSurface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in }, watchesScreenCapture: false) { _ in }
+    let halfNotch = OrganizerNotch(notch: halfSurface, organizer: half.organizer, now: { Date(timeIntervalSince1970: half.clock.now / 1000) })
+    half.source.items["later"] = TaskItem(origin: .todoist, originID: "later", title: "Para otro día", due: TaskDue(date: OrganizerFixture.day(half.today, 9)), version: "v1")
+    Task { @MainActor in await half.organizer.refresh() }
+    try check("With a task for next week and Reminders never read, the notch names Reminders", spin { half.organizer.screen.column.items.count == 1 && !half.organizer.refreshing }
+        && halfSurface.view.feed.tasks.isEmpty && halfSurface.view.feed.nothing == "No se ha podido leer Recordatorios")
+    // The keychain answered, but not with Todoist's token.
+    half.organizer.services.origins = [OrganizerOrigin(name: "Todoist", locked: "no se pudo leer el llavero"), OrganizerOrigin(name: "Recordatorios", cursorKey: "reminders")]
+    reminders.failPull = false; Task { @MainActor in await half.organizer.refresh() }
+    try check("A token the keychain did not give counts as not read", spin { halfSurface.view.feed.nothing == "No se ha podido leer Todoist" })
+    halfNotch.stop()
 }
 
 /// Worked time of an active session comes from its effective segments, not its whole span.
