@@ -13,7 +13,12 @@ extension PlannerGrid {
         ground.showLines(lined ? geometry.days.indices.flatMap { index -> [NSRect] in
             let span = geometry.itemSpan(index)
             return (geometry.firstHour...geometry.lastHour).map { NSRect(x: span.x, y: geometry.y(hour: Double($0)), width: span.width, height: 1) }
-        } : [], color: palette.line)
+        } : weekLines, color: palette.line)
+    }
+    /// Seven days share one column of hours: a line at each of them takes the eye across, under the boxes.
+    var weekLines: [NSRect] {
+        guard state.mode == .week else { return [] }
+        return (geometry.firstHour..<geometry.lastHour).filter { $0 % 2 == 0 }.map { NSRect(x: geometry.columnX(0), y: geometry.y(hour: Double($0)), width: geometry.right - geometry.columnX(0), height: 1) }
     }
     private var groundMarks: [PlannerMark] {
         var marks: [PlannerMark] = []
@@ -59,7 +64,6 @@ extension PlannerGrid {
     private static let hourSizes = (0...24).map { ("\($0):00" as NSString).size(withAttributes: [.font: PlannerText.labelFont]) }
     var hourLabels: [(hour: Int, rect: NSRect)] {
         let now = nowLabel?.rect.insetBy(dx: 0, dy: -2)
-        guard placing || state.mode != .week else { return [] }
         return (geometry.firstHour..<geometry.lastHour).filter { placing || $0 % 2 == 0 }.compactMap { hour in
             let size = Self.hourSizes[hour]
             let rect = NSRect(x: geometry.labelRight - size.width, y: geometry.y(hour: Double(hour)) - size.height / 2, width: size.width, height: size.height)
