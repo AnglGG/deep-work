@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 JOBS = 3  # swiftc processes at once: this Mac has 16 GB and Ángel is using it.
 OPTIMISED = {'PlannerUI'}  # Optimised in checks too: they time its 16 ms frames.
@@ -114,9 +115,16 @@ def share(entry, products):
     (draft / 'files.json').write_text(json.dumps({path.name: digest(path) for path in products}))
     shutil.rmtree(entry, ignore_errors=True)
     draft.rename(entry)
+    # Other modules are published and dropped meanwhile, each under its own lock: one that goes away is not there to count.
+    entries = []
+    for old in entry.parent.iterdir():
+        try:
+            if old.name.startswith('.draft-') and time.time() - old.stat().st_mtime < 3600: continue  # being written
+            if old.is_dir(): entries.append((old.stat().st_mtime, sum(f.stat().st_size for f in old.iterdir()), old))
+        except OSError: pass
     total = 0
-    for old in sorted((p for p in entry.parent.iterdir() if p.is_dir()), key=lambda p: -p.stat().st_mtime):
-        total += sum(f.stat().st_size for f in old.iterdir())
+    for _, size, old in sorted(entries, reverse=True):
+        total += size
         if total > SHARED_BYTES: shutil.rmtree(old, ignore_errors=True)
 
 
