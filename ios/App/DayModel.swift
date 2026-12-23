@@ -84,7 +84,7 @@ import WidgetKit
         let before = today; now = Place.now
         if day == before { day = today }
         reload(); tick()
-        if Place.shared?.bool(forKey: "avisar") == true { Place.shared?.removeObject(forKey: "avisar"); askForNotices() } else if saved.lost != true { Task { await Notices.shared.schedule(saved) } }
+        if Place.shared?.bool(forKey: "avisar") == true { Place.shared?.removeObject(forKey: "avisar"); askForNotices() } else { Task { await Notices.shared.schedule(saved) } }
         sync()
     }
     private func sync() {
