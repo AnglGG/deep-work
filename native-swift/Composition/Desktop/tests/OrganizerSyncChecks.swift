@@ -306,11 +306,11 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 31); try again.perform([.createBlock(id: "larga", title: "Larga", span: span(31, 31.5), tasks: []), .createBlock(id: "otra", title: "Otra", span: span(32, 33), tasks: []), .createBlock(id: "roza", title: "Roza", span: span(31.25, 31.75), tasks: [])]); pass()
     try again.perform([.startWork(block: "larga", at: hour(31))]); pass()
     func hours(_ id: String) -> Int { again.picture.blocks.first { $0.id == id }?.worked ?? -1 }
-    stand(at: 34); let early = try again.perform([.logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    stand(at: 34); let tooSoon = try again.perform([.logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
     let whose = again.notices.first?.reason; if let told = again.notices.first { try again.dismiss(told.id) }
     try again.perform([.unlogWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
     let going = organizer.openSession.map { OrganizerPlan.worked($0, start: hour(31), end: hour(34), now: hour(34)).reduce(0) { $0 + $1.duration } } ?? 0
-    try check("sync: «Lo hice» takes nothing from a session going on, nor does its undo (\(Int(going)) s, \(whose ?? "-"))", again.outcome(of: early.id) != .done && whose == "Esas horas ya están contadas en «Larga»"
+    try check("sync: «Lo hice» takes nothing from a session going on, nor does its undo (\(Int(going)) s, \(whose ?? "-"))", again.outcome(of: tooSoon.id) != .done && whose == "Esas horas ya están contadas en «Larga»"
         && organizer.openSession?.phase == "running" && abs(going - 10800) <= 3 && hours("otra") == 0)
     // From an iPhone not updated yet, with its task done in the same order: the task stays done, and it is said here.
     let mark = SyncOp.createTask(id: "marcada", title: "Marcada", due: nil); try again.perform([mark]); pass()
