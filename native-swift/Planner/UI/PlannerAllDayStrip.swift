@@ -13,7 +13,13 @@ final class PlannerAllDayStrip: NSView {
     var onOpen: (String) -> Void = { _ in }
     override var isFlipped: Bool { true }
 
-    struct Pill: Equatable { var rect: NSRect; var item: PlannerItem }
+    /// `more`: the ones of that day with no row of their own; this row says how many and lists them.
+    struct Pill: Equatable {
+        var rect: NSRect, item: PlannerItem, more: [PlannerItem] = []
+        var title: String { more.isEmpty ? item.title : "+\(more.count) más" }
+        var spoken: String { more.isEmpty ? item.title + ", todo el día" : "\(more.count) más, todo el día: " + more.map(\.title).joined(separator: ", ") }
+    }
+    static let rows = 3
     private(set) var pills: [Pill] = []
     private(set) var preferredHeight: CGFloat = 0
     /// The one the keyboard is on, while the strip has it.
@@ -32,7 +38,7 @@ final class PlannerAllDayStrip: NSView {
         for day in geometry.days {
             let next = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86400)
             let count = items.filter { $0.start < next && $0.end > day }.count
-            maxRows = max(maxRows, min(count, 3))
+            maxRows = max(maxRows, min(count, Self.rows))
         }
         guard maxRows > 0 else { return 0 }
         return Self.top * 2 + CGFloat(maxRows) * Self.rowHeight + CGFloat(max(0, maxRows - 1)) * Self.rowGap
@@ -50,23 +56,24 @@ final class PlannerAllDayStrip: NSView {
         for (index, day) in columns.days.enumerated() {
             let next = columns.days.indices.contains(index + 1) ? columns.days[index + 1] : day.addingTimeInterval(86400)
             let dayItems = items.filter { $0.start < next && $0.end > day }
-            maxRows = max(maxRows, min(dayItems.count, 3))
+            maxRows = max(maxRows, min(dayItems.count, Self.rows))
             let x = columns.columnX(index) + Self.inset
             let width = max(20, columns.itemSpan(index).width - Self.inset * 2)
-            for (row, item) in dayItems.prefix(3).enumerated() {
+            let shown = dayItems.count > Self.rows ? Self.rows - 1 : dayItems.count
+            for (row, item) in dayItems.prefix(shown + 1).enumerated() {
                 let y = Self.top + CGFloat(row) * (Self.rowHeight + Self.rowGap)
-                pills.append(Pill(rect: NSRect(x: x, y: y, width: width, height: Self.rowHeight), item: item))
+                pills.append(Pill(rect: NSRect(x: x, y: y, width: width, height: Self.rowHeight), item: item, more: row < shown ? [] : Array(dayItems.dropFirst(shown))))
             }
         }
         preferredHeight = maxRows == 0 ? 0 : Self.top * 2 + CGFloat(maxRows) * Self.rowHeight + CGFloat(max(0, maxRows - 1)) * Self.rowGap
         removeAllToolTips()
-        for pill in pills { addToolTip(pill.rect, owner: ("Todo el día · " + pill.item.title) as NSString, userData: nil) }
+        for pill in pills { addToolTip(pill.rect, owner: ("Todo el día · " + (pill.more.isEmpty ? pill.title : pill.more.map(\.title).joined(separator: " · "))) as NSString, userData: nil) }
         focused = min(focused, max(0, pills.count - 1))
         elements = pills.map { pill in
-            let element = Element(), id = pill.item.id
-            element.setAccessibilityRole(.button); element.setAccessibilityLabel(pill.item.title + ", todo el día"); element.setAccessibilityParent(self)
+            let element = Element()
+            element.setAccessibilityRole(.button); element.setAccessibilityLabel(pill.spoken); element.setAccessibilityParent(self)
             element.place = { [weak self] in self.flatMap { view in view.window?.convertToScreen(view.convert(pill.rect, to: nil)) } ?? .zero }
-            element.open = { [weak self] in self?.onOpen(id) }
+            element.open = { [weak self] in self?.open(pill) }
             return element
         }
         setAccessibilityElement(!pills.isEmpty); setAccessibilityRole(.group); setAccessibilityLabel(pills.isEmpty ? nil : "Todo el día")
@@ -74,7 +81,16 @@ final class PlannerAllDayStrip: NSView {
         needsDisplay = true
     }
 
-    func rect(for id: String) -> NSRect? { pills.first { $0.item.id == id }?.rect }
+    func rect(for id: String) -> NSRect? { pills.first { $0.item.id == id || $0.more.contains { $0.id == id } }?.rect }
+
+    func menu(for pill: Pill) -> NSMenu {
+        let menu = NSMenu()
+        for item in pill.more { menu.addItem(PlannerMenuItem(item.title, key: "", modifiers: []) { [weak self] in self?.onOpen(item.id) }) }
+        return menu
+    }
+    /// Seam for the hidden checks: a menu on screen waits for a choice.
+    lazy var popUp: (NSMenu, NSRect) -> Void = { [weak self] menu, rect in menu.popUp(positioning: menu.items.first, at: NSPoint(x: rect.minX, y: rect.maxY), in: self) }
+    private func open(_ pill: Pill) { if pill.more.isEmpty { onOpen(pill.item.id) } else { popUp(menu(for: pill), pill.rect) } }
 
     override func accessibilityChildren() -> [Any]? { elements }
     // A click opens the card, which takes the keyboard by itself.
@@ -87,7 +103,7 @@ final class PlannerAllDayStrip: NSView {
     override func keyDown(with event: NSEvent) {
         guard pills.indices.contains(focused), event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { super.keyDown(with: event); return }
         switch event.keyCode {
-        case 36, 76, 49: if !event.isARepeat { onOpen(pills[focused].item.id) }
+        case 36, 76, 49: if !event.isARepeat { open(pills[focused]) }
         case 124, 125: focused = min(pills.count - 1, focused + 1); announceFocus()
         case 123, 126: focused = max(0, focused - 1); announceFocus()
         default: super.keyDown(with: event)
@@ -100,15 +116,15 @@ final class PlannerAllDayStrip: NSView {
     }
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let pill = pills.first(where: { $0.rect.contains(point) }) { onOpen(pill.item.id) }
+        if let pill = pills.first(where: { $0.rect.contains(point) }) { open(pill) }
     }
     override func draw(_ dirtyRect: NSRect) {
         guard !pills.isEmpty else { return }
         for pill in pills {
             let path = NSBezierPath(continuousRect: pill.rect.insetBy(dx: 0.5, dy: 0.5), radius: 6)
             palette.soft.setFill(); path.fill()
-            let title = PlannerText.compactTitle(pill.item.title, width: max(1, pill.rect.width - 14), font: Self.font)
-            PlannerText.draw(title, x: pill.rect.minX + 7, top: pill.rect.minY, height: pill.rect.height, font: Self.font, color: pill.item.kind == .event ? palette.muted : palette.foreground)
+            let title = PlannerText.compactTitle(pill.title, width: max(1, pill.rect.width - 14), font: Self.font)
+            PlannerText.draw(title, x: pill.rect.minX + 7, top: pill.rect.minY, height: pill.rect.height, font: Self.font, color: pill.item.kind == .event || !pill.more.isEmpty ? palette.muted : palette.foreground)
         }
     }
 }
