@@ -422,6 +422,29 @@ func seriesWholeChecks(_ root: URL, _ checks: Checks) throws {
     let read = GoogleCalendarOutbox(directory: queue).snapshotAll()
     try checks.check("A queue of a version before is read whole", read.count == 1 && read[0].tells == nil && read[0].seriesStart == nil && read[0].event == theirs[1])
 
+    // Only its Meet, and the first try does not arrive: it is not taken for made.
+    let (meet, all, _) = try story("series-meet")
+    var video = all[1]; video.addMeet = true; video.tellsGuests = true
+    _ = try meet.backend.saveSeriesInBackground(video, occurrence: all[1], scope: .all) { _ in }
+    try meet.rest(); let tried = meet.gate.passed; meet.gate.open(.busy); try meet.spin("la respuesta") { meet.gate.passed > tried }
+    try meet.settle()
+    try checks.check("A Meet that did not get there is asked for again", meet.google.rawByCal["cal"]!["ser"]!.json["conferenceData"] != nil)
+    // From a day with a title of its own: what is not sent does not count.
+    let (own, week, began) = try story("series-own")
+    var renamed = week[1]; renamed.title = "Solo hoy"
+    var shifted = later(renamed); shifted.title = renamed.title
+    _ = try own.backend.saveSeriesInBackground(shifted, occurrence: renamed, scope: .all) { _ in }
+    try own.rest(); let sent = own.gate.passed; own.gate.open(.answerLost); try own.spin("la respuesta") { own.gate.passed > sent }
+    try own.settle()
+    try checks.check("From a day of its own title, it moves once and is told once (\(mails(own.google)))", begins(own.google) == began.addingTimeInterval(3600) && mails(own.google) == 1 && own.google.rawByCal["cal"]!["ser"]!.json["summary"] as? String == "Serie")
+    // Only to another calendar: Google writes then too.
+    let (other, set, _) = try story("series-goes"); var held = ""
+    other.google.rawByCal["cal"]!["ser"]!.json["attendees"] = [guest, ["email": "luis@example.com"]]
+    var elsewhere = set[1]; elsewhere.calendarID = "work"; elsewhere.tellsGuests = true
+    _ = try other.backend.saveSeriesInBackground(elsewhere, occurrence: set[1], scope: .all) { if case let .failure(error) = $0 { held = error.localizedDescription } }
+    try other.settle()
+    try checks.check("Taken to another calendar, nobody unseen is written to either (\(held))", held.contains("luis@example.com") && other.google.rawByCal["work"]!["ser"] == nil && mails(other.google) == 0)
+
     let (added, days, start) = try story("series-added"); var said = ""
     _ = try added.backend.saveSeriesInBackground(later(days[1]), occurrence: days[1], scope: .all) { if case let .failure(error) = $0 { said = error.localizedDescription } }
     try added.rest(); let before = added.gate.passed

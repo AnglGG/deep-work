@@ -1310,12 +1310,27 @@ final class GoogleCalendarBackend: CalendarBackend {
             && there.reminderMinutes == asked.reminderMinutes && Set(there.attendees.map(\.email)) == Set(asked.attendees.map(\.email))
     }
 
-    /// The whole series is as this change asks. `rule`: nil, the change says nothing of it.
-    private static func has(_ there: CalendarEvent, _ asked: CalendarEvent, hours: Bool, rule: [String]?) -> Bool {
-        var asked = asked
-        if !hours { asked.start = there.start; asked.end = there.end }
-        func parts(_ rules: [String]) -> Set<Set<String>> { Set(rules.map { Set($0.split(whereSeparator: { ";:".contains($0) }).map(String.init)) }) }
-        return same(there, asked) && (rule.map { parts($0) == parts(there.recurrence) } ?? true)
+    /// Google has all this change sends; of the rest it says nothing.
+    private func has(_ json: [String: Any], _ change: [String: Any]) -> Bool {
+        func parts(_ rules: Any?) -> Set<Set<String>> { Set((rules as? [String] ?? []).map { Set($0.split(whereSeparator: { ";:".contains($0) }).map(String.init)) }) }
+        func people(_ list: Any?) -> Set<String> { Set((list as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool != true }.compactMap { ($0["email"] as? String)?.lowercased() }) }
+        func popups(_ value: Any?) -> Set<Int> { Set(((value as? [String: Any])?["overrides"] as? [[String: Any]] ?? []).filter { $0["method"] as? String == "popup" }.compactMap { $0["minutes"] as? Int }) }
+        func link(_ value: Any?) -> String { ((value as? [String: Any])?["private"] as? [String: Any])?["deepworkURL"] as? String ?? "" }
+        return change.allSatisfy { key, asked in
+            let there = json[key]
+            switch key {
+            case "start", "end":
+                guard let asked = asked as? [String: Any], let there = there as? [String: Any] else { return false }
+                return date(asked) == date(there) && (asked["date"] is String) == (there["date"] is String)
+            case "recurrence": return parts(asked) == parts(there)
+            case "attendees": return people(asked) == people(there)
+            case "reminders": return popups(asked).isEmpty ? popups(there).isEmpty : popups(asked).isSubset(of: popups(there))
+            // Asked for a Meet, or for none.
+            case "conferenceData": return (asked is NSNull) == (there == nil || there is NSNull)
+            case "extendedProperties": return link(asked) == link(there)
+            default: return (asked as? String ?? "") == (there as? String ?? "")
+            }
+        }
     }
 
     private func finishOutboxOpSuccess(_ op: GoogleOutboxOp, event: CalendarEvent?, newTag: String?,
@@ -1632,24 +1647,22 @@ final class GoogleCalendarBackend: CalendarBackend {
             // Its first day is not this one: with the same hours there is nothing to say about them.
             if !moved { whole.start = occurrence.start; whole.end = occurrence.end }
             let rule = removed ? [] : unchanged || fields.recurrence.isEmpty ? nil : fields.recurrence, asking = query(whole, replacing: occurrence, tells: tells)
-            let change = body(whole, replacing: occurrence, rule: rule, hours: moved), there = snapshot(json, calendarID: calendarID)
-            var sent = json
+            let change = body(whole, replacing: occurrence, rule: rule, hours: moved), goes = fields.calendarID != calendarID, moving = moveQuery(whole, from: occurrence, tells: tells)
             // Its answer was lost: written again, its guests would hear of it twice.
-            if first == nil || there.map({ Self.has($0, whole, hours: moved, rule: rule) }) != true {
-                if let first, moved, !removed, masterStart != first { throw CalendarFailure.conflict("La serie cambió en Google mientras tanto; no se ha tocado.") }
-                // Whom he saw is whom he agreed to write to, or left out: somebody added since is neither.
-                if tells == true && asking["sendUpdates"] == "all" || change["attendees"] != nil {
-                    let seen = Set((occurrence.attendees + fields.attendees).map { $0.email.lowercased() })
-                    if let new = there?.attendees.first(where: { !$0.isSelf && !seen.contains($0.email.lowercased()) }) {
-                        throw CalendarFailure.conflict("Alguien ha invitado a \(new.email) a «\(occurrence.title)» mientras tanto. No se ha cambiado: mírala y repítelo.")
-                    }
+            let made = first != nil && has(json, change)
+            if !made, let first, moved, !removed, masterStart != first, masterStart != CalendarDates.parse(whole.start) {
+                throw CalendarFailure.conflict("La serie cambió en Google mientras tanto; no se ha tocado.")
+            }
+            // Whom he saw is whom he agreed to write to, or left out: anybody else in the series is neither.
+            if tells == true, !made && asking["sendUpdates"] == "all" || goes && moving["sendUpdates"] == "all" || !made && change["attendees"] != nil {
+                let seen = Set((occurrence.attendees + fields.attendees).map { $0.email.lowercased() })
+                if let other = snapshot(json, calendarID: calendarID)?.attendees.first(where: { !$0.isSelf && !seen.contains($0.email.lowercased()) }) {
+                    throw CalendarFailure.conflict("En la serie «\(occurrence.title)» también está \(other.email), que no salía en ese día. No se ha cambiado: ábrela en otro día y repítelo.")
                 }
-                sent = try writeRaw("PATCH", path, Self.whole(change, over: json), etag: json["etag"] as? String, query: asking)
             }
-            if fields.calendarID != calendarID {
-                sent = try writeRaw("POST", "/calendars/\(escape(calendarID))/events/\(escape(occurrence.seriesID))/move",
-                                    nil, etag: nil, query: moveQuery(whole, from: occurrence, tells: tells))
-            }
+            var sent = json
+            if !made { sent = try writeRaw("PATCH", path, Self.whole(change, over: json), etag: json["etag"] as? String, query: asking) }
+            if goes { sent = try writeRaw("POST", "/calendars/\(escape(calendarID))/events/\(escape(occurrence.seriesID))/move", nil, etag: nil, query: moving) }
             guard let event = snapshot(sent, calendarID: fields.calendarID) else {
                 throw CalendarFailure.unavailable("Google devolvió un evento no válido.")
             }
