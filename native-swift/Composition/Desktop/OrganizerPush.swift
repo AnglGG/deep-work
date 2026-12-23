@@ -162,6 +162,7 @@ extension DesktopOrganizer {
                 do {
                     let refused: (Error?) -> Void = { [weak self] error in if let error { self?.undoRefused(error.localizedDescription) } else { self?.render() } }
                     let back = try runtime.calendar.createInBackground(fields, kind: ["deep", "shallow"].contains(kind) ? kind : "deep", done: refused) ?? runtime.calendar.create(fields, kind: kind)
+                    runtime.calendar.broughtBack(id, as: back.eventID)
                     state.blockTasks[back.eventID] = released.tasks; state.blockDays[back.eventID] = released.day; saveState()
                 } catch { shell?.notify(error.localizedDescription) }
             }

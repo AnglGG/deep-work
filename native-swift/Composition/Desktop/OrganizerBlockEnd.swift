@@ -92,6 +92,13 @@ extension DesktopOrganizer {
         render()
         if let block, let end = CalendarDates.parse(block.end), let plan = pushAfterRunning(from: end, until: target.addingTimeInterval(TimeInterval(minutes * 60))) {
             rearrange(plan, notice: "+\(minutes) min.") { [weak self] in self?.shrinkRunningBlock(block, target: target) }
+        } else if let step = shell?.holdUndo() {
+            shell?.fillUndo(step, "+\(minutes) min.") { [weak self] in
+                guard let self, openSession?.id == open.id else { throw CalendarFailure.conflict("Ese bloque ya no está en marcha.") }
+                if let block, block.ownedEditable, !block.recurrent { shrinkRunningBlock(block, target: target) }
+                else if target > now() { try runtime.commands.retarget(endAtMs: target.timeIntervalSince1970 * 1000, objective: nil); scheduleEndWarning() }
+                render()
+            }
         }
     }
     /// «Deshacer» of a «+15 min» that pushed the day: the timer and the block end where they did.

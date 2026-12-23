@@ -58,8 +58,11 @@ extension ShellHost {
         undoSteps[place].message = message; if let action { undoSteps[place].action = action }
     }
     /// A change with no way back (a series): ⌘Z says so instead of undoing the one before.
-    public func blockUndo(_ reason: String) {
-        undoSteps.append(UndoStep(id: UUID(), message: "", action: { throw NoWayBack(errorDescription: reason) }))
+    /// `id`: its place, kept when it was made.
+    @discardableResult public func blockUndo(_ reason: String, id: UUID? = nil) -> UUID {
+        let step = UndoStep(id: id ?? UUID(), message: "", action: { throw NoWayBack(errorDescription: reason) })
+        if let place = undoSteps.firstIndex(where: { $0.id == step.id }) { undoSteps[place] = step } else if !lateSteps.contains(step.id) { undoSteps.append(step) }
+        return step.id
     }
     struct NoWayBack: LocalizedError { let errorDescription: String? }
     /// What it offered to undo did not happen: it leaves the order, and its notice goes.

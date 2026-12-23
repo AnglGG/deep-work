@@ -175,12 +175,12 @@ extension DesktopOrganizer {
         return (result, steps, create.taskID)
     }
 
-    /// Undoes engine units, newest first.
+    /// Undoes engine units, newest first. The oldest made the task: with it gone, what a later one could not take back (a
+    /// length its list does not keep) no longer matters.
     func undoUnits(_ steps: [OrganizerUndoStep]) async {
-        for case let .unit(id) in steps.reversed() {
-            guard let status = await tasks.undo(unitID: id)?.status, ![.undone, .undoing].contains(status) else { continue }
-            undoRefused(Self.undoRefusal(status)); return
-        }
+        var last: TaskUnitStatus?
+        for case let .unit(id) in steps.reversed() { last = await tasks.undo(unitID: id)?.status }
+        if let last, ![.undone, .undoing].contains(last) { shell?.forgetUndo(); shell?.notify(Self.undoRefusal(last)) }
         render()
     }
 

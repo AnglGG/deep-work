@@ -34,7 +34,7 @@ extension CalendarController {
         }
         restoredEventID = nil
         if service.savesInBackground { try applyUndoInBackground(receipt, refused: refused) } else { try applyUndo(receipt) }
-        if let old = receipt.restore?.eventID, let new = restoredEventID, old != new { restoredAs[old] = new }
+        if let old = receipt.restore?.eventID, let new = restoredEventID { broughtBack(old, as: new) }
         undoReceipt = nil; refreshSchedule()
     }
     /// The id an event reads with now, after being deleted and taken back.
@@ -43,6 +43,8 @@ extension CalendarController {
         while let next = restoredAs[id] { id = next }
         return id
     }
+    /// `new` is `old` brought back by whoever deleted it.
+    public func broughtBack(_ old: String, as new: String) { if old != new { restoredAs[old] = new } }
     private static let changedSince = CalendarFailure.conflict("El bloque ha cambiado después.")
     /// The event as the service has it now, whatever day is on screen: read around where the change left it and took it from.
     private func asItIs(_ after: CalendarEvent, before: CalendarEvent?) throws -> CalendarEvent {

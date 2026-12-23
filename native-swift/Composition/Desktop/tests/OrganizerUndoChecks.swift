@@ -13,6 +13,7 @@ import TasksDomain
     try undoOrderChecks(root.appendingPathComponent("order"), check)
     try undoRefusalChecks(root.appendingPathComponent("refusal"), check)
     try undoWaitingChecks(root.appendingPathComponent("waiting"), check)
+    try undoTogetherChecks(root.appendingPathComponent("together"), check)
 }
 
 @MainActor private struct UndoDay {
@@ -162,3 +163,41 @@ import TasksDomain
     colour.undo()
     try check("A colour refused leaves nothing waiting: ⌘Z goes on (\(colour.notice))", spin(timeout: 2) { !colour.done("t1") })
 }
+
+@MainActor private func undoTogetherChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    // A task's block taken to tomorrow, answered by Google with its new version: both come back, on a day not on screen.
+    let day = try UndoDay(root.appendingPathComponent("tomorrow"), delay: 0.05)
+    day.fixture.service.versioned = true
+    let linked = day.fixture.event("Práctica 4 de Redes", day.fixture.at(20), day.fixture.at(21), url: OrganizerPlan.blockURL(taskID: day.practice))
+    day.fixture.service.events.append(linked); day.fixture.runtime.calendar.refresh(); day.organizer.render()
+    let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: day.fixture.at(20))!, next = OrganizerFixture.day(day.fixture.today, 1)
+    func start() -> Date? { day.fixture.service.events.first { $0.eventID == linked.eventID }.flatMap { CalendarDates.parse($0.start) } }
+    day.organizer.changeBlock(linked.eventID, start: tomorrow, end: tomorrow.addingTimeInterval(3600))
+    spin { day.fixture.source.items["t1"]?.due?.date == next }; day.wait()
+    try check("The block and its task are tomorrow", start() == tomorrow && day.fixture.source.items["t1"]?.due?.date == next)
+    day.undo(); spin { day.fixture.source.items["t1"]?.due?.date != next }; spin(timeout: 0.3) { false }
+    try check("⌘Z brings both back (\(day.notice))", start() == day.fixture.at(20) && day.fixture.source.items["t1"]?.due?.date == OrganizerFixture.day(day.fixture.today))
+
+    // «+15 min» on the block under way: ⌘Z takes the minutes, not the change before.
+    let more = try UndoDay(root.appendingPathComponent("more"))
+    let running = more.fixture.event("Redes", more.fixture.at(13, 30), more.fixture.at(15))
+    more.fixture.service.events.append(running); more.fixture.runtime.calendar.refresh(); more.organizer.render()
+    more.organizer.startBlock(running.eventID); more.complete(more.budget, "t2")
+    func end() -> Date? { more.fixture.service.events.first { $0.eventID == running.eventID }.flatMap { CalendarDates.parse($0.end) } }
+    more.organizer.extendRunningBlock(); more.wait()
+    try check("The block under way is a quarter longer", end() == more.fixture.at(15, 15))
+    more.undo(); spin(timeout: 0.3) { !more.done("t2") }
+    try check("⌘Z takes the quarter back and leaves the task done (\(more.notice))", end() == more.fixture.at(15) && more.done("t2"))
+
+    // A list that keeps the length it was given: the task made goes all the same.
+    let made = try UndoDay(root.appendingPathComponent("made"))
+    made.fixture.source.keepsLength = true
+    let organizer = made.organizer
+    Task { let (_, steps, _) = await organizer.createTask(title: "Comprar pan", due: nil, origin: .todoist, minutes: 30)
+        organizer.offerUndo("Creada en Todoist.") { Task { await organizer.undoUnits(steps) } } }
+    func bread() -> Bool { made.fixture.source.items.values.contains { $0.title == "Comprar pan" } }
+    spin { made.notice == "Creada en Todoist." && bread() }
+    made.wait(); made.undo()
+    try check("Undoing a new task deletes it although its length cannot be taken back (\(made.notice))", spin { !bread() })
+}
+

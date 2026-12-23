@@ -1112,7 +1112,7 @@ struct OrganizerState: Codable, Equatable {
     func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
-        let place = scope == .this ? shell?.holdUndo() : nil
+        let place = shell?.holdUndo()
         do {
             var replanned: (() -> Void)?, ticket: CalendarUndoTicket?, undone = false
             // Both single occurrences and series moves go to Google in the background (0 main-thread network blocks).
@@ -1131,7 +1131,7 @@ struct OrganizerState: Codable, Equatable {
                 // Taken back while Google answered: nothing follows it.
                 if undone { return }
                 if scope == .this { movedBlock(event, start: start, replanned: replanned, ticket: ticket ?? runtime.calendar.undoTicket, place: place) }
-                else { seriesChanged("Serie movida en Google Calendar.") }
+                else { seriesChanged("Serie movida en Google Calendar.", place) }
             }
             let queued = scope == .this
                 ? try runtime.calendar.updateInBackground(event, to: fields, done: bgDone)
@@ -1143,7 +1143,7 @@ struct OrganizerState: Codable, Equatable {
                 // ⌘Z undoes it from now on, without waiting for Google (there may be no network).
                 if let ticket, ticket.isUseful {
                     shell?.fillUndo(place, "Bloque movido.") { [weak self] in try self?.undoCalendar(ticket); undone = true; replanned?(); self?.render() }
-                }
+                } else { blockSeries(place) }
                 replanned = replanSessions(from: event, to: fields)
                 render(); return
             }
@@ -1154,15 +1154,14 @@ struct OrganizerState: Codable, Equatable {
                 replanned = self.replanSessions(from: event, to: fields)
                 self.render()
             }
-            guard scope == .this else { seriesChanged("Serie movida en Google Calendar."); return }
+            guard scope == .this else { seriesChanged("Serie movida en Google Calendar.", place); return }
             movedBlock(event, start: start, replanned: replanned, ticket: runtime.calendar.undoTicket, place: place)
         } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription); render() }
     }
 
     /// A series change has no «Deshacer»: ⌘Z says it and never goes on to the change before.
-    func seriesChanged(_ notice: String) {
-        shell?.notify(notice); shell?.blockUndo("Un cambio en una serie solo se corrige a mano.")
-    }
+    func seriesChanged(_ notice: String, _ place: UUID? = nil) { shell?.notify(notice); blockSeries(place) }
+    @discardableResult func blockSeries(_ place: UUID?) -> UUID? { shell?.blockUndo("Un cambio en una serie solo se corrige a mano.", id: place) }
 
     /// After a block moved: a task's block taken to another day moves the task's day too; «Deshacer» undoes both.
     func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?, ticket: CalendarUndoTicket, place: UUID?) {

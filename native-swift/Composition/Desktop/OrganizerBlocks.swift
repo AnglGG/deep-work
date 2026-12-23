@@ -325,7 +325,7 @@ extension DesktopOrganizer {
         let changed = fields(draft, over: event)
         withScope(event, verb: "Guardar") { [weak self] scope in
             guard let self else { return }
-            let place = scope == .this ? shell?.holdUndo() : nil
+            let place = shell?.holdUndo()
             do {
                 var replanned: (() -> Void)?, ticket: CalendarUndoTicket?, undone = false
                 // Both single occurrences and series updates go to Google off the main thread.
@@ -339,7 +339,7 @@ extension DesktopOrganizer {
                     if undone { return }
                     if scope == .this, let ticket, ticket.isUseful {
                         offerUndo("Guardado en Google Calendar.", place: place) { [weak self] in try self?.undoCalendar(ticket); replanned?(); self?.render() }
-                    } else { shell?.dropUndo(place); seriesChanged("Serie guardada en Google Calendar.") }
+                    } else { seriesChanged("Serie guardada en Google Calendar.", place) }
                 }
                 let queued = scope == .this
                     ? try runtime.calendar.updateInBackground(event, to: changed, done: bgDone)
@@ -350,7 +350,7 @@ extension DesktopOrganizer {
                     blockWrites[event.eventID] = (token, .pending)
                     if scope == .this, let ticket, ticket.isUseful {
                         shell?.fillUndo(place, "Bloque cambiado.") { [weak self] in try self?.undoCalendar(ticket); undone = true; replanned?(); self?.render() }
-                    }
+                    } else { blockSeries(place) }
                     replanned = replanSessions(from: event, to: changed)
                     try saveKind(draft, of: event)
                     closeEditor(); render(); return
@@ -362,7 +362,7 @@ extension DesktopOrganizer {
                 closeEditor(); render()
                 let done = runtime.calendar.undoTicket
                 if scope == .this, done.isUseful { offerUndo("Guardado en Google Calendar.", place: place) { [weak self] in try self?.undoCalendar(done); replanned?(); self?.render() } }
-                else { shell?.dropUndo(place); seriesChanged("Serie guardada en Google Calendar.") }
+                else { seriesChanged("Serie guardada en Google Calendar.", place) }
             } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription) }
         }
     }
@@ -472,7 +472,7 @@ extension DesktopOrganizer {
                 if !queued { try runtime.calendar.update(event, to: fields, scope: scope) }
                 let ticket = runtime.calendar.undoTicket
                 render()
-                guard scope == .this, ticket.isUseful else { shell?.dropUndo(place); seriesChanged("Color cambiado en la serie."); return }
+                guard scope == .this, ticket.isUseful else { seriesChanged("Color cambiado en la serie.", place); return }
                 offerUndo("Color cambiado.", place: place) { [weak self] in try self?.undoCalendar(ticket); self?.render() }
             } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription) }
         }
@@ -495,10 +495,11 @@ extension DesktopOrganizer {
                     guard let self, released.tasks != nil else { return }
                     state.blockTasks[target] = released.tasks; state.blockDays[target] = released.day; saveState()
                 }
-                // One occurrence or block leaves at once; Google's refusal puts it back and says why.
+                // One occurrence or block leaves at once; Google's refusal puts it back and says why: nothing to undo.
+                var offered: UUID?
                 let answered: (Error?) -> Void = { [weak self] error in
                     guard let self, let error else { return }
-                    restore(id); render(); shell?.notify(error.localizedDescription)
+                    shell?.dropUndo(offered); restore(id); render(); shell?.notify(error.localizedDescription)
                 }
                 // Refused at once (validation, no access): the tasks never leave the block.
                 do {
@@ -511,8 +512,8 @@ extension DesktopOrganizer {
                 let ticket = runtime.calendar.undoTicket
                 screen.planner.select(nil); render()
                 let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»", ended = running ? " · sesión terminada" : ""
-                guard scope == .this else { seriesChanged("\(title) eliminado en Google Calendar.\(ended)"); return }
-                offerUndo("\(title) eliminado\(ended)") { [weak self] in
+                guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar.\(ended)"); offered = blockSeries(nil); return }
+                offered = offerUndo("\(title) eliminado\(ended)") { [weak self] in
                     guard let self else { return }
                     defer { render() }
                     try undoCalendar(ticket)

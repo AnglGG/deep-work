@@ -108,14 +108,14 @@ extension DesktopOrganizer {
         do {
             var created: CalendarEvent?
             let token = UUID()
-            var shownID: String?
+            var shownID: String?, step: UUID?
             if let shown = try runtime.calendar.createInBackground(fields, kind: "deep", done: { [weak self] error in
                 guard let self else { return }
                 if let shownID {
                     if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } } else { settleWrite(shownID, token: token, error: nil) }
                 }
                 render()
-                if let error { shell?.notify(error.localizedDescription) }
+                if let error { shell?.dropUndo(step); shell?.notify(error.localizedDescription) }
             }) {
                 shownID = shown.eventID; keepShown(shown)
                 blockWrites[shown.eventID] = (token, .pending)
@@ -128,6 +128,7 @@ extension DesktopOrganizer {
                 }
             }
             guard let event = created else { return }
+            step = shell?.blockUndo("Un bloque ya empezado se borra desde el calendario.")
             state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: 0)]; noteBlockDay(event.eventID, start: from); saveState()
             startBlock(event, focus: id)
         } catch { shell?.notify(error.localizedDescription) }

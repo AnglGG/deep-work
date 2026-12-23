@@ -60,6 +60,10 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("An answer later than a forgotten order is said without a button", host.view.notice.stringValue == "Tarde" && host.view.undoButton.isHidden)
     host.handleKey(key("z", window: window.window)); host.handleKey(key("z", window: window.window))
     try checks.expect("…and never comes back before what was done since", order == ["Antes", "Después"])
+    order = []; host.forgetUndo()
+    let series = host.holdUndo(); host.offerUndo("Después") { order.append("Después") }; host.blockUndo("La serie no vuelve.", id: series)
+    host.handleKey(key("z", window: window.window)); host.handleKey(key("z", window: window.window))
+    try checks.expect("A change with no way back stays where it was made", order == ["Después"] && host.view.notice.stringValue == "No se ha podido deshacer. La serie no vuelve.")
     host.notify("")
     var marked = 0
     host.offer("Sesión terminada", button: "Marcar hecha", action: { marked += 1 })
