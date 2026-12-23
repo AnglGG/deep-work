@@ -315,6 +315,7 @@ extension DesktopOrganizer {
         guard let event = event(draft.id) else { closeEditor(); return }
         guard kindChangeAllowed(draft, of: event) else { return }
         let changed = fields(draft, over: event)
+        if runningBlock?.eventID == event.eventID { stillHere() }
         withScope(event, verb: "Guardar", to: changed) { [weak self] scope, changed in
             guard let self else { return }
             let place = shell?.holdUndo()

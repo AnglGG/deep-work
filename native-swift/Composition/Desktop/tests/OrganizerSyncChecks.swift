@@ -1,10 +1,11 @@
-import Foundation
+import AppKit
 @testable import DesktopComposition
 import CalendarDomain
 import RoutinesDomain
 import Sessions
 @testable import SyncDomain
 import TasksDomain
+@testable import PlannerUI
 
 private final class Slate: SyncStore { var data: Data?; func load() throws -> Data? { data }; func save(_ new: Data) throws { data = new } }
 
@@ -416,6 +417,40 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try ended("dormido", "Dormido", from: 45, to: 45.3, (46, { try fixture.runtime.commands.pause() }), until: 46.2, end: false)
     try check("sync: paused by the Mac itself, a late pause of the iPhone takes away what was of more (\(hours("dormido")) s)", abs(hours("dormido") - 1080) <= 4 && again.picture.work?.running == false)
     if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    // With guests, he touches the block under way and says no to the question: nothing moves nor is written, and he was at it.
+    var visit = fixture.event("Visita", hour(57), hour(59), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")), guests: true)
+    visit.attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]
+    stand(at: 57); service.told = []; service.events.append(visit); organizer.anchor = hour(57); organizer.render(); pass()
+    let seen = again.picture.blocks.first { $0.title == "Visita" }!, planner = organizer.screen.planner
+    func hand() -> Date? {
+        let memory = try? SyncCoding.decode(OrganizerSync.Memory.self, Data(contentsOf: fixture.directory.appendingPathComponent("sync/blocks.json")))
+        return organizer.openSession.flatMap { memory?.hand?[$0.id] }
+    }
+    func atIt() -> Bool { hand().map { abs($0.timeIntervalSince(organizer.now())) < 1 } == true }
+    try again.perform([.startWork(block: seen.id, at: hour(57))]); pass()
+    stand(at: 57.1); try again.perform([.changeBlock(id: seen.id, from: seen.span, to: span(57, 59.25))]); pass()
+    try check("sync: what the iPhone asks for is not him in front of the Mac", organizer.openSession?.phase == "running" && hand() == nil)
+    let quiet = organizer.openSession.map { organizer.secondsLeft($0) + organizer.now().timeIntervalSince(hour(57)) } ?? 0
+    func same() -> Bool { google("Visita").map(\.start) == [visit.start] && google("Visita").map(\.end) == [visit.end] && service.told.isEmpty
+        && organizer.openSession.map { abs(organizer.secondsLeft($0) + organizer.now().timeIntervalSince(hour(57)) - quiet) < 2 } == true }
+    let moves: [(String, () -> Void)] = [("pushing the day", { organizer.rearrange(PlannerRearrangement(block: .init(id: visit.eventID, start: hour(57), end: hour(59.5)))) }),
+                                         ("alone", { organizer.changeBlock(visit.eventID, start: hour(57), end: hour(59.5)) })]
+    for (index, (name, move)) in moves.enumerated() {
+        stand(at: 57.2 + Double(index) / 10); let before = atIt(); move()
+        let asked = planner.scopeDialog != nil, noted = atIt()
+        planner.scopeDialog?.answer(.alertSecondButtonReturn); pass()
+        try check("sync: the block under way moved \(name) and cancelled: he is still at it, and nothing changes (\(asked), \(noted), \(same()))", !before && asked && noted && planner.scopeDialog == nil && same())
+    }
+    stand(at: 57.4); organizer.changeBlock(visit.eventID, start: hour(57), end: hour(59.5)); planner.scopeDialog?.answer(.alertFirstButtonReturn); pass()
+    let moved = google("Visita").first.flatMap { CalendarDates.parse($0.end) } == hour(59.5) && service.told.count == 1
+    stand(at: 57.5); let untouched = !atIt(); organizer.shell?.undoLast(); let undoing = atIt()
+    planner.scopeDialog?.answer(.alertSecondButtonReturn)
+    try check("sync: so is taking it back, also cancelled", moved && untouched && undoing && google("Visita").first.flatMap { CalendarDates.parse($0.end) } == hour(59.5) && service.told.count == 1)
+    // And his end of before on the iPhone, that comes now, does not stop it.
+    try again.perform([.finishWork(block: seen.id, title: "Visita", since: hour(57), at: hour(57.1))]); stand(at: 57.6); pass(); pass()
+    try check("sync: and an end of before on the iPhone does not stop it (\(here()) s)", organizer.openSession?.phase == "running" && abs(here() - 2160) <= 4 && again.pending.isEmpty)
+    if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    service.events.removeAll { $0.title == "Visita" }; service.told = []; organizer.render(); pass()
     stand(at: 23.9)
 
     // Deleted on the iPhone and undone there: the whole task again, not only what the iPhone knew of it.

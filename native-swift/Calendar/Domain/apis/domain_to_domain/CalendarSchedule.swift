@@ -24,9 +24,11 @@ public struct CalendarTelling {
     public var listed = true
     /// Who is in them now.
     public var who: Set<String> = []
-    public init(title: String = "", guests: Int = 0, listed: Bool = true, who: Set<String> = []) { self.title = title; self.guests = guests; self.listed = listed; self.who = who }
+    /// The events it changes, by id.
+    public var events: Set<String> = []
+    public init(title: String = "", guests: Int = 0, listed: Bool = true, who: Set<String> = [], events: Set<String> = []) { self.title = title; self.guests = guests; self.listed = listed; self.who = who; self.events = events }
     public init(_ now: CalendarEvent, back: CalendarEvent) {
-        self.init(title: now.title, guests: back.guestsTold(over: now), listed: back.guestsListed || now.guestsListed, who: now.others.union(back.others))
+        self.init(title: now.title, guests: back.guestsTold(over: now), listed: back.guestsListed || now.guestsListed, who: now.others.union(back.others), events: [now.eventID])
     }
 }
 /// How to take back one change of the calendar, kept by whoever offers its «Deshacer»: the controller only remembers the last.

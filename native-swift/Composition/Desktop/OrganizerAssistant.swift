@@ -867,6 +867,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     private func takeBack(_ receipt: Receipt, _ title: String) {
         let organizer = organizer
         if organizer.liveUndo?.token == receipt.token { organizer.liveUndo = nil }
+        // A thread did it, and he is the one who takes it back here.
+        if let running = organizer.runningBlock?.eventID, receipt.ops.contains(where: { if case .changeBlock(running, _, _) = $0 { true } else { false } }) { organizer.stillHere() }
         Task { @MainActor [weak organizer] in
             if let problem = await receipt.undo(), let shell = organizer?.shell {
                 let said = problem.reason.map { "No se ha deshecho. " + $0.replacingOccurrences(of: " en el Mac", with: " tú") + "." } ?? problem.message

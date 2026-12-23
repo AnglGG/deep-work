@@ -63,7 +63,7 @@ extension DesktopOrganizer {
         let telling: () -> CalendarTelling = { [weak self] in
             guard let self else { return .init() }
             let told = steps.filter { refused[$0.event.eventID] == nil }.compactMap { step in self.untouched(step).map { CalendarTelling($0, back: self.back(step, over: $0)) } }.filter { $0.guests > 0 }
-            return CalendarTelling(title: told.first?.title ?? "", guests: told.reduce(0) { $0 + $1.guests }, listed: told.allSatisfy(\.listed), who: told.reduce(into: []) { $0.formUnion($1.who) })
+            return CalendarTelling(title: told.first?.title ?? "", guests: told.reduce(0) { $0 + $1.guests }, listed: told.allSatisfy(\.listed), who: told.reduce(into: []) { $0.formUnion($1.who) }, events: Set([plan.block.id] + steps.map(\.event.eventID)))
         }
         // Runs once every block has its answer: from here on what is on screen is what Google has.
         let settled = { [weak self] in

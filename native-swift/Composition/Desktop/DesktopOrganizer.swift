@@ -730,6 +730,7 @@ struct OrganizerState: Codable, Equatable {
         { [weak self] in
             guard let self else { return }
             let told = telling()
+            if let running = runningBlock, told.events.contains(running.eventID) { stillHere() }
             guard told.guests > 0 else { try action(); return }
             // The question before this one is answered, and ⌘Z has just said «Deshecho», which it is not yet.
             screen.planner.closeScope(); shell?.notify("")
@@ -1178,11 +1179,12 @@ struct OrganizerState: Codable, Equatable {
     func changeBlock(_ id: String, start: Date, end: Date) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
+        if runningBlock?.eventID == id { stillHere() }
         // Google holds what was worked: moving it changes the plan its session keeps, never the worked hours.
         if reading.worked[id] != nil {
             let replanned = replanSessions(from: event, to: fields)
             render()
-            if let replanned { offerUndo("Bloque movido.") { [weak self] in replanned(); self?.render() } }
+            if let replanned { offerUndo("Bloque movido.", telling: { CalendarTelling(events: [id]) }) { [weak self] in replanned(); self?.render() } }
             return
         }
         withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
