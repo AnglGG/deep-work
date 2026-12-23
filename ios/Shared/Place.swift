@@ -40,6 +40,8 @@ enum Place {
         let format = DateFormatter(); format.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"; format.locale = Locale(identifier: "en_US_POSIX")
         own = arguments.string(forKey: "ahora").flatMap(format.date)?.timeIntervalSinceNow ?? 0; shared?.set(own!, forKey: "offset")
         if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "borrador"); shared?.set(arguments.bool(forKey: "control"), forKey: "apuntar"); chmod(file.path, 0o600); shared?.removeObject(forKey: "preguntado"); shared?.set(arguments.bool(forKey: "avisar"), forKey: "avisar") }
+        // Without iCloud what is written waits to go out, for good: each opening read and wrote again the orders of every test before it.
+        if ["ejemplo", "vacio", "nuevo"].contains(arguments.string(forKey: "datos")) { try? FileManager.default.removeItem(at: .applicationSupportDirectory.appendingPathComponent("Sync")) }
         switch arguments.string(forKey: "datos") {
         case "ejemplo": _ = try? store.update { $0 = .sample(now: now, calendar) }
         case "vacio": _ = try? store.update { $0 = Agenda() }
