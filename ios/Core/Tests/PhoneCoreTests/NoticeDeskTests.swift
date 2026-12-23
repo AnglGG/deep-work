@@ -41,6 +41,18 @@ import XCTest
         a.start("a", now: at(10.2), calendar); a.move("b", to: at(12.5), now: at(10.2), calendar); a.removeBlock("c"); await place(a, 10.2)
         XCTAssertEqual(centre.list, []); XCTAssertEqual(centre.pending.map(\.next), [at(12.5)])
     }
+    /// A file that began again from nothing knows only what is written since: that is what it may take away. The Mac's day says the rest.
+    func testAFileThatBeganAgainTakesNothingAway() async {
+        let luz = TaskEntry(id: "luz", title: "Luz", due: today.adding(1, calendar)); await place(Agenda(tasks: [luz], blocks: [block("a", 10, 11), block("b", 12, 13)]), 8); let there = centre.pending; XCTAssertEqual(there.count, 3)
+        memory.owe([BlockNotice(block("d", 15, 16)).key]); var a = Agenda(); a.lost = true; a.alone = true; await place(a, 8.1); XCTAssertEqual(centre.pending, there); XCTAssertEqual(memory.owed.count, 1, "still owed")
+        a.lost = nil; await place(a, 10.1); XCTAssertEqual(centre.list.map(\.title), ["a"], "given, it stays too")
+        // What he writes and takes away there is known.
+        a.blocks = [block("c", 14, 15)]; a.tasks = [TaskEntry(id: "gas", title: "Gas", due: today.adding(1, calendar))]; await place(a, 10.2); XCTAssertEqual(centre.pending.count, 4)
+        a.move("c", to: at(16), now: at(10.2), calendar); await place(a, 10.3); XCTAssertEqual(centre.pending.filter { $0.title == "c" }.map(\.next), [at(16)])
+        a.removeBlock("c"); a.complete("gas", true); await place(a, 10.4); XCTAssertEqual(Set(centre.pending.map(\.title)), ["Luz", "b"])
+        // The Mac's day arrives, without «b».
+        await place(Agenda(tasks: [luz]), 10.5); XCTAssertEqual(centre.pending.map(\.title), ["Luz"]); XCTAssertEqual(centre.list, []); XCTAssertEqual(memory.owed, [])
+    }
     /// Refused: nobody takes it for given, and it is there as soon as iOS accepts it.
     func testWhatIOSRefusesIsAskedForAgain() async {
         let a = Agenda(blocks: [block("a", 10, 11), block("b", 11, 12)]); centre.refuses = { _ in true }

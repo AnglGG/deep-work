@@ -47,9 +47,11 @@ final class Delegate: NSObject, UIApplicationDelegate {
         }
         Notices.shared.active = { UIApplication.shared.applicationState == .active }
         Notices.shared.open = { notice, join in
-            guard let model = Opening.shared.model else { return }
-            let day = Day(notice.start, model.calendar), same = day == model.day
-            Telling.together { model.close(); model.tab = .day; model.day = day; model.scroll(to: notice.start, animated: same) }
+            if let model = Opening.shared.model {
+                let day = Day(notice.start, model.calendar), same = day == model.day
+                Telling.together { model.close(); model.tab = .day; model.day = day; model.scroll(to: notice.start, animated: same) }
+            }
+            // The call needs no agenda.
             if join, let call = notice.join { application.open(call) }
         }
         if Place.cloud != nil { application.registerForRemoteNotifications() }

@@ -64,8 +64,7 @@ import UserNotifications
     private func place() async {
         // After «Ahora no» it is `.provisional`, and nothing is scheduled (`testSayingNoGivesNothing`); once he turns something on in Ajustes, `.authorized`.
         if await center.notificationSettings().authorizationStatus == .authorized {
-            guard let agenda = try? Place.store.read() else { return }
-            await desk.place(agenda, now: Place.now, Place.calendar, counts: active())
+            await desk.place(Place.store, now: Place.now, Place.calendar, counts: active())
         } else { desk.off() }
         NoticeState.shared.failing = desk.refusals > 1
         guard desk.again, again == nil else { return }
@@ -109,9 +108,12 @@ import UserNotifications
             try Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
             _ = sync(); Place.changed(); await schedule()
         } catch {
-            // Not written: the same notice again, that pressed had gone. He would think it was done.
+            // Not written, or not even read: the notice again, that pressed had gone, with its buttons. He would think it was done.
             let why = error as NSError; Logger(subsystem: "local.angel.deepwork", category: "avisos").error("«\(action, privacy: .public)» no se ha guardado: \(why.domain, privacy: .public) \(why.code)")
-            try? await center.add(UNNotificationRequest(identifier: request.identifier, content: request.content, trigger: nil))
+            guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
+            if action == "si" { content.title = "No se ha podido apuntar"; content.body = (request.content.userInfo["tarea"] as? Data).flatMap { try? JSONDecoder().decode(TaskEntry.self, from: $0) }?.title ?? "" }
+            else { content.body = "No se ha podido guardar. Prueba otra vez." }
+            try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
         }
     }
     private func answer(_ action: String, _ block: BlockNotice) async throws {

@@ -36,13 +36,17 @@ public struct NoticeRecord: Equatable, Sendable {
     /// They are off, by him: nothing is failing.
     public func off() { refusals = 0; again = false }
 
+    /// Not read is not empty: what there is stays, and nothing new is owed. It is looked at again when it can be read.
+    public func place(_ store: any AgendaStore, now: Date, _ calendar: Calendar, counts: Bool) async {
+        if let agenda = try? store.read() { await place(agenda, now: now, calendar, counts: counts) }
+    }
     /// `counts`: a refusal in the background may be a passing one, and says nothing.
     public func place(_ agenda: Agenda, now: Date, _ calendar: Calendar, counts: Bool) async {
         // What it said is no longer so: begun here or on the Mac, moved, deleted.
-        centre.withdraw(await centre.given().filter { given in given.block.map { !agenda.stands($0, now: now) } ?? false }.map(\.id))
+        centre.withdraw(await centre.given().filter { given in given.block.map { !agenda.stands($0, now: now) && agenda.knows($0.id) } ?? false }.map(\.id))
         let waiting = await centre.waiting(), has = Dictionary(waiting.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), before = memory.owed.union(has.keys)
         let plan = NoticePlan.make(agenda, now: now, calendar, pending: before, known: memory.known), wanted = Set(plan.map(\.id))
-        let stale = waiting.map(\.id).filter { !wanted.contains($0) }, new = plan.filter { notice in has[notice.id].map { !Self.same($0, notice) } ?? true }
+        let stale = waiting.filter { !wanted.contains($0.id) && agenda.knows($0) }.map(\.id), new = plan.filter { notice in has[notice.id].map { !Self.same($0, notice) } ?? true }
         // The new ones first, so that he is never without; unless iOS, over its 64, would choose which to drop.
         let full = waiting.count + new.count > 64
         if full { centre.cancel(stale) }
@@ -56,7 +60,7 @@ public struct NoticeRecord: Equatable, Sendable {
         }
         if !full { centre.cancel(stale) }
         memory.remember(taken.compactMap { $0.block?.key }, now: now)
-        memory.owe(Set(agenda.blocks.filter { agenda.owes($0, now: now) }.map { BlockNotice($0).key }).intersection(before.union(wanted)).subtracting(there))
+        memory.owe(Set(agenda.blocks.filter { agenda.owes($0, now: now) }.map { BlockNotice($0).key }).intersection(before.union(wanted)).subtracting(there).union(memory.owed.filter { !agenda.knows(BlockNotice.block(of: $0)) }))
         if refused, taken.isEmpty, let next = plan.first, !there.contains(next.id) {
             if counts, refusals == 0 || now.timeIntervalSince(since) >= Self.pause { refusals += 1; since = now }
         } else { refusals = 0 }
@@ -71,6 +75,16 @@ public struct NoticeRecord: Equatable, Sendable {
     private static func same(_ old: NoticeRecord, _ new: PlannedNotice) -> Bool {
         // Coming out right now: asked for again it would sound twice.
         old.next.map { abs($0.timeIntervalSince(new.at)) < 1 } ?? true && !old.old && old.title == new.title && old.body == new.body && old.buttons == new.buttons && old.block == new.block
+    }
+}
+extension Agenda {
+    /// Begun again from nothing and without the Mac's day (`alone`), what is not here may still be so: only of what is here, or he has taken away since, can it be
+    /// said that it no longer is.
+    func knows(_ id: String) -> Bool { alone != true || block(id) != nil || task(id) != nil || reminders.contains { $0.id == id } || removed?.contains(id) == true }
+    fileprivate func knows(_ notice: NoticeRecord) -> Bool {
+        if alone != true { return true }
+        if let block = notice.block { return knows(block.id) }
+        return (tasks.map(\.id) + reminders.map(\.id) + (removed ?? [])).contains { notice.id == "vence-" + $0 || notice.id.hasPrefix($0 + "-") }
     }
 }
 extension PlannedNotice {

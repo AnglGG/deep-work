@@ -8,6 +8,7 @@ public struct BlockNotice: Codable, Hashable, Sendable {
     public var join: URL?
     public init(_ block: Block) { id = block.id; start = block.start; join = block.join }
     public var key: String { "bloque-\(id)@\(Int(start.timeIntervalSince1970))" }
+    static func block(of key: String) -> String { String((key.lastIndex(of: "@").map { key[..<$0] } ?? key[...]).dropFirst("bloque-".count)) }
 }
 
 /// A local notification to schedule.

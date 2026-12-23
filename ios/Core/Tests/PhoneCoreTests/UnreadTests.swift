@@ -23,6 +23,27 @@ import XCTest
         XCTAssertThrowsError(try store.update { $0.finish(now: now, calendar) }); XCTAssertThrowsError(try store.update { $0.tasks.append(TaskEntry(title: "Comprar pan")) })
         try mode(0o600, url); XCTAssertEqual(try Data(contentsOf: url), kept); XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).sorted(), ["agenda.json", "agenda.json.lock"])
     }
+    /// The notices there are stay, nothing new is owed, and a button of theirs says that it was not kept.
+    func testTheNoticesOfAFileThatCannotBeReadStay() async throws {
+        final class Centre: NoticeCentre {
+            var pending: [NoticeRecord] = [], touched = 0
+            func waiting() async -> [NoticeRecord] { pending }
+            func given() async -> [NoticeRecord] { [] }
+            func add(_ n: PlannedNotice, now: Date) async throws { touched += 1; pending.append(NoticeRecord(id: n.id, title: n.title, body: n.body, buttons: n.buttons, block: n.block, next: n.at)) }
+            func cancel(_ ids: [String]) { touched += ids.count; pending.removeAll { ids.contains($0.id) } }
+            func withdraw(_ ids: [String]) { touched += ids.count }
+        }
+        let store = FileAgendaStore(url: url), suite = UUID().uuidString, centre = Centre(), memory = NoticeMemory(UserDefaults(suiteName: suite)), desk = NoticeDesk(centre, memory: memory); defer { UserDefaults().removePersistentDomain(forName: suite) }
+        try store.update { $0 = .sample(now: now, calendar) }; await desk.place(store, now: now, calendar, counts: true)
+        let there = centre.pending, asked = centre.touched, notice = there.first { $0.block?.join == nil && $0.block != nil }!.block!; XCTAssertGreaterThan(asked, 3)
+        try mode(0, url); await desk.place(store, now: now, calendar, counts: true); XCTAssertEqual(centre.pending, there); XCTAssertEqual(centre.touched, asked); XCTAssertEqual(memory.owed, []); XCTAssertEqual(desk.refusals, 0)
+        var saved = 0; let reply = NoticeReply(store, now: { [now] in now }, calendar) { Task {} }
+        do { _ = try await reply.later(notice) { saved += 1 }; XCTFail("taken for moved") } catch {}
+        do { try await reply.start(notice) { saved += 1 }; XCTFail("taken for begun") } catch {}
+        XCTAssertEqual(saved, 0)
+        // Read again, it goes on from there.
+        try mode(0o600, url); await desk.place(store, now: now, calendar, counts: true); XCTAssertEqual(centre.touched, asked); XCTAssertNil(try store.read().block(notice.id)?.work)
+    }
     /// A folder that takes no more files, as a full disk: the block that ended is closed on the screen, and the file stays whole.
     func testWithoutRoomToWriteItIsStillRead() throws {
         let store = FileAgendaStore(url: url), sample = Agenda.sample(now: now, calendar), night = now.addingTimeInterval(9 * 3600)

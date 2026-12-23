@@ -18,6 +18,7 @@ SwiftUI, iOS 26, solo iPhone, siempre en oscuro. Diseño y reglas: `docs/design-
 - **Avisos** (`NoticePlan`, puro; `Notices` lo lleva al sistema): un bloque tuyo, a su hora; una reunión con enlace, un minuto antes; el resto del calendario, nada.
   Se rehacen con cada cambio, cada foto y cada botón de la pantalla de bloqueo. Si la foto dice que el Mac se queda uno, el del iPhone espera 2 minutos por si acaso. Lo entregado que ya no es verdad se retira.
   Límite conocido: si un temporizador del Mac sigue pasado su final, la foto no lo dice y aquí cuenta como acabado. Un bloque con invitados llega como cita: sin enlace no avisa.
+  Sin poder leer la agenda no se toca ninguno; empezada de cero (`alone`), solo se quitan los de lo que se conoce.
   Lo que iOS rechaza no se da por puesto: se repite, y si falla dos veces seguidas con la app abierta, el día lo dice (`NoticeDesk`).
 - **Un bloque solo mide si se empieza.** Llega a su hora: «Empezar». Se pasó sin medir: «Lo hice». Al llegar a su final se cierra solo.
 
