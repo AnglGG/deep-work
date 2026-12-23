@@ -21,8 +21,7 @@ extension CalendarController: CalendarSessionSync {
                         if item.fields["calendarPending"] != .bool(true) && item.fields["calendarRestore"] != .bool(true) {
                             try repairShallowTitle(item); continue
                         }
-                        // One left in conflict only because another session has the block goes on, apart.
-                        if item.fields["calendarConflict"] != nil { guard held(item) else { continue }; item.fields.removeValue(forKey: "calendarConflict") }
+                        if item.fields["calendarConflict"] != nil { continue }
                         if item.fields["calendarAccepted"] == .bool(true), item.fields["calendarPending"] != .bool(true) { continue }
                         try startLedgerSave(&item)
                     } catch { failures.append(error) }
@@ -76,11 +75,13 @@ extension CalendarController: CalendarSessionSync {
     }
     /// Another session gave this one's block its hours, or is on its way to: the block is there, at those, and holds one.
     private func held(_ item: CalendarLedgerItem) -> Bool {
-        guard let plan = plannedEvent(item), item.fields["calendarEvent"]?.object["writtenStart"] == nil else { return false }
+        guard let plan = plannedEvent(item), item.fields["calendarEvent"]?.object["writtenStart"] == nil, item.fields["calendarAttempt"] == nil else { return false }
         return (reading.records() + (reading.snapshot().active.map { [$0] } ?? [])).contains { other in
             other.id != item.record.id && ledgerItems(other).contains { one in
-                guard let its = plannedEvent(one), its.eventID == plan.eventID, its.calendarID == plan.calendarID else { return false }
-                return one.fields["calendarEvent"]?.object["writtenStart"] != nil || inFlight.contains(one.key)
+                // Its attempt counts too: closed before Google answered, only that says so.
+                guard one.fields["calendarEvent"]?.object["writtenStart"] != nil || one.fields["calendarAttempt"] != nil || inFlight.contains(one.key),
+                      let its = plannedEvent(one) else { return false }
+                return its.eventID == plan.eventID && its.calendarID == plan.calendarID
             }
         }
     }

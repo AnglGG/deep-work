@@ -292,7 +292,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     // Hours of one block written down in several goes: the first ones are in the block, the others in events of their own, and none is left at odds with Google.
     spin(timeout: 5) { organizer.runtime.calendar.syncConflicts.isEmpty && !service.events.isEmpty }
     let odds = organizer.runtime.calendar.syncConflicts.map { "\($0.sessionID.suffix(12)): \($0.message)" }
-    try check("sync: hours of a block that already has others do not stay in conflict with the calendar (\(odds))", odds.isEmpty)
+    let marks = service.events.map(\.url).filter { $0.hasPrefix("deepwork://session/") }
+    try check("sync: hours of a block that already has others do not stay in conflict with the calendar, nor are written twice (\(odds))", odds.isEmpty && Set(marks).count == marks.count)
     // Of a start and its end, the end comes hours later.
     stand(at: 24.75); try again.perform([.createBlock(id: "coja", title: "Coja", span: span(24.75, 25.75), tasks: [])]); pass()
     try again.perform([.startWork(block: "coja", at: hour(24.75))])
