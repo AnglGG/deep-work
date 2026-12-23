@@ -92,6 +92,7 @@ import TasksUI
         let new = units.filter { unit in !kept.units.contains { $0.id == unit.id } }
         guard !new.isEmpty else { return }
         kept.units += new; saveKept()
+        items = Self.showing(items, new); index()
     }
     func keep(undo unit: String) {
         loadSaved()
@@ -119,7 +120,7 @@ import TasksUI
         guard let data = try? Data(contentsOf: keptURL) else { return }
         let read = try? JSONDecoder().decode(Kept.self, from: data)
         if loadError != nil || read == nil {
-            try? FileManager.default.copyItem(at: keptURL, to: keptURL.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json"))
+            do { try FileManager.default.copyItem(at: keptURL, to: keptURL.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json")) } catch { return }
         }
         guard var left = read else { try? FileManager.default.removeItem(at: keptURL); return }
         // The tasks themselves could not be read: read again they are others, and only what makes a new one still says what it is about.
@@ -174,7 +175,10 @@ import TasksUI
     nonisolated private static func perform<T>(_ engine: TaskSyncEngine, _ work: (TaskSyncEngine) async -> T) async -> T { await work(engine) }
 
     private func publish() {
-        items = Self.showing(engine.store.items, engine.store.units.filter { $0.status.isPending } + awaited); units = engine.store.units
+        units = engine.store.units
+        // Those asked for that still wait for their turn count too.
+        let later = kept.units.filter { one in !kept.undos.contains(one.id) && !units.contains { $0.id == one.id } && !awaited.contains { $0.id == one.id } }
+        items = Self.showing(engine.store.items, units.filter { $0.status.isPending } + awaited + later)
         index()
         unread = holding && engine.store.cursors.isEmpty ? nil : engine.unread; sourceErrors = engine.sourceErrors; persistError = engine.persistError ?? keptError
         onChange()

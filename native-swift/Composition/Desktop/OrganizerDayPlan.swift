@@ -335,7 +335,7 @@ extension DesktopOrganizer {
                 let blockID = runtime.calendar.currentID(blockID)
                 var list = state.blockTasks[blockID] ?? []; list.removeAll { $0.taskID == id }
                 if let linked, linked != id, list.count == 1, list.first?.taskID == linked { list = [] }
-                state.blockTasks[blockID] = list.isEmpty ? nil : list; saveState()
+                state.blockTasks[blockID] = list.isEmpty ? nil : list; saveState(); leaveFocus(of: [id], in: blockID)
                 shell?.dropUndo(place); render(); return
             }
             offerUndo("\(Self.quoted(title)) creada en el bloque.", place: place) { [weak self] in

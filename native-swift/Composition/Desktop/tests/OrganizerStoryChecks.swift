@@ -705,6 +705,14 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try story.revive(last); spin(timeout: 10) { quiet() }; spin(timeout: 0.2) { false }
     try check("kept: …also what had got there, which is taken back", quiet() && there("Tarea 1").count == 1 && there("Otro nombre").isEmpty)
 
+    // Refused once the app is open again: whoever was to take it out of its block went with the other one.
+    try begin("refused"); story.organizer.createTaskInBlock("block1", title: "Dentro", minutes: 25)
+    let inside = story.organizer.state.blockTasks["block1"]?.first.flatMap { story.organizer.tasks.item(id: $0.taskID)?.title }, gone = try story.moment()
+    story.todoist.fate = { (false, .rejected(status: 403, message: "no")) }; try story.revive(gone); spin(timeout: 10) { quiet() }
+    try story.run("releer") { await story.organizer.refresh() }
+    try check("kept: a task of a block has its name from the first moment, and refused after opening again it leaves no row (\(inside ?? "-"))",
+              inside == "Dentro" && story.organizer.state.blockTasks["block1"] == nil && there("Dentro").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Dentro" })
+
     // The tasks could not be read: what he has just written down is still there.
     try begin("unread"); story.organizer.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }; story.organizer.createTask(noted)
     let torn = try story.moment(); try Data("{".utf8).write(to: torn.appendingPathComponent("Organizer/tasks.json")); try story.revive(torn); spin(timeout: 10) { quiet() }

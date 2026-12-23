@@ -184,6 +184,14 @@ extension DesktopOrganizer {
             }
             if touched { state.blockTasks[block] = list; changed = true }
         }
+        // One made in a block that its list refused with the app closed, or taken back then: there is no such task.
+        let never = Set(tasks.units.filter { [.failed, .expired, .undone].contains($0.status) }.flatMap(\.writes).compactMap { write -> String? in
+            if case .create = write.change, tasks.item(id: write.taskID) == nil { write.taskID } else { nil }
+        })
+        for (block, list) in state.blockTasks where list.contains(where: { never.contains($0.taskID) }) {
+            let left = list.filter { !never.contains($0.taskID) }
+            leaveFocus(of: never, in: block); state.blockTasks[block] = left.isEmpty ? nil : left; changed = true
+        }
         let today = calendar.startOfDay(for: now())
         let worked = taskTimes(in: DateInterval(start: today, end: now().addingTimeInterval(1))).tasks.keys
         let listed = todayColumn()?.order ?? []
