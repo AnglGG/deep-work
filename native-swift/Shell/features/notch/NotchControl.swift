@@ -1,18 +1,24 @@
 import AppKit
 
-/// Every control of the notch, drawn here in the system's shapes and always lit. The notch's window never takes the
+/// The buttons of the notch, drawn here in the system's shapes and always lit. The notch's window never takes the
 /// keyboard, and AppKit paints its own controls greyed in such a window: the prominent one loses its fill and the switch its
 /// colour, whatever `tintProminence` or an overridden `isKeyWindow` say. SwiftUI's `appearsActive` is the one public way out
 /// (macOS 27.2) and only half of one: it lights its prominent button and its checkbox, not its switch nor the plain bezel.
 /// Hover, press and Reduce Motion are `ControlFeedback`'s; the focus ring is the system's, around `shape`.
 class NotchControl: NSButton {
-    private lazy var feedback = ControlFeedback(self)
+    /// AppKit lights and unlights the cell of a pressed button without setting `isHighlighted`: here is where it says so.
+    private final class Cell: NSButtonCell {
+        override func highlight(_ flag: Bool, withFrame frame: NSRect, in view: NSView) {
+            super.highlight(flag, withFrame: frame, in: view); (view as? NotchControl)?.feedback.press(flag)
+        }
+    }
+    override class var cellClass: AnyClass? { get { Cell.self } set {} }
+    private(set) lazy var feedback = ControlFeedback(self)
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
     override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
     override var needsPanelToBecomeKey: Bool { false }
     override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
-    override var isHighlighted: Bool { didSet { feedback.press(isHighlighted) } }
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
         isBordered = false; setButtonType(.momentaryChange); _ = feedback
@@ -56,6 +62,8 @@ class NotchControl: NSButton {
 
 /// A round button with a symbol alone: «···», and a row's bin and ⇄.
 final class NotchIconButton: NotchControl {
+    override init(frame: NSRect) { super.init(frame: frame); title = "" }
+    required init?(coder: NSCoder) { fatalError() }
     var taskID: String?
     var symbol = "" { didSet { if oldValue != symbol { image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil); needsDisplay = true } } }
     var ink = Theme.text { didSet { needsDisplay = true } }
