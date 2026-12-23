@@ -268,7 +268,8 @@ import TasksUI
         if holding, let unit = engine.withdraw(unitID: unitID) { publish(); return unit }
         keep(undo: unitID)
         let unit = await run { engine in await engine.undo(unitID: unitID) }
-        if engine.persistError == nil { forget(undo: unitID) }
+        // What could not be taken back is there again before anybody asks for it.
+        if engine.persistError == nil { forget(undo: unitID); draw(); onChange() }
         return unit
     }
 

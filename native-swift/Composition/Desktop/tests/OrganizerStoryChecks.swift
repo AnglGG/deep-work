@@ -718,6 +718,14 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     story.app.shell.undoLast(); let out = story.organizer.state.blockTasks["block1"] == nil && !story.organizer.tasks.items.contains { $0.title == "Dentro" }; try story.revive(try story.moment()); spin(timeout: 10) { quiet() }
     try check("kept: a task made in a block is undone at once, and does not come back", out && there("Dentro").isEmpty && story.organizer.state.blockTasks["block1"] == nil && !story.organizer.tasks.items.contains { $0.title == "Dentro" })
 
+    // Changed in Todoist since, taking back its creation is not enough: it is deleted, and not given as gone while it is only hidden here.
+    try begin("changed"); story.todoist.mute = false
+    func round() throws { try story.run("los dos") { await story.phone.sync(); await story.pass(); await story.phone.sync() } }
+    let own = try story.ask([.createTask(id: "propia", title: "Propia", due: nil)]); try round()
+    let arrived = there("Propia").count == 1; if let id = there("Propia").first?.originID { story.todoist.edit(id) { $0?.priority = 2 } }
+    try story.phone.undo(own.id); try round(); spin(timeout: 5) { quiet() }; try round()
+    try check("kept: undone on the iPhone after a change in Todoist, it is not left there (\(there("Propia").count))", arrived && there("Propia").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Propia" } && story.phone.pending.isEmpty)
+
     // The tasks could not be read: what he has just written down is still there.
     try begin("unread"); story.organizer.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }; story.organizer.createTask(noted)
     let torn = try story.moment(); try Data("{".utf8).write(to: torn.appendingPathComponent("Organizer/tasks.json")); try story.revive(torn); spin(timeout: 10) { quiet() }
