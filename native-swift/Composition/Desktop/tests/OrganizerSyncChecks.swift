@@ -273,6 +273,18 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 22.2); let past = organizer.sync!.picture().blocks.first { $0.title == "Daily" }
     try check("sync: a meeting stays as it is", past?.finished == false && past?.own == false)
 
+    // Begun on the Mac at 14:00 and, without news of it, on the iPhone from 14:03 to 14:33: thirty-three minutes, not sixty-three.
+    func begunOnBoth() throws {
+        try again.perform([.createBlock(id: "doble", title: "Doble", span: span(14, 15), tasks: [])]); stand(at: 14); pass()
+        let known = Set(fixture.runtime.sessions.records().map(\.id)); organizer.startBlock(google("Doble")[0].eventID); let going = organizer.openSession != nil
+        stand(at: 14.9)
+        let twice = try again.perform([.changeBlock(id: "doble", from: span(14, 15), to: span(14.05, 15.05)), .startWork(block: "doble", at: hour(14.05)), .finishWork(block: "doble", title: "Doble", since: hour(14.05), at: hour(14.55))]); pass()
+        let hours = fixture.runtime.sessions.records().filter { !known.contains($0.id) }.reduce(0) { $0 + $1.elapsedMs / 60000 }
+        try check("sync: begun on both, its hours count once (\(hours) min)", going && organizer.openSession == nil && again.outcome(of: twice.id) == .done && abs(hours - 33) < 0.1 && abs((again.picture.blocks.first { $0.id == "doble" }?.worked ?? 0) - 1980) <= 2)
+        stand(at: 22.2); pass()
+    }
+    try begunOnBoth()
+
     // «Lo hice», and its undo.
     try again.perform([.createBlock(id: "hecho", title: "Repasar", span: span(8, 9), tasks: [])]); pass()
     let did = try again.perform([.logWork(block: "hecho", title: "Repasar", span: span(8, 9))]); pass()

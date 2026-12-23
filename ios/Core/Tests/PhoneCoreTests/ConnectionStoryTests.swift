@@ -158,6 +158,7 @@ private final class ShakyStore: AgendaStore, @unchecked Sendable {
         for (_, text) in fingers.written { try need(world.tasks.values.filter { $0.title == text }.count <= 1 && (world.blocks.values.filter { $0.title == text }.count <= 1 || world.tasks.values.contains { $0.title == text }) && world.reminders.values.filter { $0.title == text }.count <= 1, fail("«\(text)» está dos veces: \(world.tasks.values.filter { $0.title == text }) \(world.blocks.values.filter { $0.title == text })")) }
         for id in world.blocks.keys { try need(world.tasks["t-" + id] == nil, fail("\(id) está en el día y en la lista")) }
         try need(world.trampled.isEmpty, fail("pisa lo que no había visto: \(world.trampled)"))
+        try need(world.dragged.isEmpty, fail("mueve el inicio de un bloque en marcha: \(world.dragged)"))
         for failure in phone.failures { try need(!failure.title.isEmpty, fail("un aviso sin decir de qué: \(failure.reason)")) }
         stats["avisos", default: 0] += phone.failures.count
         guard calm else { return }
@@ -190,6 +191,26 @@ private final class ShakyStore: AgendaStore, @unchecked Sendable {
             } catch { failures += 1; XCTFail("semilla \(seed): \((error as NSError).domain)"); if failures > 3 { return } }
         }
         print("historias", calm ? "solo" : "con el Mac", stats)
+    }
+    /// Pausing and going on moves what comes behind, and it stays there: the Mac does not take it for beginning on both. At random it almost never comes up.
+    func testGoingOnMovesWhatComesBehind() async throws {
+        let story = try PhoneStory(0, calm: true), calendar = story.calendar, today = Day(story.clock, story.calendar)
+        func at(_ hour: Double) -> Date { today.at(minutes: Int(hour * 60), calendar) }
+        func both() async throws { try await story.sync(); await story.desk.sync(); try await story.sync() }
+        func stand(_ hour: Double) { story.pass(at(hour).timeIntervalSince(story.clock)) }
+        func hour(_ id: String) -> [Date?] { [story.store.inner.read().block(id)?.start, story.world.blocks[id]?.span.start] }
+        story.rough = false; stand(9.5)
+        story.world.blocks = Dictionary(uniqueKeysWithValues: [("x", 10.0, 11.0), ("y", 11, 12)].map { ($0.0, SyncBlock(id: $0.0, title: $0.0, span: SyncSpan(start: at($0.1), end: at($0.2)))) })
+        await story.desk.sync(); try await both()
+        stand(10); try story.store.update { $0.start("x", now: story.clock, calendar) }; try await both()
+        stand(10.5); try story.store.update { $0.pause(now: story.clock, calendar) }; try await both()
+        stand(10.75); try story.store.update { $0.resume(now: story.clock, calendar) }; try await both()
+        XCTAssertEqual(hour("y"), [at(11.25), at(11.25)]); XCTAssertEqual(story.world.open?.running, true)
+        // Again with a meeting behind instead: it ends there, sooner.
+        stand(10.8); try story.store.update { $0.pause(now: story.clock, calendar) }; try await both()
+        story.world.blocks["y"]?.own = false; story.world.blocks["y"]?.movable = false; await story.desk.sync(); try await both()
+        stand(10.9); try story.store.update { $0.resume(now: story.clock, calendar) }; try await both()
+        XCTAssertEqual(story.store.inner.read().block("x")?.end, at(11.25)); XCTAssertEqual(story.world.open?.running, true); XCTAssertTrue(story.phone.failures.isEmpty)
     }
     func testStoriesOfThePhoneAlone() async { await tell(calm: true, 45) }
     func testStoriesWithTheMacChangingThings() async { await tell(calm: false, 45) }

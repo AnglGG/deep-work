@@ -42,7 +42,7 @@ try client.undo(order.id); await client.sync()
 | Apuntar con hora | `.createTask` (si es tarea) y `.createBlock(id:title:span:tasks:)` en el mismo `perform` |
 | «¿Qué haces a las 13:00?» | `.createBlock` con la tarea en `tasks` |
 | Mover o estirar | `DayPush` y luego `SyncGesture.arrange(slots, overflow:, in: client.picture, today:)` |
-| +15 min | `.changeBlock` del bloque en marcha, con el final nuevo; la cuenta atrás lo sigue |
+| +15 min | `.changeBlock` del bloque en marcha, con el final nuevo; la cuenta atrás lo sigue. Otro inicio se rechaza: ya está empezado |
 | Llevar un bloque a otro día | `.changeBlock` y, si su tarea tenía la fecha del día viejo, `.setDue` en la misma orden |
 | Empezar o seguir | `.startWork(block:at:)` |
 | Pausar | `.pauseWork(block:title:since: work.since, at:)` |
