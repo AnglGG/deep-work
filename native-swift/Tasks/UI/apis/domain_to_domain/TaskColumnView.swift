@@ -377,6 +377,23 @@ public final class TaskColumnView: NSView {
         window?.makeFirstResponder(ordered[index + step])
         ordered[index + step].scrollToVisible(ordered[index + step].bounds)
     }
+    /// «Tarea» in the menu bar: the actions of the row with the focus, with their keys, and making a new one.
+    public func taskMenu() -> NSMenu {
+        let row = window?.firstResponder as? TaskRowView, menu = row.flatMap { $0.menu(bar: true) } ?? NSMenu()
+        menu.autoenablesItems = false
+        if let row, !menu.items.isEmpty {
+            menu.insertItem(TaskMenuAction(title: row.item.completed ? "Marcar como pendiente" : "Completar", keyEquivalent: " ") { [weak row] in row?.toggleComplete() }, at: 0)
+        } else {
+            menu.removeAllItems()
+            let hint = NSMenuItem(title: "Elige una tarea para ver qué puedes hacer", action: nil, keyEquivalent: ""); hint.isEnabled = false; menu.addItem(hint)
+        }
+        if !newTask.isHidden {
+            menu.insertItem(TaskMenuAction(title: "Nueva tarea", keyEquivalent: "n") { [weak self] in self?.onNewTask() }, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
+        for item in menu.items where item.keyEquivalent.count == 1 && item.keyEquivalentModifierMask == .command { item.keyEquivalentModifierMask = [] }
+        return menu
+    }
     /// N opens the capture from anywhere in the column (a focused row passes the key up) or in the window; Esc leaves the gap.
     public func takesKey(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty, event.charactersIgnoringModifiers?.lowercased() == "n", !newTask.isHidden else { return false }

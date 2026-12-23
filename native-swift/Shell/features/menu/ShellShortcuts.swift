@@ -77,6 +77,11 @@ extension ShellHost {
             ("Pegar", "paste:", "v"), ("Seleccionar todo", "selectAll:", "a")] {
             edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key)
         }
+        liveMenus = choiceMenus.map { ShellLiveMenu(items: $0.items) }
+        for (choice, live) in zip(choiceMenus, liveMenus) {
+            let item = NSMenuItem(); bar.addItem(item)
+            let menu = NSMenu(title: choice.title); menu.autoenablesItems = false; menu.delegate = live; item.submenu = menu
+        }
         if let items = viewMenuItems?(), !items.isEmpty {
             let viewItem = NSMenuItem(); bar.addItem(viewItem)
             let menu = NSMenu(title: "Visualización"); viewItem.submenu = menu
@@ -85,6 +90,19 @@ extension ShellHost {
         return bar
     }
 }
+/// A menu made again each time it opens. It shows its keys and takes none: whoever has the focus does, so a letter is only
+/// a letter while one writes.
+final class ShellLiveMenu: NSObject, NSMenuDelegate {
+    private let items: () -> NSMenu
+    init(items: @escaping () -> NSMenu) { self.items = items }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let now = items()
+        for item in now.items { now.removeItem(item); menu.addItem(item) }
+    }
+    func menuHasKeyEquivalent(_ menu: NSMenu, for event: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+                              action: UnsafeMutablePointer<Selector?>) -> Bool { false }
+}
 /// AppKit gives a line's key to that line even when it cannot be used, and nobody else hears it: with the capture in front,
 /// «Terminar» would keep the ⌘. that closes it. Here an unusable line leaves its key to the window.
 final class ShellMenuBar: NSMenu {
@@ -92,6 +110,8 @@ final class ShellMenuBar: NSMenu {
         let held = event.modifierFlags.intersection([.command, .option, .control, .shift]), key = event.charactersIgnoringModifiers?.lowercased()
         let line = items.compactMap(\.submenu).flatMap(\.items).compactMap { $0 as? ShellMenuItem }.first { $0.keyEquivalent == key && $0.keyEquivalentModifierMask == held }
         if let line, line.enabledWhen?() == false { return false }
+        // «Tarea» and «Bloque» keep nothing between one opening and the next: what is left in them would take its key.
+        for item in items where item.submenu?.delegate is ShellLiveMenu { item.submenu?.removeAllItems() }
         return super.performKeyEquivalent(with: event)
     }
 }

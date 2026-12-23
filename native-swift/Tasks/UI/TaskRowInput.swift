@@ -36,14 +36,18 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         }
     }
     func showActions() { rowMenu().popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self) }
-    public override func menu(for event: NSEvent) -> NSMenu? { editor != nil || actions.isEmpty ? nil : rowMenu() }
+    public override func menu(for event: NSEvent) -> NSMenu? { menu() }
+    /// `bar`: for the menu bar, where «Fecha…» shows its key (a line with a submenu shows none) and opens the days on the row.
+    func menu(bar: Bool = false) -> NSMenu? { editor != nil || actions.isEmpty ? nil : rowMenu(bar: bar) }
 
     /// The actions, with «Fecha ▸» and «Añadir a un bloque ▸» (each block not ended yet).
-    func rowMenu() -> NSMenu {
+    func rowMenu(bar: Bool = false) -> NSMenu {
         let menu = TaskActions.menu(actions) { [weak self] in self?.perform($0) }
         if openButton != nil { menu.insertItem(TaskMenuAction(title: "Abrir enlace", keyEquivalent: "") { [weak self] in self.map { $0.onOpenLink($0.item.id) } }, at: 0) }
         guard !item.completed, !look.placeholder else { return menu }
-        if let index = menu.items.firstIndex(where: { $0.title == TaskAction.date.title }) { menu.items[index].submenu = TaskDateMenu.menu(dateItems()) }
+        if let index = menu.items.firstIndex(where: { $0.title == TaskAction.date.title }) {
+            if bar { menu.items[index].title += "…" } else { menu.items[index].submenu = TaskDateMenu.menu(dateItems()) }
+        }
         let blocks = blockOptions()
         if !blocks.isEmpty {
             let parent = NSMenuItem(title: "Añadir a un bloque", action: nil, keyEquivalent: ""), submenu = NSMenu(title: parent.title)
