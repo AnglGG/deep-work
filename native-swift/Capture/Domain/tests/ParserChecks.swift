@@ -203,6 +203,36 @@ func searchChecks(_ checks: Checks) throws {
     let median = times.sorted()[2]
     try checks.check("5000 rows: median search \(Int(median * 1000)) ms under 16 ms", inTime(median, under: 0.016))
 
+    // Tasks, blocks and events together: what is needed first, and a meeting that repeats once.
+    let now = instant("2026-11-08T09:00:00Z")
+    func block(_ id: String, _ title: String, _ hours: Double, long: Double = 1, series: String = "") -> CaptureRow {
+        CaptureRow(id: id, title: title, hours: DateInterval(start: now.addingTimeInterval(hours * 3600), duration: long * 3600), series: series)
+    }
+    let days = CaptureIndex([block("ayer", "Reunión con Ana", -24), block("pasado", "Reunión de socios", 48), block("ahora", "Reunión larga", -3, long: 4),
+        block("mañana", "Prerreunión", 20), block("luego", "Reunión médica", 5), block("antes", "Reunión del máster", -300)]
+        + (-20..<20).map { block("d\($0)", "Daily de equipo", Double($0) * 24 + 1, series: "daily") } + (1..<9).map { block("c\($0)", "Curso de inglés", Double($0) * -48, series: "curso") })
+    try checks.check("on now, then ahead, then past, the closest first; the middle of a word last",
+        days.find("reunion", now: now).map(\.id) == ["ahora", "luego", "pasado", "ayer", "antes", "mañana"])
+    try checks.check("a series shows its next day once, and its last when none is left",
+        days.find("daily", now: now).map(\.id) == ["d0"] && days.find("ingl", now: now).map(\.id) == ["c1"])
+    let late = DateInterval(start: now.addingTimeInterval(-3 * 86400), end: .distantFuture), next = DateInterval(start: now.addingTimeInterval(86400), duration: 3600)
+    let mixed = CaptureIndex([
+        CaptureRow(id: "hecha", title: "Logo de Estudio", done: true), CaptureRow(id: "proyecto", title: "Guías y frases", project: "Estudio"),
+        CaptureRow(id: "pasado", title: "Demo de Estudio", hours: DateInterval(start: now.addingTimeInterval(-7200), duration: 3600)),
+        CaptureRow(id: "sin fecha", title: "Escribir a Estudio", project: "Estudio"), CaptureRow(id: "bloque", title: "Presentación de Estudio", hours: next),
+        CaptureRow(id: "atrasada", title: "Pagar Estudio", hours: late), CaptureRow(id: "danza", title: "Práctica 4 de Danza", project: "Universidad"),
+        CaptureRow(id: "contradanza", title: "Bailar la contradanza", hours: next),
+    ])
+    try checks.check("«Estudio»: late and ahead, no date, past, done; what only its project says, last",
+        mixed.find("Estudio", now: now).map(\.id) == ["atrasada", "bloque", "sin fecha", "pasado", "hecha", "proyecto"])
+    try checks.check("«danza» finds the word anywhere in the title, before the middle of another", mixed.find("danza", now: now).map(\.id) == ["danza", "contradanza"])
+    try checks.check("a word of the title and one of the project", mixed.find("universidad practica", now: now).map(\.id) == ["danza"])
+    let year = (0..<2000).map { block("\($0)", ["Daily de equipo", "Comer con Ana", "Práctica de Danza", "Llamada de ventas"][$0 % 4] + " \($0 % 50)", Double($0 - 700), series: $0 % 4 == 0 ? "s\($0 % 50)" : "") }
+    let built = Date(), all = CaptureIndex(year), asked = Date()
+    for query in ["d", "da", "dai", "daily 4", "ana", "e"] { _ = all.find(query, now: now, limit: 10) }
+    let build = asked.timeIntervalSince(built) * 1000, key = Date().timeIntervalSince(asked) * 1000 / 6
+    try checks.check(String(format: "measured, 2000 events: %.1f ms once, then %.1f ms per key", build, key), true)
+
     // «#» being typed: suggestions for the picker; a tag without spaces names a project with them.
     let combo = projects + [CaptureProject(name: "Tienda + Bazas", destination: bazarNotion, place: "Ambos")]
     try checks.check("bare # suggests every project", CaptureParser.projectSuggestions("algo #", projects: combo)?.count == combo.count)

@@ -27,15 +27,17 @@ struct CaptureOutcome: Equatable {
 
 /// Turns the parse and the search results into rows and words. Pure, so tests read it directly.
 enum CapturePresentation {
-    static let resultLimit = 6, projectLimit = 8
+    static let resultLimit = 6, foundLimit = 10, projectLimit = 8
 
-    /// «#…» being typed lists the projects; «/…» the open tasks that match.
-    static func lines(text: String, parse: CaptureParse, index: CaptureIndex, projects: [CaptureProject]) -> [CaptureLine] {
-        if let suggestions = CaptureParser.projectSuggestions(text, projects: projects), !suggestions.isEmpty {
+    /// «#…» being typed lists the projects; «/…» the open tasks that match and then, in the room left, the blocks and events.
+    static func lines(text: String, parse: CaptureParse, index: CaptureIndex, blocks: () -> CaptureIndex, context: CaptureContext) -> [CaptureLine] {
+        if let suggestions = CaptureParser.projectSuggestions(text, projects: context.projects), !suggestions.isEmpty {
             return suggestions.prefix(projectLimit).map { CaptureLine(action: .pickProject($0), title: $0.name, detail: $0.destination.label) }
         }
         guard case let .search(query) = parse.intent else { return [] }
-        let results = index.search(query, limit: resultLimit).map { CaptureLine(action: .open($0), title: $0.title, detail: $0.detail) }
+        let tasks = index.search(query, limit: resultLimit)
+        let results = tasks.map { CaptureLine(action: .open($0), title: $0.title, detail: $0.detail) }
+            + blocks().find(query, now: context.now, limit: foundLimit - tasks.count).map { CaptureLine(action: .open($0), title: $0.title, detail: when($0.hours!, context)) }
         return results.isEmpty ? [CaptureLine(action: .nothing, title: "Sin resultados")] : results
     }
 
@@ -72,5 +74,15 @@ enum CapturePresentation {
         let months = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return "el \(c.day!) de \(months[c.month!])" + (c.year == calendar.component(.year, from: today) ? "" : " de \(c.year!)")
+    }
+
+    /// «hoy · 10:00», «mañana · 9:30», «jue 24 dic · todo el día».
+    static func when(_ hours: DateInterval, _ context: CaptureContext) -> String {
+        let calendar = context.calendar, day = calendar.startOfDay(for: hours.start)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: context.now), to: day).day!
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: hours.start)
+        let week = ["", "lun", "mar", "mié", "jue", "vie", "sáb", "dom"], months = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+        let name = [-1: "ayer", 0: "hoy", 1: "mañana"][days] ?? "\(week[RoutineDays.isoWeekday(day, calendar)]) \(c.day!) \(months[c.month!])"
+        return name + " · " + (hours.start == day && hours.duration >= 23 * 3600 ? "todo el día" : clock(c.hour! * 60 + c.minute!))
     }
 }

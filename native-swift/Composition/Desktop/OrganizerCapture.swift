@@ -14,6 +14,7 @@ extension DesktopOrganizer {
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
         capture.onCreateBlock = { [weak self] in self?.createBlockFromCapture($0) }
         capture.onCreateBirthday = { [weak self] in self?.createBirthday($0) }
+        capture.onBlocks = { [weak self] in self?.captureBlocks() ?? [] }
         capture.onOpenResult = { [weak self] in self?.openResult($0) }
         screen.column.onOpenLink = { [weak self] in self?.openLink($0) }
     }
@@ -103,12 +104,29 @@ extension DesktopOrganizer {
     /// Search rows: open tasks with their origin and project.
     func captureRows() -> [CaptureRow] {
         tasks.items.filter { !$0.completed }.map { item in
-            CaptureRow(id: item.id, title: item.title, detail: [OrganizerText.source(item), item.project].filter { !$0.isEmpty }.joined(separator: " · "))
+            CaptureRow(id: item.id, title: item.title, detail: [OrganizerText.source(item), item.project].filter { !$0.isEmpty }.joined(separator: " · "), project: catalog.project(item) ?? item.project)
+        }
+    }
+
+    /// The blocks and events a search looks through: the ones the calendar draws, from a month ago to three ahead. Google's own
+    /// copy on this Mac holds those days, so nothing is asked for.
+    func captureBlocks() -> [CaptureRow] {
+        let now = now(), today = calendar.startOfDay(for: now)
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
+        let query = runtime.calendar.events(in: CalendarRange(start: day(-30), end: day(90)))
+        var reading = OrganizerReading()
+        reading.events = Self.planned(query.status == "ready" ? query.events : googleCache, records: runtime.sessions.records()).0
+        reading.kinds = Dictionary(reading.events.map { ($0.eventID, runtime.calendar.workKind($0)) }, uniquingKeysWith: { a, _ in a })
+        // Apple's calendars repeat the event's id on each of its days, with no other name for the series.
+        let series = Dictionary(reading.events.filter { !$0.seriesID.isEmpty }.map { ($0.eventID, $0.seriesID) }, uniquingKeysWith: { a, _ in a })
+        return (OrganizerPlan.items(reading, now: now) + OrganizerPlan.allDayItems(reading)).map {
+            CaptureRow(id: $0.id, title: $0.title, hours: DateInterval(start: $0.start, end: $0.end), series: series[$0.id] ?? $0.id)
         }
     }
 
     /// Refreshes what the panel knows and shows it (only the installed app presents; fixtures record the call).
-    func openCapture() {
+    /// `searching`: with its «/» written.
+    func openCapture(searching: Bool = false) {
         // Which app is in front is noted before the panel takes the keyboard; what it shows is read apart, and the field
         // never waits for it.
         let read = services.frontPage()
@@ -118,7 +136,10 @@ extension DesktopOrganizer {
         capture.projectImages = captureImages()
         capture.context = captureContext()
         capture.rows = captureRows()
+        if searching { capture.search() }
         presentCapture(capture)
+        // Taking the keyboard selects what is written: the cursor goes back after the «/».
+        if searching { capture.search() }
         guard let read else { return }
         Task { [weak self] in
             let link = await read()
@@ -220,9 +241,20 @@ extension DesktopOrganizer {
     /// A search result: the window comes forward, the planner goes to the task's day and the column to its row.
     func openResult(_ row: CaptureRow) {
         showWindow()
+        if let hours = row.hours { locateBlock(row.id, hours.start); return }
         render()
         guard let item = tasks.item(id: row.id) else { return }
         locateTask(item, followDate: true)
+    }
+
+    /// The day of a block or event, with it in sight and chosen.
+    private func locateBlock(_ id: String, _ start: Date) {
+        let column = screen.column, planner = screen.planner
+        if resultReturn == nil { resultReturn = (mode, anchor, column.position, planner.position) }
+        column.clearResult(); planner.closeDetail()
+        showSlot(start)
+        if event(id)?.allDay == true { planner.scrollToOpening() }
+        planner.reveal(id)
     }
 
     func locateTask(_ item: TaskItem, followDate: Bool) {
