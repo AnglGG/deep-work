@@ -621,6 +621,14 @@ extension DesktopOrganizer {
         guard to.start == from.start, to.end < from.end, let open = organizer.openSession, let event = organizer.runningBlock, event.staysPut, clientID(event) == id || event.eventID == id else { return false }
         return lent(open) >= Int(from.end.timeIntervalSince(to.end) / 60)
     }
+    /// Its session's hours, just taken away here («Lo hice», undone), may be still in the event: until it is as it was nothing else can be written in it.
+    private func held(_ id: String, _ near: Date) -> SyncResult? {
+        guard event(id, near: near)?.isSegment == true else { return nil }
+        // What this same pass owes the calendar goes first.
+        organizer.runtime.settleNow()
+        guard let event = event(id, near: near), event.isSegment, organizer.runtime.calendar.releasing(event.eventID) else { return nil }
+        return .later("Google aún tiene las horas que se han quitado de ese bloque")
+    }
     private static func span(_ event: CalendarEvent) -> SyncSpan? {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
         return SyncSpan(start: start, end: end)
@@ -688,6 +696,7 @@ extension DesktopOrganizer {
         return true
     }
     private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
+        if let wait = held(id, from.start) { return wait }
         guard let event = event(id, near: from.start) else { return .refused("El bloque ya no existe") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: from.start)), runtime = organizer.runtime
         if event.staysPut {
@@ -733,6 +742,7 @@ extension DesktopOrganizer {
 
     /// Its name goes to Google; its tasks are kept here, and in the event's url while it has only one.
     private func edit(_ id: String, _ at: Date, _ from: SyncBlockText, _ to: SyncBlockText, _ step: SyncStep) -> SyncResult {
+        if let wait = held(id, at) { return wait }
         guard let event = event(id, near: at) else { return .refused("El bloque ya no existe") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: at)), runtime = organizer.runtime, key = event.eventID
         let worked = reading.worked[key] != nil, linked = OrganizerPlan.taskID(url: event.url), old = organizer.state.blockTasks[key], day = organizer.state.blockDays[key]
@@ -762,6 +772,7 @@ extension DesktopOrganizer {
     }
 
     private func remove(_ id: String, _ span: SyncSpan, _ step: SyncStep) -> SyncResult {
+        if let wait = held(id, span.start) { return wait }
         guard let event = event(id, near: span.start) else { return .done }
         guard !event.staysPut else { return .refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): bórralo en el Mac") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: span.start)), runtime = organizer.runtime
