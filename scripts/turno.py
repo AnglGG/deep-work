@@ -1,7 +1,7 @@
 """Runs one command for at most so many seconds: past them it and everything it started are stopped, and the exit code is 124.
 
-Used by `turno.sh`. Three lanes for every checkout of this Mac: the first is always open; the others only while there is memory, power and
-processor to spare, more for the third and more if someone is at the Mac. One simulator at a time, and what measures runs alone. First come, first served.
+Used by `turno.sh`. Five lanes for every checkout of this Mac: the first is always open; the others only while there is memory, power and
+processor to spare, more for each one and more if someone is at the Mac. One simulator at a time, and what measures runs alone. First come, first served.
 Each turn leaves a line in `~/Library/Logs/deep-work-turno.jsonl`, only in this Mac: who, how long it waited and what it worked on.
 """
 import collections
@@ -31,7 +31,11 @@ KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool', '
 FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
 # The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other. A simulator only goes there,
 # so there are never two, whoever starts them.
-LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock')
+# Five since 23/12/2026: 89 turns had used 0.6 cores each of the ten, and waited 17 minutes for it.
+LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock', 'deep-work-turno-4.lock', 'deep-work-turno-5.lock')
+BESIDE_PHONE = 3  # At most so many beside a simulator. It was one while each start of it, whole and from nothing, took the Mac for a minute.
+PATIENCE = 600  # Seconds that one that runs alone waits for the Mac to empty by itself before it closes the way to the rest.
+WARM = 600  # Seconds that the simulator stays on after its turn: starting it is the dearest thing there is.
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
 SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
 # `ios/build.sh` only compiles unless it is told a simulator (`DESTINO`) or to test.
@@ -84,7 +88,8 @@ def room(running=1):
         free, spare = int(read('sysctl', '-n', 'kern.memorystatus_level')), int(read('iostat', '-n', '0', '-c', '2', '-w', '1').split()[-4])
         idle = next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
     except (OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError): return False
-    memory, processor = {1: (30, 10), 2: (40, 35)}[running] if idle > 300 else {1: (40, 30), 2: (45, 45)}[running]
+    away, here = {1: (25, 10), 2: (28, 20), 3: (32, 25), 4: (36, 30)}, {1: (30, 20), 2: (35, 30), 3: (38, 40), 4: (42, 45)}
+    memory, processor = (away if idle > 300 else here)[min(running, 4)]
     return free >= memory and spare >= processor
 
 
@@ -137,6 +142,8 @@ def turn(command, since, room=room, every=1.0):
 
 def grant(own, before, room, every=1.0):
     """The locks to go now, or None. The first lane is for whoever came first; the others, for the first of those without a simulator."""
+    # One that runs alone and has just come lets the others by: closed from the first moment, the Mac stood empty while the last turn ended.
+    if not own['alone']: before = [each for each in before if not each['alone'] or time.time() - each.get('since', 0) > PATIENCE]
     if not before and (first := take(FOLDER / LANES[0])):
         held = [first]
         for name in LANES[1:] if own['alone'] else ():
@@ -146,8 +153,8 @@ def grant(own, before, room, every=1.0):
             held.append(more)
         # Said in the lock itself, for those who look at how many more fit.
         first.truncate(0); first.write('simulador' if own['phone'] else ''); first.flush()
-        # Two may be there already, let in beside another: it waits here, with its lane taken so that nobody else comes in, until one ends.
-        while own['phone'] and not own['alone'] and not any(empty(name) for name in LANES[1:]): time.sleep(every)
+        # More may be there already, let in beside another: it waits here, with its lane taken so that nobody else comes in, until one ends.
+        while own['phone'] and not own['alone'] and sum(not empty(name) for name in LANES[1:]) > BESIDE_PHONE: time.sleep(every)
         os.utime(first.fileno())
         return held
     # One that runs alone closes the other lanes only once it is the next: behind others, it would leave them empty all that time.
@@ -160,9 +167,7 @@ def grant(own, before, room, every=1.0):
         elif free or name == LANES[0]: file.close()
         else: free = file
     if not free: return None
-    # Beside a simulator only one. With one its flows took 1.45 times what they take alone and with two 1.94 (23/12/2026, few runs), and it is
-    # who waits longest. None failed for it.
-    if len(running) > 1 and LANES[0] in running and (FOLDER / LANES[0]).read_text(errors='ignore') == 'simulador': free.close(); return None
+    if len(running) > BESIDE_PHONE and LANES[0] in running and (FOLDER / LANES[0]).read_text(errors='ignore') == 'simulador': free.close(); return None
     entered = max((os.stat(FOLDER / name).st_mtime for name in running), default=0)
     if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
         os.utime(free.fileno())
@@ -171,11 +176,23 @@ def grant(own, before, room, every=1.0):
 
 
 def quiet_phone():
-    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then. With a folder of its own (the
-    checks) this queue is not the real one: it does not know who is using it."""
+    """Leaves the simulator on for the next one, and someone to turn it off if nobody comes. With a folder of its own (the checks) this queue is
+    not the real one: it does not know who is using it."""
     if FOLDER != Path(tempfile.gettempdir()): return
     try:
-        if not any(ticket['phone'] for ticket in queue()) and read('pgrep', '-x', 'launchd_sim'): read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
+        if any(ticket['phone'] for ticket in queue()) or not read('pgrep', '-x', 'launchd_sim'): return
+        if int(read('sysctl', '-n', 'kern.memorystatus_level')) < 30: read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
+        else: subprocess.Popen([sys.executable, __file__, '--apagar', str(WARM)], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, ValueError, subprocess.SubprocessError): pass
+
+
+def cool(seconds):
+    """Turns the simulator off after so many seconds, unless another turn of it has begun or waits: that one will see to it."""
+    begun, first = time.time(), FOLDER / LANES[0]
+    time.sleep(seconds)
+    try:
+        if any(ticket['phone'] for ticket in queue()) or (first.stat().st_mtime > begun and first.read_text(errors='ignore') == 'simulador'): return
+        read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
     except (OSError, subprocess.SubprocessError): pass
 
 
@@ -284,6 +301,7 @@ def main(arguments):
         lines = [json.loads(line) for line in LOG.read_text().splitlines()] if LOG.exists() else []
         print(summary(lines, time.time(), float(arguments[1]) if len(arguments) > 1 else 24))
         return 0
+    if arguments[0] == '--apagar': cool(float(arguments[1])); return 0
     command, begun, spent = arguments[1:], time.time(), collections.Counter()
     try: queued = float(os.environ.pop('TURNO_DESDE').replace(',', '.'))
     except (KeyError, ValueError): queued = begun
@@ -300,7 +318,7 @@ def main(arguments):
     if own['alone']: os.environ.pop('DEEPWORK_TIMES', None)
     else: os.environ['DEEPWORK_TIMES'] = 'off'
     # The simulator and who is at the Mac go before what works beside them, also for the disk.
-    beside = lane in ('2', '3')
+    beside = lane not in ('1', 'todos')
     os.nice(15 if beside else 10)
     command = ['/usr/sbin/taskpolicy', '-d', 'utility', *command] if beside else command
     watch = Watch()
