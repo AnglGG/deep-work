@@ -31,8 +31,8 @@ No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apunt
 - `revision` cambia con cualquier cambio del día (también al pasar la medianoche), no con el reloj. Si no coincide al preparar o al aplicar, se rechaza.
 - Si algo falla a mitad, se devuelve lo ya escrito. Si Google tarda más de 10 s, se dice que está pendiente; si lo rechaza después, vuelve todo atrás y la app avisa.
 - Un solo «Deshacer» en la app (dos minutos en pantalla) y el mismo desde `deshacer`. Si Ángel cambió después algo del plan, no se toca nada.
-- El mismo plan dos veces se aplica una. Lo mismo apuntado dos veces en diez minutos se escribe una. Dos hilos a la vez esperan su turno.
-- Los planes y los «Deshacer» viven en memoria: cerrar la app los olvida.
+- El mismo plan dos veces se aplica una. Lo mismo apuntado dos veces en diez minutos se escribe una y se dice a qué hora ya estaba, también si Deep Work se cerró entre medias; `otra_igual` escribe dos. Dos hilos a la vez esperan su turno.
+- Los planes y los «Deshacer» viven en memoria: cerrar la app los olvida (no lo ya apuntado).
 
 ## Seguridad
 

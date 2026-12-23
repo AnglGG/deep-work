@@ -37,6 +37,8 @@ struct AssistantRequest: Decodable {
     var dia: String?, revision: String?, plan: String?, cambios: [Change]?
     var texto: String?, titulo: String?, fecha: String?, hora: String?, duracion_min: Int?, proyecto: String?, prioridad: Int?
     var tareas: [String]?, hecha: Bool?, accion: String?, bloque: String?, tarea: String?
+    /// The same thing noted twice on purpose.
+    var otra_igual: Bool?
     struct Change: Decodable {
         var accion: String
         var dia: String?, bloque: String?, tarea: String?, tareas: [String]?, titulo: String?
@@ -125,8 +127,6 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     }
     unowned let organizer: DesktopOrganizer
     private var plans: [Plan] = [], receipts: [Receipt] = [], busy = false
-    /// The last things noted, so the same request sent twice (a lost answer) does not write them twice.
-    private var noted: [(key: String, at: Date, receipt: Receipt, answer: [String: Any?])] = []
     /// How long an answer waits for Google before saying it is still on its way.
     var patience: TimeInterval = 10
 
@@ -589,6 +589,24 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
 
     // MARK: Noting
 
+    /// The same thing asked again soon (an answer that never arrived, also with the app closed in between) is written once,
+    /// and it is said. What was noted is in the order's own id, which the log on disk remembers.
+    private func again(_ key: String, _ name: String, _ request: AssistantRequest) throws -> [String: Any?]? {
+        let sync = try organizer.orders()
+        guard request.otra_igual != true, let (id, at, waiting) = sync.desk.last(Self.noteID(key), since: now.addingTimeInterval(-600)) else { return nil }
+        if waiting || sync.onItsWay(id) {
+            return ["apuntado": name, "repetido": true, "pendiente": "Aún no ha llegado a su sitio. Se reintenta solo.",
+                    "siguiente": "Ya estaba guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas."]
+        }
+        return ["apuntado": name, "repetido": true, "apuntado_a_las": clock(at),
+                "siguiente": "Ya estaba apuntado a las \(clock(at)) y no se ha escrito otra vez: díselo a Ángel. Si quiere dos iguales, repite con otra_igual."]
+    }
+    private static func noteID(_ key: String) -> String {
+        // FNV-1a: the same in every launch.
+        "apuntar-" + String(key.utf8.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }, radix: 16) + "-"
+    }
+    private static func newNote(_ key: String) -> String { noteID(key) + UUID().uuidString.prefix(8) }
+
     /// One field, as in the app: with an hour it goes to the calendar; with a day, to the list with its date; with neither, to the list.
     private func note(_ request: AssistantRequest) async throws -> [String: Any?] {
         let today = RoutineDays.key(now, calendar), what = "Apuntar"
@@ -607,7 +625,9 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 title = title ?? block.title; day = day ?? block.day; time = time ?? block.time; minutes = minutes ?? block.durationMinutes
             case .none: throw AssistantProblem("no_entendido", (parse.notice ?? "No se entiende el texto") + ". Prueba con los campos titulo, fecha y hora.")
             case let .createBirthday(birthday):
-                let (receipt, waiting) = try await run([.addReminder(SyncReminder(id: UUID().uuidString, title: birthday.title, due: SyncDue(day: birthday.day), yearly: true))], title: "Te lo recordaré cada año.", code: "no_guardado")
+                let key = "cumple\u{1F}" + birthday.title + "\u{1F}" + birthday.day
+                if let same = try again(key, birthday.title, request) { return same }
+                let (receipt, waiting) = try await run([.addReminder(SyncReminder(id: UUID().uuidString, title: birthday.title, due: SyncDue(day: birthday.day), yearly: true))], id: Self.newNote(key), title: "Te lo recordaré cada año.", code: "no_guardado")
                 return ["apuntado": birthday.title, "donde": "Que no se te olvide (Recordatorios)", "fecha": birthday.day, "cada_ano": true, "pendiente": waiting, "cambio": receipt.id, "siguiente": "Hecho. Para quitarlo, deshacer."]
             default: throw AssistantProblem("no_admitido", "Eso es una búsqueda, no algo que apuntar. Usa buscar, o apunta una tarea con «titulo» y «fecha».")
             }
@@ -626,12 +646,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         if time != nil, day == nil { day = today }
         if let day, day < today { throw AssistantProblem("dia_pasado", "El \(day) ya pasó. Di un día de hoy en adelante.") }
 
-        // The same thing asked twice in a row (an answer that never arrived) is written once.
         let key = [name, day ?? "", time ?? "", project?.name ?? "", String(priority ?? 4), String(minutes ?? 0)].joined(separator: "\u{1F}")
-        noted.removeAll { now.timeIntervalSince($0.at) > 600 || $0.receipt.undone }
-        if let same = noted.last(where: { $0.key == key }) {
-            return same.answer.merging(["repetido": true, "siguiente": "Ya estaba apuntado hace un momento: no se ha escrito dos veces."]) { $1 }
-        }
+        if let same = try again(key, name, request) { return same }
 
         var ops: [SyncOp] = [], made: String?, clash: [String] = [], span: DateInterval?
         // A block carries no list or priority: when they are asked for, the task is written and the block is its time.
@@ -650,13 +666,11 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             ops.append(.createBlock(id: UUID().uuidString, title: name, span: SyncSpan(whole), tasks: made.map { [SyncBlockTask(id: $0, title: name)] } ?? []))
         }
         let place = project.map { "\($0.name) · \($0.destination.label)" } ?? organizer.services.createIn?.label ?? ""
-        let (receipt, waiting) = try await run(ops, title: span == nil ? "Apuntada en \(place)." : "Apuntado en el calendario.")
-        let answer: [String: Any?] = ["apuntado": name, "donde": span == nil ? "lista · " + place : listed ? "calendario y lista · " + place : "calendario", "fecha": day ?? "sin fecha", "horas": span.map { hours($0) },
+        let (receipt, waiting) = try await run(ops, id: Self.newNote(key), title: span == nil ? "Apuntada en \(place)." : "Apuntado en el calendario.")
+        return ["apuntado": name, "donde": span == nil ? "lista · " + place : listed ? "calendario y lista · " + place : "calendario", "fecha": day ?? "sin fecha", "horas": span.map { hours($0) },
             "tarea": made, "choques": some(clash), "pendiente": waiting, "cambio": receipt.id,
             "siguiente": waiting != nil ? "Guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas."
                 : clash.isEmpty ? "Hecho. Para quitarlo, deshacer." : "Hecho, pero coincide con algo: dilo y, si Ángel quiere, muévelo con organizar."]
-        noted.append((key, now, receipt, answer))
-        return answer
     }
 
     // MARK: Completing and working
@@ -780,7 +794,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         organizer.render()
         let receipt = finish(title, id) { [weak self] in
             guard let self, let back = SyncOrder(device: "", number: 0, at: now, ops: ops).undoing(at: now) else { return nil }
-            do { try await order(back, undoes: id, title: title, code: "no_deshecho"); return nil }
+            do { try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), undoes: id, title: title, code: "no_deshecho"); return nil }
             catch let problem as AssistantProblem where problem.code == "dia_cambiado" {
                 return AssistantProblem(problem.message.contains("está en marcha") ? "en_marcha" : "cambio_despues", "No se ha deshecho nada: " + problem.message)
             } catch { return error as? AssistantProblem ?? AssistantProblem("no_deshecho", "No se ha podido deshacer. Mira el día con ver_dia.") }

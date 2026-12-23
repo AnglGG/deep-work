@@ -169,6 +169,17 @@ public enum SyncResult: Equatable, Sendable {
         return (log.entries[id]?.outcome, waiting[id])
     }
 
+    /// The last order whose id begins with `prefix`, made since `date` or still `waiting`. nil: none, refused, or undone by one whose id is
+    /// its own and «-u…». It is read from the log, so it is remembered after closing the app.
+    public func last(_ prefix: String, since date: Date) -> (id: String, at: Date, waiting: Bool)? {
+        func undone(_ id: String) -> Bool {
+            log.entries.contains { $0.key.hasPrefix(id + "-u") && $0.value.outcome == .done } || log.inbox.contains { $0.parcel.id.hasPrefix(id + "-u") }
+        }
+        func own(_ id: String) -> Bool { id.hasPrefix(prefix) && !id.contains("-u") && !undone(id) }
+        if let held = log.inbox.last(where: { own($0.parcel.id) }) { return (held.parcel.id, now(), true) }
+        return log.entries.filter { $0.value.outcome == .done && $0.value.at >= date && own($0.key) }.max { $0.value.at < $1.value.at }.map { ($0.key, $0.value.at, false) }
+    }
+
     /// Google or Todoist refused, minutes or days later, something already answered as done: the rest of its order goes
     /// back too, on the next pass, and its client is told.
     public func refuse(_ order: String, reason: String) throws {

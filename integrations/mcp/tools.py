@@ -70,6 +70,7 @@ TOOLS = [
              "duracion_min": {"type": "integer", "minimum": 5, "maximum": 720, "description": "Con hora, 60 si no se dice."},
              "proyecto": {"type": "string", "description": "Nombre de un proyecto de Ángel. Si no existe, el error dice cuáles hay."},
              "prioridad": {"type": "integer", "minimum": 1, "maximum": 4, "description": "1 urgente … 4 ninguna."},
+             "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere dos iguales: lo mismo en diez minutos se escribe una vez."},
          })),
     tool("organizar", "assistant_plan", "Preparar un plan",
          "Vista previa de varios cambios del día como un solo plan. NO cambia nada: devuelve «cambios», «choques», «como_queda» y un «plan» para aplicar_plan. "
