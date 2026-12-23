@@ -670,9 +670,11 @@ extension DesktopOrganizer {
         guard organizer.services.destinations.contains(where: { $0.origin == .reminders }) else { return .refused("Da a Deep Work acceso a Recordatorios en el Mac") }
         return await create(reminder.id, reminder.title, reminder.due, DesktopOrganizer.remindersDestination, reminder.yearly ? TaskRepeat.yearly : nil, nil, step.id)
     }
-    /// «Hecho» on a delivery completes its task: it is Ángel's, in Todoist or Notion. Only a yearly one («Quitar») and the undo of having written it down delete.
+    /// «Hecho» on a delivery completes its task: it is Ángel's, in Todoist or Notion. Only a yearly one («Quitar») and one that the order it undoes wrote down are deleted:
+    /// an order can also have opened it again, and then it was there before.
     private func settle(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: reminder.id) else { return .done }
-        return item.repeats == TaskRepeat.yearly || step.undoes != nil ? await delete(reminder.id, step) : await complete(reminder.id, true)
+        let made = organizer.tasks.units.contains { unit in unit.id == step.undoes && unit.writes.contains { if case .create = $0.change { $0.taskID == item.id } else { false } } }
+        return item.repeats == TaskRepeat.yearly || made ? await delete(reminder.id, step) : await complete(reminder.id, true)
     }
 }
