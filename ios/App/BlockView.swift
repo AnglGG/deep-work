@@ -95,10 +95,10 @@ struct BlockView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(block.title).font(.system(size: 16 * scale, weight: .semibold)).foregroundStyle(title).lineLimit(wraps ? 3 : 1)
                     Spacer(minLength: 0)
-                    if !big, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.transition(.identity) }
+                    if !big, !under, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.transition(.identity) }
                 }.frame(minHeight: 22 * scale, maxHeight: wraps ? nil : 22 * scale).layoutPriority(1).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil ? actionWidth : small ? 98 : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
-                else if !about.isEmpty && room >= 48 { Text(about).font(.system(size: 13 * scale)).lineLimit(wraps ? 2 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
+                else if !about.isEmpty && room >= 48 { Text(under ? "\(detail) · \(about)" : about).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
             }.contentTransition(.identity).frame(maxHeight: wraps ? height - 18 * scale : nil, alignment: .top).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
             if big && !stacked && clock { corner }
@@ -122,6 +122,8 @@ struct BlockView: View {
     }
     /// An hour, the usual length: the buttons go beside the text, not under it.
     private var small: Bool { live && !big && room > 40 }
+    /// Beside those buttons the title has little room: the time left goes under it, or the title was cut.
+    private var under: Bool { small && room >= 48 }
     /// While it runs, until when; else its project, or what is in it.
     private var about: String {
         let own = model.agenda.subtitle(of: block)
