@@ -28,6 +28,7 @@ class TestSelection(unittest.TestCase):
     def test_documents_select_nothing_and_tools_everything(self):
         self.assertEqual(self.groups('AGENTS.md', 'docs/LOCAL-CONTROL.md'), [])
         self.assertEqual(self.groups('integrations/t3/dwt3/report.py'), ['unit'])
+        self.assertEqual(self.groups('ios/Core/Sources/PhoneCore/Sample.swift'), ['unit'])
         self.assertEqual(self.groups('scripts/swift_targets.py'), all_groups(self.modules))
         self.assertEqual(self.groups('native-swift/Gone/module.json'), all_groups(self.modules))
 
