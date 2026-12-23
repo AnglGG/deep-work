@@ -92,6 +92,15 @@ final class GoogleCalendarBackend: CalendarBackend {
     private var fixedPollInterval: TimeInterval?
     private var timer: Timer?
     private var polling = false
+    /// What was written from here and Google confirmed, in order. A reading that began before one of them does not know of it: it is put
+    /// back over what it brings, or the block just made would leave the screen until the next one.
+    private struct OwnWrite { let number: Int, calendarID: String, eventID: String, record: GoogleRawRecord?, was: String? }
+    private var ownWrites: [OwnWrite] = [], ownWriteNumber = 0
+    private func noteOwn(_ calendarID: String, _ eventID: String, _ record: GoogleRawRecord?) {
+        ownWriteNumber += 1
+        ownWrites.append(OwnWrite(number: ownWriteNumber, calendarID: calendarID, eventID: eventID, record: record, was: rawByCalendar[calendarID]?[eventID]?.etag))
+        if ownWrites.count > 200 { ownWrites.removeFirst() }
+    }
     private var lastSyncTrigger: Date = .distantPast
     private var pathMonitor: NWPathMonitor?
     private let syncQueue = DispatchQueue(label: "deepwork.google.sync", qos: .utility, attributes: .concurrent)
@@ -244,9 +253,9 @@ final class GoogleCalendarBackend: CalendarBackend {
         polling = true
         let currentWindows = windows
         let currentTokens = syncTokens
-        let currentRaw = rawByCalendar
+        let currentRaw = rawByCalendar, since = ownWriteNumber
         syncQueue.async { [weak self] in
-            self?.pollParallel(calendarIDs: Array(calIDs), windows: currentWindows, tokens: currentTokens, rawMaps: currentRaw)
+            self?.pollParallel(calendarIDs: Array(calIDs), windows: currentWindows, tokens: currentTokens, rawMaps: currentRaw, since: since)
         }
     }
 
@@ -383,11 +392,11 @@ final class GoogleCalendarBackend: CalendarBackend {
             try pendingFailure(cold)
             let wide = defaultRange(covering: start, end: end)
             for id in cold where windowsLoading.insert(id).inserted {
-                let token = syncTokens[id], raw = rawByCalendar[id]
+                let token = syncTokens[id], raw = rawByCalendar[id], since = ownWriteNumber
                 background(id, {
                     let result = try self.fetchOrDelta(calendarID: id, range: wide, syncToken: token, existingRaw: raw)
                     let now = self.clock()
-                    return { self.applyFetchResult(id, result, range: wide, checked: now) }
+                    return { self.applyFetchResult(id, result, range: wide, checked: now, since: since) }
                 }, finally: { self.windowsLoading.remove(id); self.revalidating.remove(id) })
             }
             throw CalendarFailure.loading
@@ -397,11 +406,11 @@ final class GoogleCalendarBackend: CalendarBackend {
         for id in calendarIDs where loadsInBackground && revalidating.contains(id) && !windowsLoading.contains(id) {
             windowsLoading.insert(id)
             let wide = defaultRange(covering: start, end: end)
-            let token = syncTokens[id], raw = rawByCalendar[id]
+            let token = syncTokens[id], raw = rawByCalendar[id], since = ownWriteNumber
             background(id, {
                 let result = try self.fetchOrDelta(calendarID: id, range: wide, syncToken: token, existingRaw: raw)
                 let now = self.clock()
-                return { self.applyFetchResult(id, result, range: wide, checked: now) }
+                return { self.applyFetchResult(id, result, range: wide, checked: now, since: since) }
             }, finally: { self.windowsLoading.remove(id); self.revalidating.remove(id) })
         }
 
@@ -434,10 +443,11 @@ final class GoogleCalendarBackend: CalendarBackend {
             if loadsInBackground {
                 let expanded = windows[id].map { CalendarRange(start: min($0.range.start, wide.start), end: max($0.range.end, wide.end)) } ?? wide
                 if windowsLoading.insert(id).inserted {
+                    let since = ownWriteNumber
                     background(id, {
                         let result = try self.fetchOrDelta(calendarID: id, range: expanded, syncToken: nil, existingRaw: nil)
                         let now = self.clock()
-                        return { self.applyFetchResult(id, result, range: expanded, checked: now) }
+                        return { self.applyFetchResult(id, result, range: expanded, checked: now, since: since) }
                     }, finally: { self.windowsLoading.remove(id) })
                 }
                 let existing = windows[id]?.events ?? []
@@ -446,7 +456,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
             // Synchronous mode (used by synchronous unit tests with background: false).
             let result = try fetchOrDelta(calendarID: id, range: wide, syncToken: syncTokens[id], existingRaw: rawByCalendar[id])
-            applyFetchResult(id, result, range: wide, checked: clock())
+            applyFetchResult(id, result, range: wide, checked: clock(), since: ownWriteNumber)
             if let raw = rawByCalendar[id] {
                 let exotic = exoticEventsFor(calendarID: id, masters: raw.index.exotic, range: CalendarRange(start: start, end: end))
                 let materialized = GoogleCalendarRecurrence.materialize(raw: raw, exotic: exotic, rangeStart: start, rangeEnd: end)
@@ -636,7 +646,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         return (events, versions)
     }
 
-    private func applyFetchResult(_ id: String, _ result: FetchResult, range: CalendarRange, checked: Date) {
+    /// `since`: the own writes there were when it began.
+    private func applyFetchResult(_ id: String, _ result: FetchResult, range: CalendarRange, checked: Date, since: Int) {
         if let token = result.syncToken { syncTokens[id] = token }
         if !result.changed {
             touchingChecks = true
@@ -645,7 +656,11 @@ final class GoogleCalendarBackend: CalendarBackend {
             loadedOnce.insert(id)
             return
         }
-        if let raw = result.raw {
+        if var raw = result.raw {
+            for own in ownWrites where own.number > since && own.calendarID == id {
+                // One it does bring in another version was changed after: Google tells that one, and will not again.
+                if own.record == nil || raw[own.eventID]?.etag == own.was { raw[own.eventID] = own.record }
+            }
             rawByCalendar[id] = raw
             for (mid, ex) in result.exotic { exoticInstances[id, default: [:]][mid] = ex }
             // Re-materialize with full exotic cache so untouched exotic masters stay populated.
@@ -683,7 +698,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// Parallel incremental sync across all cached calendars; zero `DispatchQueue.main.sync` calls!
     private func pollParallel(calendarIDs: [String], windows currentWindows: [String: Window],
-                              tokens currentTokens: [String: String], rawMaps currentRaw: [String: GoogleRawMap]) {
+                              tokens currentTokens: [String: String], rawMaps currentRaw: [String: GoogleRawMap], since: Int) {
         let group = DispatchGroup()
         let resultsLock = NSLock()
         var updates: [(id: String, result: FetchResult, range: CalendarRange, checked: Date)] = []
@@ -742,7 +757,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 self.touchingChecks = false
             }
             for entry in updates {
-                self.applyFetchResult(entry.id, entry.result, range: entry.range, checked: entry.checked)
+                self.applyFetchResult(entry.id, entry.result, range: entry.range, checked: entry.checked, since: since)
                 if entry.result.changed { anyChanged = true }
             }
             if anyChanged { self.onChange() }
@@ -1244,6 +1259,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         if !isStale {
             stateLock.withLock { appliedEventGeneration[op.eventID] = op.generation }
             // Update raw syncToken store cleanly so local expansion stays up to date immediately.
+            for (calID, record) in rawUpdated { noteOwn(calID, op.eventID, record) }
             for (calID, record) in rawUpdated where rawByCalendar[calID] != nil {
                 if let record { rawByCalendar[calID]?[op.eventID] = record }
                 else { rawByCalendar[calID]?[op.eventID] = nil }
@@ -1309,19 +1325,19 @@ final class GoogleCalendarBackend: CalendarBackend {
             // In synchronous mode, invalidate so next read fetches fresh data.
             if rawByCalendar[id] != nil, let tok = syncTokens[id],
                let res = try? fetchOrDelta(calendarID: id, range: windows[id]?.range ?? defaultRange(covering: clock(), end: clock()), syncToken: tok, existingRaw: rawByCalendar[id]) {
-                applyFetchResult(id, res, range: windows[id]?.range ?? defaultRange(covering: clock(), end: clock()), checked: clock())
+                applyFetchResult(id, res, range: windows[id]?.range ?? defaultRange(covering: clock(), end: clock()), checked: clock(), since: ownWriteNumber)
             } else {
                 windows[id] = nil
             }
             return
         }
         let range = windows[id]?.range ?? defaultRange(covering: clock(), end: clock())
-        let token = syncTokens[id], raw = rawByCalendar[id]
+        let token = syncTokens[id], raw = rawByCalendar[id], since = ownWriteNumber
         guard windowsLoading.insert(id).inserted else { return }
         background(id, {
             let result = try self.fetchOrDelta(calendarID: id, range: range, syncToken: token, existingRaw: raw)
             let now = self.clock()
-            return { self.applyFetchResult(id, result, range: range, checked: now) }
+            return { self.applyFetchResult(id, result, range: range, checked: now, since: since) }
         }, finally: { self.windowsLoading.remove(id) })
     }
 

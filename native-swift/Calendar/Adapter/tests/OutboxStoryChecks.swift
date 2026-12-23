@@ -167,6 +167,76 @@ func outboxStoryChecks(_ root: URL, _ checks: Checks, calm kinds: [Bool] = [true
     }
 }
 
+/// Google answers a reading late: with what there was when it was asked. `full`: the one of the whole calendar; if not, the one of what changed.
+private final class LateReadings: GoogleTransport {
+    let google: SyncTokenGoogleDouble
+    private let turn = NSCondition()
+    private var holding: Bool?, held = 0
+    init(_ google: SyncTokenGoogleDouble) { self.google = google }
+    var waiting: Bool { turn.lock(); defer { turn.unlock() }; return held > 0 }
+    func hold(full: Bool?) { turn.lock(); holding = full; turn.broadcast(); turn.unlock() }
+    func send(_ request: URLRequest) throws -> GoogleResponse {
+        turn.lock(); defer { turn.unlock() }
+        let answer = Result { try google.send(request) }
+        guard request.httpMethod ?? "GET" == "GET", let url = request.url, url.path.hasSuffix("/events") else { return try answer.get() }
+        let full = !(url.query ?? "").contains("syncToken=")
+        if holding == full { held += 1; while holding == full { turn.wait() }; held -= 1 }
+        return try answer.get()
+    }
+}
+/// What is done while a reading is on its way stays on the screen when it arrives, and the next one finds nothing amiss.
+func lateReadingChecks(_ root: URL, _ checks: Checks) throws {
+    for full in [false, true] {
+        let google = SyncTokenGoogleDouble(), late = LateReadings(google), day = CalendarDates.parse("2026-12-21T00:00:00+01:00")!, reading = full ? "the whole calendar" : "what changed"
+        func hour(_ h: Double) -> String { CalendarDates.text(day.addingTimeInterval(h * 3600)) }
+        for (n, id) in ["mueve", "estira", "nombre", "quita", "vuelve", "fuera"].enumerated() {
+            google.rawByCal["cal"]![id] = .init(id: id, json: ["id": id, "etag": "\"v\(n)\"", "status": "confirmed", "summary": id, "organizer": ["self": true], "start": ["dateTime": hour(Double(8 + n))], "end": ["dateTime": hour(Double(9 + n))]], revision: n + 1, deleted: false, isMaster: false, seriesID: nil)
+        }
+        google.globalRev = 6
+        let backend = GoogleCalendarBackend(session: GoogleSession(store: MemoryCredentials(), transport: late), clock: Date.init, outboxDirectory: root.appendingPathComponent("late-reading-\(full)"))
+        backend.loadsInBackground = true; backend.outbox.haste = 0.03
+        func events() -> [CalendarEvent] { (try? backend.read(start: day, end: day.addingTimeInterval(86400), calendarIDs: ["cal"])) ?? [] }
+        func text(_ event: CalendarEvent) -> String { let at = [event.start, event.end].map { (CalendarDates.parse($0)?.timeIntervalSince(day) ?? -1) / 3600 }; return "\(event.title) \(at[0])-\(at[1])" }
+        func screen() -> [String] { events().map(text).sorted() }
+        func spin(_ done: () -> Bool) { let limit = Date().addingTimeInterval(10); while !done(), Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.001)) } }
+        spin { (try? backend.calendars()) != nil }; spin { events().count == 6 && !backend.refreshing }
+        // It brings something: one that finds nothing new leaves the copy as it is. Its token forgotten by Google, it has to read everything again.
+        google.externalEdit(calID: "cal", eventID: "fuera", summary: "de fuera")
+        if full { google.invalidateTokens() }
+        late.hold(full: full); backend.syncNow(force: true); spin { late.waiting }
+        var answers = 0, asked = 0, failed: [String] = []
+        func done(_ error: Error?) { answers += 1; if let error { failed.append("\(error)") } }
+        func edit(_ title: String, _ change: (inout CalendarEvent) -> Void) {
+            guard let old = events().first(where: { $0.title == title }) else { failed.append("no \(title)"); return }
+            var new = old; change(&new); asked += 1
+            backend.saveInBackground(new, replacing: old) { if case let .failure(error) = $0 { done(error) } else { done(nil) } }
+        }
+        func make(_ title: String) throws {
+            var new = CalendarEvent(calendarID: "cal", title: title, start: hour(15), end: hour(16)); new.url = "deepwork://block/" + title; asked += 1
+            _ = try backend.createInBackground(new) { if case let .failure(error) = $0 { done(error) } else { done(nil) } }
+        }
+        func remove(_ title: String) throws { asked += 1; try backend.deleteInBackground(events().first { $0.title == title }!, completion: done) }
+        try make("nuevo"); try make("ida")
+        edit("mueve") { $0.start = hour(17); $0.end = hour(18) }
+        edit("estira") { $0.end = hour(9.75) }
+        edit("nombre") { $0.title = "otro nombre" }
+        edit("vuelve") { $0.start = hour(20); $0.end = hour(21) }
+        try remove("quita")
+        spin { answers == asked && backend.outbox.isEmpty }
+        // Taken back, one after Google had it.
+        edit("vuelve") { $0.start = hour(12); $0.end = hour(13) }; try remove("ida")
+        spin { answers == asked && backend.outbox.isEmpty }
+        let right = ["de fuera 13.0-14.0", "estira 9.0-9.75", "mueve 17.0-18.0", "nuevo 15.0-16.0", "otro nombre 10.0-11.0", "vuelve 12.0-13.0"]
+        // Until it arrives, what came from outside is not known.
+        let before = screen(), early = right.map { $0.replacingOccurrences(of: "de fuera", with: "fuera") }.sorted()
+        late.hold(full: nil); spin { !late.waiting && !backend.refreshing }; RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        try checks.check("A reading of \(reading) that began before does not take back what was made, moved, stretched, renamed, removed or undone meanwhile (\(before == early ? "" : "before: \(before); ")\(screen()); \(failed))",
+                         failed.isEmpty && before == early && screen() == right)
+        google.externalEdit(calID: "cal", eventID: "fuera", summary: "cambiado"); backend.syncNow(force: true); spin { screen().contains("cambiado 13.0-14.0") }
+        try checks.check("…and the next one of \(reading) goes on from there", screen() == right.map { $0.replacingOccurrences(of: "de fuera", with: "cambiado") }.sorted())
+    }
+}
+
 /// The copy on disk of a version that did not read the rooms is shown as it is and read whole once.
 func roomCacheChecks(_ root: URL, _ checks: Checks) throws {
     let folder = root.appendingPathComponent("room-cache"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
