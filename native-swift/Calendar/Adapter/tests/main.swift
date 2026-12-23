@@ -38,6 +38,7 @@ do{
             ("late-reading",{try lateReadingChecks(root,checks)}),
             ("series-once",{try seriesOnceChecks(root,checks)}),
             ("series-whole",{try seriesWholeChecks(root,checks)}),
+            ("meet-taken-back",{try meetTakenBackChecks(root,checks);try meetUndoneChecks(root,checks)}),
             ("boundary",{try boundaryChecks(checks)}),
         ]){checks.values.count}
     }

@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import PhoneCore
 
-/// With as much as Ángel has: one change, from the finger to the disk, has to leave room in a 60 Hz frame.
+/// With a lot of data: one change, from the finger to the disk, has to leave room in a 60 Hz frame.
 final class SpeedTests: XCTestCase {
     static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Madrid")!; return c }()
     static let now = Day(year: 2026, month: 12, day: 21).at(minutes: 702, calendar)

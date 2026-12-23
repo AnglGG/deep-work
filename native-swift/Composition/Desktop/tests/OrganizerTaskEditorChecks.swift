@@ -38,13 +38,13 @@ import TasksDomain
     try check("The editor has the project, the date, the flag and «Guardar», inside the row", practice.editor.map { e in
         e.date.title == "Hoy" && e.controls.allSatisfy { !$0.isHidden && $0.superview === practice && practice.bounds.contains($0.frame) } } == true)
     type(practice.editor!.title, "Otro título"); practice.endEditing(); settle()
-    try check("Esc closes it without writing", practice.editor == nil && fixture.source.items["t1"]?.title == "Práctica 4 de Redes")
+    try check("Esc closes it without writing", practice.editor == nil && fixture.source.items["t1"]?.title == "Práctica 4 de Danza")
 
-    practice.beginEditing(); type(practice.editor!.title, "Práctica 4 de Redes · entrega")
+    practice.beginEditing(); type(practice.editor!.title, "Práctica 4 de Danza · entrega")
     window.makeFirstResponder(other); settle()
     try check("Leaving the editor saves it to the task's origin and leaves focus on the other task",
               practice.editor == nil && window.firstResponder === other
-              && spin { fixture.source.items["t1"]?.title == "Práctica 4 de Redes · entrega" })
+              && spin { fixture.source.items["t1"]?.title == "Práctica 4 de Danza · entrega" })
 
     let priority = other.item.priority == 2 ? 3 : 2
     other.beginEditing(); other.editor!.choosePriority(priority); _ = other.editor!.save.accessibilityPerformPress()

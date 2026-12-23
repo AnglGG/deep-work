@@ -39,7 +39,7 @@ def all_groups(modules):
 def affected(paths, modules, project=PROJECT):
     """Groups that can break when `paths` change: a check file, its suite; a source, its module's and its users'."""
     groups = suites(modules)
-    selected = set()
+    selected = {'unit'} if paths else set()  # It reads every file: the example data must be invented.
     for path in paths:
         full = project / path
         owner = next((name for name, module in modules.items() if full.is_relative_to(module['path'])), None)
@@ -53,8 +53,7 @@ def affected(paths, modules, project=PROJECT):
                             if owner in ordered(modules, [name, *test.get('dependencies', [])]))
         elif path.startswith('native-swift/'): return all_groups(modules)  # A removed module.
         elif path.startswith('native-entry/'): selected.add('app')
-        elif path.startswith('scripts/') and not path.startswith('scripts/tests/'): selected.update({'unit', 'app'})
-        elif path.startswith(('scripts/', 'integrations/', 'ios/')): selected.add('unit')
+        elif path.startswith('scripts/') and not path.startswith('scripts/tests/'): selected.add('app')
     return [group for group in all_groups(modules) if group in selected]
 
 

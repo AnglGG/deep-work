@@ -9,7 +9,7 @@ struct OrganizerConfiguration: Decodable, Equatable {
     struct Workspace: Decodable, Equatable {
         var workspace: String
         var databases: [NotionDatabaseMapping]
-        /// databaseID → its name («Budgy tasks»), when the file names it.
+        /// databaseID → its name («Bazar tasks»), when the file names it.
         var names: [String: String] = [:]
         enum CodingKeys: String, CodingKey { case workspace, databases }
         init(from decoder: Decoder) throws {

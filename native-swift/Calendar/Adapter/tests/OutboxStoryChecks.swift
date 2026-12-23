@@ -480,3 +480,109 @@ func seriesWholeChecks(_ root: URL, _ checks: Checks) throws {
     let calls = cut.google.snapshotCalls().filter { $0.method != "GET" }, invited = calls.contains { $0.method == "POST" && $0.path.hasSuffix("/events") && $0.query.contains("sendUpdates=all") }
     try checks.check("A new series taken back tells those it had invited, and he hears of it (\(refused))", refused.contains("se les ha avisado") && invited && calls.contains { $0.method == "DELETE" && $0.query.contains("sendUpdates=all") })
 }
+
+/// A video call asked for and taken back while Google has not said whether it made it, and what is deleted: nobody hears of what he did not see.
+func meetTakenBackChecks(_ root: URL, _ checks: Checks) throws {
+    let guest: [String: Any] = ["email": "ana@example.com"]
+    func story(_ name: String, series: Bool = false) throws -> (OutboxStory, CalendarEvent) {
+        let story = try OutboxStory(0, root.appendingPathComponent(name), calm: true), google = story.google, start = story.day.addingTimeInterval(16 * 3600)
+        google.globalRev += 1
+        var json: [String: Any] = ["id": "cita", "etag": "\"v\(google.globalRev)\"", "status": "confirmed", "summary": "Cita", "organizer": ["self": true], "attendees": [guest],
+            "start": ["dateTime": CalendarDates.text(start), "timeZone": "Europe/Madrid"], "end": ["dateTime": CalendarDates.text(start.addingTimeInterval(3600)), "timeZone": "Europe/Madrid"]]
+        if series { json["recurrence"] = ["RRULE:FREQ=DAILY;COUNT=10"] }
+        google.rawByCal["cal"]!["cita"] = .init(id: "cita", json: json, revision: google.globalRev, deleted: false, isMaster: series, seriesID: nil)
+        story.backend.syncNow(force: true)
+        try story.spin("la cita") { story.shown().filter { $0.title == "Cita" }.count > (series ? 1 : 0) }
+        return (story, story.shown().filter { $0.title == "Cita" }.sorted { $0.start < $1.start }[series ? 1 : 0])
+    }
+    func call(_ story: OutboxStory) -> [String: Any]? { story.google.rawByCal["cal"]!["cita"]!.json["conferenceData"] as? [String: Any] }
+    func ask(_ story: OutboxStory, _ event: CalendarEvent, _ said: @escaping (Error?) -> Void = { _ in }) {
+        var video = event; video.addMeet = true; video.tellsGuests = true
+        story.backend.saveInBackground(video, replacing: event) { if case let .failure(error) = $0 { said(error) } }
+    }
+    func answer(_ story: OutboxStory, _ end: OutboxGate.End) throws { try story.rest(); guard story.gate.knocking else { return }; let before = story.gate.passed; story.gate.open(end); try story.spin("la respuesta") { story.gate.passed > before } }
+    /// As «Deshacer» sends it: over the event as it reads, whose call was asked for and has no link yet.
+    func takeBack(_ story: OutboxStory, _ said: @escaping (Error?) -> Void) {
+        var now = story.shown().first { $0.title == "Cita" }!; now.addMeet = now.meetURL.isEmpty
+        var back = now; back.addMeet = false; back.meetURL = ""; back.tellsGuests = true
+        story.backend.saveInBackground(back, replacing: now) { if case let .failure(error) = $0 { said(error) } }
+    }
+    var wrong: [String] = []
+    for (name, first) in [("sin red", OutboxGate.End.lost), ("respuesta perdida", .answerLost), ("ocupado", .busy), ("hecha, aún sin enlace", .fine)] {
+        for (again, second) in [("bien", OutboxGate.End.fine), ("sin red", .lost), ("respuesta perdida", .answerLost)] {
+            let (one, event) = try story("meet-\(first)-\(second)"); var failed: [String] = []
+            ask(one, event) { failed.append("\($0!)") }; try answer(one, first)
+            takeBack(one) { failed.append("\($0!)") }
+            // What was asked for gets there first; then, the way back.
+            if first != .fine { try answer(one, .fine) }
+            try answer(one, second); try one.settle()
+            if call(one) != nil || !failed.isEmpty { wrong.append("\(name), y al deshacer \(again): \(call(one) == nil ? "sin videollamada" : "la videollamada sigue") \(failed)") }
+        }
+    }
+    // The app is closed between asking for it and taking it back.
+    for arrived in [true, false] {
+        let (one, event) = try story("meet-closed-\(arrived)"); var failed: [String] = []
+        ask(one, event); try one.rest(); try one.die(arrived: arrived)
+        takeBack(one) { failed.append("\($0!)") }; try one.settle()
+        if call(one) != nil || !failed.isEmpty { wrong.append("cerrada\(arrived ? ", llegada" : ""): \(call(one) == nil ? "sin videollamada" : "la videollamada sigue") \(failed)") }
+    }
+    if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
+    try checks.check("A video call taken back is gone, whatever happened to the answers or to the app (\(wrong.first ?? "14"))", wrong.isEmpty)
+
+    let (early, event) = try story("meet-early"); early.backend.coalesceDelay = 0.2; let calls = early.google.snapshotCalls().count
+    ask(early, event); takeBack(early) { _ in }; try early.settle()
+    try checks.check("Taken back before it left, Google hears nothing", call(early) == nil && early.google.snapshotCalls()[calls...].allSatisfy { $0.method == "GET" })
+    // Another change while it is on its way asks for no second one.
+    let (named, block) = try story("meet-named"); ask(named, block); try answer(named, .fine); try named.settle()
+    let made = (call(named)?["createRequest"] as? [String: Any])?["requestId"] as? String
+    var now = named.shown().first { $0.title == "Cita" }!; now.addMeet = true
+    var other = now; other.title = "Otro nombre"; other.tellsGuests = true
+    named.backend.saveInBackground(other, replacing: now) { _ in }; try named.settle()
+    try checks.check("Another change meanwhile keeps the same video call", made != nil && (call(named)?["createRequest"] as? [String: Any])?["requestId"] as? String == made
+        && named.google.rawByCal["cal"]!["cita"]!.json["summary"] as? String == "Otro nombre")
+
+    // Taken away and wanted back: another one is asked for; if its going never left, it is the same.
+    let link: [String: Any] = ["entryPoints": [["entryPointType": "video", "uri": "https://meet.google.com/abc-defg-hij"]]]
+    func linked(_ story: OutboxStory) throws {
+        story.google.externalEdit(calID: "cal", eventID: "cita", summary: "Cita"); story.google.rawByCal["cal"]!["cita"]!.json["conferenceData"] = link
+        story.backend.syncNow(force: true); try story.spin("el enlace") { story.shown().contains { $0.meetURL.hasSuffix("abc-defg-hij") } }
+    }
+    var back: [String] = []
+    for (name, first) in [("quitada", OutboxGate.End.fine), ("sin red", .lost), ("respuesta perdida", .answerLost), ("sin salir", nil)] as [(String, OutboxGate.End?)] {
+        let (one, _) = try story("meet-back-\(name.count)")
+        try linked(one)
+        if first == nil { one.backend.coalesceDelay = 0.2 }
+        let event = one.shown().first { $0.title == "Cita" }!
+        var bare = event; bare.meetURL = ""; bare.tellsGuests = true
+        one.backend.saveInBackground(bare, replacing: event) { _ in }
+        if let first { try answer(one, first) }
+        let now = one.shown().first { $0.title == "Cita" }!; var again = now; again.addMeet = true; again.tellsGuests = true
+        one.backend.saveInBackground(again, replacing: now) { _ in }; try one.settle()
+        let same = (call(one)?["entryPoints"] as? [Any])?.isEmpty == false, new = call(one)?["createRequest"] != nil
+        if first == nil ? !same || new : !new { back.append("\(name): \(call(one).map { "\($0.keys.sorted())" } ?? "sin videollamada")") }
+    }
+    try checks.check("A video call taken away and wanted back is there again (\(back.first ?? "4"))", back.isEmpty)
+
+    // «Este y los siguientes» without its video call: the new series asks for none. With it, for its own.
+    var split: [String] = []
+    for keeps in [false, true] {
+        let (one, _) = try story("meet-split-\(keeps)", series: true); try linked(one)
+        let day = one.shown().filter { $0.title == "Cita" }.sorted { $0.start < $1.start }[1]
+        var fields = day; fields.tellsGuests = true; if keeps { fields.colorID = "7" } else { fields.meetURL = "" }
+        _ = try one.backend.saveSeriesInBackground(fields, occurrence: day, scope: .following) { _ in }; try one.settle()
+        let made = one.google.rawByCal["cal"]!.values.filter { $0.id != "cita" && !$0.deleted && $0.isMaster }
+        if made.count != 1 || (made.first?.json["conferenceData"] is [String: Any]) != keeps { split.append("\(keeps ? "con" : "sin"): \(made.count) series, \(made.first?.json["conferenceData"] ?? "sin videollamada")") }
+    }
+    try checks.check("«Este y los siguientes» without its video call makes none (\(split.first ?? "2"))", split.isEmpty)
+
+    // What is taken away says that nobody is to be told.
+    var silent: [String] = []
+    for (name, series, remove) in [("uno", false, { try $0.backend.deleteInBackground($1) { _ in } }), ("este y los siguientes", true, { _ = try $0.backend.deleteSeriesInBackground($1, scope: .following) { _ in } }),
+                                   ("todos", true, { _ = try $0.backend.deleteSeriesInBackground($1, scope: .all) { _ in } })] as [(String, Bool, (OutboxStory, CalendarEvent) throws -> Void)] {
+        let (one, event) = try story("deleted-\(silent.count)-\(series)-\(name.count)", series: series), before = one.google.snapshotCalls().count
+        try remove(one, event); try one.settle()
+        let writes = one.google.snapshotCalls()[before...].filter { $0.method != "GET" }
+        if writes.isEmpty || !writes.allSatisfy({ $0.query.contains("sendUpdates=none") }) { silent.append("\(name): \(writes.map { "\($0.method) \($0.query)" })") }
+    }
+    try checks.check("Deleting one, the following ones or all of them asks Google to tell nobody (\(silent.first ?? "3"))", silent.isEmpty)
+}

@@ -6,7 +6,7 @@ enum TaskText {
 
     static func isPersonal(_ workspace: String) -> Bool { workspace.isEmpty || workspace.lowercased() == "personal" }
 
-    /// «Todoist», «Notion» (personal workspace) or «Notion Budgy».
+    /// «Todoist», «Notion» (personal workspace) or «Notion Bazar».
     static func origin(_ origin: TaskOrigin) -> String {
         switch origin {
         case .todoist: "Todoist"

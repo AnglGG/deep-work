@@ -4,7 +4,7 @@ import Foundation
 public struct CaptureRow: Hashable, Identifiable {
     public var id: String
     public var title: String
-    /// For example "Todoist · Budgy".
+    /// For example "Todoist · Bazar".
     public var detail: String
     public init(id: String, title: String, detail: String) { self.id = id; self.title = title; self.detail = detail }
 }

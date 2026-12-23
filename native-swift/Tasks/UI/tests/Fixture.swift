@@ -19,7 +19,7 @@ let calendar: Calendar = {
 /// Monday 9 November 2026, 10:00 in Madrid.
 let today = calendar.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 10))!
 
-let budgy = TaskOrigin.notion(workspace: "budgy", database: "db-budgy")
+let bazar = TaskOrigin.notion(workspace: "bazar", database: "db-bazar")
 let personal = TaskOrigin.notion(workspace: "personal", database: "db-uni")
 
 func task(_ id: String, _ title: String, _ origin: TaskOrigin = .todoist, project: String = "", due: String? = nil, time: String? = nil,
@@ -32,22 +32,22 @@ func task(_ id: String, _ title: String, _ origin: TaskOrigin = .todoist, projec
 /// A day with every group and every row state the column draws.
 func dayItems() -> [TaskItem] {
     [
-        task("invoice", "Enviar factura de octubre", project: "CutMax", due: "2026-11-06", minutes: 20, priority: 2, postponed: 3),
-        task("practice", "Revisar práctica 2 de SEM", personal, project: "Universidad", due: "2026-11-08", time: "17:00", minutes: 60),
+        task("invoice", "Enviar factura de octubre", project: "Tienda", due: "2026-11-06", minutes: 20, priority: 2, postponed: 3),
+        task("practice", "Revisar práctica 2 de Voz", personal, project: "Universidad", due: "2026-11-08", time: "17:00", minutes: 60),
         task("essay", "Escribir el ensayo de historia económica", project: "Universidad", due: "2026-11-09", time: "09:30", minutes: 90, priority: 1),
         task("outline", "Esquema", parent: "essay", done: true),
         task("sources", "Buscar fuentes", minutes: 30, parent: "essay"),
         task("draft", "Primer borrador", minutes: 60, parent: "essay"),
-        task("meeting", "Preparar reunión de producto", budgy, project: "Producto", due: "2026-11-09", time: "11:00", minutes: 45),
+        task("meeting", "Preparar reunión de producto", bazar, project: "Producto", due: "2026-11-09", time: "11:00", minutes: 45),
         task("gestor", "Llamar al gestor", project: "Personal", due: "2026-11-09", minutes: 15),
-        task("roadmap", "Actualizar roadmap del trimestre", budgy, project: "Producto", due: "2026-11-09", minutes: 30, priority: 3),
-        task("mail", "Responder correos", project: "CutMax", due: "2026-11-09", time: "08:30", minutes: 20, done: true),
+        task("roadmap", "Actualizar roadmap del trimestre", bazar, project: "Producto", due: "2026-11-09", minutes: 30, priority: 3),
+        task("mail", "Responder correos", project: "Tienda", due: "2026-11-09", time: "08:30", minutes: 20, done: true),
         task("gym", "Gimnasio", project: "Personal", due: "2026-11-10", time: "08:00", minutes: 60),
         task("slides", "Diapositivas para la defensa", personal, project: "Universidad", due: "2026-11-10", minutes: 120, priority: 2),
         task("later", "Revisar contrato", due: "2026-11-20"),
         task("gift", "Comprar regalo para Lucía", project: "Personal"),
         task("article", "Leer artículo sobre planificación", personal, project: "Lecturas", minutes: 25),
-        task("quote", "Presupuesto del diseñador", budgy, project: "Marca", labels: [TaskLabels.waiting]),
+        task("quote", "Presupuesto del diseñador", bazar, project: "Marca", labels: [TaskLabels.waiting]),
         task("rust", "Aprender Rust", project: "Personal", labels: [TaskLabels.someday], postponed: 6),
         task("done-inbox", "Archivar recibos", done: true),
     ]

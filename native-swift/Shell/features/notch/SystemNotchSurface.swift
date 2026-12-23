@@ -173,13 +173,14 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         measure(screen)
         let present = view.state.present
         let size = NSSize(width: present ? view.state.width : max(60, view.state.notchWidth), height: present ? view.state.height : view.state.notchHeight)
-        let frame = NSRect(x: screen.frame.midX - size.width / 2 + view.state.collapsedOffset,
-            y: screen.frame.maxY - size.height, width: size.width, height: size.height)
+        let frame = NotchTransition.whole(NSRect(x: screen.frame.midX - size.width / 2 + view.state.collapsedOffset,
+            y: screen.frame.maxY - size.height, width: size.width, height: size.height))
         let alpha: CGFloat = present ? 1 : 0
-        if !view.state.reduceMotion, let transition, transition.isAnimating, transition.destination == frame, transition.endAlpha == alpha { return }
-        if let transition, !transition.isAnimating, transition.destination == frame, transition.endAlpha == alpha {
-            // The spring already ended on this destination (under load, perhaps without its last frame): land exactly, never replay it.
-            self.transition = nil
+        if !view.state.reduceMotion, let transition, transition.isAnimating, !transition.overdue, transition.destination == frame, transition.endAlpha == alpha { return }
+        if let transition, !transition.isAnimating || transition.overdue, transition.destination == frame, transition.endAlpha == alpha {
+            // The spring already ended on this destination (under load, perhaps without its last frame), or it is stuck half way
+            // (the display went off): land exactly, never replay it.
+            transition.stop(); self.transition = nil
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             panel.alphaValue = alpha
             if alpha == 0 { panel.orderOut(nil) }
@@ -194,6 +195,10 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         } else {
             let animation = NotchTransition(panel: panel, destination: frame, alpha: alpha, phaseChange: phaseChange)
             transition = animation; animation.start()
+            // Looked at once when it should be over: a paused block has no pulse that would.
+            DispatchQueue.main.asyncAfter(deadline: .now() + animation.duration + NotchTransition.grace + 0.1) { [weak self, weak animation] in
+                if let self, let animation, self.transition === animation { self.layout() }
+            }
         }
     }
     public func stop() { spaceEpoch += 1; transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }

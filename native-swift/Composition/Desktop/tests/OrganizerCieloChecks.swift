@@ -113,17 +113,17 @@ import TasksDomain
 
 @MainActor private func claimed(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
     let day = try Day(state, hour: 14), sessions = day.fixture.runtime.sessions
-    let id = day.add("Repasar Bases de datos", 8, 9.25), before = day.fixture.service.events.count, records = sessions.records().count
+    let id = day.add("Repasar Obra de teatro", 8, 9.25), before = day.fixture.service.events.count, records = sessions.records().count
     day.organizer.render()
     try check("claim: a past block is not worked time by itself", day.shown(id)?.session == nil)
     day.planner.onDidIt(id)
     let record = sessions.records().first
     try check("claim: «Lo hice» registers its planned hours by hand, tied to the block", sessions.records().count == records + 1 && record?.source == "manual" && record?.elapsedMs == 75 * 60000
         && day.shown(id)?.realMinutes == 75 && day.shown(id)?.manual == true && day.shown(id)?.start == day.at(8))
-    try check("claim: Google keeps one event for it, never a second one", day.fixture.service.events.count == before && day.fixture.service.events.filter { $0.title.contains("Repasar Bases de datos") }.count == 1)
+    try check("claim: Google keeps one event for it, never a second one", day.fixture.service.events.count == before && day.fixture.service.events.filter { $0.title.contains("Repasar Obra de teatro") }.count == 1)
     try day.shell.undoAction?(); day.organizer.render()
     try check("claim: «Deshacer» leaves it unmeasured again, as planned in Google", sessions.records().count == records && day.shown(id)?.session == nil && day.shown(id)?.start == day.at(8)
-        && day.fixture.service.events.contains { $0.eventID == id && $0.title == "Repasar Bases de datos" && !$0.isSegment })
+        && day.fixture.service.events.contains { $0.eventID == id && $0.title == "Repasar Obra de teatro" && !$0.isSegment })
     // Part of its hours were already measured in another session: only the rest is claimed.
     let other = day.add("Otra cosa", 10, 11), event = day.fixture.service.events.first { $0.eventID == other }!
     try day.fixture.finishedSession(from: event, day.at(10), day.at(10.5))
@@ -134,9 +134,9 @@ import TasksDomain
 /// A block nobody did goes to the free time its button says (`mover-*.png`).
 @MainActor private func movedLater(_ state: URL, _ folder: URL, _ check: (String, Bool) throws -> Void) throws {
     let day = try Day(state, hour: 16, 20), service = day.fixture.service, task = day.fixture.taskID("t4")
-    let study = day.add("Repasar Bases de datos", 8, 9.25), thesis = day.add("Memoria del TFG", 9.5, 12.5, task: task), mail = day.add("Correos", 13, 13.5)
-    let lunch = day.add("Comer", 14, 15, foreign: true); day.add("Daily de CutMax", 16.25, 16.9, foreign: true)
-    let next = day.add("Práctica 4 de Redes", 17.5, 19); day.add("Cena", 21, 23, foreign: true)
+    let study = day.add("Repasar Obra de teatro", 8, 9.25), thesis = day.add("Trabajo de Arte", 9.5, 12.5, task: task), mail = day.add("Correos", 13, 13.5)
+    let lunch = day.add("Comer", 14, 15, foreign: true); day.add("Daily de Tienda", 16.25, 16.9, foreign: true)
+    let next = day.add("Práctica 4 de Danza", 17.5, 19); day.add("Cena", 21, 23, foreign: true)
     // The fixture's next day changes the clocks: its 10:00 is 35 hours after today's midnight.
     func on(_ days: Int, _ hour: Double) -> Date { Calendar.current.date(byAdding: .day, value: days, to: day.at(hour))! }
     func add(_ title: String, days: Int, _ from: Double, _ to: Double, foreign: Bool = false) -> String {
@@ -515,6 +515,32 @@ import TasksDomain
     let link = asks("Deshacer «Revisión»", "Se avisará a 2 invitados.", ["Deshacer y avisar", "Cancelar"]); yes()
     try check("asked: a video call added is taken back", link && spin { service.events.first { $0.eventID == id }?.meetURL == "" } && service.told.count == 2)
     spin(timeout: 0.3) { false }
+    // Taken back before its link comes: it may be there already, and with it their email. Cancelled, it is still asked for.
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.addMeet = true; organizer.screen.blockEditor!.onSave(draft); yes()
+    _ = spin { day.notice == "Guardado en Google Calendar." }
+    planner.onEdit(id); let shows = organizer.screen.blockEditor!.draft.addMeet; organizer.closeEditor()
+    let wrote = service.told.count; day.shell.undoLast()
+    let unsure = asks("Deshacer «Revisión»", "Se avisará a 2 invitados.", ["Deshacer y avisar", "Cancelar"]) && !day.notice.hasPrefix("Deshecho"); yes()
+    try check("asked: one asked for and not seen yet, too", shows && unsure && spin { service.events.first { $0.eventID == id }?.addMeet == false } && service.told.count == wrote + 1)
+    // And one he had taken away: it comes back with another link, and it is said.
+    edit { $0.meetURL = "https://meet.google.com/abc-defg-hij" }; spin(timeout: 0.3) { false }
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.meetURL = ""; organizer.screen.blockEditor!.onSave(draft); yes()
+    _ = spin { service.events.first { $0.eventID == id }?.meetURL == "" && day.notice == "Guardado en Google Calendar." }
+    day.shell.undoLast(); let wanted = asks("Deshacer «Revisión»", "Se avisará a 2 invitados.", ["Deshacer y avisar", "Cancelar"]); yes()
+    try check("asked: a video call taken away comes back, and it says that its link may be another (\(day.notice))", wanted && spin { service.events.first { $0.eventID == id }?.addMeet == true } && day.notice == "Deshecho. Comprueba el enlace del Meet: puede ser nuevo.")
+    // Its link comes with the editor open: what he saves is a name, and the call is the same.
+    for before in [true, false] {
+        edit { $0.addMeet = before; $0.meetURL = "" }; planner.onEdit(id); draft = organizer.screen.blockEditor!.draft
+        edit { $0.addMeet = false; $0.meetURL = "https://meet.google.com/abc-defg-hij" }
+        draft.title = before ? "Con enlace" : "Revisión"; organizer.screen.blockEditor!.onSave(draft); yes()
+        try check("asked: a link that comes with the editor open stays (\(before))", spin { title() == draft.title } && service.events.first { $0.eventID == id }.map { $0.meetURL.hasSuffix("abc-defg-hij") && !$0.addMeet } == true)
+        spin(timeout: 0.3) { false }
+    }
+    // Unless he takes it away there: the link that came goes too.
+    edit { $0.addMeet = true; $0.meetURL = "" }; planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.addMeet = false
+    edit { $0.addMeet = false; $0.meetURL = "https://meet.google.com/abc-defg-hij" }; organizer.screen.blockEditor!.onSave(draft); yes()
+    try check("asked: taken away in the editor, it goes though its link came meanwhile", spin { service.events.first { $0.eventID == id }.map { $0.meetURL.isEmpty && !$0.addMeet } == true })
+    service.told = Array(service.told.prefix(2)); spin(timeout: 0.3) { false }
     let solo = day.add("Lectura", 16, 17); organizer.render(); day.drag(solo, by: 1)
     _ = spin { day.notice == "Bloque movido." }
     service.events[service.events.firstIndex { $0.eventID == solo }!].hasOtherAttendees = true; organizer.render()
@@ -600,7 +626,7 @@ import TasksDomain
     let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in }, watchesScreenCapture: false) { _ in }
     let notch = OrganizerNotch(notch: surface, organizer: organizer, now: { Date(timeIntervalSince1970: day.fixture.clock.now / 1000) })
     defer { notch.stop(); organizer.stop() }
-    let run = day.add("Conectar pagos", 14.5, 15.9), meeting = day.add("Reunión CutMax", 16, 16.5, foreign: true), later = day.add("Daily", 16.5, 17, foreign: true)
+    let run = day.add("Conectar pagos", 14.5, 15.9), meeting = day.add("Reunión Tienda", 16, 16.5, foreign: true), later = day.add("Daily", 16.5, 17, foreign: true)
     service.events[service.events.firstIndex { $0.eventID == meeting }!].notes = "Sala: <a href=\"https://us02web.zoom.us/j/123?pwd=x\">entrar</a>"
     service.events[service.events.firstIndex { $0.eventID == later }!].meetURL = "https://meet.google.com/abc-defg-hij"
     organizer.render(); day.planner.onStart(run)
@@ -608,7 +634,7 @@ import TasksDomain
         && organizer.meetingWake.map { abs($0.fireDate.timeIntervalSinceNow - 55 * 60) < 5 } == true)
     day.setClock(16 - 5 / 60.0); organizer.meetingWake?.fire()
     try check("join: at 15:55 the day and the notch offer it, and nothing opens alone", day.shown(meeting)?.joinURL == "https://us02web.zoom.us/j/123?pwd=x"
-        && surface.view.feed.join == "Reunión CutMax" && opened.isEmpty)
+        && surface.view.feed.join == "Reunión Tienda" && opened.isEmpty)
     try fixtureShot(day, folder.appendingPathComponent("unirse-dia.png"))
     day.planner.grid.itemViews[meeting]?.join?.performClick(nil); surface.view.events.join()
     try check("join: each click opens the link once", opened == Array(repeating: "https://us02web.zoom.us/j/123?pwd=x", count: 2))

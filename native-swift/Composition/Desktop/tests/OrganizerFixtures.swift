@@ -182,10 +182,10 @@ func seedSessions(_ directory: URL, count: Int) throws {
         today = Calendar.current.startOfDay(for: now)
         let key = Self.day(now)
         self.source = source ?? TaskSourceFake(items: tasks ?? [
-            TaskItem(origin: .todoist, originID: "t1", title: "Práctica 4 de Redes", project: "Universidad", due: TaskDue(date: key), estimateMinutes: 120, version: "v1"),
-            TaskItem(origin: .todoist, originID: "t2", title: "Revisar presupuesto", project: "CutMax", priority: 2, due: TaskDue(date: Self.day(now, -3)), estimateMinutes: 30, version: "v1"),
+            TaskItem(origin: .todoist, originID: "t1", title: "Práctica 4 de Danza", project: "Universidad", due: TaskDue(date: key), estimateMinutes: 120, version: "v1"),
+            TaskItem(origin: .todoist, originID: "t2", title: "Revisar presupuesto", project: "Tienda", priority: 2, due: TaskDue(date: Self.day(now, -3)), estimateMinutes: 30, version: "v1"),
             TaskItem(origin: .todoist, originID: "t3", title: "Llamar al gestor", project: "Personal", due: TaskDue(date: key, time: "17:30"), estimateMinutes: 30, version: "v1"),
-            TaskItem(origin: .todoist, originID: "t4", title: "Preparar demo", project: "CutMax", due: TaskDue(date: Self.day(now, 1)), estimateMinutes: 60, version: "v1"),
+            TaskItem(origin: .todoist, originID: "t4", title: "Preparar demo", project: "Tienda", due: TaskDue(date: Self.day(now, 1)), estimateMinutes: 60, version: "v1"),
             TaskItem(origin: .todoist, originID: "t5", title: "Ideas para el blog", version: "v1"),
         ])
         directory = root.appendingPathComponent("Organizer")

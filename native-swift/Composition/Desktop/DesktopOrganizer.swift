@@ -145,6 +145,8 @@ struct OrganizerState: Codable, Equatable {
     var gestorProblem: String?
     /// iPhone and Claude (`OrganizerSync`). nil: off, the default.
     var sync: OrganizerSync?
+    /// The hour of each block (`OrganizerNotices`). nil in fixtures: nothing is shown nor asked.
+    var notices: OrganizerNotices?
     /// The day log (`registro/`): a write is pending, how long events gather before it, writes sent, last bodies.
     var logPending = false
     /// Days touched by the events waiting for that write.
@@ -488,6 +490,7 @@ struct OrganizerState: Codable, Equatable {
         rendered()
         followOvertime()
         followMeetings()
+        notices?.follow()
         tellRefusals()
         sync?.changed()
     }
@@ -721,6 +724,7 @@ struct OrganizerState: Codable, Equatable {
             try action()
         }
         liveUndo = (token, run, now().addingTimeInterval(8))
+        notices?.gesture()
         shell?.offerUndo(message, id: token) { [weak self] in if let self { try coalescingRenders(run) } else { try run() } }
         return token
     }
@@ -764,7 +768,9 @@ struct OrganizerState: Codable, Equatable {
 
     /// Takes back one change of the calendar; refused later by Google, it is said and ⌘Z does not go on to an older one.
     func undoCalendar(_ ticket: CalendarUndoTicket) throws {
+        let renewed = runtime.calendar.telling(ticket).newMeet
         try runtime.calendar.undo(ticket, tellingGuests: undoTells) { [weak self] error in self?.undoRefused(error.localizedDescription) }
+        if renewed { shell?.notify("Deshecho. Comprueba el enlace del Meet: puede ser nuevo.", expiresAfter: 8) }
     }
     func undoRefused(_ reason: String) { shell?.forgetUndo(); shell?.notify("No se ha podido deshacer. " + reason); render() }
 

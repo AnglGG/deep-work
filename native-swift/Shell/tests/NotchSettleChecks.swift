@@ -8,7 +8,7 @@ import AppKit
 /// unfolded «Hechas» under more open tasks than room scrolls, so every done task it counts can be reached by pointer,
 /// keyboard and VoiceOver (round 5: open tasks past the room scroll too, folded or not). Frames go to the run directory as notch-settle-*.png.
 func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .tasks; state.hover(true)
@@ -40,10 +40,10 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     let green = NSColor(srgbRed: 0.37, green: 0.84, blue: 0.63, alpha: 1), violet = NSColor(srgbRed: 0.61, green: 0.55, blue: 1, alpha: 1)
     var feed = ShellNotchFeed()
     feed.activeTaskID = "a"; feed.blockTask = "Conectar pagos con Stripe"; feed.switchTitle = "Cambiar a esta tarea"
-    feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist", done: false, tint: green),
-        ShellNotchTask(id: "b", title: "Revisar el copy", detail: "Budgy · Todoist", done: false, tint: green),
-        ShellNotchTask(id: "c", title: "Revisar el copy", detail: "CutMax · Notion", done: false, tint: violet),
-        ShellNotchTask(id: "d", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green)]
+    feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist", done: false, tint: green),
+        ShellNotchTask(id: "b", title: "Revisar el copy", detail: "Bazar · Todoist", done: false, tint: green),
+        ShellNotchTask(id: "c", title: "Revisar el copy", detail: "Tienda · Notion", done: false, tint: violet),
+        ShellNotchTask(id: "d", title: "Carrusel de lanzamiento", detail: "Bazar · Todoist", done: true, tint: green)]
     view.feed = feed; resize()
     let tasks = view.tasksView!
     tasks.doneFolded = false; resize()
@@ -53,9 +53,9 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
 
     // P1. Checkboxes: same-title tasks read apart by project and origin; values 0/1.
     try checks.expect("Tareas' circles are checkboxes; two «Revisar el copy» read apart (\(circle("b")?.accessibilityLabel() ?? "") / \(circle("c")?.accessibilityLabel() ?? ""))",
-        tasks.circles.allSatisfy { $0.accessibilityRole() == .checkBox } && circle("b")?.accessibilityLabel() == "Revisar el copy, Budgy · Todoist"
-            && circle("c")?.accessibilityLabel() == "Revisar el copy, CutMax · Notion" && value(circle("b")) == 0 && value(circle("d")) == 1
-            && circle("d")?.accessibilityLabel() == "Carrusel de lanzamiento, Budgy · Todoist")
+        tasks.circles.allSatisfy { $0.accessibilityRole() == .checkBox } && circle("b")?.accessibilityLabel() == "Revisar el copy, Bazar · Todoist"
+            && circle("c")?.accessibilityLabel() == "Revisar el copy, Tienda · Notion" && value(circle("b")) == 0 && value(circle("d")) == 1
+            && circle("d")?.accessibilityLabel() == "Carrusel de lanzamiento, Bazar · Todoist")
     changed = []
     resize(); view.feed = feed; resize()
     try checks.expect("Laying out again or an equal feed announces no value change", changed.isEmpty)
@@ -74,7 +74,7 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     let refusedTexts = drawnTexts(view)
     try checks.expect("settle(refusal:) releases the mark: done again (value 1, announced), the reason on its own line in the row",
         tasks.reopening.isEmpty && tasks.refusals["d"] == reason && value(circle("d")) == 1 && changed == ["d", "d"]
-            && refusedTexts.contains("⚠︎ " + reason) && circle("d")?.accessibilityLabel() == "Carrusel de lanzamiento, Budgy · Todoist. " + reason)
+            && refusedTexts.contains("⚠︎ " + reason) && circle("d")?.accessibilityLabel() == "Carrusel de lanzamiento, Bazar · Todoist. " + reason)
     try checks.expect("…the focus stays on that row and VoiceOver hears «No se pudo reabrir «Carrusel de lanzamiento»: …» once (\(announced))",
         focused() == "d" && NotchKeyboard.showsFocus(circle("d")!) && announced == ["No se pudo reabrir «Carrusel de lanzamiento»: " + reason])
     try snapshot(view, root.appendingPathComponent("notch-settle-tasks-refused.png"))
@@ -90,7 +90,7 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("…and the feed agreeing changes nothing more", value(circle("d")) == 0 && tasks.reopening.isEmpty && changed.filter { $0 == "d" }.count == 3)
     // A completion refused: its row goes back open with the reason and the verb says «completar».
     window.makeFirstResponder(circle("b")); press(" ", code: 49)
-    try checks.expect("Space completes «Revisar el copy» (Budgy)", completed.last == "b" && tasks.pending == ["b"])
+    try checks.expect("Space completes «Revisar el copy» (Bazar)", completed.last == "b" && tasks.pending == ["b"])
     view.settle(taskID: "b", done: false, refusal: "sin permiso"); resize()
     try checks.expect("A refused completion: open again with its reason, focus on it, «No se pudo completar «Revisar el copy»: sin permiso»",
         tasks.pending.isEmpty && value(circle("b")) == 0 && tasks.refusals["b"] == "sin permiso" && focused() == "b"
@@ -103,8 +103,8 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     // P2. «Hechas» under more open tasks than room: unfolded, the rows scroll and every done task is reachable.
     var crowded = ShellNotchFeed()
     crowded.activeTaskID = "o1"; crowded.switchTitle = "Cambiar a esta tarea"
-    crowded.tasks = (1...7).map { ShellNotchTask(id: "o\($0)", title: "Pendiente \($0)", detail: "Budgy · Todoist", done: false, tint: green) }
-        + (1...5).map { ShellNotchTask(id: "h\($0)", title: "Hecha \($0)", detail: "CutMax · Notion", done: true, tint: violet) }
+    crowded.tasks = (1...7).map { ShellNotchTask(id: "o\($0)", title: "Pendiente \($0)", detail: "Bazar · Todoist", done: false, tint: green) }
+        + (1...5).map { ShellNotchTask(id: "h\($0)", title: "Hecha \($0)", detail: "Tienda · Notion", done: true, tint: violet) }
     tasks.doneFolded = true
     view.feed = crowded; resize()
     try checks.expect("Folded, seven open tasks past the room scroll: seven rows, then «Hechas 5», nothing counted as hidden",
@@ -158,16 +158,16 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     view.state.tab = .block
     var block = feed
     block.tasks = []; block.activeTaskID = "t1"; block.nextBlock = "16:00 · Escribir memoria"
-    block.blockTasks = [ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist", done: false, tint: green),
-        ShellNotchTask(id: "t2", title: "Revisar el copy", detail: "Budgy · Todoist", done: false, tint: green),
-        ShellNotchTask(id: "t3", title: "Revisar el copy", detail: "CutMax · Notion", done: false, tint: violet),
-        ShellNotchTask(id: "t4", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green)]
+    block.blockTasks = [ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist", done: false, tint: green),
+        ShellNotchTask(id: "t2", title: "Revisar el copy", detail: "Bazar · Todoist", done: false, tint: green),
+        ShellNotchTask(id: "t3", title: "Revisar el copy", detail: "Tienda · Notion", done: false, tint: violet),
+        ShellNotchTask(id: "t4", title: "Carrusel de lanzamiento", detail: "Bazar · Todoist", done: true, tint: green)]
     view.feed = block; resize()
     func blockCircle(_ id: String) -> NotchCheck? { view.blockChecks.first { !$0.isHidden && $0.taskID == id } }
     try checks.expect("Bloque's circles are checkboxes named by task, project and origin («en curso» on the active one)",
         view.blockChecks.filter { !$0.isHidden }.allSatisfy { $0.accessibilityRole() == .checkBox }
-            && blockCircle("t1")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist, en curso"
-            && blockCircle("t2")?.accessibilityLabel() == "Revisar el copy, Budgy · Todoist" && blockCircle("t3")?.accessibilityLabel() == "Revisar el copy, CutMax · Notion"
+            && blockCircle("t1")?.accessibilityLabel() == "Conectar pagos con Stripe, Bazar · Todoist, en curso"
+            && blockCircle("t2")?.accessibilityLabel() == "Revisar el copy, Bazar · Todoist" && blockCircle("t3")?.accessibilityLabel() == "Revisar el copy, Tienda · Notion"
             && value(blockCircle("t4")) == 1 && value(blockCircle("t2")) == 0 && blockCircle("t2")?.accessibilityHelp() == "Espacio o Retorno: completar · S: cambiar a esta tarea")
     window.makeFirstResponder(blockCircle("t3")); resize()
     try snapshot(view, root.appendingPathComponent("notch-settle-block-checkbox-focused.png"))
@@ -182,7 +182,7 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     let blockTexts = drawnTexts(view)
     try checks.expect("Bloque: settle(refusal:) releases it, done again, the reason under its title, focus kept, announced once",
         view.blockPending.isEmpty && value(blockCircle("t4")) == 1 && focused() == "t4" && blockTexts.contains("⚠︎ " + reason)
-            && blockCircle("t4")?.accessibilityLabel() == "Carrusel de lanzamiento, Budgy · Todoist. " + reason
+            && blockCircle("t4")?.accessibilityLabel() == "Carrusel de lanzamiento, Bazar · Todoist. " + reason
             && announced == ["No se pudo reabrir «Carrusel de lanzamiento»: " + reason] && changed == ["t4", "t4"])
     try snapshot(view, root.appendingPathComponent("notch-settle-block-refused.png"))
     press(" ", code: 49)

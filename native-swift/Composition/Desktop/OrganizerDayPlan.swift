@@ -346,7 +346,7 @@ extension DesktopOrganizer {
     }
 
     /// A block holding tasks: one row per task (done, and the one in focus while its session runs), and the second
-    /// line kept as the tasks themselves («Vulnerabilidades hardware · Práctica 4») for a short box.
+    /// line kept as the tasks themselves («Interpretaciones de salón · Práctica 4») for a short box.
     func sharedBlocks(_ items: [PlannerItem]) -> [PlannerItem] {
         let open = openSession
         return items.map { item in

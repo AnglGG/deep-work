@@ -12,8 +12,8 @@ func roundFourChecks(_ root:URL,_ checks:Checks)throws{
     try openTaskChecks(root,checks)
 }
 
-private let titles=["Conectar pagos con Stripe","Revisar PR de marketing-hub","Práctica 4 · Bases de datos","Llamar al seguro","Preparar la demo",
-    "Escribir el changelog","Actualizar dependencias","Responder a Marta","Leer el paper de atención","Corregir el onboarding",
+private let titles=["Conectar pagos con Stripe","Revisar PR de pasarela-pago","Práctica 4 · Obra de teatro","Llamar al seguro","Preparar la demo",
+    "Escribir el changelog","Actualizar dependencias","Responder a Marta","Leer el libro de recetas","Corregir el onboarding",
     "Exportar métricas","Cerrar la semana"]
 private func blockDetail(title:String="Bloque de foco de la tarde",editable:Bool=true,tasks:[PlannerBlockTask]?=nil)->PlannerBlockDetail{
     var detail=PlannerBlockDetail(id:"focus",title:title,when:"Lunes, 9 de noviembre · 15:00 – 17:00",color:Theme.deep,
@@ -142,8 +142,8 @@ private func nearestDropChecks(_ root:URL,_ checks:Checks)throws{
 /// on the focused row and a VoiceOver action, with block and task ids; read-only blocks offer it too, without «Sacar».
 private func openTaskChecks(_ root:URL,_ checks:Checks)throws{
     func tasks()->[PlannerBlockTask]{[
-        PlannerBlockTask(id:"a",title:"Preparar la demo",subtitle:"Todoist · CutMax"),
-        PlannerBlockTask(id:"b",title:"Preparar la demo",subtitle:"Notion · Budgy",active:true),
+        PlannerBlockTask(id:"a",title:"Preparar la demo",subtitle:"Todoist · Tienda"),
+        PlannerBlockTask(id:"b",title:"Preparar la demo",subtitle:"Notion · Bazar",active:true),
         PlannerBlockTask(id:"c",title:"Llamar al seguro",subtitle:"Recordatorios · Personal")]}
     func make(editable:Bool)->PlannerBlockDetail{
         var detail=blockDetail(editable:editable,tasks:tasks())
@@ -157,14 +157,14 @@ private func openTaskChecks(_ root:URL,_ checks:Checks)throws{
         view.onBlockTaskOpen={opened.append("\($0):\($1)")};view.onBlockTaskRemove={removed.append("\($0):\($1)")}
         let card=view.card!
         try checks.check(name+" open: rows sharing a title show origin · project, a unique one does not",
-            card.listTasks.map(\.subtitle)==["Todoist · CutMax","Notion · Budgy",nil,"Todoist · Universidad"])
+            card.listTasks.map(\.subtitle)==["Todoist · Tienda","Notion · Bazar",nil,"Todoist · Universidad"])
         try checks.check(name+" open: a row with its subtitle is taller, its check covers both lines, the «×» stays by the title",
             abs(card.checks[0].frame.height-(PlannerBlockCard.taskRow+PlannerBlockCard.subtitleLine-4))<0.01 && abs(card.checks[2].frame.height-24)<0.01
             && card.checks[1].frame.minY>=card.checks[0].frame.maxY && abs(card.removes[1].frame.minY-card.checks[1].frame.minY)<0.01)
         try checks.check(name+" open: the pointer over a subtitle is that row",
             card.taskID(at:NSPoint(x:PlannerBlockCard.textX+30,y:card.checks[1].frame.maxY-3))=="b"
             && card.taskID(at:NSPoint(x:PlannerBlockCard.textX+30,y:card.checks[2].frame.midY))=="c")
-        try checks.check(name+" open: VoiceOver hears the subtitle with the title",card.checks[1].accessibilityLabel()=="«Preparar la demo», Notion · Budgy, Tarea activa"
+        try checks.check(name+" open: VoiceOver hears the subtitle with the title",card.checks[1].accessibilityLabel()=="«Preparar la demo», Notion · Bazar, Tarea activa"
             && card.checks[2].accessibilityLabel()=="«Llamar al seguro»")
         // The context menu: on the row, over «ahora» (no control there) and on the «×».
         let menu=card.checks[1].menu(for:mouse(.rightMouseDown,card.checks[1],NSPoint(x:40,y:10)))

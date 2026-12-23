@@ -33,11 +33,11 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     func resize() { view.frame.size = NSSize(width: view.state.width, height: view.state.height); view.layoutSubtreeIfNeeded() }
     var feed = ShellNotchFeed()
     let green = NSColor(srgbRed: 0.37, green: 0.84, blue: 0.63, alpha: 1), violet = NSColor(srgbRed: 0.61, green: 0.55, blue: 1, alpha: 1)
-    feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist · 45 min", done: false, tint: green),
-        ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Budgy · Todoist · 20 min", done: false, tint: green),
+    feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist · 45 min", done: false, tint: green),
+        ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Bazar · Todoist · 20 min", done: false, tint: green),
         ShellNotchTask(id: "c", title: "Revisar la maqueta del notch", detail: "Deep Work · Notion", done: false, tint: violet),
-        ShellNotchTask(id: "d", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green),
-        ShellNotchTask(id: "e", title: "Escribir el changelog", detail: "Budgy · Todoist", done: true, tint: green)]
+        ShellNotchTask(id: "d", title: "Carrusel de lanzamiento", detail: "Bazar · Todoist", done: true, tint: green),
+        ShellNotchTask(id: "e", title: "Escribir el changelog", detail: "Bazar · Todoist", done: true, tint: green)]
     feed.canCreate = true
     feed.sky = [NSColor(srgbRed: 1, green: 0.85, blue: 0.45, alpha: 1), NSColor(srgbRed: 1, green: 0.55, blue: 0.4, alpha: 1)]
     view.feed = feed
@@ -50,7 +50,7 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     try snapshot(view, root.appendingPathComponent("notch-tab-block.png"))
     var joined = 0
     view.events.join = { joined += 1 }
-    view.feed.join = "Reunión semanal con el equipo de CutMax"; resize()
+    view.feed.join = "Reunión semanal con el equipo de Tienda"; resize()
     let join = view.buttons["join"]!, others = ["toggle", "extend", "finish", "more"].compactMap { view.buttons[$0] }.filter { !$0.isHidden }
     try checks.expect("«Unirse» on Bloque covers no control, tab nor the status", !join.isHidden && others.count >= 2
         && (others.map(\.frame) + view.tabButtons.values.map(\.frame) + [view.blockStatusRect]).allSatisfy { !$0.intersects(join.frame) })

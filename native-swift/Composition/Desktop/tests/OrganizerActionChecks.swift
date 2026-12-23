@@ -20,7 +20,7 @@ import TasksDomain
     planner.onDropTask(practice, fixture.at(15))
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
     try check("Dropping creates a one-hour Google block linked to it", created.map {
-        $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
+        $0.title == "Práctica 4 de Danza" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
     } ?? false)
     try check("The dropped block shows as the task's block in the planner",
         planner.state.items.contains { $0.kind == .block && $0.taskID == practice && $0.start == fixture.at(15) && $0.editable })
@@ -65,7 +65,7 @@ import TasksDomain
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     // ▶ on a block already under way → the session lasts until the block's end, not its whole length.
     let clockNow = Date(timeIntervalSince1970: fixture.clock.now / 1000)
-    let underway = fixture.event("Sistema de ideación", clockNow.addingTimeInterval(-90 * 60), clockNow.addingTimeInterval(30 * 60))
+    let underway = fixture.event("Ordenar el almacén", clockNow.addingTimeInterval(-90 * 60), clockNow.addingTimeInterval(30 * 60))
     fixture.service.events.append(underway)
     organizer.render()
     planner.onStart(underway.eventID)

@@ -23,22 +23,22 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     // The editor: parse what people type and hand back the draft.
     let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColor("7")!),
                    PlannerBlockDraft.CalendarChoice(id:"uni",title:"Universidad",source:"Google",color:Theme.googleColor("6")!)]
-    let task=PlannerBlockDetail.Task(id:"notion:tfg",title:"Presentación del TFG",subtitle:"Universidad · Notion · 2 h",logo:nil)
-    let base=PlannerBlockDraft(id:"ev1",title:"Tutoría del TFG",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:biweekly!.rules,calendarID:"personal",
+    let task=PlannerBlockDetail.Task(id:"notion:arte",title:"Presentación de Arte",subtitle:"Universidad · Notion · 2 h",logo:nil)
+    let base=PlannerBlockDraft(id:"ev1",title:"Tutoría de Arte",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:biweekly!.rules,calendarID:"personal",
         calendars:calendars,task:task,notes:"Llevar el índice y las dudas del capítulo 3.")
     let editor=PlannerBlockEditor(base,calendar:utc);editor.frame=NSRect(x:0,y:0,width:1440,height:848)
     var saved:[PlannerBlockDraft]=[],cancelled=0
     editor.onSave={saved.append($0)};editor.onCancel={cancelled+=1}
     let editorWindow=host(editor)
-    try checks.check("editor shows the event's values",editor.title.stringValue=="Tutoría del TFG" && editor.start.dateValue==saturday && editor.end.dateValue==saturday.addingTimeInterval(3600) &&
+    try checks.check("editor shows the event's values",editor.title.stringValue=="Tutoría de Arte" && editor.start.dateValue==saturday && editor.end.dateValue==saturday.addingTimeInterval(3600) &&
         editor.repeats.title=="Cada 2 semanas el domingo · 6 veces" && editor.calendarButton.title=="Personal")
-    editor.start.dateValue=saturday.addingTimeInterval(6*3600);editor.end.dateValue=saturday.addingTimeInterval(7.5*3600);editor.title.stringValue="Tutoría TFG";editor.notes.string="Índice"
+    editor.start.dateValue=saturday.addingTimeInterval(6*3600);editor.end.dateValue=saturday.addingTimeInterval(7.5*3600);editor.title.stringValue="Tutoría Zoo";editor.notes.string="Índice"
     editor.meet.performClick(nil)
     editor.save.performClick(nil)
     let out=saved.last
     try checks.check("Guardar hands back times, title, Meet, rule, task and notes",saved.count==1 && out?.start==saturday.addingTimeInterval(6*3600) &&
-        out?.end==saturday.addingTimeInterval(7.5*3600) && out?.title=="Tutoría TFG" && out?.addMeet==true &&
-        out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:tfg")
+        out?.end==saturday.addingTimeInterval(7.5*3600) && out?.title=="Tutoría Zoo" && out?.addMeet==true &&
+        out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:arte")
     editor.end.dateValue=saturday.addingTimeInterval(5*3600);editor.readWhen()
     try checks.check("an end before the start is the next day's",editor.draft.end==saturday.addingTimeInterval(29*3600))
     editor.end.dateValue=saturday.addingTimeInterval(7.5*3600);editor.readWhen()
@@ -79,7 +79,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try snapshot(long,root.appendingPathComponent("light-block-editor-days.png"));_ = longWindow
     // Editores relajados · variant A: the time in the title, chips, destinations and what a destination loses.
     try checks.check("Time words at the end of a title: range, day + bare hour, «a las», explicit time; a number alone stays title",
-        PlannerWhen.parse("Estudiar Redes mañana 17-18",today:saturday,calendar:utc) == PlannerWhen.Parsed(title:"Estudiar Redes",day:utc.startOfDay(for:saturday.addingTimeInterval(86400)),start:17*60,end:18*60)
+        PlannerWhen.parse("Estudiar Danza mañana 17-18",today:saturday,calendar:utc) == PlannerWhen.Parsed(title:"Estudiar Danza",day:utc.startOfDay(for:saturday.addingTimeInterval(86400)),start:17*60,end:18*60)
         && PlannerWhen.parse("Gym vie a las 9",today:saturday,calendar:utc)?.start==9*60 && PlannerWhen.parse("Gym vie a las 9",today:saturday,calendar:utc)?.title=="Gym"
         && PlannerWhen.parse("Llamar 18:30",today:saturday,calendar:utc) == PlannerWhen.Parsed(title:"Llamar",day:nil,start:18*60+30,end:nil)
         && PlannerWhen.parse("Examen lun 10:45-12",today:saturday,calendar:utc)?.end==12*60
@@ -88,7 +88,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     fresh.frame=NSRect(x:0,y:0,width:1440,height:848);fresh.today=saturday
     var freshSaved:[PlannerBlockDraft]=[];fresh.onSave={freshSaved.append($0)}
     let freshWindow=host(fresh)
-    fresh.title.stringValue="Estudiar Redes mañana 17-18"
+    fresh.title.stringValue="Estudiar Danza mañana 17-18"
     fresh.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:fresh.title))
     try checks.check("Typing «mañana 17-18» moves the new block there at once (the exact fields follow)",
         fresh.draft.start==utc.startOfDay(for:saturday).addingTimeInterval(86400+17*3600) && fresh.draft.end==utc.startOfDay(for:saturday).addingTimeInterval(86400+18*3600)
@@ -97,7 +97,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     (fresh.repeatMenu().items[1] as? PlannerMenuItem)?.invoke();(fresh.reminderMenu().items[3] as? PlannerMenuItem)?.invoke()
     fresh.save.performClick(nil)
     try checks.check("Guardar drops the time words from the title and hands back the repetition and the reminder",
-        freshSaved.last?.title=="Estudiar Redes" && freshSaved.last?.recurrence==["RRULE:FREQ=DAILY"] && freshSaved.last?.reminderMinutes==60
+        freshSaved.last?.title=="Estudiar Danza" && freshSaved.last?.recurrence==["RRULE:FREQ=DAILY"] && freshSaved.last?.reminderMinutes==60
         && freshSaved.last?.destination=="google")
     fresh.destinations=["google","todoist","notion"]
     try checks.check("A new block offers its destinations as pills, Google chosen; «Guardar» names it",fresh.destinationPills.count==3
@@ -122,7 +122,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     view.onEdit={log.append("edit:"+$0)};view.onDuplicate={log.append("dup:"+$0)};view.onCopy={log.append("copy:"+$0)}
     view.onDelete={log.append("del:"+$0)};view.onPaste={pasted.append($0)};view.canPaste={true};view.onColor={log.append("color:\($0):\($1)")}
     view.onCopyMove={copyMoves.append(($0,$1,$2))}
-    view.detail={id in id=="tutor" ? PlannerBlockDetail(id:id,title:"Tutoría SEM",when:"Lunes · 15:00 – 16:00",color:Theme.event,calendar:"Google · Universidad",editable:false) :
+    view.detail={id in id=="tutor" ? PlannerBlockDetail(id:id,title:"Tutoría Voz",when:"Lunes · 15:00 – 16:00",color:Theme.event,calendar:"Google · Universidad",editable:false) :
         id=="design" ? PlannerBlockDetail(id:id,title:"Diseño pantalla Hoy",when:"Lunes · 18:00 – 19:30",color:Theme.deep,calendar:"Google · Personal") : nil}
     let grid=view.grid
     func center(_ id:String)->NSPoint{let f=grid.itemViews[id]!.frame;return NSPoint(x:f.midX,y:f.minY+min(20,f.height/2))}
@@ -159,11 +159,11 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("⌥ + drag reports a copy and keeps the original",copyMoves.count==1 && copyMoves[0].1==at(19) && grid.state.items.first{$0.id=="design"}?.start==at(18))
     // Repeat dialog and toast.
     var answer:PlannerScope?? = .none
-    view.askScope(verb:"Mover",title:"Reunión CutMax"){answer = .some($0)}
-    try checks.check("the repeat dialog names the action",view.scopeDialog?.heading=="Mover «Reunión CutMax»" && view.scopeDialog?.alert.buttons.map(\.title)==["Solo este","Este y los siguientes","Todos","Cancelar"])
+    view.askScope(verb:"Mover",title:"Reunión Tienda"){answer = .some($0)}
+    try checks.check("the repeat dialog names the action",view.scopeDialog?.heading=="Mover «Reunión Tienda»" && view.scopeDialog?.alert.buttons.map(\.title)==["Solo este","Este y los siguientes","Todos","Cancelar"])
     view.scopeDialog!.answer(.alertSecondButtonReturn)
     try checks.check("Este y los siguientes",answer == .some(.following) && view.scopeDialog==nil)
-    view.askScope(verb:"Eliminar",title:"Reunión CutMax"){answer = .some($0)}
+    view.askScope(verb:"Eliminar",title:"Reunión Tienda"){answer = .some($0)}
     try checks.check("Cancelar (esc) leaves the series as it was",view.scopeDialog?.alert.buttons.last?.keyEquivalent=="\u{1b}")
     view.scopeDialog!.answer(NSApplication.ModalResponse(rawValue:NSApplication.ModalResponse.alertFirstButtonReturn.rawValue+3))
     try checks.check("…and answers nothing",answer == .some(nil) && view.scopeDialog==nil)
@@ -198,7 +198,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
 
     // All-day strip shows all-day events and opens their card on click.
     var withAllDay=view.state
-    withAllDay.allDay=[PlannerItem(id:"allday1",kind:.block,title:"Viaje Madrid",start:at(0),end:at(24),editable:true)]
+    withAllDay.allDay=[PlannerItem(id:"allday1",kind:.block,title:"Viaje Avalon",start:at(0),end:at(24),editable:true)]
     view.update(withAllDay)
     view.layoutSubtreeIfNeeded()
     try checks.check("All-day strip displays all-day blocks above the grid",view.allDayStrip.frame.height>0 && view.allDayStrip.pills.count==1)
@@ -218,27 +218,27 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
     let mandarina=Theme.googleColor("6")!
     for dark in [true]{
         let theme=dark ? "dark":"light"
-        // BloquePopover: «Reunión CutMax» on Monday with Meet, guests, notes, the linked task and the reminder.
+        // BloquePopover: «Reunión Tienda» on Monday with Meet, guests, notes, the linked task and the reminder.
         var items=monday
-        items.append(PlannerItem(id:"cutmax",kind:.event,title:"Reunión CutMax",start:at(16,day:2),end:at(17,day:2),editable:true,subtitle:"Google · Meet",color:mandarina))
+        items.append(PlannerItem(id:"tienda",kind:.event,title:"Reunión Tienda",start:at(16,day:2),end:at(17,day:2),editable:true,subtitle:"Google · Meet",color:mandarina))
         var popoverState=PlannerState(mode:.threeDays,anchor:at(0),now:now,items:items,calendar:utc)
         
         let view=PlannerView(state:popoverState);view.frame=NSRect(x:0,y:0,width:1110,height:780)
         let window=host(view,dark:dark);view.scroll(toHour:8)
-        view.detail={_ in var detail=PlannerBlockDetail(id:"cutmax",title:"Reunión CutMax",when:"Lunes, 10 de noviembre · 16:00 – 17:00",repeats:"Cada semana el lunes",
+        view.detail={_ in var detail=PlannerBlockDetail(id:"tienda",title:"Reunión Tienda",when:"Lunes, 10 de noviembre · 16:00 – 17:00",repeats:"Cada semana el lunes",
             color:mandarina,meetURL:"https://meet.google.com/xvk-pqrs-tmn",guestsTitle:"3 invitados",guestsSummary:"2 sí · 1 pendiente",
-            guests:[.init(initials:"ÁG",name:"Ángel Gallego",role:"· organizador",mark:"✓",accepted:true),.init(initials:"MG",name:"Marta Gil",mark:"✓",accepted:true),
-                    .init(initials:"DS",name:"Diego Sanz",mark:"?",accepted:false)],
-            notes:"Métricas de la semana y la PR de marketing-hub. Traer la demo del nuevo onboarding.",
-            task:.init(id:"todoist:pr",title:"Revisar PR de marketing-hub",subtitle:"CutMax · Todoist · 30 min",logo:nil),
-            calendar:"Google · Personal",reminder:"aviso 10 min antes");detail.place="Calle Mayor 3, Madrid";return detail}
-        view.showDetail("cutmax")
+            guests:[.init(initials:"ÓR",name:"Óscar Román",role:"· organizador",mark:"✓",accepted:true),.init(initials:"MG",name:"Marta Gris",mark:"✓",accepted:true),
+                    .init(initials:"DS",name:"Diego Soto",mark:"?",accepted:false)],
+            notes:"Métricas de la semana y la PR de pasarela-pago. Traer la demo del nuevo onboarding.",
+            task:.init(id:"todoist:pr",title:"Revisar PR de pasarela-pago",subtitle:"Tienda · Todoist · 30 min",logo:nil),
+            calendar:"Google · Personal",reminder:"aviso 10 min antes");detail.place="Calle Mayor 3, Avalon";return detail}
+        view.showDetail("tienda")
         try snapshot(view,root.appendingPathComponent("\(theme)-block-popover.png"))
         let card=view.card!
-        try checks.check("\(theme) popover sits beside the block, inside the calendar",card.frame.maxX<=view.grid.itemViews["cutmax"]!.frame.minX && card.frame.minY>=view.scroll.frame.minY && card.frame.maxY<=view.bounds.height)
+        try checks.check("\(theme) popover sits beside the block, inside the calendar",card.frame.maxX<=view.grid.itemViews["tienda"]!.frame.minX && card.frame.minY>=view.scroll.frame.minY && card.frame.maxY<=view.bounds.height)
         try checks.check("\(theme) popover rows fit the card, which needs no scroll",card.rows().last.map{$0.y+$0.height<=card.body.frame.height} ?? false
             && !card.scrolls && card.frame.height==card.naturalHeight)
-        try checks.check("\(theme) the card tells the place of the event",card.rows().contains{$0.row == .place} && card.placeLines==["Calle Mayor 3, Madrid"])
+        try checks.check("\(theme) the card tells the place of the event",card.rows().contains{$0.row == .place} && card.placeLines==["Calle Mayor 3, Avalon"])
 
         // A block in progress with several tasks: the one Ángel is on marked «ahora».
         let ia=PlannerItem(id:"ia",kind:.block,title:"Trabajo con IA",start:at(13),end:at(15),depth:.deep,editable:true,subtitle:"3 tareas")
@@ -247,8 +247,8 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         let progressWindow=host(progressView,dark:dark);progressView.scroll(toHour:11)
         progressView.detail={_ in
             var detail=PlannerBlockDetail(id:"ia",title:"Trabajo con IA",when:"Lunes, 10 de noviembre · 13:00 – 15:00",color:Theme.deep,calendar:"Google · Personal")
-            detail.blockTasks=[PlannerBlockTask(id:"a",title:"Revisar PR de marketing-hub"),
-                               PlannerBlockTask(id:"b",title:"Práctica 4 · Bases de datos",active:true),
+            detail.blockTasks=[PlannerBlockTask(id:"a",title:"Revisar PR de pasarela-pago"),
+                               PlannerBlockTask(id:"b",title:"Práctica 4 · Obra de teatro",active:true),
                                PlannerBlockTask(id:"c",title:"Llamar al seguro")]
             detail.closable=true
             return detail}
@@ -263,9 +263,9 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         // BloqueEditor with the repeat menu and «Repetición personalizada».
         let saturday=Date(timeIntervalSince1970:1794736800)
         let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColor("7")!)]
-        let draft=PlannerBlockDraft(id:"ev1",title:"Tutoría del TFG",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;COUNT=6"],
+        let draft=PlannerBlockDraft(id:"ev1",title:"Tutoría de Arte",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;COUNT=6"],
             calendarID:"personal",calendars:calendars,
-            task:.init(id:"notion:tfg",title:"Presentación del TFG",subtitle:"Universidad · Notion · 2 h",logo:nil),notes:"Llevar el índice y las dudas del capítulo 3.")
+            task:.init(id:"notion:arte",title:"Presentación de Arte",subtitle:"Universidad · Notion · 2 h",logo:nil),notes:"Llevar el índice y las dudas del capítulo 3.")
         let container=NSView(frame:NSRect(x:0,y:0,width:1440,height:848))
         let behind=PlannerView(state:PlannerState(mode:.threeDays,anchor:saturday,now:saturday,items:[],calendar:utc));behind.frame=NSRect(x:318,y:0,width:1122,height:848)
         let editor=PlannerBlockEditor(draft,calendar:utc);editor.frame=container.bounds
@@ -285,7 +285,7 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
             let v=PlannerView(state:s);v.frame=NSRect(x:0,y:0,width:440,height:400);windows.append(host(v,dark:dark));v.scroll(toHour:from);return v
         }
         let organizer=PlannerItem(id:"org",kind:.block,title:"Diseño del organizador",start:at(15.5),end:at(17),depth:.deep,editable:true,source:"Deep Work")
-        let pr=PlannerItem(id:"pr",kind:.block,title:"PR de marketing-hub",start:at(17.5),end:at(18),depth:.shallow,editable:true,project:"CutMax")
+        let pr=PlannerItem(id:"pr",kind:.block,title:"PR de pasarela-pago",start:at(17.5),end:at(18),depth:.shallow,editable:true,project:"Tienda")
         let lunch=PlannerItem(id:"lunch",kind:.event,title:"Comida",start:at(14),end:at(15),account:"Google")
         var v=pane([lunch,organizer,pr],from:14.8)
         var g=v.grid,f=g.itemViews["org"]!.frame
@@ -306,9 +306,9 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         v=pane([read,football],from:18.3);g=v.grid
         g.beginDraft(at(20),at(21));g.draftTitle="Llamar a mamá"
         try snapshot(v,root.appendingPathComponent("\(theme)-block-gesture-create.png"))
-        let series=PlannerItem(id:"series",kind:.event,title:"Reunión CutMax",start:at(16.5),end:at(17.5),editable:true,subtitle:"16:30 – 17:30",color:mandarina)
+        let series=PlannerItem(id:"series",kind:.event,title:"Reunión Tienda",start:at(16.5),end:at(17.5),editable:true,subtitle:"16:30 – 17:30",color:mandarina)
         v=pane([series],from:14.8);v.select("series")
-        v.askScope(verb:"Mover",title:"Reunión CutMax"){_ in}
+        v.askScope(verb:"Mover",title:"Reunión Tienda"){_ in}
         try snapshot(v,root.appendingPathComponent("\(theme)-block-gesture-repeat.png"))
         v.closeScope()
         try checks.check("\(theme) block renders hidden",!window.isVisible && !editorWindow.isVisible && windows.allSatisfy{!$0.isVisible} && !NSApp.isActive)

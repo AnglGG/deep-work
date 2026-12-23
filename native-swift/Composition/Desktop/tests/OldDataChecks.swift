@@ -12,7 +12,7 @@ import TasksDomain
     // The first web version: a rating and interruptions, no segments, no kind.
     let first: [String: Any] = ["id": "s1", "objective": "Tesis", "elapsedMs": 1_500_000, "endedAt": stamp(5000), "quality": 4, "interruptions": 2]
     // Segments and Google metadata, with fields only that version knew.
-    let segments: [String: Any] = ["id": "s2", "objective": "Redes", "kind": "shallow", "mode": "stopwatch", "phase": "finished", "targetMs": 0,
+    let segments: [String: Any] = ["id": "s2", "objective": "Danza", "kind": "shallow", "mode": "stopwatch", "phase": "finished", "targetMs": 0,
         "elapsedMs": 600_000, "startedAt": stamp(3000), "endedAt": stamp(2990), "result": "Nota", "calendarEvent": ["id": "g1"],
         "calendarTarget": "work", "oldField": ["keep": true],
         "segments": [["start": stamp(3000), "end": stamp(2990), "elapsedMs": 600_000, "calendarEvent": ["id": "g1"], "oldSegment": 7]]]
@@ -42,7 +42,7 @@ import TasksDomain
         try routines.write(to: routinesFile)
         try Data(#"{"sessionTasks":{"s2":"t1"},"usageStrip":true,"dayReview":{"day":"2026-11-15"},"blockTasks":{"b1":[{"taskID":"t1","minutes":30}]}}"#.utf8)
             .write(to: organizer.appendingPathComponent("organizer-state.json"))
-        try Data(#"{"items":[{"id":"t1","origin":{"todoist":{}},"originID":"1","title":"Redes","project":"","priority":4,"labels":[],"completed":false,"version":"v","postponedCount":0,"url":""}],"cursors":{"todoist":"c"},"units":[],"ownVersions":{}}"#.utf8)
+        try Data(#"{"items":[{"id":"t1","origin":{"todoist":{}},"originID":"1","title":"Danza","project":"","priority":4,"labels":[],"completed":false,"version":"v","postponedCount":0,"url":""}],"cursors":{"todoist":"c"},"units":[],"ownVersions":{}}"#.utf8)
             .write(to: organizer.appendingPathComponent("tasks.json"))
 
         let runtime = try NativeRuntime(directory: directory, clock: clock, service: CalendarServiceFake())
@@ -53,7 +53,7 @@ import TasksDomain
         try check("\(name): every session is there with its time", records.map(\.id) == stored.map { $0["id"] as! String }
             && records.map(\.elapsedMs) == stored.map { ($0["elapsedMs"] as! NSNumber).doubleValue })
         try check("\(name): the open session stays open", runtime.sessions.snapshot().active?.id == (state["active"] as? [String: Any])?["id"] as? String)
-        try check("\(name): tasks, links and an unread file are kept", app.organizer.tasks.item(id: "t1")?.title == "Redes" && app.organizer.tasks.loadError == nil
+        try check("\(name): tasks, links and an unread file are kept", app.organizer.tasks.item(id: "t1")?.title == "Danza" && app.organizer.tasks.loadError == nil
             && app.organizer.state.sessionTasks == ["s2": "t1"] && (try? Data(contentsOf: routinesFile)) == routines)
         // A change rewrites the file: nothing this version ignores may go with it.
         if runtime.sessions.snapshot().active == nil { try runtime.sessions.configure(SessionConfiguration(minutes: 50)) } else { try runtime.sessions.addTime(minutes: 15) }

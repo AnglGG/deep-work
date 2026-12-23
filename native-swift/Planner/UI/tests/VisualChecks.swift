@@ -36,7 +36,7 @@ func visualChecks(_ root:URL,_ checks:Checks)throws{
         firstHit===a.play && !a.play!.isHidden && b.play!.isHidden && press(b)===b.play && started==["first","second"])
     // Text that never breaks inside a word nor is cut at mid-height: a long word in a narrow Semana, a short Google event
     // (its hours only, or nothing) and the range title at a narrow width, in light and dark.
-    let narrowItems=[PlannerItem(id:"vuln",kind:.block,title:"Vulnerabilidades de seguridad web",start:at(9),end:at(11),depth:.deep,editable:true,source:"Notion"),
+    let narrowItems=[PlannerItem(id:"vuln",kind:.block,title:"Interpretaciones de canciones hoy",start:at(9),end:at(11),depth:.deep,editable:true,source:"Notion"),
         PlannerItem(id:"standup",kind:.event,title:"Standup",start:at(9.5,day:1),end:at(9.75,day:1),account:"Trabajo"),
         PlannerItem(id:"cascade",kind:.event,title:"Entrevista",start:at(10,day:2),end:at(11,day:2),account:"Trabajo"),
         PlannerItem(id:"cascaded",kind:.block,title:"Documentación técnica",start:at(10.25,day:2),end:at(11.5,day:2),depth:.shallow,editable:true),
@@ -48,8 +48,8 @@ func visualChecks(_ root:URL,_ checks:Checks)throws{
         let window=host(view,dark:dark);view.scroll(toHour:8.5)
         try snapshot(view,root.appendingPathComponent("fit-narrow-week\(suffix).png"))
         let grid=view.grid,vuln=grid.itemViews["vuln"]!
-        let lines=PlannerText.wrap("Vulnerabilidades de seguridad web",width:vuln.textWidth,font:vuln.titleFont)
-        try checks.check("fit\(suffix): the long word is cut with «…», never split \(lines)",lines[0].hasPrefix("Vul") && lines[0].hasSuffix("…") &&
+        let lines=PlannerText.wrap("Interpretaciones de canciones hoy",width:vuln.textWidth,font:vuln.titleFont)
+        try checks.check("fit\(suffix): the long word is cut with «…», never split \(lines)",lines[0].hasPrefix("Int") && lines[0].hasSuffix("…") &&
             lines.dropFirst().allSatisfy{!$0.hasPrefix("abili") && !$0.hasPrefix("…")})
         try checks.check("fit\(suffix): Google events say only their hours",PlannerText.sub(grid.itemViews["standup"]!.item,now:now,calendar:utc).text=="9:30 – 9:45")
         window.close()

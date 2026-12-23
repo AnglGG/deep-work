@@ -195,3 +195,39 @@ func backgroundUndoChainChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("Delete, undo, delete, undo in a row: one block at once (\(quick)), one after Google answers (\(blocks().count) here, \(google.events.count) in Google; \(errors))",
         quick==1 && blocks().count==1 && google.events.count==1 && errors.isEmpty)
 }
+
+/// «Deshacer» of a video call all the way, from the controller to Google, that has answered and shows no link yet.
+func meetUndoneChecks(_ root:URL,_ checks:Checks)throws{
+    let directory=root.appendingPathComponent("meet-undone"),document=CompatibleDocument.open(directory:directory)
+    try document.calendarSettings().apply(SettingsPatch(["calendarEnabled":.bool(true),"calendarID":.string("cal")]))
+    let clock=Clock(),sessions=try makeSessions(storage:document.sessions(),clock:clock)
+    let google=FakeGoogle(),around=Date(timeIntervalSince1970:clock.now/1000);google.slowMeet=true
+    google.store("cita",["summary":"Cita","start":["dateTime":CalendarDates.text(around)],"end":["dateTime":CalendarDates.text(around.addingTimeInterval(3600))],"attendees":[["email":"ana@example.com"]]])
+    let service=makeGoogleCalendarService(store:MemoryCredentials(),transport:google,local:{nil},pollInterval:nil,background:true)
+    let calendar=try makeCalendarController(directory:directory,service:service,reading:sessions,metadata:sessions,clock:{Date(timeIntervalSince1970:clock.now/1000)})
+    calendar.setRange(around)
+    settle{(try? service.calendars()) != nil}
+    func block()->CalendarEvent?{calendar.refreshSchedule();return calendar.schedule.events.first{$0.eventID=="cita"}}
+    settle{block() != nil}
+    guard let event=block() else{throw NSError(domain:"unread cita",code:1)}
+    func call()->[String:Any]?{google.events["cita"]?["conferenceData"] as? [String:Any]}
+    var errors:[String]=[],answers=0
+    let done:(Error?)->Void={answers+=1;if let e=$0{errors.append(e.localizedDescription)}}
+    var video=event;video.addMeet=true;video.tellsGuests=true
+    _=try calendar.updateInBackground(event,to:video,done:done);let asked=calendar.undoTicket
+    settle{answers==1 && call() != nil && !service.unsent}
+    let silent=block().map{!$0.addMeet && $0.meetURL.isEmpty}==true,who=calendar.telling(asked).guests
+    try calendar.undo(asked,tellingGuests:true){errors.append($0.localizedDescription)}
+    settle{!service.unsent && call()==nil}
+    try checks.check("A video call Google has made and not shown yet is taken away (\(errors))",silent && who==1 && call()==nil && google.events["cita"] != nil && errors.isEmpty)
+    // One that was there, taken away and wanted back.
+    google.slowMeet=false;google.store("cita",google.events["cita"]!.merging(["conferenceData":["createRequest":["requestId":"1"]]]){$1})
+    service.syncNow(force:true);settle{block()?.meetURL.isEmpty==false}
+    guard let linked=block() else{throw NSError(domain:"unread link",code:1)}
+    google.slowMeet=true;var bare=linked;bare.meetURL="";bare.tellsGuests=true
+    _=try calendar.updateInBackground(linked,to:bare,done:done);let gone=calendar.undoTicket
+    settle{answers==2 && call()==nil && !service.unsent}
+    let another=calendar.telling(gone).newMeet;try calendar.undo(gone,tellingGuests:true){errors.append($0.localizedDescription)}
+    settle{!service.unsent && call() != nil}
+    try checks.check("…and one he had taken away is asked for again (\(errors))",another && call()?["createRequest"] != nil && errors.isEmpty)
+}

@@ -2,8 +2,8 @@ import Foundation
 @testable import CaptureDomain
 
 let todoist = CaptureDestination(id: "todoist", label: "Todoist")
-let budgyNotion = CaptureDestination(id: "notion-budgy", label: "Notion Budgy")
-let projects = [CaptureProject(name: "Budgy", destination: budgyNotion), CaptureProject(name: "Budget", destination: todoist),
+let bazarNotion = CaptureDestination(id: "notion-bazar", label: "Notion Bazar")
+let projects = [CaptureProject(name: "Bazar", destination: bazarNotion), CaptureProject(name: "Bazuca", destination: todoist),
                 CaptureProject(name: "Deep Work", destination: todoist), CaptureProject(name: "Universidad", destination: CaptureDestination(id: "notion", label: "Notion"))]
 
 func context(_ now: String = "2026-11-08T09:00:00Z", zone: String = "Europe/Madrid") -> CaptureContext {
@@ -40,15 +40,15 @@ func parserChecks(_ checks: Checks) throws {
         ("leer 1 hora y media", "task|leer 1 hora y media|-|-"),
         ("ensayar 30 min", "task|ensayar 30 min|-|-"),
         ("plan #univ", "task|plan|-|Universidad"),
-        ("plan #bud", "task|plan #bud|-|-"),
+        ("plan #baz", "task|plan #baz|-|-"),
         ("buscar piso", "task|buscar piso|-|-"),
-        ("/budgy", "search|budgy"), ("", "none"), ("   ", "none"), ("mañana a las 5 30 min", "none"),
+        ("/bazar", "search|bazar"), ("", "none"), ("   ", "none"), ("mañana a las 5 30 min", "none"),
     ])
     try table("with a day: a task with its date", base, [
         ("Enviar la factura el viernes", "task|Enviar la factura|2026-11-13|-"),
         ("comprar pan mañana", "task|comprar pan|2026-11-09|-"),
         ("comprar pan para mañana", "task|comprar pan|2026-11-09|-"),
-        ("Revisar contrato hoy 30 min #budgy", "task|Revisar contrato 30 min|2026-11-08|Budgy"),
+        ("Revisar contrato hoy 30 min #bazar", "task|Revisar contrato 30 min|2026-11-08|Bazar"),
         ("preparar examen el viernes 2h", "task|preparar examen 2h|2026-11-13|-"),
         ("pasado mañana dentista", "task|dentista|2026-11-10|-"),
         ("como con Ana el jueves", "task|como con Ana|2026-11-12|-"),
@@ -125,7 +125,7 @@ func parserChecks(_ checks: Checks) throws {
         "llamar a Domingo", "entradas para Viernes Santo", "ver Martes 13", "acta del viernes pasado", "repasar el examen el viernes pasado",
         "ir a la calle 2 de mayo", "comprar 1/2 kilo de harina", "soporte 24/7", "corregir la parte 2/3", "pagar 31/02", "pagar el 31 de febrero",
         "archivar fotos el 3 de mayo de 2020", "ver «Mañana nunca muere»", "leer \"El lunes empieza todo\"", "cambiar la reunión del lunes al viernes",
-        "revisar por qué falla el build", "cuánto dediqué a CutMax", "leer 1984",
+        "revisar por qué falla el build", "cuánto dediqué a Tienda", "leer 1984",
         "invitar a las 5 personas", "escribir a las 3 empresas", "reunión a las 25:00", "exportar el vídeo 9:16", "leer Juan 3:16", "mapa a escala 1:50",
         "llamar en 10 min", "ver las 24 horas de Le Mans", "subir el vídeo de 10 min", "entregar antes del viernes",
         "quedar el lunes o el martes", "llamar el viernes o mañana", "cita a las 5 o a las 6", "cena el viernes 14",
@@ -159,58 +159,58 @@ func parserChecks(_ checks: Checks) throws {
 
     // The field lights up exactly what was read, whatever way the accents were typed.
     func lit(_ text: String) -> [String] { CaptureParser.parse(text, context: base).understood.map { (text as NSString).substring(with: $0) } }
-    try checks.check("ranges of what was understood", lit("  Llamar a Marta mañana a las 10 30 min #budgy") == ["mañana", "a las 10", "30 min", "#budgy"]
+    try checks.check("ranges of what was understood", lit("  Llamar a Marta mañana a las 10 30 min #bazar") == ["mañana", "a las 10", "30 min", "#bazar"]
         && lit("leer man\u{0303}ana el libro") == ["man\u{0303}ana"] && lit("🎁 cumpleaños de José el 14 de marzo") == ["el 14 de marzo"]
         && lit("Enviar la factura el viernes") == ["el viernes"] && lit("comprar pan").isEmpty)
 
     // An origin that keeps no dates: they stay in the title, and it is said before saving.
-    let bare = CaptureProject(name: "CutMax", destination: CaptureDestination(id: "n", label: "Notion CutMax", keepsDates: false))
+    let bare = CaptureProject(name: "Tienda", destination: CaptureDestination(id: "n", label: "Notion Tienda", keepsDates: false))
     func onBare(_ text: String) -> CaptureParse { CaptureParser.parse(text, context: base, project: bare) }
-    try checks.check("what an origin cannot keep stays written", describe(onBare("logo el viernes 30 min")) == "task|logo el viernes 30 min|-|CutMax"
-        && onBare("logo el viernes").notice == "Notion CutMax no guarda fechas: se queda en el título" && onBare("logo el viernes").understood.isEmpty
+    try checks.check("what an origin cannot keep stays written", describe(onBare("logo el viernes 30 min")) == "task|logo el viernes 30 min|-|Tienda"
+        && onBare("logo el viernes").notice == "Notion Tienda no guarda fechas: se queda en el título" && onBare("logo el viernes").understood.isEmpty
         && describe(onBare("logo el viernes a las 10")) == "block|logo|2026-11-13|10:00|60")
     var closed = base; closed.birthdays = false
     try checks.check("without Reminders a birthday is a task with its date, and says so", describe(CaptureParser.parse("cumpleaños de Luis el 14 de marzo", context: closed))
         == "task|cumpleaños de Luis|2027-03-14|-" && CaptureParser.parse("cumpleaños de Luis el 14 de marzo", context: closed).notice != nil)
 
-    let twice = [CaptureProject(name: "Budgy", destination: todoist), CaptureProject(name: "Budgy", destination: budgyNotion)]
-    try checks.check("same project name in two sources is ambiguous in either order", [twice, twice.reversed()].allSatisfy { CaptureParser.project("budgy", $0) == nil })
-    try checks.check("a typed # wins over the chosen project", CaptureParser.parse("x #budgy", context: base, project: bare).project?.name == "Budgy")
+    let twice = [CaptureProject(name: "Bazar", destination: todoist), CaptureProject(name: "Bazar", destination: bazarNotion)]
+    try checks.check("same project name in two sources is ambiguous in either order", [twice, twice.reversed()].allSatisfy { CaptureParser.project("bazar", $0) == nil })
+    try checks.check("a typed # wins over the chosen project", CaptureParser.parse("x #bazar", context: base, project: bare).project?.name == "Bazar")
     // The hour comes apart (Claude's «hora»): only what the text says, and nothing in it is taken for an hour.
     let apart = CaptureContext(now: instant("2026-11-08T09:00:00Z"), calendar: calendar("Europe/Madrid"), projects: [bare], defaultDestination: todoist)
     func timed(_ text: String) -> String { CaptureParser.timed(text, context: apart).map { "\($0.title)|\($0.day ?? "-")|\($0.durationMinutes.map(String.init) ?? "-")" } ?? "nil" }
-    let said = ["Repasar mañana 30 min", "Revisar anuncios mañana", "logo el viernes #cutmax", "exportar el vídeo 9:16", "Dentista a las 17:00"].map(timed)
+    let said = ["Repasar mañana 30 min", "Revisar anuncios mañana", "logo el viernes #tienda", "exportar el vídeo 9:16", "Dentista a las 17:00"].map(timed)
     try checks.check("with its hour apart, a text gives its name, its day and how long only if it says so (\(said))",
         said == ["Repasar|2026-11-09|30", "Revisar anuncios|2026-11-09|-", "logo|2026-11-13|-", "exportar el vídeo 9:16|-|-", "nil"])
 }
 
 func searchChecks(_ checks: Checks) throws {
-    let rows = ["Revisar contrato Budgy", "Contrato alquiler", "Revisión de código", "contrato", "Llamar a Ángel", "Budgy: presupuesto"]
+    let rows = ["Revisar contrato Bazar", "Contrato alquiler", "Revisión de código", "contrato", "Llamar a Ángel", "Bazar: presupuesto"]
         .enumerated().map { CaptureRow(id: "r\($0.offset)", title: $0.element, detail: "Todoist") }
     let index = CaptureIndex(rows)
-    try checks.check("exact, prefix, then word match", index.search("contrato").map(\.title) == ["contrato", "Contrato alquiler", "Revisar contrato Budgy"])
+    try checks.check("exact, prefix, then word match", index.search("contrato").map(\.title) == ["contrato", "Contrato alquiler", "Revisar contrato Bazar"])
     try checks.check("accents and case are ignored", index.search("angel").map(\.title) == ["Llamar a Ángel"])
     try checks.check("all words, any order, by word prefix", index.search("cod rev").map(\.title) == ["Revisión de código"])
-    try checks.check("earlier match first", index.search("budgy").map(\.title) == ["Budgy: presupuesto", "Revisar contrato Budgy"])
-    try checks.check("substring after word prefix", index.search("ato").map(\.title) == ["contrato", "Contrato alquiler", "Revisar contrato Budgy"])
+    try checks.check("earlier match first", index.search("bazar").map(\.title) == ["Bazar: presupuesto", "Revisar contrato Bazar"])
+    try checks.check("substring after word prefix", index.search("ato").map(\.title) == ["contrato", "Contrato alquiler", "Revisar contrato Bazar"])
     try checks.check("empty query has no results", index.search("  ").isEmpty && index.search("zzz").isEmpty)
     try checks.check("limit", index.search("r", limit: 2).count == 2)
-    let many = CaptureIndex((0..<5000).map { CaptureRow(id: "\($0)", title: "Tarea número \($0) de Budgy", detail: "Todoist") })
+    let many = CaptureIndex((0..<5000).map { CaptureRow(id: "\($0)", title: "Tarea número \($0) de Bazar", detail: "Todoist") })
     var times: [TimeInterval] = []
-    for query in ["bud", "tarea 49", "numero 4999", "budgy tarea", "x"] {
+    for query in ["baz", "tarea 49", "numero 4999", "bazar tarea", "x"] {
         let started = Date(); _ = many.search(query); times.append(Date().timeIntervalSince(started))
     }
     let median = times.sorted()[2]
     try checks.check("5000 rows: median search \(Int(median * 1000)) ms under 16 ms", inTime(median, under: 0.016))
 
     // «#» being typed: suggestions for the picker; a tag without spaces names a project with them.
-    let combo = projects + [CaptureProject(name: "CutMax + Budky", destination: budgyNotion, place: "Ambos")]
+    let combo = projects + [CaptureProject(name: "Tienda + Bazas", destination: bazarNotion, place: "Ambos")]
     try checks.check("bare # suggests every project", CaptureParser.projectSuggestions("algo #", projects: combo)?.count == combo.count)
-    try checks.check("#bud suggests by prefix, then by contains", CaptureParser.projectSuggestions("algo #bud", projects: combo)?.map(\.name) == ["Budgy", "Budget", "CutMax + Budky"])
-    try checks.check("an exact tag or a finished word suggests nothing", CaptureParser.projectSuggestions("algo #budgy", projects: combo) == nil
-        && CaptureParser.projectSuggestions("algo #bud mañana", projects: combo) == nil && CaptureParser.projectSuggestions("algo", projects: combo) == nil)
+    try checks.check("#baz suggests by prefix, then by contains", CaptureParser.projectSuggestions("algo #baz", projects: combo)?.map(\.name) == ["Bazar", "Bazuca", "Tienda + Bazas"])
+    try checks.check("an exact tag or a finished word suggests nothing", CaptureParser.projectSuggestions("algo #bazar", projects: combo) == nil
+        && CaptureParser.projectSuggestions("algo #baz mañana", projects: combo) == nil && CaptureParser.projectSuggestions("algo", projects: combo) == nil)
     let tagged = CaptureParser.parse("logo nuevo #\(combo.last!.tag)", context: CaptureContext(now: instant("2026-11-08T09:00:00Z"),
         calendar: calendar("Europe/Madrid"), projects: combo, defaultDestination: todoist))
-    try checks.check("the completed tag finds «CutMax + Budky» with its place", combo.last!.tag == "CutMaxBudky"
+    try checks.check("the completed tag finds «Tienda + Bazas» with its place", combo.last!.tag == "TiendaBazas"
         && { if case let .createTask(task) = tagged.intent { task.project?.place == "Ambos" && task.title == "logo nuevo" } else { false } }())
 }

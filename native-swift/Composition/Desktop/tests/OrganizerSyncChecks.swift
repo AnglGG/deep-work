@@ -75,7 +75,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: a link from the phone is saved in the task's notes, cleaned here too, and comes back in the photo", source.items.values.first { $0.title == "Leer esto" }?.notes == "https://a.es/b?p=2"
         && phone.picture.tasks.first { $0.id == "phone-link" }?.link == "https://a.es/b?p=2")
     try phone.undo(linked.id); round()
-    source.items["t5"]?.notes = "file:///Users/angel/privado.pdf"; wait { await organizer.refresh() }; round()
+    source.items["t5"]?.notes = "file:///Users/ana/privado.pdf"; wait { await organizer.refresh() }; round()
     try check("sync: a file of the Mac is not sent", organizer.tasks.item(id: fixture.taskID("t5"))?.link != nil && phone.picture.tasks.allSatisfy { $0.link == nil })
     let demo = fixture.taskID("t4")
     try phone.perform([.setDue(task: demo, from: SyncDue(day: next), to: SyncDue(day: day))])
@@ -647,8 +647,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: an order taken back never deletes a task it did not make", said && source.items["t3"] != nil && !source.writes.contains { $0.change == .delete && $0.originID == "t3" })
 
     // Beyond the photo, and with a project and priority.
-    source.items["t2"]?.project = "CutMax"
-    let far = try again.perform([.createTask(id: "lejos-t", title: "Presentar cuentas", due: nil, detail: SyncTaskDetail(project: "cutmax", priority: 1)),
+    source.items["t2"]?.project = "Tienda"
+    let far = try again.perform([.createTask(id: "lejos-t", title: "Presentar cuentas", due: nil, detail: SyncTaskDetail(project: "tienda", priority: 1)),
         .createBlock(id: "lejos", title: "Presentar cuentas", span: span(20 * 24 + 10, 20 * 24 + 11), tasks: [SyncBlockTask(id: "lejos-t", title: "Presentar cuentas")])]); pass()
     let there = google("Presentar cuentas").count, urgent = organizer.tasks.item(id: "lejos-t")?.priority
     try again.perform([.changeBlock(id: "lejos", from: span(20 * 24 + 10, 20 * 24 + 11), to: span(20 * 24 + 12, 20 * 24 + 13))]); pass()
@@ -696,7 +696,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try claude.undo(plan.id); wait { await claude.sync() }; spin(timeout: 15) { wait { await claude.sync() }; return claude.pending.isEmpty }; pass()
     try check("sync: and one undo takes it all back, also on the phone", google("Preparar examen").isEmpty && claude.notices.isEmpty && !claude.picture.tasks.contains { $0.id == "c1" } && again.picture == claude.picture)
 
-    // Cost with a real-sized list.
+    // Cost with a large list.
     for n in 0..<250 { source.items["x\(n)"] = TaskItem(origin: .todoist, originID: "x\(n)", title: "Tarea de tamaño real número \(n)", project: "Universidad", version: "v1") }
     for n in 0..<126 { service.events.append(fixture.event("Bloque \(n)", hour(Double(n / 9 * 24 + 8 + n % 9)), hour(Double(n / 9 * 24 + 9 + n % 9)))) }
     wait { await organizer.refresh() }

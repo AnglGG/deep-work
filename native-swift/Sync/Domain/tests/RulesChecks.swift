@@ -5,8 +5,8 @@ import Foundation
     let world = World(), shelf = MemorySyncTransport(), disk = Disk(), phone: SyncClient, desk: SyncDesk
     init() throws {
         world.tasks["a"] = SyncTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24")); world.tasks["b"] = SyncTask(id: "b", title: "Leer")
-        world.blocks["x"] = SyncBlock(id: "x", title: "Redes", span: span(10, 11), tasks: [SyncBlockTask(id: "b", title: "Leer")])
-        world.blocks["y"] = SyncBlock(id: "y", title: "TFG", span: span(12, 13))
+        world.blocks["x"] = SyncBlock(id: "x", title: "Danza", span: span(10, 11), tasks: [SyncBlockTask(id: "b", title: "Leer")])
+        world.blocks["y"] = SyncBlock(id: "y", title: "Zoo", span: span(12, 13))
         phone = try SyncClient(transport: shelf, queue: Disk(), photo: Disk(), now: { at(9) })
         desk = try SyncDesk(transports: ["icloud": shelf], store: disk, host: world, now: { at(9) })
     }
@@ -58,7 +58,7 @@ import Foundation
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.tasks["a"]?.title = "Pagar el agua"; p.world.blocks["x"]?.tasks.append(SyncBlockTask(id: "a", title: "Pagar"))
     try p.phone.perform([.setTitle(task: "a", from: "Pagar", to: "Pagar la luz")])
-    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: [SyncBlockTask(id: "b", title: "Leer")]), to: SyncBlockText(title: "Estudiar", tasks: []))]); await p.round()
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Danza", tasks: [SyncBlockTask(id: "b", title: "Leer")]), to: SyncBlockText(title: "Estudiar", tasks: []))]); await p.round()
     try checks.check("another name given on the Mac stays, and the phone is told", p.world.tasks["a"]?.title == "Pagar el agua" && p.phone.notices.map(\.reason) == ["En el Mac se llama «Pagar el agua»"])
     try checks.check("a task put in the block on the Mac stays when the phone takes another out", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.map(\.id) == ["a"])
     try p.phone.retry(p.phone.notices[0].id); await p.round()
@@ -66,34 +66,44 @@ import Foundation
     // A change of its tasks alone, refused; the block gets another name, and then he insists.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.refuses = { op in if case .editBlock = op { .refused("Google no lo aceptó") } else { nil } }
-    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: []), to: SyncBlockText(title: "Redes", tasks: [SyncBlockTask(id: "a", title: "Pagar")]))]); await p.round()
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Danza", tasks: []), to: SyncBlockText(title: "Danza", tasks: [SyncBlockTask(id: "a", title: "Pagar")]))]); await p.round()
     p.world.refuses = { _ in nil }
-    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: []), to: SyncBlockText(title: "Estudiar", tasks: []))]); await p.round()
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Danza", tasks: []), to: SyncBlockText(title: "Estudiar", tasks: []))]); await p.round()
     try p.phone.retry(p.phone.notices[0].id); await p.round()
     try checks.check("insisting on its tasks leaves the name it was given since", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.contains { $0.id == "a" } == true && p.phone.notices.isEmpty)
     // «A la lista» with something else that is refused; then the block cannot come back, nor the task go.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.refuses = { op in switch op { case .setTitle, .createBlock: .refused("Google no lo aceptó"); default: nil } }
-    let became = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
-    try checks.check("a block that cannot come back stays as the task it turned into, and it is said", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Redes"
+    let became = try p.phone.perform([.createTask(id: "t-x", title: "Danza", due: nil), .removeBlock(id: "x", title: "Danza", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("a block that cannot come back stays as the task it turned into, and it is said", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Danza"
         && p.phone.outcome(of: became.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
     // The same, and Google says it later, as it does: seen as back until then.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.refuses = { op in if case .setTitle = op { .refused("Google no lo aceptó") } else { nil } }
     p.world.ends = { [world = p.world] _ in guard world.blocks["x"] != nil else { return .done }; world.blocks["x"] = nil; return .refused("Google rechazó el cambio") }
-    let saidLater = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
-    try checks.check("…also when Google says so later", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Redes" && p.phone.outcome(of: saidLater.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
+    let saidLater = try p.phone.perform([.createTask(id: "t-x", title: "Danza", due: nil), .removeBlock(id: "x", title: "Danza", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("…also when Google says so later", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Danza" && p.phone.outcome(of: saidLater.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
     // And it does come back when Google lets it: the task it turned into goes.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.refuses = { op in if case .setTitle = op { .refused("Google no lo aceptó") } else { nil } }
-    let cameBack = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
-    try checks.check("…and once back it is not in both places", p.world.blocks["x"]?.title == "Redes" && p.world.tasks["t-x"] == nil && p.phone.outcome(of: cameBack.id) == .refused("Google no lo aceptó"))
+    let cameBack = try p.phone.perform([.createTask(id: "t-x", title: "Danza", due: nil), .removeBlock(id: "x", title: "Danza", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("…and once back it is not in both places", p.world.blocks["x"]?.title == "Danza" && p.world.tasks["t-x"] == nil && p.phone.outcome(of: cameBack.id) == .refused("Google no lo aceptó"))
     // «Deshacer» of «A la lista»: the block is made again and its task deleted; Google then does not take the block.
     p = try Pair(); p.world.tasks["t-z"] = SyncTask(id: "t-z", title: "Danza", due: SyncDue(day: "2026-12-21")); await p.desk.sync(); await p.phone.sync()
     p.world.ends = { [world = p.world] _ in guard world.blocks["z"] != nil else { return .done }; world.blocks["z"] = nil; return .refused("Google rechazó el cambio") }
     let backAgain = try p.phone.perform([.createBlock(id: "z", title: "Danza", span: span(15, 16), tasks: []), .deleteTask(id: "t-z", title: "Danza", due: SyncDue(day: "2026-12-21"))]); await p.round()
     try checks.check("a task turned back into a block that Google does not take is there again", p.world.blocks["z"] == nil && p.world.tasks["t-z"]?.title == "Danza" && p.world.tasks["t-z"]?.due?.day == "2026-12-21"
         && p.phone.outcome(of: backAgain.id) == .refused("Google rechazó el cambio"))
+    // From one block to another; Google refuses the second long after, or at once.
+    for late in [true, false] {
+        p = try Pair(); await p.desk.sync(); await p.phone.sync(); p.world.open = SyncWork(block: "x", title: "Redes", since: at(8), target: 3600)
+        let end = late ? at(8.5) : at(8.99)
+        let passed = try p.phone.perform([.finishWork(block: "x", title: "Redes", since: at(8), at: end), .changeBlock(id: "y", from: span(12, 13), to: span(9, 10)), .startWork(block: "y", at: at(9))]); await p.round()
+        let went = p.phone.outcome(of: passed.id) == .done; p.world.open = nil
+        try p.desk.refuse(passed.id, reason: "Google rechazó el cambio"); await p.round()
+        try checks.check(late ? "refused late, what had ended does not begin to count again by itself" : "refused at once, it goes on as if it had not stopped", went && p.world.blocks["y"]?.span == span(12, 13)
+            && (late ? p.world.open == nil : p.world.open?.block == "x"))
+    }
     // One of its changes was already so when it came; refused later, that one is not taken back.
     p = try Pair(); await p.desk.sync(); await p.phone.sync(); p.world.tasks["a"] = nil
     let partly = try p.phone.perform([.deleteTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24")), .changeBlock(id: "x", from: span(10, 11), to: span(12, 13)), .setTitle(task: "b", from: "Leer", to: "Leer más")]); await p.round()
@@ -103,25 +113,25 @@ import Foundation
     // «En 15 min» pressed on the phone when its block has just begun on the Mac.
     for (name, since) in [("under way", at(10)), ("paused", nil)] as [(String, Date?)] {
         p = try Pair(); await p.desk.sync(); await p.phone.sync()
-        p.world.open = SyncWork(block: "x", title: "Redes", since: since, target: 3600)
-        let late = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10.25, 11.25))], title: "Redes"); await p.round()
+        p.world.open = SyncWork(block: "x", title: "Danza", since: since, target: 3600)
+        let late = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10.25, 11.25))], title: "Danza"); await p.round()
         try checks.check("a block \(name) on the Mac is not moved from afar: hours and timer stay, and it is said", p.phone.outcome(of: late.id) == .refused("Ya está empezado, así que sigue a su hora")
             && p.world.blocks["x"]?.span == span(10, 11) && p.world.open?.target == 3600 && p.phone.picture == p.world.picture() && p.phone.picture.work?.block == "x")
         try p.phone.dismiss(late.id)
         let more = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10, 11.25))]); await p.round()
         try checks.check("…a quarter more, \(name), is", p.phone.outcome(of: more.id) == .done && p.world.blocks["x"]?.span == span(10, 11.25) && p.world.open?.target == 4500)
     }
-    p.world.open = SyncWork(block: "x", title: "Redes", since: at(10), target: 3600)
+    p.world.open = SyncWork(block: "x", title: "Danza", since: at(10), target: 3600)
     let twin = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11.25), to: span(10.1, 11.35)), .startWork(block: "x", at: at(10.1))]); await p.round()
     try checks.check("begun on both, it goes on as the Mac has it and nothing is refused", p.phone.outcome(of: twin.id) == .done && p.world.blocks["x"]?.span == span(10, 11.25) && p.world.open?.since == at(10) && p.phone.picture == p.world.picture())
     // Begun and ended on the phone meanwhile: its hours count all the same.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
-    p.world.open = SyncWork(block: "x", title: "Redes", since: at(10), target: 3600)
-    let apart = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10.05, 11.05)), .startWork(block: "x", at: at(10.05)), .finishWork(block: "x", title: "Redes", since: at(10.05), at: at(10.55))]); await p.round()
+    p.world.open = SyncWork(block: "x", title: "Danza", since: at(10), target: 3600)
+    let apart = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10.05, 11.05)), .startWork(block: "x", at: at(10.05)), .finishWork(block: "x", title: "Danza", since: at(10.05), at: at(10.55))]); await p.round()
     try checks.check("begun on both and ended on the phone, it ends with those hours and at its own hour", p.phone.outcome(of: apart.id) == .done && p.world.open == nil && p.world.blocks["x"]?.span == span(10, 11) && p.world.blocks["x"]?.worked == 1800)
     // From one to another, when the Mac had already passed to it: what the order ends is the other, so this one is as begun as before.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
-    p.world.open = SyncWork(block: "x", title: "Redes", since: at(10), target: 3600)
+    p.world.open = SyncWork(block: "x", title: "Danza", since: at(10), target: 3600)
     let next = try p.phone.perform([.finishWork(block: "y", title: "Trabajo de Arte", since: at(9.5), at: at(10.05)), .changeBlock(id: "x", from: span(10, 11), to: span(10.05, 11.05)), .startWork(block: "x", at: at(10.05))]); await p.round()
     try checks.check("passing to a block the Mac had already begun leaves it at its hour, and what was worked in the other is kept", p.phone.outcome(of: next.id) == .done && p.world.blocks["x"]?.span == span(10, 11)
         && p.world.open?.since == at(10) && p.world.open?.target == 3600 && p.world.blocks["y"]?.worked == 1980)
@@ -146,17 +156,17 @@ import Foundation
     p.world.blocks["w"] = nil; p.world.blocks["y"]?.span = span(11, 12); p.world.blocks["v"]?.span = span(13, 14)
     p.world.blocks["x"]?.span = span(10, 11.25); await p.round()
     // Paused and gone on with, on the phone: the same start of a session, but its block is where it was and makes room for the rest it took.
-    p.world.open = SyncWork(block: "x", title: "Redes", since: nil, done: 1800, target: 3600)
+    p.world.open = SyncWork(block: "x", title: "Danza", since: nil, done: 1800, target: 3600)
     let onwards = try p.phone.perform([.changeBlock(id: "y", from: span(11, 12), to: span(11.25, 12.25)), .startWork(block: "x", at: at(10.75))]); await p.round()
     try checks.check("gone on with after a pause, what comes behind makes room", p.phone.outcome(of: onwards.id) == .done && p.world.blocks["y"]?.span == span(11.25, 12.25) && p.world.open?.since == at(10.75))
-    try p.phone.perform([.pauseWork(block: "x", title: "Redes", since: at(10.75), at: at(10.8))]); await p.round()
+    try p.phone.perform([.pauseWork(block: "x", title: "Danza", since: at(10.75), at: at(10.8))]); await p.round()
     let unpaused = try p.phone.perform([.changeBlock(id: "y", from: span(11.25, 12.25), to: span(11, 12)), .startWork(block: "x", at: at(10.9))]); await p.round()
     try checks.check("a pause taken back puts back what it had moved", p.phone.outcome(of: unpaused.id) == .done && p.world.blocks["y"]?.span == span(11, 12) && p.world.open?.since == at(10.9))
-    try p.phone.perform([.pauseWork(block: "x", title: "Redes", since: at(10.9), at: at(11))]); await p.round()
+    try p.phone.perform([.pauseWork(block: "x", title: "Danza", since: at(10.9), at: at(11))]); await p.round()
     let short = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11.25), to: span(10, 11.1)), .startWork(block: "x", at: at(11.05))]); await p.round()
     try checks.check("gone on with before a meeting, it ends sooner", p.phone.outcome(of: short.id) == .done && p.world.blocks["x"]?.span == span(10, 11.1) && p.world.open?.since == at(11.05))
     p.world.blocks["x"]?.span = span(10, 11.25); await p.round()
-    let freed = try p.phone.perform([.finishWork(block: "x", title: "Redes", since: at(10), at: at(10.5)), .changeBlock(id: "x", from: span(10, 11.25), to: span(12, 13.25))]); await p.round()
+    let freed = try p.phone.perform([.finishWork(block: "x", title: "Danza", since: at(10), at: at(10.5)), .changeBlock(id: "x", from: span(10, 11.25), to: span(12, 13.25))]); await p.round()
     try checks.check("one ended in the same order can be moved", p.phone.outcome(of: freed.id) == .done && p.world.open == nil && p.world.blocks["x"]?.span == span(12, 13.25))
 
     // Batches.
@@ -168,7 +178,7 @@ import Foundation
     try p.phone.undo(whole.id); await p.round()
     try checks.check("one undo takes the batch back", p.world.blocks["z"] == nil && p.world.blocks["x"]?.span == span(10, 11) && p.world.tasks["b"]?.due == nil && p.phone.notices.isEmpty)
     read = p.phone.picture.reading(span(0, 24), day: "2026-12-21")
-    p.world.blocks["y"]?.title = "Memoria del TFG"
+    p.world.blocks["y"]?.title = "Trabajo de Arte"
     let stale = try p.phone.perform(batch, reading: [read]); await p.round()
     try checks.check("refused whole if the day changed, even in something else", p.phone.outcome(of: stale.id) == .conflict("El día ha cambiado desde que se leyó") && p.world.blocks["z"] == nil)
     let before = p.world.picture()
@@ -176,7 +186,7 @@ import Foundation
     let broken = try p.phone.perform(batch); await p.round()
     try checks.check("refused half-way, what was made goes back", p.phone.outcome(of: broken.id) == .refused("Todoist no lo aceptó") && p.world.picture() == before)
     p.world.refuses = { _ in nil }
-    var later = p.phone.picture; later.work = SyncWork(block: "x", title: "Redes", since: at(10), target: 3600); let running = later.reading(span(0, 24), day: "d")
+    var later = p.phone.picture; later.work = SyncWork(block: "x", title: "Danza", since: at(10), target: 3600); let running = later.reading(span(0, 24), day: "d")
     later.work?.done = 500; later.blocks[0].worked = 500
     try checks.check("time going by is not a change of the day; pausing is", later.reading(span(0, 24), day: "d") == running && { later.work?.since = nil; return later.reading(span(0, 24), day: "d") != running }())
 
@@ -192,7 +202,7 @@ import Foundation
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.refuses = { if case .finishWork = $0 { .later("Espera") } else { nil } }
     try p.phone.perform([.startWork(block: "x", at: at(8))])
-    let finish = try p.phone.perform([.finishWork(block: "x", title: "Redes", since: at(8), at: at(9))]); await p.round()
+    let finish = try p.phone.perform([.finishWork(block: "x", title: "Danza", since: at(8), at: at(9))]); await p.round()
     try p.phone.undo(finish.id); await p.round(); p.world.refuses = { _ in nil }; await p.round()
     try checks.check("undoing an end that was waiting keeps the hour worked", p.world.blocks["x"]?.worked == 3600 && p.world.open?.block == "x" && p.phone.pending.isEmpty)
 
@@ -305,12 +315,12 @@ import Foundation
 
     // A block that became a task, refused, and its task asked for again.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
-    let turned = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil)], id: "turned"), swapped = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil), .removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "swapped")
+    let turned = try await p.desk.submit([.createTask(id: "t-y", title: "Zoo", due: nil)], id: "turned"), swapped = try await p.desk.submit([.createTask(id: "t-y", title: "Zoo", due: nil), .removeBlock(id: "y", title: "Zoo", span: span(12, 13), tasks: [])], id: "swapped")
     try checks.check("the task a block turns into is not made beside it", turned.outcome == .done && swapped.outcome == .done && p.world.created["t-y"] == 1 && p.world.blocks["y"] == nil && p.world.performed["turned/0"] == nil)
 
-    let insisted = try await p.desk.submit([.createBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "insisted")
-    try checks.check("nor is the block made beside the task it turned into, when it is asked for again", insisted.outcome == .refused("«TFG» ya está en la lista") && p.world.blocks["y"] == nil && p.world.tasks["t-y"] != nil)
-    let returned = try await p.desk.submit([.createBlock(id: "y", title: "TFG", span: span(12, 13), tasks: []), .deleteTask(id: "t-y", title: "TFG", due: nil)], id: "returned")
+    let insisted = try await p.desk.submit([.createBlock(id: "y", title: "Zoo", span: span(12, 13), tasks: [])], id: "insisted")
+    try checks.check("nor is the block made beside the task it turned into, when it is asked for again", insisted.outcome == .refused("«Zoo» ya está en la lista") && p.world.blocks["y"] == nil && p.world.tasks["t-y"] != nil)
+    let returned = try await p.desk.submit([.createBlock(id: "y", title: "Zoo", span: span(12, 13), tasks: []), .deleteTask(id: "t-y", title: "Zoo", due: nil)], id: "returned")
     try checks.check("and undoing the change brings the block back and takes the task away", returned.outcome == .done && p.world.blocks["y"] != nil && p.world.tasks["t-y"] == nil)
 
     // Two ways in.
@@ -331,7 +341,7 @@ import Foundation
     try early.perform([.changeBlock(id: "x", from: span(10, 11), to: tomorrow)]); try early.perform([.startWork(block: "x", at: hour)])
     // The Mac publishes the new day before it reads the order.
     let ahead = p.shelf.parcels; await night.sync(); await early.sync()
-    try checks.check("yesterday's block moved to today stays on screen, started, though the Mac's new day comes first", ahead.isEmpty && early.picture.blocks.first { $0.id == "x" }?.span == tomorrow && early.picture.blocks.first { $0.id == "x" }?.title == "Redes"
+    try checks.check("yesterday's block moved to today stays on screen, started, though the Mac's new day comes first", ahead.isEmpty && early.picture.blocks.first { $0.id == "x" }?.span == tomorrow && early.picture.blocks.first { $0.id == "x" }?.title == "Danza"
         && early.picture.work?.block == "x" && early.picture.blocks.count == 1)
     early = try SyncClient(transport: p.shelf, queue: queued, photo: photos, now: { hour })
     try checks.check("also after closing the app", early.picture.blocks.map(\.id) == ["x"] && early.picture.work?.block == "x")

@@ -21,12 +21,13 @@ class TestSelection(unittest.TestCase):
         self.assertEqual({'swift-tasks-domain', 'swift-tasks-adapter', 'swift-tasks-ui', 'swift-desktop'} - set(groups), set())
         self.assertNotIn('swift-planner-ui', groups)
 
-    def test_a_check_selects_only_its_own_suite(self):
-        self.assertEqual(self.groups('native-swift/Tasks/Domain/tests/main.swift'), ['swift-tasks-domain'])
-        self.assertEqual(self.groups('native-swift/Session/Domain/tests/persistence/main.swift'), ['swift-history-persistence'])
+    def test_a_check_selects_only_its_own_suite_and_unit(self):
+        self.assertEqual(self.groups('native-swift/Tasks/Domain/tests/main.swift'), ['unit', 'swift-tasks-domain'])
+        self.assertEqual(self.groups('native-swift/Session/Domain/tests/persistence/main.swift'), ['unit', 'swift-history-persistence'])
 
-    def test_documents_select_nothing_and_tools_everything(self):
-        self.assertEqual(self.groups('AGENTS.md', 'docs/LOCAL-CONTROL.md'), [])
+    def test_documents_select_only_unit_and_tools_everything(self):
+        self.assertEqual(self.groups('AGENTS.md', 'docs/LOCAL-CONTROL.md'), ['unit'])
+        self.assertEqual(self.groups(), [])
         self.assertEqual(self.groups('integrations/t3/dwt3/report.py'), ['unit'])
         self.assertEqual(self.groups('ios/Core/Sources/PhoneCore/Sample.swift'), ['unit'])
         self.assertEqual(self.groups('scripts/swift_targets.py'), all_groups(self.modules))
