@@ -173,8 +173,8 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         measure(screen)
         let present = view.state.present
         let size = NSSize(width: present ? view.state.width : max(60, view.state.notchWidth), height: present ? view.state.height : view.state.notchHeight)
-        let frame = NSRect(x: screen.frame.midX - size.width / 2 + view.state.collapsedOffset,
-            y: screen.frame.maxY - size.height, width: size.width, height: size.height)
+        let frame = NotchTransition.whole(NSRect(x: screen.frame.midX - size.width / 2 + view.state.collapsedOffset,
+            y: screen.frame.maxY - size.height, width: size.width, height: size.height))
         let alpha: CGFloat = present ? 1 : 0
         if !view.state.reduceMotion, let transition, transition.isAnimating, transition.destination == frame, transition.endAlpha == alpha { return }
         if let transition, !transition.isAnimating, transition.destination == frame, transition.endAlpha == alpha {
