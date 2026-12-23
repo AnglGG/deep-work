@@ -45,7 +45,7 @@ extension ShellNotchView {
             guard open, let index else { tabButtons[tab]?.isHidden = true; continue }
             let button = tabButtons[tab] ?? makeTabButton(tab)
             button.frame = tabFrame(index); button.isHidden = false
-            button.contentTintColor = NSColor.white.withAlphaComponent(tab == shown ? 1 : 0.62)
+            button.chosen = tab == shown
             button.setAccessibilityValue(tab == shown ? "seleccionada" : nil)
             if tab == .awake { keepAwakeIcon(button) }
         }
@@ -90,7 +90,7 @@ extension ShellNotchView {
         let end = !state.sessionActive ? contentLeft + contentWidth : (state.shownTab == .block ? blockStatusRect.minX - 14 : sessionSummaryLeft) - 12
         button.caption = "Unirse"
         let room = end - tabBarLeftEnd - 12 - button.pillWidth
-        if room > 50 { button.caption = NotchText.fitted("Unirse · " + title, width: room + NotchText.width("Unirse", size: 12, weight: .semibold), size: 12, weight: .semibold) }
+        if room > 50 { button.caption = NotchText.fitted("Unirse · " + title, width: room + NotchText.width("Unirse", size: 12), size: 12) }
         button.setAccessibilityLabel("Unirse a «\(title)»"); button.toolTip = "Unirse a «\(title)»"
         button.frame = NSRect(x: end - button.pillWidth, y: tabFrame(0).midY - 12, width: button.pillWidth, height: 24)
     }
@@ -99,26 +99,19 @@ extension ShellNotchView {
         let on = feed.keepAwake?.on == true, symbol = on ? "cup.and.saucer.fill" : "cup.and.saucer"
         guard button.identifier?.rawValue != symbol else { return }
         button.identifier = NSUserInterfaceItemIdentifier(symbol)
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mantener despierto")?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .medium))
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mantener despierto")
         button.toolTip = on ? "Mantener despierto: activado" : "Mantener despierto"
     }
-    func makeTabButton(_ tab: ShellNotchTab) -> NSButton {
+    func makeTabButton(_ tab: ShellNotchTab) -> NotchTabButton {
         let (symbol, label) = Self.tabSymbols[tab]!
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)!
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .medium))!
         let button = NotchTabButton(image: image, target: nil, action: nil)
-        button.isBordered = false; button.imagePosition = .imageOnly; button.toolTip = label
+        button.toolTip = label
         button.setAccessibilityLabel(label); button.setAccessibilityRole(.radioButton)
         let handler = NotchHandler { [weak self] in self?.state.tab = tab }
         handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
         tabButtons[tab] = button; addSubview(button)
         return button
-    }
-    func drawTabSelection() {
-        guard let index = state.tabs.firstIndex(of: state.shownTab) else { return }
-        NSColor.white.withAlphaComponent(0.12).setFill()
-        NSBezierPath(roundedRect: tabFrame(index), xRadius: 10, yRadius: 10).fill()
     }
     /// Typing a task holds the notch open; ending it folds the notch if the pointer already left.
     func editingChanged(_ editing: Bool) {
