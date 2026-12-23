@@ -18,7 +18,7 @@ Habla por stdin/stdout con la IA y, por cada herramienta, deja una petición en 
 | `completar` | Marca hechas una o varias tareas, o las reabre | Sí |
 | `bloque_en_marcha` | Empezar, pausar, seguir, terminar | Sí |
 | `buscar` | Tareas, bloques, eventos y sesiones trabajadas | No |
-| `deshacer` | Quita entero el último cambio hecho desde aquí; otra vez, el anterior | Sí |
+| `deshacer` | Quita entero el cambio que se le diga con `cambio`, el valor que recibió ese hilo al hacerlo. Sin él no deshace nada | Sí |
 
 No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apuntado sí retira la tarea que se creó.
 
@@ -31,39 +31,49 @@ No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apunt
 - `revision` cambia con cualquier cambio del día (también al pasar la medianoche), no con el reloj. Si no coincide al preparar o al aplicar, se rechaza.
 - Si algo falla a mitad, se devuelve lo ya escrito. Si Google tarda más de 10 s, se dice que está pendiente; si lo rechaza después, vuelve todo atrás y la app avisa.
 - Un solo «Deshacer» en la app (dos minutos en pantalla) y el mismo desde `deshacer`. Si Ángel cambió después algo del plan, no se toca nada.
+- Varios hilos escriben a la vez, y Ángel también: nunca se deshace «lo último». Cada cambio devuelve un `cambio`, que solo tiene el hilo que lo hizo, y `deshacer` lo exige y dice el nombre de lo que quita. Empezar, pausar y seguir no dan `cambio`. Se recuerdan los 20 últimos entre todos los hilos, hasta que se cierra Deep Work; repetir `apuntar` no devuelve el suyo.
 - El mismo plan dos veces se aplica una. Lo mismo apuntado dos veces en diez minutos se escribe una y se dice a qué hora ya estaba, también si Deep Work se cerró entre medias; `otra_igual` escribe dos. Dos hilos a la vez esperan su turno.
 - Los planes y los «Deshacer» viven en memoria: cerrar la app los olvida (no lo ya apuntado).
 
 ## Seguridad
 
 - Títulos y notas vuelven dentro de JSON y las descripciones dicen que son datos. Es una ayuda, no una barrera: un título ajeno (una invitación) puede intentar
-  dar órdenes. El límite real es lo que las herramientas no permiten: ni borrar, ni tocar reuniones, ni invitar, ni abrir enlaces, y todo se deshace.
-- Las notas solo salen en `buscar` (300 caracteres). Nunca salen invitados ni enlaces.
+  dar órdenes. El límite real es lo que las herramientas no permiten: ni borrar, ni tocar reuniones, ni invitar, ni abrir enlaces. Lo que escriben se puede deshacer, salvo completar una que se repite; empezar, pausar y seguir, con lo contrario.
+- Las notas solo salen en `buscar` (300 caracteres). Nunca salen invitados; un enlace, solo si está escrito en las notas.
 - El canal protege de otras cuentas del Mac, no de otros procesos de la misma cuenta.
 - Lo que devuelve una herramienta va al proveedor de la IA que la llamó.
 
-## Registrarlo (pendiente de que Ángel lo pida)
+## Encenderla
 
-Hace falta la app instalada con esta versión. Con el repo en `~/Developer/deep-work` y esto en `main`:
+Viaja dentro de la app, así que hace falta instalar antes una versión que la lleve. Compruébalo sin cambiar nada (con Deep Work abierta tiene que salir el día):
 
 ```sh
-# Claude Code, en todos los proyectos
-claude mcp add --scope user deep-work -- "$HOME/Developer/deep-work/integrations/mcp/deep-work-mcp"
-# Codex
-codex mcp add deep-work -- "$HOME/Developer/deep-work/integrations/mcp/deep-work-mcp"
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ver_dia","arguments":{}}}' | "$HOME/Applications/Deep Work.app/Contents/Resources/mcp/deep-work-mcp"
 ```
 
-T3 Code (todos sus agentes): pedirle a un agente que llame a `t3_mcp_server_update` con
-`{"name": "deep-work", "server": {"command": "/Users/angelgallegogueto/Developer/deep-work/integrations/mcp/deep-work-mcp"}}`. Con esto no hace falta registrarlo aparte en Claude y
-Codex para los hilos de T3.
-
-App de Claude del Mac, en `~/Library/Application Support/Claude/claude_desktop_config.json`:
+**En T3 Code, para todos sus agentes** (basta con esto; no hace falta tocar Claude ni Codex). Un agente llama a `t3_mcp_server_update` con esto (`USUARIO`, el del Mac):
 
 ```json
-{ "mcpServers": { "deep-work": { "command": "/Users/angelgallegogueto/Developer/deep-work/integrations/mcp/deep-work-mcp" } } }
+{ "name": "deep-work", "server": { "command": "/Users/USUARIO/Applications/Deep Work.app/Contents/Resources/mcp/deep-work-mcp" } }
 ```
 
-Quitarlo: `claude mcp remove --scope user deep-work`, `codex mcp remove deep-work`, `t3_mcp_server_update` con `"server": null`, o borrar esa clave.
+Los hilos abiertos antes pueden no verla hasta empezar otro. **Quitarla:** la misma llamada con `"server": null`. No toca ni un dato: lo apuntado se queda donde está.
+
+Fuera de T3, el mismo `command`: `claude mcp add --scope user deep-work -- "RUTA"` y `claude mcp remove --scope user deep-work`; `codex mcp add deep-work -- "RUTA"` y
+`codex mcp remove deep-work`; en la app de Claude, `mcpServers` de `~/Library/Application Support/Claude/claude_desktop_config.json`.
+
+**Qué permite a los agentes:** ver el día y las tareas, apuntar, mover y quitar sus propios bloques, completar y llevar el temporizador. No puede borrar tareas ni tocar reuniones.
+
+| Si… | Pasa esto |
+| --- | --- |
+| Deep Work está cerrada | «NO está apuntado». El agente lo lleva a Todoist o Notion si puede, y lo dice; Deep Work lo lee al abrirse. Salvo que ya lo hubiera pedido antes: entonces no, porque saldría dos veces |
+| Está abierta y nadie recoge la petición | Se retira, para que no se escriba más tarde, y dice que no se ha cambiado nada |
+| La recoge y no contesta en 60 s | Dice que puede estar hecho y que no lo repita: que mire el día. También pasa si quien no responde es Todoist |
+| Google, Todoist o Notion fallan | Guardado en el Mac y «pendiente»: Deep Work sigue con ello. Si al final lo rechazan, lo dice en la app; lo que Google rechaza después de cerrarla y abrirla, todavía no. Si Notion no contesta a una tarea nueva, a los dos o tres minutos mira si la tiene; no la manda dos veces |
+| La lista no puede guardar la duración o la prioridad | La tarea se queda, con su bloque, y «falta» dice qué no se guardó. Si se sabe más tarde, al volver la red, lo dice la app |
+| Se deshace un «hecha» de una tarea que se repite | No vuelve: ya ha pasado a su siguiente fecha. `deshacer` lo dice y devuelve las demás |
+| Se completa dos veces seguidas una que se repite | En diez minutos, se hace una y se dice a qué hora ya se completó. Con `otra_igual`, también la fecha siguiente |
+| El agente lo manda dos veces | En diez minutos, se escribe una y se dice a qué hora ya estaba, también si Deep Work se cerró entre medias. Si se quitó, se vuelve a escribir |
 
 ## Piezas
 
