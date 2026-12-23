@@ -36,7 +36,8 @@ struct HoursView: View {
         .scrollIndicators(.hidden).scrollEdgeEffectHidden(true, for: .top).scrollPosition($position).scrollDisabled(model.held != nil).scrollClipDisabled(false)
         .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18); Color.black } }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
-        .onAppear { go(to: model.target.flatMap { $0.day == day ? $0.hour : nil } ?? model.opening(day), first, animated: false) }
+        // Before it is first drawn: a turn later, the day came in from midnight for a frame.
+        .onAppear { position = ScrollPosition(y: top(model.target.flatMap { $0.day == day ? $0.hour : nil } ?? model.opening(day), first)) }
         .onChange(of: model.target) { if let t = model.target, t.day == day { go(to: t.hour, first, animated: t.animated) } }
         .accessibilityIdentifier(model.day == day ? "horas" : "horas-\(day)")
         }
@@ -45,8 +46,16 @@ struct HoursView: View {
     private func y(_ h: Double, _ first: Int) -> CGFloat { CGFloat(h - Double(first)) * hour }
     /// Leaves that hour 52 pt under the top, like the prototype.
     private func go(to h: Double, _ first: Int, animated: Bool) {
-        let top = max(0, y(h, first) + 10 - 52)
-        DispatchQueue.main.async { withAnimation(animated ? Move.smooth : nil) { position.scrollTo(y: top) } }
+        DispatchQueue.main.async { let top = top(h, first); withAnimation(animated ? Move.smooth : nil) { position.scrollTo(y: top) } }
+    }
+    private func top(_ h: Double, _ first: Int) -> CGFloat { whole(max(0, y(h, first) + 10 - 52), first) }
+    /// A little higher if the edge would cut a block or an hour in two; the same place if the block began too long ago.
+    private func whole(_ wanted: CGFloat, _ first: Int) -> CGFloat {
+        let things = model.blocks(day).map { (top: y($0.start.hour, first) + 10, bottom: y($0.start.hour + $0.projectedEnd(at: model.now).timeIntervalSince($0.start) / 3600, first) + 10) }
+            + (first..<24).map { (top: y(Double($0), first) + 2, bottom: y(Double($0), first) + 18) }
+        var top = wanted
+        while let cut = things.filter({ $0.top < top + 14 && $0.bottom > top + 4 }).map(\.top).min() { top = cut - 18 }
+        return top < 0 ? 0 : wanted - top > (model.sheet == .plan ? 40 : max(viewport, 400) * 0.3) ? wanted : top
     }
 
     /// Always in sight, like the all-day events of Calendar: what did not reach the Mac, birthdays and dates.
