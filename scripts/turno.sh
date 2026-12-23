@@ -2,6 +2,8 @@
 # El trabajo pesado (compilar, pruebas, simulador) de todos los checkouts en este Mac de 16 GB, por turnos: un carril siempre, y cuatro
 # más (tres, con un simulador en marcha) solo si sobra memoria y procesador. El simulador solo va por el primero (`TURNO_IPHONE=1`
 # si el guion no lo dice), y lo que mide, a solas (`TURNO_SOLO=1`, o si usa bench.py).
+# Con batería y la tapa cerrada no entra nadie y lo que corre se queda parado hasta que se enchufe o se abra. Con batería y abierto, de uno en
+# uno, sin simulador y por encima del 40 %. El tiempo parado o dormido no cuenta.
 # A los 25 minutos se para solo (código 124), con todo lo que haya lanzado, y pasa el siguiente. Esperar no cuenta.
 # Quien mide deja pasar a los demás 10 minutos; después cierra el paso hasta que el Mac se queda solo.
 # El simulador no lo apagues tú: se queda encendido 10 minutos para el siguiente, y si no viene nadie, se apaga solo.

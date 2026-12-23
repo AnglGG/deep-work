@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import resource
 import signal
@@ -36,6 +37,8 @@ LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lo
 BESIDE_PHONE = 3  # At most so many beside a simulator. It was one while each start of it, whole and from nothing, took the Mac for a minute.
 PATIENCE = 600  # Seconds that one that runs alone waits for the Mac to empty by itself before it closes the way to the rest.
 BORN = 90  # Seconds that a simulator takes the Mac when it starts: the same checks took 230 s without one being born and 726 s with it (23/12/2026).
+CHARGE = 40  # Below this, on battery, nobody comes in; from here up, one at a time and no simulator.
+LOOK = 15  # Seconds between looks at the power while it is what one waits for: there may be ten waiting, for hours, on battery.
 WARM = 600  # Seconds that the simulator stays on after its turn: starting it is the dearest thing there is.
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
 SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
@@ -80,11 +83,41 @@ def needs(command):
 def read(*command, seconds=5): return subprocess.run(command, capture_output=True, text=True, timeout=seconds).stdout
 
 
+def real(): return FOLDER == Path(tempfile.gettempdir())
+
+
+def power():
+    """(on battery, charge, lid closed), or None if it cannot be known now. On 23/12/2026 the Mac, closed and unplugged with turns running, went
+    from 50 % to 28 % in 45 minutes and macOS put it to sleep for its heat."""
+    try:
+        said, lid = read('pmset', '-g', 'batt'), read('ioreg', '-r', '-k', 'AppleClamshellState', '-d', '1')
+        if 'Power' not in said: return None
+        charge = re.search(r'(\d+)%', said)
+        return 'Battery Power' in said, int(charge[1]) if charge else 100, bool(re.search(r'"AppleClamshellState" = Yes', lid))
+    except (OSError, subprocess.SubprocessError): return None
+
+
+def carried():
+    """Closed and on battery: it may be in a bag. Not known is not carried: what runs is only stopped for sure."""
+    now = power()
+    return bool(now and now[0] and now[2])
+
+
+def unpowered(own, now, busy):
+    """Why `own` cannot come in with this power, or None. `busy`: whether someone is already working."""
+    if now is None: return 'no se sabe si el Mac está enchufado'
+    battery, charge, closed = now
+    if not battery: return None
+    if closed: return 'el Mac está cerrado y con batería'
+    if charge < CHARGE: return f'batería por debajo del {CHARGE} %'
+    if own['phone']: return 'con batería no se arranca el simulador'
+    return 'con batería, de uno en uno' if busy else None
+
+
 def room(running=1):
     """Whether one more fits now beside those `running` without getting in anyone's way."""
     try:
-        power = read('pmset', '-g', 'batt')
-        if 'Battery Power' in power and int(re.search(r'(\d+)%', power)[1]) < 40: return False
+        if 'Battery Power' in read('pmset', '-g', 'batt'): return False  # One at a time: `unpowered`.
         # The load average counts who waits, and a simulator is a crowd that does little: what is left of the processor, over a second.
         free, spare = int(read('sysctl', '-n', 'kern.memorystatus_level')), int(read('iostat', '-n', '0', '-c', '2', '-w', '1').split()[-4])
         idle = next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
@@ -97,7 +130,7 @@ def room(running=1):
 def newborn(listing=None):
     """Whether a simulator, of whoever, is starting. Only for the real queue: the checks have a folder of their own."""
     if listing is None:
-        if FOLDER != Path(tempfile.gettempdir()): return False
+        if not real(): return False
         try: listing = read('ps', '-axo', 'etime=,ucomm=')
         except (OSError, subprocess.SubprocessError): return False
     for line in listing.splitlines():
@@ -142,14 +175,22 @@ def turn(command, since, room=room, every=1.0):
     # Seen by the others only once it is locked: before, it would pass for an orphan.
     draft = path.with_suffix('.new'); ticket = open(draft, 'a+'); fcntl.flock(ticket, fcntl.LOCK_EX); draft.rename(path)
     try:
-        said_before = None
+        said_before = told = None
         while True:
             own = needs(command)  # Each time: its script may change while it waits.
             if own != said_before:
                 ticket.seek(0); ticket.truncate(); ticket.write(json.dumps({'since': since, **own})); ticket.flush(); said_before = own
             # Nobody comes in while one is starting: what is running already has enough with it.
             if newborn(): time.sleep(every); continue
-            held = grant(own, [each for each in queue(path) if each['since'] < since], room, every)
+            before = [each for each in queue(path) if each['since'] < since]
+            if real():
+                now = power()
+                if why := unpowered(own, now, any(not empty(name) for name in LANES)):
+                    if why != told: print(f'turno.sh: {why}; espero.', file=sys.stderr, flush=True); told = why
+                    time.sleep(LOOK); continue
+                # Those of the simulator wait for the plug: they hold nobody else meanwhile.
+                if now[0]: before = [each for each in before if not each['phone']]
+            held = grant(own, before, room, every)
             if held and needs(command) == own: return own, held
             for file in held or []: file.close()
             time.sleep(every)
@@ -194,7 +235,7 @@ def grant(own, before, room, every=1.0):
 def quiet_phone():
     """Leaves the simulator on for the next one, and someone to turn it off if nobody comes. With a folder of its own (the checks) this queue is
     not the real one: it does not know who is using it."""
-    if FOLDER != Path(tempfile.gettempdir()): return
+    if not real(): return
     try:
         if any(ticket['phone'] for ticket in queue()) or not read('pgrep', '-x', 'launchd_sim'): return
         if int(read('sysctl', '-n', 'kern.memorystatus_level')) < 30: read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
@@ -203,11 +244,12 @@ def quiet_phone():
 
 
 def cool(seconds):
-    """Turns the simulator off after so many seconds, unless another turn of it has begun or waits: that one will see to it."""
+    """Turns the simulator off after so many seconds, unless another turn of it has begun or waits: that one will see to it. At once if the Mac
+    is closed on battery, whoever waits. By the clock on the wall: the other one stops while the Mac sleeps, and it stayed on for hours."""
     begun, first = time.time(), FOLDER / LANES[0]
-    time.sleep(seconds)
+    while not (away := carried()) and time.time() - begun < seconds: time.sleep(min(LOOK, max(0, seconds - time.time() + begun)))
     try:
-        if any(ticket['phone'] for ticket in queue()) or (first.stat().st_mtime > begun and first.read_text(errors='ignore') == 'simulador'): return
+        if (not away and any(ticket['phone'] for ticket in queue())) or (first.stat().st_mtime > begun and first.read_text(errors='ignore') == 'simulador'): return
         read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
     except (OSError, subprocess.SubprocessError): pass
 
@@ -224,9 +266,32 @@ def family(root):
 
 
 def stop(pids, how):
-    for pid in pids:
-        try: os.kill(pid, how)
-        except ProcessLookupError: pass
+    # One that is frozen does not hear that it has to end until it goes on.
+    for each in (how, signal.SIGCONT) if how == signal.SIGTERM else (how,):
+        for pid in pids:
+            try: os.kill(pid, each)
+            except (ProcessLookupError, PermissionError): pass
+
+
+def simulated(devices=Path.home() / 'Library/Developer/CoreSimulator/Devices'):
+    """The processes of the queue's simulator: they hang from launchd, not from the turn, and go on by themselves."""
+    for line in subprocess.check_output(['ps', '-axo', 'pid=,command='], text=True, errors='replace').splitlines():
+        pid, _, command = line.strip().partition(' ')
+        if not command.startswith('launchd_sim ') or not (udid := re.search(r'/Devices/([0-9A-F-]{36})/', command)): continue
+        try: name = plistlib.loads((devices / udid[1] / 'device.plist').read_bytes()).get('name')
+        except (OSError, ValueError, plistlib.InvalidFileException): continue
+        if name == SIMULATOR: return family(int(pid))
+    return []
+
+
+def freeze(everyone):
+    """Stops all that `everyone()` says, and what they started meanwhile. Whoever starts others first: it does not see them stop."""
+    frozen = []
+    for _ in range(20):
+        new = [pid for pid in everyone() if pid not in frozen]
+        if not new: break
+        stop(new, signal.SIGSTOP); frozen += new
+    return frozen
 
 
 def kind(commands):
@@ -241,11 +306,29 @@ def doing(root):
     return kind([lines.get(pid, '') for pid in family(root)])
 
 
-def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
-    """`spent`: a counter that gets the seconds of each kind of work, looked at `every` so many. `forbidden`: a kind that ends it."""
-    process, end, before = subprocess.Popen(command), time.monotonic() + seconds, None
+def still(process, halt, others, look):
+    """Everything of the turn stays as it is until `halt` says no, or someone ends it. Whatever happens, nothing is left frozen."""
+    frozen = []
+    try:
+        frozen = freeze(lambda: family(process.pid) + others())
+        print('turno.sh: el Mac está cerrado y con batería; el trabajo se queda parado hasta que se enchufe o se abra.', file=sys.stderr, flush=True)
+        while process.poll() is None and halt(): time.sleep(look)
+    finally: stop(reversed(frozen), signal.SIGCONT)
+
+
+def run(command, seconds, grace=10, spent=None, every=2, forbidden=None, halt=None, others=list, look=5):
+    """`spent`: a counter that gets the seconds of each kind of work, looked at `every` so many. `forbidden`: a kind that ends it. `halt`: says,
+    asked every `look` seconds, when all of it has to stay still, with what `others` says; that time does not count, nor the one the Mac sleeps."""
+    process, end, before, looked = subprocess.Popen(command), time.monotonic() + seconds, None, 0
     while (left := end - time.monotonic()) > 0:
         begun = time.monotonic()
+        if halt and begun - looked >= look:
+            looked = begun
+            if halt():
+                still(process, halt, others, look)
+                end += time.monotonic() - begun
+                if spent is not None: spent['parado'] += time.monotonic() - begun
+                continue
         try: return process.wait(min(left, every))
         except subprocess.TimeoutExpired: pass
         if spent is None: continue
@@ -324,7 +407,7 @@ def main(arguments):
     own, held = turn(command, queued)
     for mark in ('TURNO_SOLO', 'TURNO_IPHONE'): os.environ.pop(mark, None)  # Of this turn, not of what it runs: another inside would inherit it.
     lane = 'todos' if own['alone'] else str(1 + next(n for n, name in enumerate(LANES) if held[0].name.endswith('/' + name)))
-    begun = time.time()
+    begun, clock = time.time(), time.monotonic()
     def leave(number, _):
         # Stopped from outside: nothing it started goes on without a turn.
         rest = [pid for pid in family(os.getpid()) if pid != os.getpid()]
@@ -338,14 +421,17 @@ def main(arguments):
     os.nice(15 if beside else 10)
     command = ['/usr/sbin/taskpolicy', '-d', 'utility', *command] if beside else command
     watch = Watch()
-    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if beside else None)
+    # Left frozen by a turn that was killed at once: this one would wait for a simulator that does not answer.
+    if own['phone'] and real(): stop(reversed(simulated()), signal.SIGCONT)
+    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if beside else None, halt=carried if real() else None,
+                    others=simulated if own['phone'] else list)
     finally:
         if not beside: quiet_phone()
         for file in held: file.close()
     code = code if code >= 0 else 128 - code  # Ended by a signal: as a shell says it.
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     ended = time.time()
-    note({'fin': round(ended), 'espera': round(begun - queued, 1), 'trabajo': round(ended - begun, 1), 'cpu': round(used.ru_utime + used.ru_stime, 1),
+    note({'fin': round(ended), 'espera': round(begun - queued, 1), 'trabajo': round(time.monotonic() - clock - spent['parado'], 1), 'cpu': round(used.ru_utime + used.ru_stime, 1),
           'en': {kind: round(value, 1) for kind, value in spent.items()}, 'codigo': code, 'carril': lane, 'libre': watch.end(), 'carpeta': Path.cwd().name, 'orden': ' '.join(arguments[1:])[:300]})
     return code
 
