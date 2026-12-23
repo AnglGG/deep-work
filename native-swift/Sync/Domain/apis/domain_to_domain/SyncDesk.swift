@@ -37,6 +37,11 @@ import Foundation
     func withdraw(_ step: String) async -> SyncResult?
     /// After the last change of an order: `.refused` if any was refused in the end. A refusal that comes later is told with `refuse`.
     func finish(_ order: String) async -> SyncResult
+    /// Something of it was asked for, was given as `.later` and is still being done: why it waits. Until then it is not asked again.
+    func sending(_ order: String) -> String?
+    /// The lists already have what that step asked for. Whatever has been done with it since is Ángel's: it is not asked again, nor is it a conflict.
+    /// `detail`: with what goes in a change of its own.
+    func has(_ step: String, detail: Bool) -> Bool
 }
 extension SyncHost {
     public func unready(for ops: [SyncOp]) -> String? { nil }
@@ -50,6 +55,8 @@ extension SyncHost {
     public func waits(_ step: String) -> Bool { false }
     public func withdraw(_ step: String) async -> SyncResult? { nil }
     public func finish(_ order: String) async -> SyncResult { .done }
+    public func sending(_ order: String) -> String? { nil }
+    public func has(_ step: String, detail: Bool) -> Bool { false }
 }
 
 public struct SyncStep: Sendable {
@@ -148,7 +155,7 @@ public enum SyncResult: Equatable, Sendable {
     /// Transports whose photo is not the last one.
     private var behind: Set<String>
     /// A pass is under way: whoever asks for one now joins it and does not wait for it.
-    private(set) var syncing = false
+    public private(set) var syncing = false
     private var again = false, applying = false
     /// Orders of the Mac whose answer has not been given yet: it says by itself that they were refused.
     private var answering: Set<String> = []
@@ -221,10 +228,11 @@ public enum SyncResult: Equatable, Sendable {
         defer { withExtendedLifetime(alive) {} }
         while applying { try? await Task.sleep(nanoseconds: 5_000_000) }
         applying = true; defer { applying = false }
-        guard let item = log.inbox.first(where: { $0.parcel.id == order }), asked(item)?.contains(op) == true,
+        // Still being done: whoever regrets it asks for the opposite, that comes after.
+        guard host.sending(order) == nil, let item = log.inbox.first(where: { $0.parcel.id == order }), asked(item)?.contains(op) == true,
               let content = try? SyncCoding.decode(SyncOrder.self, item.parcel.data), let index = content.ops.firstIndex(of: op) else { return false }
         let step = order + "/\(index)"
-        if host.waits(step) { guard await host.withdraw(step) != nil else { return false } } else if item.steps.contains(index) { return false }
+        if host.waits(step) { guard await host.withdraw(step) != nil, host.sending(order) == nil else { return false } } else if item.steps.contains(index) { return false }
         guard let place = log.inbox.firstIndex(where: { $0.parcel.id == order }) else { return true }
         log.inbox[place].dropped = (log.inbox[place].dropped ?? []) + [index]; log.inbox[place].steps.removeAll { $0 == index }
         if log.inbox[place].dropped!.count == content.ops.count { try settle(log.inbox[place], .done) } else { try save() }
@@ -348,7 +356,7 @@ public enum SyncResult: Equatable, Sendable {
             }
             if !(held[device] ?? []).isDisjoint(with: header.touches) { hold("Espera a otra orden anterior"); continue }
             guard header.needs <= SyncVersion.current, let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { hold(Self.updateText); continue }
-            if let unready = host.unready(for: order.ops) { hold(unready); continue }
+            if let unready = host.sending(order.id) ?? host.unready(for: order.ops) { hold(unready); continue }
             // Undoing something that never happened.
             if let target = order.undoes, let entry = log.entries[target], entry.outcome != .done { try settle(item, .done); continue }
             let died = log.applying == order.id
@@ -425,6 +433,14 @@ public enum SyncResult: Equatable, Sendable {
         for (index, op) in order.ops.enumerated() {
             // Regretted before it left, or the undo of one that was: it is as somebody else left it.
             if dropped.contains(index) || never.contains(order.ops.count - 1 - index) { steps.append(nil); continue }
+            // Begun before, and its answer came while others went on.
+            var more = false
+            if case let .createTask(_, _, _, detail) = op { more = detail?.priority != nil || detail?.minutes != nil }
+            if own.contains(index), host.has(order.id + "/\(index)", detail: more) {
+                steps.append(nil)
+                if case let .createTask(id, _, _, _) = op { made.insert(id) }
+                continue
+            }
             // What a block turned into («t-» and its id) is not made while the block is still there: it would be twice.
             var inDay = false
             if case let .createTask(id, _, _, _) = op, id.hasPrefix("t-"), case let block = String(id.dropFirst(2)), host.block(block, near: nil) != nil {
