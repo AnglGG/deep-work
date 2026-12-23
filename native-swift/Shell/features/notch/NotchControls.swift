@@ -17,12 +17,12 @@ extension ShellNotchView {
                 else { self.action(action) }
             }
             handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
-            buttons[key] = button; addSubview(button)
+            buttons[key] = button; stage.addSubview(button)
         }
         let snooze = NotchTextButton(); snooze.text = "Más tarde"; snooze.ink = Theme.text
         let snoozeHandler = NotchHandler { [weak self] in self?.foldNotice() }
         handlers.append(snoozeHandler); snooze.target = snoozeHandler; snooze.action = #selector(NotchHandler.clicked)
-        buttons["snooze"] = snooze; addSubview(snooze)
+        buttons["snooze"] = snooze; stage.addSubview(snooze)
         // A notice whose answer is «Deshacer» («Bloque descartado») offers it as the notch's undo pill, as Tareas does.
         let undo = NotchButton.undo(label: "Deshacer", tip: "Deshacer")
         let undoHandler = NotchHandler { [weak self] in self?.foldNotice() }
@@ -31,8 +31,8 @@ extension ShellNotchView {
         join.pill = true; join.prominent = true; join.isHidden = true
         let joinHandler = NotchHandler { [weak self] in self?.events.join() }
         handlers.append(joinHandler); join.target = joinHandler; join.action = #selector(NotchHandler.clicked)
-        buttons["join"] = join; addSubview(join)
-        undo.isHidden = true; buttons["noticeUndo"] = undo; addSubview(undo)
+        buttons["join"] = join; stage.addSubview(join)
+        undo.isHidden = true; buttons["noticeUndo"] = undo; stage.addSubview(undo)
     }
     static let undoFold = "Deshacer"
     func layoutControls() {
