@@ -124,7 +124,7 @@ import PowerAdapter
         // SleepDisabled left at 1 by a crash or a reboot with the lid lock held returns to 0 when nobody holds it.
         // A clean start only reads the flag: no connection, no process.
         DispatchQueue.global(qos: .utility).async { KeepAwakeController.recoverAtLaunch() }
-        organizer.showWindow = showWindow
+        organizer.showWindow = showWindow; organizer.screen.planner.onUnseen = showWindow
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in
             // The web, and Reminders' own links («Abrir en Recordatorios»).

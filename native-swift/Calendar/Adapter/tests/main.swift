@@ -30,6 +30,7 @@ do{
             ("load",{try loadChecks(checks)}),
             ("google-blocks",{try googleBlockChecks(checks)}),
             ("google-rooms",{try googleRoomChecks(checks)}),
+            ("guests",{try guestChecks(root,checks)}),
             ("persistence",{try persistenceChecks(root,checks)}),
             ("durable-replay",{try durableReplayChecks(root,checks)}),
             ("outbox-rules",{try outboxRuleChecks(root,checks)}),

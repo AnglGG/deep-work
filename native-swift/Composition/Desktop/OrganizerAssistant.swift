@@ -28,7 +28,9 @@ private extension SyncSpan {
 /// Why nothing was done: a code for the client and a sentence that says what to do next.
 struct AssistantProblem: Error, Equatable {
     let code: String, message: String
-    init(_ code: String, _ message: String) { self.code = code; self.message = message }
+    /// Why, for Ángel: without what the AI should do next.
+    var reason: String?
+    init(_ code: String, _ message: String, reason: String? = nil) { self.code = code; self.message = message; self.reason = reason }
     static let changed = AssistantProblem("dia_cambiado", "El día ha cambiado desde que lo leíste y no se ha tocado nada. Llama a ver_dia, rehaz el plan con lo nuevo y vuelve a pedir organizar.")
 }
 
@@ -92,6 +94,16 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         guard item.kind == .block, let event = events[item.id] else { return false }
         return event.ownedWithoutGuests && !event.recurrent && event.meetURL.isEmpty && !event.isSegment && !reading.stale
             && (reading.worked[item.id] == nil || item.active) && !item.finished
+    }
+    /// Why it does not: the first reason, in words for the AI.
+    func whyNot(_ item: PlannerItem) -> String {
+        guard item.kind != .event, let event = events[item.id] else { return "es una reunión o un evento" }
+        if item.finished { return "ya está trabajado" }
+        if event.shared { return "tiene invitados: cámbialo en el Mac" }
+        if event.hasRoom { return "tiene una sala reservada: cámbialo en el Mac" }
+        if !event.meetURL.isEmpty { return "tiene una videollamada: cámbialo en el Mac" }
+        if event.recurrent { return "se repite: cámbialo en el Mac" }
+        return item.active ? "está en marcha: solo se puede estirar" : "ya tiene tiempo medido"
     }
     var slots: [DaySlot] {
         items.filter { $0.occupiedEnd > $0.start }.map { DaySlot(id: $0.id, start: $0.start, end: $0.occupiedEnd, fixed: !movable($0)) }
@@ -392,8 +404,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 throw AssistantProblem("bloque_desconocido", "\(what): no hay ese bloque el \(key). Usa el valor «bloque» que da ver_dia de ese día.")
             }
             guard stretching ? home.stretches(item) : home.movable(item) else {
-                let reason = item.kind == .event ? "es una reunión o un evento" : item.finished ? "ya está trabajado" : item.active ? "está en marcha: solo se puede estirar" : "se repite, tiene invitados o ya tiene tiempo medido"
-                throw AssistantProblem("no_se_toca", "\(what): «\(item.title)» no se puede cambiar (\(reason)). Quita ese cambio y organiza alrededor.")
+                throw AssistantProblem("no_se_toca", "\(what): «\(item.title)» no se puede cambiar (\(home.whyNot(item))). Quita ese cambio y organiza alrededor.")
             }
             guard touched.insert(id).inserted else { throw AssistantProblem("repetido", "\(what): «\(item.title)» ya tiene otro cambio en este plan. Deja solo uno.") }
             return item
@@ -856,13 +867,27 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     private func finish(_ title: String, _ about: String, _ order: String, _ ops: [SyncOp], _ undo: @escaping () async throws -> String?) -> Receipt {
         let receipt = Receipt(title, about, order, ops, undo), token = receipt.token, organizer = organizer
         keep(receipt)
-        let action: () throws -> Void = { [weak organizer] in
-            if organizer?.liveUndo?.token == token { organizer?.liveUndo = nil }
-            Task { @MainActor in if let problem = await receipt.undo() { organizer?.shell?.forgetUndo(); organizer?.shell?.notify(problem.message) }; organizer?.render() }
-        }
+        let action = { [weak self] in _ = self?.takeBack(receipt, title) }
         organizer.liveUndo = (token, action, now.addingTimeInterval(120))
         organizer.shell?.offer(title, button: "Deshacer", seconds: 120, id: token, action: action)
         return receipt
+    }
+    /// The app's own «Deshacer» of what a thread did. Refused with nothing touched, it stays on ⌘Z: he can put it right himself.
+    private func takeBack(_ receipt: Receipt, _ title: String) {
+        let organizer = organizer
+        if organizer.liveUndo?.token == receipt.token { organizer.liveUndo = nil }
+        // A thread did it, and he is the one who takes it back here.
+        if let running = organizer.runningBlock?.eventID, receipt.ops.contains(where: { if case .changeBlock(running, _, _) = $0 { true } else { false } }) { organizer.stillHere() }
+        Task { @MainActor [weak organizer] in
+            if let problem = await receipt.undo(), let shell = organizer?.shell {
+                let said = problem.reason.map { "No se ha deshecho. " + $0.replacingOccurrences(of: " en el Mac", with: " tú") + "." } ?? problem.message
+                if problem.code == "no_deshecho" {
+                    shell.offer(said, button: "Deshacer", id: receipt.token) { [weak self] in self?.takeBack(receipt, title) }
+                    shell.fillUndo(receipt.token, title)
+                } else { shell.forgetUndo(); shell.notify(said) }
+            }
+            organizer?.render()
+        }
     }
 
     /// The one executor, the iPhone's too, with its answer in words for the AI. nil: it is done; a text: it is on its way.
@@ -873,10 +898,10 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         switch answer.outcome {
         case .done: return sync.going(id) ? "Guardado en el Mac; falta que llegue a su sitio. Deep Work sigue con ello." : nil
         case nil: return "Guardado en el Mac, pendiente: \(answer.waiting ?? "aún no se ha podido hacer"). Deep Work sigue con ello."
-        case let .conflict(reason): throw AssistantProblem("dia_cambiado", "\(reason), así que no se ha tocado nada. Llama a ver_dia y rehazlo con lo nuevo.")
+        case let .conflict(reason): throw AssistantProblem("dia_cambiado", "\(reason), así que no se ha tocado nada. Llama a ver_dia y rehazlo con lo nuevo.", reason: reason)
         case let .refused(reason):
-            throw reason.contains("Una parte") ? AssistantProblem("plan_a_medias", reason + ". Dile a Ángel que lo revise y llama a ver_dia.")
-                : AssistantProblem(code, "No se ha cambiado nada: \(reason). Llama a ver_dia antes de volver a intentarlo.")
+            throw reason.contains("Una parte") ? AssistantProblem("plan_a_medias", reason + ". Dile a Ángel que lo revise y llama a ver_dia.", reason: reason)
+                : AssistantProblem(code, "No se ha cambiado nada: \(reason). Llama a ver_dia antes de volver a intentarlo.", reason: reason)
         }
     }
     /// `about`: what it is, for a notice that comes later; `title` is what the app says now.
@@ -903,7 +928,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             guard let self, let back = SyncOrder(device: "", number: 0, at: now, ops: ops).undoing(at: now) else { return nil }
             do { return try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), undoes: id, title: about ?? title, code: "no_deshecho") }
             catch let problem as AssistantProblem where problem.code == "dia_cambiado" {
-                throw AssistantProblem(problem.message.contains("está en marcha") ? "en_marcha" : "cambio_despues", "No se ha deshecho nada: " + problem.message)
+                throw AssistantProblem(problem.message.contains("está en marcha") ? "en_marcha" : "cambio_despues", "No se ha deshecho nada: " + problem.message, reason: problem.reason)
             }
         }
         return (receipt, waiting)

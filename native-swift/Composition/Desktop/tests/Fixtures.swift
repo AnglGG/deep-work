@@ -13,8 +13,14 @@ final class CalendarServiceFake: CalendarService {
     var onChange: (CalendarChange) -> Void = { _ in }
     var events: [CalendarEvent] = [], fails = false, requests = 0
     var rejectedCreates: Set<String> = [], rejectedMoves: Set<String> = []
-    /// Titles of the events with guests that were written: Google writes to each guest.
+    /// Titles of the changes Google wrote to somebody about: only with his yes, as at the real door (`GoogleCalendarBackend.agreed`).
     var told: [String] = []
+    private func agreed(_ fields: CalendarEvent, over expected: CalendarEvent?, scope: CalendarScope = .this) throws -> CalendarEvent {
+        var value = fields; value.tellsGuests = false
+        guard fields.guestsTold(over: expected, scope: scope) > 0 else { return value }
+        guard fields.tellsGuests else { throw CalendarFailure.invalid("Tiene invitados y Google les escribiría.") }
+        told.append(fields.title); return value
+    }
     func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { requests += 1; if permission == .unknown { permission = .fullAccess }; completion(permission) }
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     /// A read still on its way, as the first one after launch.
@@ -40,11 +46,11 @@ final class CalendarServiceFake: CalendarService {
     }
     /// Seconds each write waits, as Google's round trip does.
     var writeDelay: TimeInterval = 0
-    func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+    func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent { try save(fields, replacing: expected, scope: .this) }
+    private func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?, scope: CalendarScope) throws -> CalendarEvent {
         if writeDelay > 0 { Thread.sleep(forTimeInterval: writeDelay) }
         if fails || (expected == nil && rejectedCreates.contains(fields.title)) { throw CocoaError(.fileWriteUnknown) }
-        if expected?.hasOtherAttendees == true { told.append(fields.title) }
-        var value = fields; value.eventID = expected?.eventID ?? UUID().uuidString
+        var value = try agreed(fields, over: expected, scope: scope); value.eventID = expected?.eventID ?? UUID().uuidString
         events.removeAll { $0.eventID == value.eventID }; events.append(value); return value
     }
     /// With `writeDelay`, writes answer from another thread as Google does (`saveInBackground`).
@@ -53,14 +59,15 @@ final class CalendarServiceFake: CalendarService {
     /// the write boundary's revalidation answers, and each saved write gets a new `lastModified`.
     var versioned = false
     private var version = 0
-    func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?,
+    func saveInBackground(_ asked: CalendarEvent, replacing expected: CalendarEvent?,
                           completion done: @escaping (Result<CalendarEvent, Error>) -> Void) {
-        guard let expected else { done(Result { try save(fields, replacing: nil) }); return }
+        guard let expected else { done(Result { try save(asked, replacing: nil) }); return }
         if versioned, events.first(where: { $0.eventID == expected.eventID })?.fingerprint != expected.fingerprint {
             DispatchQueue.main.async { done(.failure(CalendarFailure.conflict("Conflicto: la ocurrencia cambió. Revísala antes de editar."))) }
             return
         }
-        if expected.hasOtherAttendees { told.append(fields.title) }
+        let fields: CalendarEvent
+        do { fields = try agreed(asked, over: expected) } catch { DispatchQueue.main.async { done(.failure(error)) }; return }
         if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
         let delay = writeDelay, failing = fails || rejectedMoves.contains(expected.title)
         // Answered in the order they were sent, as Google's own queue does.
@@ -96,7 +103,7 @@ final class CalendarServiceFake: CalendarService {
     /// Google-like access: losing `permission` reads as «signin» (Reconectar Google).
     var signsIn = false
     func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
-        series.append((occurrence.eventID, scope, false)); return try save(fields, replacing: occurrence)
+        series.append((occurrence.eventID, scope, false)); return try save(fields, replacing: occurrence, scope: scope)
     }
     func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws { series.append((occurrence.eventID, scope, true)); try delete(occurrence) }
 }

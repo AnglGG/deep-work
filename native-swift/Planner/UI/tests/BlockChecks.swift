@@ -167,6 +167,12 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("Cancelar (esc) leaves the series as it was",view.scopeDialog?.alert.buttons.last?.keyEquivalent=="\u{1b}")
     view.scopeDialog!.answer(NSApplication.ModalResponse(rawValue:NSApplication.ModalResponse.alertFirstButtonReturn.rawValue+3))
     try checks.check("…and answers nothing",answer == .some(nil) && view.scopeDialog==nil)
+    answer = .none;view.askScope(verb:"Mover",title:"Reunión",repeats:false,note:"Se avisará a 2 invitados.",button:"Mover y avisar",writes:[.this]){answer = .some($0)}
+    try checks.check("one with guests has a single yes, that ↵ does not press",view.scopeDialog?.alert.buttons.map(\.title)==["Mover y avisar","Cancelar"] && view.scopeDialog?.alert.informativeText=="Se avisará a 2 invitados."
+        && view.scopeDialog?.alert.buttons.map(\.keyEquivalent)==["","\u{1b}"])
+    view.askScope(verb:"Eliminar",title:"Otra"){_ in}
+    try checks.check("a question over another answers it «Cancelar»",answer == .some(nil) && view.scopeDialog?.heading=="Eliminar «Otra»")
+    view.closeScope()
 
     // Fast block creation KLM improvements: `c` quick-create, ⌥↑/⌥↓ inline draft resize, ⇧+drag overlap, all-day strip.
     var quickCreates=0;view.onQuickCreate={quickCreates+=1}

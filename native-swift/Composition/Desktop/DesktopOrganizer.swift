@@ -67,6 +67,10 @@ struct OrganizerState: Codable, Equatable {
     /// notch, its sync with Google and the bandeja use it whatever day is on screen.
     private(set) var todayReading = OrganizerReading()
     var pendingUndos: [String: () -> Void] = [:]
+    /// While a «Deshacer» runs that he agreed would write to its guests.
+    private(set) var undoTells = false
+    /// The «Deshacer» whose question is on screen.
+    private var asked: UndoQuestion?
     /// Days Google has answered for since launch: a block of one of them that is not among its events was deleted
     /// (elsewhere too), so its tasks are back in the bandeja.
     private(set) var readDays: Set<String> = []
@@ -694,8 +698,12 @@ struct OrganizerState: Codable, Equatable {
     /// Every «Deshacer» of the organizer goes through here (the shell's toast, 8 s), so a new gesture on the planner
     /// can fold that toast and keep its undo on ⌘Z (`foldNotice`). Running it, by button or ⌘Z, forgets it.
     /// `place`: the one kept in the order (`holdUndo`) when the change was made, if its answer came later.
-    @discardableResult func offerUndo(_ message: String, place: UUID? = nil, action: @escaping () throws -> Void) -> UUID {
+    /// `telling`: who would hear if it were taken back, asked at that moment: it is said first.
+    @discardableResult func offerUndo(_ message: String, place: UUID? = nil, telling: @escaping () -> CalendarTelling = { .init() }, action: @escaping () throws -> Void) -> UUID {
         let token = place ?? UUID()
+        // Its answer has come while its question is on screen: it is not offered twice.
+        if asked?.place == token { asked = UndoQuestion(place: token, message: message, telling: telling, action: action); return token }
+        let action = asking(message, token, telling, action)
         let run: () throws -> Void = { [weak self] in
             if self?.liveUndo?.token == token { self?.liveUndo = nil }
             try action()
@@ -705,9 +713,46 @@ struct OrganizerState: Codable, Equatable {
         return token
     }
 
+    /// The same for a change whose answer has not come yet.
+    func fillUndo(_ place: UUID?, _ message: String, telling: @escaping () -> CalendarTelling, action: @escaping () throws -> Void) {
+        shell?.fillUndo(place, message, action: asking(message, place, telling, action))
+    }
+    /// It did not happen: neither its «Deshacer» nor the question about it.
+    func dropUndo(_ place: UUID?) {
+        shell?.dropUndo(place)
+        if let place, asked?.place == place { asked = nil; screen.planner.closeScope() }
+    }
+    func telling(_ ticket: CalendarUndoTicket?) -> () -> CalendarTelling {
+        { [weak self] in ticket.flatMap { self?.runtime.calendar.telling($0) } ?? .init() }
+    }
+    struct UndoQuestion { let place: UUID?; var message: String, telling: () -> CalendarTelling, action: () throws -> Void }
+    /// «Deshacer» of a change its guests hear of: with his yes only. Cancelar keeps it for later.
+    func asking(_ message: String, _ place: UUID?, _ telling: @escaping () -> CalendarTelling, _ action: @escaping () throws -> Void) -> () throws -> Void {
+        { [weak self] in
+            guard let self else { return }
+            let told = telling()
+            if let running = runningBlock, told.events.contains(running.eventID) { stillHere() }
+            guard told.guests > 0 else { try action(); return }
+            // The question before this one is answered, and ⌘Z has just said «Deshecho», which it is not yet.
+            screen.planner.closeScope(); shell?.notify("")
+            asked = UndoQuestion(place: place, message: message, telling: telling, action: action)
+            screen.planner.askScope(verb: "Deshacer", title: told.title, repeats: false, note: Self.told(told.guests, told.listed), button: "Deshacer y avisar", writes: [.this]) { [weak self] yes in
+                guard let self, let last = asked else { return }
+                asked = nil
+                guard yes != nil else { offerUndo(last.message, place: last.place, telling: last.telling, action: last.action); return }
+                // Somebody came with the question on screen: he has not said yes to that.
+                guard last.telling().who.isSubset(of: told.who) else { try? asking(last.message, last.place, last.telling, last.action)(); return }
+                undoTells = true; defer { undoTells = false }
+                // Before it runs, as ⌘Z: what the change has to say (a room to book again) stays over it.
+                shell?.notify("Deshecho: " + last.message, expiresAfter: 4)
+                do { try coalescingRenders(last.action) } catch { undoRefused(error.localizedDescription) }
+            }
+        }
+    }
+
     /// Takes back one change of the calendar; refused later by Google, it is said and ⌘Z does not go on to an older one.
     func undoCalendar(_ ticket: CalendarUndoTicket) throws {
-        try runtime.calendar.undo(ticket) { [weak self] error in self?.undoRefused(error.localizedDescription) }
+        try runtime.calendar.undo(ticket, tellingGuests: undoTells) { [weak self] error in self?.undoRefused(error.localizedDescription) }
     }
     func undoRefused(_ reason: String) { shell?.forgetUndo(); shell?.notify("No se ha podido deshacer. " + reason); render() }
 
@@ -1135,19 +1180,20 @@ struct OrganizerState: Codable, Equatable {
     func changeBlock(_ id: String, start: Date, end: Date) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
+        if runningBlock?.eventID == id { stillHere() }
         // Google holds what was worked: moving it changes the plan its session keeps, never the worked hours.
         if reading.worked[id] != nil {
             let replanned = replanSessions(from: event, to: fields)
             render()
-            if let replanned { offerUndo("Bloque movido.") { [weak self] in replanned(); self?.render() } }
+            if let replanned { offerUndo("Bloque movido.", telling: { CalendarTelling(events: [id]) }) { [weak self] in replanned(); self?.render() } }
             return
         }
-        withScope(event, verb: "Mover", cancelled: { [weak self] in self?.render() }) { [weak self] scope in self?.writeMove(id, start: start, end: end, scope: scope) }
+        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, fields in self?.writeMove(id, start: start, end: end, scope: scope, tells: fields.tellsGuests) }
     }
     /// Writes one block's new hours: in the background with Google, or at once with a store that only writes synchronously.
-    func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope) {
+    func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope, tells: Bool = false) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
-        var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
+        var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end); fields.tellsGuests = tells
         let place = shell?.holdUndo()
         do {
             var replanned: (() -> Void)?, ticket: CalendarUndoTicket?, undone = false
@@ -1158,15 +1204,15 @@ struct OrganizerState: Codable, Equatable {
                 guard let self else { return }
                 guard blockWrites[id]?.token == token else {
                     // A newer move of the same block took its notice (⌃⌥→ twice): its task still goes with it, a step at a time.
-                    if error != nil { shell?.dropUndo(place) }
+                    if error != nil { dropUndo(place) }
                     else if !undone, scope == .this, let ticket, let back = followDay(event, start: start, landed: { [weak self] in self?.shell?.fillUndo(place, "Bloque y tarea movidos.") }) {
-                        shell?.fillUndo(place, "Bloque movido.") { [weak self] in try self?.undoCalendar(ticket); replanned?(); back(); self?.render() }
+                        fillUndo(place, "Bloque movido.", telling: telling(ticket)) { [weak self] in try self?.undoCalendar(ticket); replanned?(); back(); self?.render() }
                     }
                     return
                 }
                 settleWrite(id, token: token, error: error)
                 if let error {
-                    shell?.dropUndo(place); replanned?()
+                    dropUndo(place); replanned?()
                     if !event.recurrent { retryMoves[id] = (event, start, end) }
                     shell?.notify(error.localizedDescription); render(); return
                 }
@@ -1185,7 +1231,7 @@ struct OrganizerState: Codable, Equatable {
                 blockWrites[id] = (token, .pending)
                 // ⌘Z undoes it from now on, without waiting for Google (there may be no network).
                 if let ticket, ticket.isUseful {
-                    shell?.fillUndo(place, "Bloque movido.") { [weak self] in try self?.undoCalendar(ticket); undone = true; replanned?(); self?.render() }
+                    fillUndo(place, "Bloque movido.", telling: telling(ticket)) { [weak self] in try self?.undoCalendar(ticket); undone = true; replanned?(); self?.render() }
                 } else { blockSeries(place) }
                 replanned = replanSessions(from: event, to: fields)
                 render(); return
@@ -1199,7 +1245,7 @@ struct OrganizerState: Codable, Equatable {
             }
             guard scope == .this else { seriesChanged("Serie movida en Google Calendar.", place, split: scope == .following ? event : nil); return }
             movedBlock(event, start: start, replanned: replanned, ticket: runtime.calendar.undoTicket, place: place)
-        } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription); render() }
+        } catch { dropUndo(place); shell?.notify(error.localizedDescription); render() }
     }
 
     /// A title in a notice: which one it speaks of, without filling the window.
@@ -1219,11 +1265,11 @@ struct OrganizerState: Codable, Equatable {
     /// After a block moved: a task's block taken to another day moves the task's day too; «Deshacer» undoes both.
     func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?, ticket: CalendarUndoTicket, place: UUID?) {
         var back: (() -> Void)?
-        let undo: () throws -> Void = { [weak self] in try self?.undoCalendar(ticket); replanned?(); back?(); self?.render() }
-        let token = offerUndo("Bloque movido.", place: place, action: undo)
+        let who = telling(ticket), undo: () throws -> Void = { [weak self] in try self?.undoCalendar(ticket); replanned?(); back?(); self?.render() }
+        let token = offerUndo("Bloque movido.", place: place, telling: who, action: undo)
         // The task is named once its origin has the new day, and only over this change's own notice.
         back = followDay(event, start: start) { [weak self] in
-            if self?.shell?.shows(token) == true { self?.offerUndo("Bloque y tarea movidos.", place: token, action: undo) }
+            if self?.shell?.shows(token) == true { self?.offerUndo("Bloque y tarea movidos.", place: token, telling: who, action: undo) }
         }
     }
     /// The task of a block taken to another day goes with it when it was due that day. Returns the way back.
