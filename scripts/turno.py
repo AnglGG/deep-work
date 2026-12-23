@@ -30,7 +30,7 @@ FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
 # so there are never two, whoever starts them.
 LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock')
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
-SIMULATOR = 'iPhone 17e'
+SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
 PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
 ALONE = ('bench.py', 'xctrace')
 # They speak of simulators and of bench.py without starting them.
@@ -152,7 +152,9 @@ def grant(own, before, room):
 
 
 def quiet_phone():
-    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then."""
+    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then. With a folder of its own (the
+    checks) this queue is not the real one: it does not know who is using it."""
+    if FOLDER != Path(tempfile.gettempdir()): return
     try:
         if not any(ticket['phone'] for ticket in queue()) and read('pgrep', '-x', 'launchd_sim'): read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
     except (OSError, subprocess.SubprocessError): pass

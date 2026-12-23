@@ -175,6 +175,12 @@ class TestLanes(unittest.TestCase):
         with mock.patch.object(Path, 'rename', renamed): self.held.append(turno.turn(['true'], 1, room=lambda lane: True)[1])
         self.assertEqual(seen, [[], None])
 
+    def test_a_queue_that_is_not_the_real_one_never_turns_the_simulator_off(self):
+        with mock.patch.object(turno, 'read', return_value='1') as said: turno.quiet_phone()
+        said.assert_not_called()
+        with mock.patch.object(turno, 'read', return_value='1') as said, mock.patch.object(turno, 'FOLDER', Path(tempfile.gettempdir())), mock.patch.object(turno, 'queue', return_value=[]): turno.quiet_phone()
+        self.assertIn('shutdown', said.call_args.args)
+
     def test_asking_where_the_sdk_is_is_no_simulator(self):
         for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador'),
                            ('xcodebuild test-without-building -xctestrun x.xctestrun', 'simulador')):
