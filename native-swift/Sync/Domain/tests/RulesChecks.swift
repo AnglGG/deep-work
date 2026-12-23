@@ -136,6 +136,14 @@ import Foundation
     var told = [String](); restarted.onLate = { id, why in told.append(id + ": " + why) }
     p.world.blocks["x"]?.span = span(10, 11); try restarted.refuse("local-1", reason: "Google no lo aceptó"); await restarted.sync()
     try checks.check("refused late, the rest of the batch goes back too", p.world.tasks["s1"] == nil && told == ["local-1: Google no lo aceptó"])
+    try restarted.refuse("local-1", reason: "Todoist tampoco")
+    let unread = try SyncDesk(transports: ["icloud": p.shelf], store: p.disk, host: p.world, now: { at(9) }).unheard
+    try checks.check("told once, and kept until Ángel has read it, also after restarting", told.count == 1 && unread?.order == "local-1" && unread?.reason == "Google no lo aceptó")
+    restarted.heard("local-1")
+    let onceRead = try SyncDesk(transports: ["icloud": p.shelf], store: p.disk, host: p.world, now: { at(9) }).unheard
+    try checks.check("read, it is not told again", restarted.unheard == nil && onceRead == nil)
+    try restarted.refuse("local-1", reason: "Google", back: true); try restarted.refuse("local-1", reason: "Google", back: true)
+    try checks.check("what was to go back and was refused too is told, once", told.count == 2 && told.last?.contains("Una parte") == true && restarted.unheard?.reason.contains("Una parte") == true)
     p.world.ends = { $0 == "local-2" ? .refused("Google no lo aceptó") : .done }
     let ended = try await restarted.submit(two.map { op in if case let .createTask(_, title, due, detail) = op { .createTask(id: "s2", title: title, due: due, detail: detail) } else { op } }, id: "local-2")
     try checks.check("refused at the end, nothing stays", ended.outcome?.reason?.contains("Google no lo aceptó") == true && p.world.tasks["s2"] == nil && p.world.blocks["x"]?.span == span(10, 11))
@@ -143,6 +151,23 @@ import Foundation
     _ = try await restarted.submit([.createTask(id: "s3", title: "Tres", due: nil)], id: "local-3"); p.world.tasks["s3"]?.title = "Tres, con más"
     let undone = try await restarted.submit([.deleteTask(id: "s3", title: "Tres", due: nil)], id: "local-3u", undoes: "local-3")
     try checks.check("undoing does not take away what was changed later", undone.outcome == .conflict("«Tres, con más» ha cambiado después") && p.world.tasks["s3"] != nil)
+
+    // On the phone, though it had seen the first.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    let pair = try p.phone.perform([.setTitle(task: "a", from: "Pagar", to: "Cobrar"), .changeBlock(id: "x", from: span(10, 11), to: span(15, 16))]); await p.round()
+    p.world.blocks["x"]?.span = span(10, 11); try p.desk.refuse(pair.id, reason: "Google no lo aceptó"); await p.round(); await p.round()
+    let first = p.phone.notices.map(\.reason); try p.phone.dismiss(pair.id)
+    try p.desk.refuse(pair.id, reason: "Todoist no lo aceptó", back: true); await p.round(); await p.round()
+    try checks.check("also on the phone", first == ["Google no lo aceptó"] && p.phone.notices.map(\.reason) == ["Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"])
+    try p.phone.dismiss(pair.id); await p.round()
+    try checks.check("and there once too", p.phone.notices.isEmpty)
+    // Refused while another of its changes waits.
+    p = try Pair(); p.world.refuses = { if case .completeTask = $0 { .later("Todoist no responde") } else { nil } }
+    let half = try await p.desk.submit([.changeBlock(id: "x", from: span(10, 11), to: span(15, 16)), .completeTask(id: "a", done: true)], id: "half")
+    var heard = [String](); p.desk.onLate = { id, why in heard.append(id + ": " + why) }
+    let known = try p.desk.refuse("half", reason: "Google no lo aceptó"); p.world.refuses = { _ in nil }; for _ in 0..<400 where p.desk.inboxCount > 0 { await p.desk.sync(); try? await Task.sleep(nanoseconds: 5_000_000) }
+    try checks.check("refused while the rest of it waits: it goes back whole and it is told", half.outcome == nil && known && heard == ["half: Google no lo aceptó"]
+        && p.world.blocks["x"]?.span == span(10, 11) && p.world.tasks["a"]?.done == false)
 
     // One change taken out of an order that waits: forgotten for good, also after restarting, by its undo and by a late refusal.
     p = try Pair(); p.world.keeps = true

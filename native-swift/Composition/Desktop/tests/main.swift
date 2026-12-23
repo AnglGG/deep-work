@@ -20,6 +20,7 @@ do {
         if CommandLine.arguments.contains("--switching-only") { try organizerSwitchingChecks(root.appendingPathComponent("organizer/switching"), check); return }
         if CommandLine.arguments.contains("--cielo-only") { try organizerCieloChecks(root.appendingPathComponent("cielo"), check); return }
         if CommandLine.arguments.contains("--energy-only") { try organizerEnergyChecks(root.appendingPathComponent("energy"), check); return }
+        if CommandLine.arguments.contains("--refusals-only") { try organizerRefusalChecks(root.appendingPathComponent("refusals"), check); return }
         if CommandLine.arguments.contains("--offline-undo-only") { try offlineUndoChecks(root.appendingPathComponent("offline-undo"), check); return }
         if CommandLine.arguments.contains("--stories-only") { try organizerStoryChecks(root.appendingPathComponent("stories"), check); return }
         if CommandLine.arguments.contains("--assistant-serve") { try organizerAssistantServe(root); return }
@@ -43,7 +44,7 @@ do {
         if CommandLine.arguments.contains("--organizer-only") { try inTurns(organizer + [sync, offline]) { checks.count }; return }
         // The longest first: nobody is left alone with one at the end.
         let long: [Part] = [on("stories/solo") { try organizerStoryChecks($0, $1, [(true, false)]) }, on("stories/con-todo") { try organizerStoryChecks($0, $1, [(false, false)]) },
-            on("stories/deshaciendo") { try organizerStoryChecks($0, $1, [(true, true)]) }, sync, offline, on("assistant", organizerAssistantChecks)]
+            on("stories/deshaciendo") { try organizerStoryChecks($0, $1, [(true, true)]) }, sync, offline, on("assistant", organizerAssistantChecks), on("refusals", organizerRefusalChecks)]
         let others: [Part] = [
             on("mailbox-wakeups", mailboxWakeupChecks),
             on("foreground-failure", test_shouldReportReplayFailure_whenForegroundReturns),
