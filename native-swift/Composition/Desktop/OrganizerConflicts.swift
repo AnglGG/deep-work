@@ -85,18 +85,18 @@ final class CalendarConflictsView: NSView {
         switch conflict.finding {
         case .unread: return deleted + "No se ha podido leer ese día en Google."
         case .taken: return deleted + "Su bloque de Google ya tiene las horas de otra sesión."
+        case .never: return deleted + "No está en Google. " + said(conflict)
         case .gone: return deleted + "Su evento no está en su calendario a la hora que tenía."
         case .guests: return deleted + "Su evento de Google tiene invitados o sala, o no es tuyo: Deep Work no lo cambia."
         case .there:
-            guard let event = conflict.event, !conflict.changes.isEmpty else {
-                // As it was written, and still waiting: what Google said is what there is to say.
-                return deleted + (conflict.message.hasSuffix(".") ? conflict.message : conflict.message + ".")
-            }
+            // As it was written, and still waiting: what Google said is what there is to say.
+            guard let event = conflict.event, !conflict.changes.isEmpty else { return deleted + said(conflict) }
             let parts = [conflict.changes.contains(.hours) ? "es " + when(event, calendar) : nil, conflict.changes.contains(.title) ? "se llama «\(event.title)»" : nil,
                          conflict.changes.contains(.notes) ? "tiene otras notas" : nil].compactMap { $0 }
             return deleted + "Ahora en Google " + ListFormatter.spanish(parts) + "."
         }
     }
+    private static func said(_ conflict: CalendarSyncConflict) -> String { conflict.message.hasSuffix(".") ? conflict.message : conflict.message + "." }
     static func name(_ choice: CalendarSyncConflict.Choice, _ conflict: CalendarSyncConflict) -> String {
         switch choice {
         case .leave: return conflict.finding == .there ? "Dejar el de Google" : "Dejarlo así"

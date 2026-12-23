@@ -191,7 +191,7 @@ func conflictChoiceChecks(_ checks: Checks) throws {
         service.refusals = [CalendarRefusal(id: "no", change: created ? .create : .change, event: asked, before: created ? nil : before, reason: "Google rechazó el cambio (400)", steps: [""])]
         service.onChange(.storeChanged); service.onChange(.storeChanged)
         let found = calendar.syncConflicts
-        try checks.check("What Google refuses later of a session\(created ? " it was creating" : "") is for him to resolve, once", found.count == 1 && found[0].finding == (created ? .gone : .there)
+        try checks.check("What Google refuses later of a session\(created ? " it was creating" : "") is for him to resolve, once", found.count == 1 && found[0].finding == (created ? .never : .there)
             && found[0].choices == [.leave, created ? .apart : .replace] && found[0].message == "Google rechazó el cambio (400)" && service.refusals.count == 1)
         let writes = service.writes
         try reconcileSessions(calendar, reading)

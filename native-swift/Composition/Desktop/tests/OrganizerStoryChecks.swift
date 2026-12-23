@@ -482,7 +482,12 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try reopen(no, looking: false); spin(timeout: 5) { !story.runtime.calendar.syncConflicts.isEmpty }; spin(timeout: 0.3) { false }
     let owed = story.runtime.calendar.syncConflicts
     try check("a session's hours that Google refuses after reopening are in «Por resolver»", owed.map(\.title) == ["Suelta"] && owed.first?.choices == [.leave, .apart] && called("Deep work · Suelta").isEmpty)
-    story.google.fate = { nil }; if let one = owed.first { try story.runtime.calendar.resolveSyncConflict(one, .apart); try? story.runtime.replay() }
+    // Google says no again: it is back there, and is not lost in silence.
+    if let one = owed.first { try story.runtime.calendar.resolveSyncConflict(one, .apart); try? story.runtime.replay() }
+    spin(timeout: 5) { !story.runtime.calendar.syncConflicts.isEmpty }; spin(timeout: 0.3) { false }
+    let twice = story.runtime.calendar.syncConflicts
+    try check("…also if Google refuses again what he chose there", twice.map(\.title) == ["Suelta"] && called("Deep work · Suelta").isEmpty)
+    story.google.fate = { nil }; if let one = twice.first { try story.runtime.calendar.resolveSyncConflict(one, .apart); try? story.runtime.replay() }
     spin(timeout: 5) { called("Deep work · Suelta").count == 1 }; spin(timeout: 0.5) { false }
     try check("…and resolved there they are in Google, once", called("Deep work · Suelta").count == 1 && story.runtime.calendar.syncConflicts.isEmpty && story.runtime.calendar.refusals.isEmpty)
 

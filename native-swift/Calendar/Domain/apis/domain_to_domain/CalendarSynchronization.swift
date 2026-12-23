@@ -150,6 +150,7 @@ extension CalendarController: CalendarSessionSync {
             case .success(let saved):
                 try handOverToQueuedDeletions(saved, sent)
                 if var item = fresh {
+                    forgetRefusals(of: item)
                     // Pending until the ledger asks for nothing more than what was sent.
                     let moved = !sameContent(sent.asked, desiredEvent(item))
                     item.fields["calendarEvent"] = reference(saved, separate: sent.separate)
@@ -159,7 +160,14 @@ extension CalendarController: CalendarSessionSync {
                 }
             case .failure(let error):
                 failure = error
-                if let error = error as? CalendarFailure, let item = fresh { try markConflict(item, error) }
+                // Refused for good, whatever for: sent again by itself it would only be refused again, and nobody would hear of it.
+                if let error = error as? CalendarFailure, let item = fresh {
+                    switch error {
+                    case .conflict, .invalid: try markConflict(item, .conflict(error.localizedDescription))
+                    case .permission: try markConflict(item, .conflict("Google no deja escribir en ese calendario."))
+                    case .unavailable, .loading: break
+                    }
+                }
             }
         } catch { failure = failure ?? error }
         if let failure { syncError = failure.localizedDescription; onFailure(failure) } else { syncError = "" }
