@@ -63,6 +63,11 @@ func columnChecks(_ checks: Checks) throws {
     let bare = column.rows["gestor"]!, soon = column.rows["later"]!
     try checks.check("Under «Hoy» a row says only its hour, and nothing without one; VoiceOver still hears the day",
         essay.shownDate == "9:30" && bare.shownDate == nil && bare.dateText == "hoy" && bare.dateButton.isHidden && bare.dateButton.accessibilityLabel()?.contains("hoy") == true && soon.shownDate == soon.dateText)
+    window.makeFirstResponder(bare)
+    column.update(items: dayItems(), today: calendar.date(byAdding: .day, value: 1, to: today)!, states: dayStates, context: context)
+    try checks.check("Midnight: the task with the keyboard goes to «Atrasado» and keeps it", window.firstResponder === bare && column.rows["gestor"] === bare
+        && column.listing.sections.contains { $0.title == "Atrasado" && ids($0).contains("gestor") } && bare.shownDate == "de ayer")
+    window.makeFirstResponder(nil); column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
     try checks.check("The groups' names are headings, in their place", read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }.prefix(3) == ["Atrasado", "Hoy", "Próximos días"])
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
