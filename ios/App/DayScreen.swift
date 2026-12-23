@@ -69,10 +69,11 @@ struct DayScreen: View {
 /// What just happened, where Music has its player.
 struct ToastView: View {
     @Environment(DayModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var type
     var toast: DayModel.Toast
     var body: some View {
         HStack {
-            Text(toast.text).lineLimit(1).minimumScaleFactor(0.8)
+            Text(toast.text).lineLimit(type.isAccessibilitySize ? 2 : 1).minimumScaleFactor(type.isAccessibilitySize ? 0.6 : 0.8)
             Spacer(minLength: 8)
             if toast.undo != nil { Button("Deshacer") { model.undo() }.fontWeight(.semibold).buttonStyle(.plain).frame(minHeight: 44).contentShape(.rect).accessibilityIdentifier("deshacer") }
         }.font(.subheadline).dynamicTypeSize(...DynamicTypeSize.xxLarge).padding(.horizontal, 20)
