@@ -398,8 +398,8 @@ public enum SyncResult: Equatable, Sendable {
     /// value stays and the phone is told, with its own still at hand to insist.
     private func check(_ op: SyncOp, made: Set<String>, undoing: Bool) -> Check {
         switch op {
-        // The Mac shows it before its origin has it: only the host knows if it is there, and it makes only what is missing.
-        case .createTask: return .perform
+        // Created and cut before its project's details followed: again, and only what is missing is made.
+        case let .createTask(id, _, _, detail): return host.task(id) == nil || detail?.priority != nil || detail?.minutes != nil ? .perform : .already
         case let .completeTask(id, done):
             guard let task = host.task(id) else { return made.contains(id) ? .perform : done ? .already : .stop(.refused("La tarea ya no existe")) }
             guard task.done == done, !host.moving(id) else { return .perform }

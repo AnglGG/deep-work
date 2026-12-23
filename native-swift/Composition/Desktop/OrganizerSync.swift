@@ -373,7 +373,7 @@ extension DesktopOrganizer {
     // MARK: Tasks
 
     private func create(_ id: String, _ title: String, _ due: SyncDue?, _ destination: OrganizerDestination, _ place: String?, _ link: String?, _ step: String) async -> SyncResult {
-        guard organizer.tasks.item(id: id) == nil else { return onItsWay(task: id) ? .later("\(destination.label) no responde") : .done }
+        guard organizer.tasks.item(id: id) == nil else { return .done }
         var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link))
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
