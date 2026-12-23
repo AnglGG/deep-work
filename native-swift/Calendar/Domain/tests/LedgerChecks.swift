@@ -20,11 +20,16 @@ func ledgerChecks(_ checks:Checks)throws{
     try sessions.resume();clock.now += 10000;try sessions.pause()
     let elapsed=sessions.snapshot().active!.elapsedMs
     let externalIndex=service.events.count-1
+    let written=service.events[externalIndex].title
     service.events[externalIndex].title="External calendar edit";try checks.rejects("External segment edit is a conflict"){try reconcileSessions(calendar,reading)}
     try checks.check("Sync never overwrites external fields",service.events[externalIndex].title=="External calendar edit" && !calendar.syncConflicts.isEmpty)
     let conflict=calendar.syncConflicts.first!;try calendar.resolveSyncConflict(conflict,keepCalendar:true);try reconcileSessions(calendar,reading)
     try checks.check("Keep calendar does not alter effective time",sessions.snapshot().active!.elapsedMs==elapsed && calendar.syncConflicts.isEmpty)
-    try sessions.finish();try calendar.queueDeletion(sessions.records()[0]);try calendar.queueDeletion(sessions.records()[0])
+    try sessions.finish();try checks.rejects("What was kept is not written over by the next change"){try reconcileSessions(calendar,reading)}
+    try checks.check("It asks again instead",service.events[externalIndex].title=="External calendar edit" && calendar.syncConflicts.count==1)
+    try calendar.resolveSyncConflict(calendar.syncConflicts[0],keepCalendar:true)
+    service.events[externalIndex].title=written
+    try calendar.queueDeletion(sessions.records()[0]);try calendar.queueDeletion(sessions.records()[0])
     try checks.check("Deletion queue deduplicates record",settings.queue.count==1)
     reading.excluded=["ledger"];try reconcileSessions(calendar,reading);try checks.check("Compensation deletes only actual markers",service.events.count==1 && service.events[0].eventID=="essay" && settings.queue.isEmpty)
     reading.excluded=[];try calendar.cancelDeletion(recordID:"ledger");try reconcileSessions(calendar,reading)

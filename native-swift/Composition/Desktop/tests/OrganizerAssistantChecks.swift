@@ -20,6 +20,7 @@ import TasksDomain
     try noteChecks(root.appendingPathComponent("note"), check)
     try workChecks(root.appendingPathComponent("work"), check)
     try regretChecks(root.appendingPathComponent("regret"), check)
+    try unreadChecks(root.appendingPathComponent("unread"), check)
     try regretManyChecks(root.appendingPathComponent("many"), check)
     try regretHalfChecks(root.appendingPathComponent("half"), check)
     try repeatChecks(root.appendingPathComponent("repeat"), check)
@@ -632,6 +633,19 @@ extension StoredValue {
     hand.fixture.clock.now += 60_000
     let again = try hand.ask("assistant_complete", ["tareas": [task]])
     try check("With its date put back by hand it can be done again (\(again.error ?? "ok"))", again.error == nil && again.value?["repetido"] == nil && three.items["t1"]?.due != due)
+}
+
+/// What could not be read is told: with an empty list, the AI would say that there is nothing to do.
+@MainActor private func unreadChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root, prepare: afternoon)
+    defer { door.mailbox.stop() }
+    func problems() throws -> [String] { try door.ask("assistant_day").value?["problemas"]?.list.compactMap(\.text) ?? [] }
+    let before = try problems()
+    door.organizer.services.origins = [OrganizerOrigin(name: "Todoist", locked: "no se pudo leer el llavero")]
+    let after = try problems()
+    try check("An origin whose token could not be read is told in the day (\(after))", !before.contains { $0.contains("llavero") } && after.contains { $0.hasPrefix("Todoist: no se pudo leer el llavero") && $0.contains("pueden faltar") })
+    let found = try door.ask("assistant_search", ["texto": "nada con este nombre"]).value
+    try check("…and when nothing is found: it may be there", found?["tareas"]?.list.isEmpty == true && found?["problemas"]?.list.compactMap(\.text).contains { $0.hasPrefix("Todoist: no se pudo leer") } == true)
 }
 
 /// Several threads write at once, and Ángel too: each takes back only its own, by its «cambio».
