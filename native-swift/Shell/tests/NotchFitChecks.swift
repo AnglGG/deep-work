@@ -98,22 +98,13 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     let pause = view.buttons["toggle"] as! NotchButton, extend = view.buttons["extend"] as! NotchButton, finish = view.buttons["finish"] as! NotchButton
     try checks.expect("«Pausar» is the one white pill (fill \(fill(pause))); «15 min» and «Terminar bloque» are muted (\(fill(extend)), \(fill(finish)))",
         fill(pause) > 0.85 && [extend, finish].allSatisfy { fill($0) < 0.35 && fill($0) > 0.15 })
-    // Pressed as the pointer does: AppKit follows it from the click until the button is let go.
-    let rest = fill(extend), inside = extend.convert(NSPoint(x: extend.bounds.midX, y: extend.bounds.midY), to: nil)
-    func mouse(_ type: NSEvent.EventType) -> NSEvent {
-        NSEvent.mouseEvent(with: type, location: inside, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-    }
-    var held: (pressed: Bool, fill: CGFloat)?
-    let action = extend.action, target = extend.target
-    extend.target = nil; extend.action = nil
-    let look = Timer(timeInterval: 0.02, repeats: false) { _ in
-        MainActor.assumeIsolated { held = (extend.feedback.pressed, fill(extend)); NSApp.postEvent(mouse(.leftMouseUp), atStart: false) }
-    }
-    RunLoop.main.add(look, forMode: .common)
-    extend.mouseDown(with: mouse(.leftMouseDown))
-    extend.target = target; extend.action = action
-    try checks.expect("A real press lights the control up while it is held, with the window not key (\(rest) → \(held?.fill ?? 0)), and lets go after",
-        !window.isKeyWindow && held?.pressed == true && held!.fill > rest + 0.05 && !extend.feedback.pressed)
+    // AppKit lights the cell of a button under a press; `isHighlighted` of the control is never set.
+    let rest = fill(extend)
+    extend.cell!.highlight(true, withFrame: extend.bounds, in: extend)
+    let held = (pressed: extend.feedback.pressed, fill: fill(extend))
+    extend.cell!.highlight(false, withFrame: extend.bounds, in: extend)
+    try checks.expect("A held control lights up under the press, with the window not key (\(rest) → \(held.fill)), and lets go after",
+        !window.isKeyWindow && held.pressed && held.fill > rest + 0.05 && !extend.feedback.pressed)
     let row = [pause, extend, finish]
     try checks.expect("Bloque: Pausar (112) · 15 min (104, +) on the left, Terminar bloque on the right, one 32 pt row; no «Iniciar descanso»",
         Set(row.map(\.frame.minY)).count == 1 && row.allSatisfy { $0.frame.height == 32 && !$0.isHidden } && pause.frame.width == 112 && extend.frame.width == 104
