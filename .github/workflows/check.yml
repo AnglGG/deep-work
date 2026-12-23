@@ -1,10 +1,11 @@
-# Every pull request and every push to main: compiled and checked on GitHub's free macOS runners, several at once. Publishes nothing.
-# The iPhone's flows, slow there, are in iphone.yml.
+# Every push to main (only the last one goes on) and by hand (`gh workflow run check.yml --ref BRANCH`), on GitHub's free macOS runners. Publishes
+# nothing. Not on pull requests: there are few macOS 27 machines and the ones that photograph the app (visor.yml) can run nowhere else, while a
+# pull request is checked on a Mac and says in its description on which commit. The iPhone's flows, slow there, are in iphone.yml.
 name: check
 on:
-  pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -24,7 +25,7 @@ jobs:
         with: { fetch-depth: 0 }
       - id: f
         run: |
-          base=${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          base=${{ github.event.before }}
           files=$(git diff --name-only "$base"...HEAD 2>/dev/null) || files=$(git ls-files)
           echo "$files"
           has() { echo "$files" | grep -qE "$1" && echo true || echo false; }
@@ -49,8 +50,7 @@ jobs:
       # and has to pass there. The first list stays in the log, so a check that only passes alone is never hidden.
       - run: |
           set -o pipefail
-          # A pull request: what it can break. A push to main: everything.
-          ${{ github.event_name == 'pull_request' && format('zsh scripts/check.sh --base {0}', github.event.pull_request.base.sha) || 'zsh scripts/check.sh --all' }} | tee all.log && exit 0
+          zsh scripts/check.sh --all | tee all.log && exit 0
           failed=$(sed -n 's/^\([a-z-]*\): FALLO.*/\1/p' all.log)
           [ -n "$failed" ] || exit 1
           echo "::warning::A solas otra vez: $(echo $failed)"
