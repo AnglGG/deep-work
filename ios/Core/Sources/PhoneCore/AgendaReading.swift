@@ -110,6 +110,17 @@ public enum DayColumns {
     }
 }
 
+/// Where a day opens, so that its upper edge cuts nothing in two.
+public enum EdgeRule {
+    /// A little higher than wanted if something is cut there; the same place if that is more than `most` away, or now would be out of sight.
+    public static func whole(_ wanted: CGFloat, things: [(top: CGFloat, bottom: CGFloat)], most: CGFloat) -> CGFloat {
+        var top = wanted
+        while let cut = things.filter({ $0.top < top + 14 && $0.bottom > top + 4 }).map(\.top).min() { top = cut - 18 }
+        top = max(0, top)
+        return wanted - top > most ? wanted : top
+    }
+}
+
 /// The level of a running block never cuts a line of text: the line steps aside.
 public enum LevelText {
     /// `lines` are (top, height); `spare` is the room left under the last one. Returns how much each line moves down.

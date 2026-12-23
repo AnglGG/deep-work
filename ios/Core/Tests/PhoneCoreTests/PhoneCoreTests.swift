@@ -12,6 +12,17 @@ final class PhoneCoreTests: XCTestCase {
     func hours(_ a: Agenda, _ id: String) -> [Double]? { a.block(id).map { [DayColor.hour(of: $0.start, calendar: calendar), DayColor.hour(of: $0.end, calendar: calendar)] } }
     func read(_ text: String) -> Understanding { CaptureParserReader().read(text, now: now, calendar: calendar, projects: ["CutMax"]) }
 
+    /// 62 points an hour, 10 above midnight.
+    func testADayOpensWithNothingCutAndNowInSight() {
+        func edge(_ wanted: CGFloat, _ blocks: [(Double, Double)], most: CGFloat = 175) -> CGFloat { EdgeRule.whole(wanted, things: blocks.map { (CGFloat($0.0) * 62 + 10, CGFloat($0.1) * 62 + 10) }, most: most) }
+        XCTAssertEqual(edge(500, []), 500)
+        XCTAssertEqual(edge(500, [(7.5, 9)]), 457, "Cut in two: the day opens a little higher")
+        XCTAssertEqual(edge(449, [(0, 8)]), 449, "It began at midnight: now stays in sight")
+        XCTAssertEqual(edge(449, [(0, 4), (4, 8)]), 449, "Nor one after another from midnight")
+        XCTAssertEqual(edge(30, [(0, 2)]), 0, "Near midnight it opens at its start")
+        XCTAssertEqual(edge(500, [(7.5, 9)], most: 40), 500, "Placing a block, hardly any room to move")
+    }
+
     // MARK: Order
 
     /// The order and the rule are `TasksDomain`'s, with their own checks: here, that the phone feeds them well.
