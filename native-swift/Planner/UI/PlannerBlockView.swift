@@ -148,9 +148,9 @@ final class PlannerItemView: NSView {
     func hour(_ y: CGFloat) -> Double { placement.topHour + Double(y / max(1, placement.scale)) }
     /// The worked stretches inside the box, in its coordinates.
     var worked: [NSRect] {
-        // A finished box taller than its hours (the least a title needs) is all work: half of it would cut its words.
-        if look == .done, !placement.fills.isEmpty, bounds.height > CGFloat(item.end.timeIntervalSince(item.start) / 3600) * placement.scale - 2.5 { return [bounds] }
-        return placement.fills.map { $0.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY).intersection(bounds) }.filter { $0.height > 0 }
+        let inside = placement.fills.map { $0.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY).intersection(bounds) }.filter { $0.height > 0 }
+        // The lowest box, once finished, is all work: half of it would cut its words. Not when it was done at another hour.
+        return look == .done && !inside.isEmpty && bounds.height <= PlannerGeometry.minimumHeight + 0.5 ? [bounds] : inside
     }
     /// The text at the right of the title: the hours, or the time worked.
     var trailing: String? {

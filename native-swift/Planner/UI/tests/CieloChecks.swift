@@ -319,6 +319,11 @@ private func shortChecks(_ folder:URL,_ checks:Checks)throws{
     for hour in hours{let box=grid.itemViews["q\(hour)"]!
         try checks.check("a quarter done at \(hour) is one colour, words and all: \(box.worked)",box.look == .done && box.worked==[box.bounds] && box.edges.isEmpty)}
     try snapshot(view,folder.appendingPathComponent("cuartos-hechos.png"))
+    // Done before its hour: its place stays empty, and the work is drawn where it was.
+    var early=worked(block("antes","Enviar la factura","Tienda",17,17.25));early.session=span(15,15.2)
+    view.update(day(23,[early]))
+    let away=grid.itemViews["antes"]!
+    try checks.check("a quarter done before its hour is not painted at it: \(away.worked)",away.look == .done && away.worked.isEmpty)
     for start in [8.5,14.5,21.5]{
         for step in 1...14{
             let to=start+Double(step)*0.05
@@ -332,7 +337,7 @@ private func shortChecks(_ folder:URL,_ checks:Checks)throws{
                 box.edges.allSatisfy{title.top+title.height<=$0.lowerBound+0.6 || title.top>=$0.upperBound-0.6} && title.top>=(-5) && title.top+title.height<=box.bounds.height+1)
             let light=box.pause!.frame.midY<level && PlannerPalette.ink(on:box.hour(box.pause!.frame.midY))==Theme.black
             try checks.check("45 min from \(start) at \(to): both pills are dark on light work and white on black",pills.allSatisfy{($0.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .aqua)==light})
-            if step==7||step==13{try snapshot(view,folder.appendingPathComponent("corto-\(Int(start))-\(step).png"))}
+            if step==7||step==8||step==13{try snapshot(view,folder.appendingPathComponent("corto-\(Int(start))-\(step).png"))}
         }
     }
     window.close()
