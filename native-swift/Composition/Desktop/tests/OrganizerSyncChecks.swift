@@ -130,12 +130,12 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 9.5); organizer.complete(water); _ = spin { source.items["rep"]?.due?.date != next }
     try check("sync: done again, its time is the new one", organizer.state.tasksDone[water].map { abs($0.timeIntervalSince(hour(9.5))) < 1 } == true); stand(at: 9)
     // Done once more with no network and taken back before it left: it is open as he wants, and nobody hears that it cannot be, for having been done before.
-    let stood = source.items["rep"]?.due?.date; wait { await organizer.refresh() }; round(); source.down = true
+    stand(at: 9.6); let stood = source.items["rep"]?.due?.date; wait { await organizer.refresh() }; round(); source.down = true
     try phone.perform([.completeTask(id: water, done: true)]); round(); round()
     let onItsWay = organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == water } }
     try phone.perform([.completeTask(id: water, done: false)]); round(); source.down = false; wait { await organizer.refresh() }; round()
     try phone.perform([.completeTask(id: water, done: false)]); round()
-    try check("sync: done with no network and taken back, one done before keeps its date and nothing is refused (\(phone.notices.map(\.reason)))", onItsWay && source.items["rep"]?.due?.date == stood && phone.notices.isEmpty && phone.pending.isEmpty)
+    try check("sync: done with no network and taken back, one done before keeps its date and nothing is refused (\(phone.notices.map(\.reason)))", onItsWay && source.items["rep"]?.due?.date == stood && phone.notices.isEmpty && phone.pending.isEmpty); stand(at: 9)
     source.items["rep"] = nil; wait { await organizer.refresh() }; round()
 
     // Blocks.
