@@ -26,7 +26,7 @@ private func need(_ ok: Bool, _ what: @autoclosure () -> String) throws { if !ok
 
 private final class Keys: GoogleCredentialStore {
     var value: GoogleCredentials? = GoogleCredentials(client: GoogleClient(clientID: "id", clientSecret: "secret"), refreshToken: "refresh", account: "yo@example.com")
-    func load() -> GoogleCredentials? { value }
+    func read() -> GoogleAccess { value.map { .granted($0) } ?? .absent }
     func save(_ new: GoogleCredentials) throws { value = new }
     func remove() { value = nil }
 }

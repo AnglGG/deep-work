@@ -1,10 +1,13 @@
 import Foundation
-import CalendarAdapter
+import Security
+@testable import CalendarAdapter
 import CalendarDomain
 
 final class MemoryCredentials:GoogleCredentialStore{
     var value:GoogleCredentials?=GoogleCredentials(client:GoogleClient(clientID:"id",clientSecret:"secret"),refreshToken:"refresh",account:"me@example.com")
-    func load()->GoogleCredentials?{value}
+    /// A keychain that does not answer.
+    var locked=false
+    func read()->GoogleAccess{locked ? .unreadable:value.map{.granted($0)} ?? .absent}
     func save(_ value:GoogleCredentials)throws{self.value=value}
     func remove(){value=nil}
 }
@@ -233,6 +236,21 @@ func googleChecks(_ checks:Checks)throws{
     wait{!revokedLaunch.refreshing && revokedLaunch.permission != .fullAccess}
     var asksReconnect=false;do{_ = try revokedLaunch.calendars()}catch CalendarFailure.permission{asksReconnect=true}catch{}
     try checks.check("A revoked token during revalidation ends the saved copy's syncing and asks to reconnect",savedList.count==1 && asksReconnect && revokedLaunch.permission != .fullAccess)
+    // The Mac just turned on: the keychain does not answer yet. That is not «no account».
+    try checks.check("Only the keychain saying it has nothing is «no account»",KeychainGoogleCredentialStore.access(errSecItemNotFound,nil) == .absent
+        && [errSecInteractionNotAllowed,errSecAuthFailed,errSecUserCanceled,errSecNotAvailable].allSatisfy{KeychainGoogleCredentialStore.access($0,nil) == .unreadable})
+    let lockedCredentials=MemoryCredentials();lockedCredentials.locked=true
+    let lockedGoogle=FakeGoogle();lockedGoogle.events=after.events
+    let lockedLaunch=makeGoogleCalendarService(store:lockedCredentials,transport:lockedGoogle,local:{nil},pollInterval:nil,background:true,cacheDirectory:cacheDirectory)
+    let kept=try lockedLaunch.calendars(),day1=try window(lockedLaunch)
+    try checks.check("With the keychain locked the saved day is shown and nobody asks to sign in",kept.count==1 && !day1.isEmpty && lockedLaunch.permission == .fullAccess)
+    wait{!lockedLaunch.refreshing}
+    RunLoop.current.run(until:Date().addingTimeInterval(0.7))
+    try checks.check("…nothing goes to Google, and the saved copy stays under its account",lockedGoogle.requests.isEmpty
+        && (try String(contentsOf:cacheFile,encoding:.utf8)).contains("me@example.com") && (try window(lockedLaunch)).count==day1.count)
+    lockedGoogle.edit(day1[0].eventID,"Cambiado con el llavero cerrado");lockedCredentials.locked=false;lockedLaunch.syncNow(force:true)
+    wait{(try? window(lockedLaunch))?.contains{$0.title=="Cambiado con el llavero cerrado"}==true}
+    try checks.check("Once it answers, the day follows Google again",(try window(lockedLaunch)).contains{$0.title=="Cambiado con el llavero cerrado"})
     let stranger=MemoryCredentials();stranger.value?.account="otro@example.com"
     let other=makeGoogleCalendarService(store:stranger,transport:after,local:{nil},pollInterval:nil,background:true,cacheDirectory:cacheDirectory)
     try checks.check("Another account never sees the saved copy, which is deleted",loading{_ = try other.calendars()})

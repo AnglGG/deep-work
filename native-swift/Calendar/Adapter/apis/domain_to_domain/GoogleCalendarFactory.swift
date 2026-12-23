@@ -12,9 +12,9 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
                                       coalesceDelay: TimeInterval = 0) -> EventKitCalendarService {
     let session = GoogleSession(store: store, transport: transport ?? URLSessionGoogleTransport())
     let service = EventKitCalendarService(
-        authorization: { store.load() != nil ? .fullAccess : .unknown },
+        authorization: { store.read() != .absent ? .fullAccess : .unknown },
         request: { completion in
-            if store.load() == nil, let signIn { signIn(completion) } else { completion(store.load() != nil ? .fullAccess : .unknown) }
+            if store.read() == .absent, let signIn { signIn(completion) } else { completion(store.read() != .absent ? .fullAccess : .unknown) }
         },
         makeBackend: {
             let google = GoogleCalendarBackend(session: session, outboxDirectory: cacheDirectory)
@@ -36,11 +36,11 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
 public func makeGoogleCalendarService(clientFile: URL, cacheDirectory: URL? = nil, open: @escaping (URL) -> Void) -> EventKitCalendarService? {
     let store = KeychainGoogleCredentialStore()
     let client = GoogleClient.load(from: clientFile)
-    if store.load() == nil, let cacheDirectory, GoogleCalendarOutbox(directory: cacheDirectory).isEmpty {
+    if store.read() == .absent, let cacheDirectory, GoogleCalendarOutbox(directory: cacheDirectory).isEmpty {
         GoogleCalendarCache(directory: cacheDirectory).clear()
         GoogleCalendarOutbox(directory: cacheDirectory).clear()
     }
-    guard client != nil || store.load() != nil else { return nil }
+    guard client != nil || store.read() != .absent else { return nil }
     var active: GoogleSignIn?
     return makeGoogleCalendarService(store: store, signIn: { completion in
         guard let client else { completion(.unknown); return }
