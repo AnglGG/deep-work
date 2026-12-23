@@ -29,7 +29,8 @@ enum PlannerText {
     static func minutes(_ start: Date, _ end: Date) -> Int { max(0, Int((end.timeIntervalSince(start) / 60).rounded())) }
     static func clock(_ date: Date, _ calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
-        return "\(parts.hour ?? 0):" + String(format: "%02d", parts.minute ?? 0)
+        let minute = parts.minute ?? 0
+        return "\(parts.hour ?? 0):" + (minute < 10 ? "0" : "") + "\(minute)"
     }
     /// «Mover a 17:00», «Mover a hoy 17:00» from another day, «Mover a mañana» (`whole`: «a mañana a las 10:00»).
     static func move(_ item: PlannerItem, now: Date, _ calendar: Calendar, whole: Bool = false) -> String? {

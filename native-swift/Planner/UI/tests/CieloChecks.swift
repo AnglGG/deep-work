@@ -399,6 +399,10 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
     for box in ["w","lleno","hecho"].map({grid.itemViews[$0]!}){try checks.check("week: every line inside its box",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height})}
     state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
     try checks.check("week: the widest hours fit in the smallest window: \(texts("w"))",texts("w").count==2)
+    try checks.check("week: the hours are the block's now, not the ones it had: \(texts("w"))",texts("w").last.map{$0.contains("10:00") && $0.contains("12:00")}==true)
+    state.items=[worked(block("w","Danza","Universidad",10,12))];view.update(state)
+    try checks.check("…nor once it is worked: \(texts("w"))",texts("w").last=="2 h")
+    state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
     grid.itemViews["w"]!.changing=true
     try checks.check("week: and while it is dragged: \(texts("w"))",texts("w").last?.hasSuffix("…")==false);grid.itemViews["w"]!.changing=false
     try snapshot(view,folder.appendingPathComponent("semana-horas.png"));window.close()
