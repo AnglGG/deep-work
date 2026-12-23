@@ -185,15 +185,20 @@ func roomCacheChecks(_ root: URL, _ checks: Checks) throws {
 /// app closed there, one new series is left and the old one ends.
 func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
     enum Trouble { case dies(arrived: Bool), network(OutboxGate.End) }
+    let end = ["RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261221T225959Z"]
+    func cut(_ rule: String, allDay: Bool = false) -> Bool { GoogleCalendarBackend.ends(["EXDATE:20261214", rule], as: end, allDay: allDay) }
+    try checks.check("A series is cut when it ends there, in whatever order Google writes it",
+        cut("RRULE:FREQ=WEEKLY;UNTIL=20261221T225959Z;BYDAY=MO") && cut("RRULE:FREQ=WEEKLY;UNTIL=20261221;BYDAY=MO", allDay: true) && !cut("RRULE:FREQ=WEEKLY;UNTIL=20261221T235959Z;BYDAY=MO") && !cut("RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4"))
     var wrong: [String] = [], told = 0
-    for step in 0..<3 {
+    for rule in ["RRULE:FREQ=DAILY;COUNT=10", "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE"] { for step in 0..<3 {
         for (name, trouble) in [("se cierra, sin llegar", Trouble.dies(arrived: false)), ("se cierra, llegada", .dies(arrived: true)), ("sin red", .network(.lost)), ("respuesta perdida", .network(.answerLost)), ("ocupado", .network(.busy))] {
             let story = try OutboxStory(0, root.appendingPathComponent("series-once"), calm: true), google = story.google
+            google.ordersRules = true
             let start = story.day.addingTimeInterval(20 * 3600), room: [String: Any] = ["email": "sala@resource.calendar.google.com", "resource": true]
             google.globalRev += 1
             google.rawByCal["cal"]!["ser"] = .init(id: "ser", json: ["id": "ser", "etag": "\"v\(google.globalRev)\"", "status": "confirmed", "summary": "Serie", "organizer": ["self": true],
                 "start": ["dateTime": CalendarDates.text(start), "timeZone": "Europe/Madrid"], "end": ["dateTime": CalendarDates.text(start.addingTimeInterval(3600)), "timeZone": "Europe/Madrid"],
-                "recurrence": ["RRULE:FREQ=DAILY;COUNT=10"], "attendees": [room]], revision: google.globalRev, deleted: false, isMaster: true, seriesID: nil)
+                "recurrence": [rule], "attendees": [room]], revision: google.globalRev, deleted: false, isMaster: true, seriesID: nil)
             story.backend.syncNow(force: true)
             try story.spin("la serie") { story.shown().filter { $0.title == "Serie" }.count > 1 }
             let second = story.shown().filter { $0.title == "Serie" }.sorted { $0.start < $1.start }[1]
@@ -205,15 +210,17 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
             case let .dies(arrived): try story.rest(); try story.die(arrived: arrived)
             case let .network(end): try pass(end)
             }
+            // Cut already, and touched there since (a guest answers): asked to cut it again, Google would say no.
+            if let there = google.rawByCal["cal"]!["ser"]?.json["recurrence"] as? [String], there[0].contains("UNTIL=") { google.force412EventID = "ser" }
             try story.settle()
             let live = google.rawByCal["cal"]!.values.filter { !$0.deleted }, new = live.filter { $0.json["summary"] as? String == "Desde mañana" }
             let old = (google.rawByCal["cal"]!["ser"]?.json["recurrence"] as? [String])?.first ?? ""
             func rooms(_ entry: SyncTokenGoogleDouble.Entry?) -> Int { (entry?.json["attendees"] as? [[String: Any]])?.filter { $0["resource"] as? Bool == true }.count ?? 0 }
             if new.count != 1 || !old.contains("UNTIL=") || rooms(new.first) != 1 || rooms(google.rawByCal["cal"]!["ser"]) != 1 || live.count != 5 {
-                wrong.append("paso \(step), \(name): \(new.count) series nuevas, vieja \(old), salas \(rooms(new.first)), \(live.count) eventos")
+                wrong.append("\(rule), paso \(step), \(name): \(new.count) series nuevas, vieja \(old), salas \(rooms(new.first)), \(live.count) eventos")
             }
         }
-    }
+    } }
     if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
-    try checks.check("«Este y los siguientes» leaves one new series with its room, whatever fails or closes on the way (\(wrong.first ?? "15"))", wrong.isEmpty)
+    try checks.check("«Este y los siguientes» leaves one new series with its room, whatever fails or closes on the way (\(wrong.first ?? "30"))", wrong.isEmpty)
 }

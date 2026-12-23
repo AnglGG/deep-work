@@ -1469,6 +1469,16 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
 
+    /// Already cut there. By its end alone: Google gives the parts of a rule back in its own order, and a weekly one never reads as it was written.
+    static func ends(_ rules: [String], as cut: [String], allDay: Bool) -> Bool {
+        func ends(_ lines: [String]) -> [String] {
+            lines.filter { $0.hasPrefix("RRULE:") }.map { line in
+                let end = line.dropFirst(6).split(separator: ";").first { $0.hasPrefix("UNTIL=") }.map(String.init) ?? ""
+                return allDay ? String(end.prefix(14)) : end
+            }
+        }
+        return ends(rules) == ends(cut)
+    }
     static func following(_ rules: [String], before: Int) -> [String] {
         rules.map { line in
             guard line.hasPrefix("RRULE:") else { return line }
@@ -1551,13 +1561,15 @@ final class GoogleCalendarBackend: CalendarBackend {
                 throw CalendarFailure.unavailable("Google devolvió un evento no válido.")
             }
             let cut = Self.cut(rules, before: oldStart)
-            if rules != cut {
+            // Of the series, not of this day, which may have been made one of all day by itself.
+            let days = (json["start"] as? [String: Any])?["date"] != nil
+            if !Self.ends(rules, as: cut, allDay: days) {
                 do {
                     _ = try writeRaw("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String)
                 } catch {
                     let now = (try? get(path, [:]))?["recurrence"] as? [String]
                     // Cut after all: only the answer was lost.
-                    if now != cut {
+                    if now.map({ Self.ends($0, as: cut, allDay: days) }) != true {
                         // It is tried again, with this same new series: nothing is taken back.
                         if newID != nil, now == nil || Self.passes(error) { throw Self.passes(error) ? error : CalendarFailure.unavailable("Google no está disponible ahora; queda pendiente.") }
                         guard now != nil else { return (continuation, contJSON["etag"] as? String, next.calendarID) }
