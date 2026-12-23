@@ -24,9 +24,13 @@ open class SystemButton: NSButton {
     }
     /// The one action of a panel: the system's prominent button, on ↵ (or ⌘↵ where ↵ belongs to the text).
     @discardableResult public func prominent(command: Bool = false) -> Self {
-        tintProminence = .primary; keyEquivalent = "\r"; keyEquivalentModifierMask = command ? .command : []
+        isProminent = true; keyEquivalent = "\r"; keyEquivalentModifierMask = command ? .command : []
         return self
     }
+    private var isProminent = false { didSet { tint() } }
+    /// Off, it is grey as any other: AppKit dims the words over a full tint until they cannot be read.
+    open override var isEnabled: Bool { didSet { tint() } }
+    private func tint() { if isProminent { tintProminence = isEnabled ? .primary : .none } }
     /// No bezel until the pointer comes: an action inside a row or a card's bar.
     @discardableResult public func quiet() -> Self { bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; return self }
     @objc private func fire() { handler() }
