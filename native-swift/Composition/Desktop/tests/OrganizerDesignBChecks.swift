@@ -58,7 +58,11 @@ import MotionSystem
     try check("«Tarea» shows the keys of the row with the focus (\(offered.map { $0.title + " " + $0.keyEquivalent }.joined(separator: " · ")))",
         date?.keyEquivalent == "f" && date?.submenu == nil && offered.contains { $0.title == "Completar" && $0.keyEquivalent == " " }
             && offered.contains { $0.title == "Planificar…" && $0.keyEquivalent == "p" })
-    try check("A letter stays a letter: these menus take no key", !mainMenu.performKeyEquivalent(with: key("f", code: 3)) && !mainMenu.performKeyEquivalent(with: key("c", code: 8)))
+    try check("A letter stays a letter: these menus take no key", {
+        // Harmless letters: were they taken, a new task or a draft would open, never a menu.
+        _ = opened("Bloque"); _ = opened("Tarea")
+        return !mainMenu.performKeyEquivalent(with: key("n", code: 45)) && !mainMenu.performKeyEquivalent(with: key("c", code: 8)) && planner.grid.draft == nil
+    }())
     fixture.window.window.makeFirstResponder(nil)
 
     // 2. One list by date, the undated last.
