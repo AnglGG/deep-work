@@ -133,7 +133,8 @@ def grant(own, before, room):
             held.append(more)
         os.utime(first.fileno())
         return held
-    if own['phone'] or own['alone'] or any(each['alone'] or not each['phone'] for each in before): return None
+    # One that runs alone closes the other lanes only once it is the next: behind others, it would leave them empty all that time.
+    if own['phone'] or own['alone'] or any(place == 0 if each['alone'] else not each['phone'] for place, each in enumerate(before)): return None
     # How many run says how much has to be left, not which lane is free: the second may empty before the third.
     running, free = [], None
     for name in LANES:
