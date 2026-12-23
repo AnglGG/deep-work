@@ -78,6 +78,6 @@ import CalendarDomain
     let report: [String: Any] = ["dragStepMedianMs": median, "dragStepMaxMs": worst, "dropMs": drop, "steps": steps]
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("drag-latency.json"))
     print(String(format: "drag step median %.1f ms, max %.1f ms; drop %.1f ms", median, worst, drop))
-    try check("A drag step lays out and paints within a 120 Hz frame (median under 8 ms)", median < 8)
+    try check("A drag step lays out and paints within a 120 Hz frame (median under 8 ms)", inTime(median, under: 8))
     try check("The drop does not wait for Google's answer (main thread back under 100 ms)", drop < 100)
 }

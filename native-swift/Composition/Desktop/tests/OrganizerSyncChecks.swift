@@ -68,6 +68,36 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     source.offline = []; wait { await organizer.refresh() }; round()
     try check("sync: and is done when it comes back", organizer.tasks.item(id: fixture.taskID("t5"))?.completed == true && phone.pending.isEmpty && phone.notices.isEmpty)
 
+    // Reopened without Todoist, it is open here at once, and the order still waits: refused in the end, the phone is told why.
+    source.offline = ["t5"]
+    try phone.perform([.completeTask(id: fixture.taskID("t5"), done: false)]); round(); round(); round()
+    try check("sync: reopened without Todoist it is open here, and the phone goes on waiting", organizer.tasks.item(id: fixture.taskID("t5"))?.completed == false && phone.pending.count == 1 && phone.waiting.values.first == "Todoist no responde")
+    source.offline = []; source.rejected = ["t5"]; wait { await organizer.refresh() }; round()
+    try check("sync: refused when it comes back, it is done again and the phone is told", organizer.tasks.item(id: fixture.taskID("t5"))?.completed == true && phone.pending.isEmpty && phone.notices.count == 1)
+    try phone.dismiss(phone.notices[0].id); source.rejected = []
+    try phone.perform([.completeTask(id: fixture.taskID("t5"), done: false)]); round()
+    try check("sync: asked again, it is reopened there", source.items["t5"]?.completed == false && phone.pending.isEmpty && phone.notices.isEmpty)
+    try phone.perform([.completeTask(id: fixture.taskID("t5"), done: true)]); round()
+
+    // Done, taken back and done again before Todoist hears any of it: the last one stands.
+    let fifth = fixture.taskID("t5"); try phone.perform([.completeTask(id: fifth, done: false)]); round(); source.down = true
+    try phone.perform([.completeTask(id: fifth, done: true)]); round()
+    // The first one left and nobody knows if it got there; then not even that can be asked, so it is still being taken back when the last one comes.
+    source.gone = true; for done in [false, true] { try phone.perform([.completeTask(id: fifth, done: done)]); round() }
+    round(); source.down = false; source.gone = false; for _ in 0..<3 { wait { await organizer.refresh() }; round() }
+    try check("sync: done, undone and done again without Todoist ends done", source.items["t5"]?.completed == true && phone.pending.isEmpty && phone.notices.isEmpty)
+    // Done on the Mac without Todoist; on the phone, done as well and taken back: open.
+    for leaving in [true, false] {
+        try phone.perform([.completeTask(id: fifth, done: false)]); round(); source.down = true
+        organizer.complete(fifth)
+        // While it is leaving, and once it is known to wait.
+        if leaving { spin(timeout: 0.1) { false } } else { spin(timeout: 15) { organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == fifth } } } }
+        let both = try phone.perform([.completeTask(id: fifth, done: true)]); round(); try phone.perform([.completeTask(id: fifth, done: false)], undoes: both.id); round()
+        source.down = false; for _ in 0..<3 { wait { await organizer.refresh() }; round() }
+        try check("sync: done on the Mac without Todoist (\(leaving ? "leaving" : "waiting")), and taken back on the phone, ends open", source.items["t5"]?.completed == false && organizer.tasks.item(id: fifth)?.completed == false && phone.pending.isEmpty && phone.notices.isEmpty)
+    }
+    try phone.perform([.completeTask(id: fifth, done: true)]); round()
+
     // Without Todoist, what is said of a new task waits behind it: on the phone with its hour, and in the Mac's own field.
     func all(_ title: String) -> [TaskItem] { source.items.values.filter { $0.title == title } }
     source.down = true
@@ -366,5 +396,5 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     var times: [Double] = []
     for _ in 0..<15 { let from = DispatchTime.now().uptimeNanoseconds; _ = organizer.sync!.picture(); times.append(Double(DispatchTime.now().uptimeNanoseconds - from) / 1e6) }
     print("sync: photo of 255 tasks and 130 blocks, median ms", times.sorted()[7])
-    try check("sync: taking the photo costs under 50 ms", times.sorted()[7] < 50)
+    try check("sync: taking the photo costs under 50 ms", inTime(times.sorted()[7], under: 50))
 }

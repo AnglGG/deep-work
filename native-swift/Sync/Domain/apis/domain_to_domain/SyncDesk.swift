@@ -10,6 +10,8 @@ import Foundation
     func picture() -> SyncPicture
     /// The task as it is now, done or not, wherever it is; nil when it does not exist.
     func task(_ id: String) -> SyncTask?
+    /// Done or reopened here and its origin still to answer: it is seen as asked, and that is not yet done.
+    func moving(_ task: String) -> Bool
     /// The days of `span` as they are now, also outside the photo: what a `SyncReading` is compared with.
     func picture(of span: SyncSpan) -> SyncPicture
     /// The block as it is now, also outside the days of the photo; `near`: where the client saw it.
@@ -19,12 +21,19 @@ import Foundation
     /// before writing it down) and must then leave a single result: creations use the id given, work is recorded by its hours.
     /// It need not wait for Google: `finish` does, once for the whole order.
     func perform(_ step: SyncStep) async -> SyncResult
+    /// What that step wrote is still here, on its way: undoing it takes it back before it leaves, whatever is seen meanwhile.
+    func waits(_ step: String) -> Bool
+    /// Takes it back before it leaves. nil: it had left already, or was never written.
+    func withdraw(_ step: String) async -> SyncResult?
     /// After the last change of an order: `.refused` if any was refused in the end. A refusal that comes later is told with `refuse`.
     func finish(_ order: String) async -> SyncResult
 }
 extension SyncHost {
     public func unready(for ops: [SyncOp]) -> String? { nil }
     public func picture(of span: SyncSpan) -> SyncPicture { picture() }
+    public func moving(_ task: String) -> Bool { false }
+    public func waits(_ step: String) -> Bool { false }
+    public func withdraw(_ step: String) async -> SyncResult? { nil }
     public func finish(_ order: String) async -> SyncResult { .done }
 }
 
@@ -67,7 +76,7 @@ public enum SyncResult: Equatable, Sendable {
     }
     struct Waiting: Codable, Equatable {
         var parcel: SyncParcel, header: SyncOrderHeader, via: String
-        /// The changes of an order with several that were about to be made or are: after a cut, what is found made is its own.
+        /// The changes that were about to be made or are: after a cut or a wait, what is found made is its own.
         var steps: [Int] = []
         /// It had been given as done.
         var late: Bool?
@@ -222,7 +231,7 @@ public enum SyncResult: Equatable, Sendable {
             func hold(_ reason: String) { waiting[header.id] = reason; held[device, default: []].formUnion(header.touches) }
             // Undoing something still waiting: neither is needed any more. Not with work: undoing an end goes on with the
             // session, and the hours before it still count.
-            if let target = header.undoes, let waitingFor = log.inbox.first(where: { $0.parcel.id == target }), log.applying != target, !waitingFor.header.touches.contains("work") {
+            if let target = header.undoes ?? opposite(item), let waitingFor = log.inbox.first(where: { $0.parcel.id == target }), log.applying != target, !waitingFor.header.touches.contains("work") {
                 if !waitingFor.steps.isEmpty, let order = try? SyncCoding.decode(SyncOrder.self, waitingFor.parcel.data) {
                     if case let .later(text) = try await takeBack(order, Set(waitingFor.steps), .done) { hold(text); continue }
                 }
@@ -244,6 +253,17 @@ public enum SyncResult: Equatable, Sendable {
             case let .later(text): log.applying = nil; try save(); hold(text)
             }
         }
+    }
+    /// The iPhone's «Deshacer» is one more gesture, the opposite one. Over an order still waiting it takes that one back, instead of both being
+    /// made one after the other once the origin answers.
+    private func opposite(_ item: Waiting) -> String? {
+        let things = Set(item.header.touches)
+        // One of them is still being taken back: this comes after, and is a change of its own.
+        guard !log.inbox.contains(where: { $0.back != nil && $0.header.device == item.header.device && !things.isDisjoint(with: $0.header.touches) }) else { return nil }
+        guard let before = log.inbox.last(where: { $0.header.device == item.header.device && $0.header.number < item.header.number && !things.isDisjoint(with: $0.header.touches) }),
+              waiting[before.parcel.id] != nil, let was = try? SyncCoding.decode(SyncOrder.self, before.parcel.data), let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { return nil }
+        if case let .deleteTask(id, _, _)? = was.ops.first, case .createTask(id, _, _, _)? = order.ops.first, was.ops.count == 1, order.ops.count == 1 { return was.id }
+        return order.ops == was.undoing(at: order.at) ? was.id : nil
     }
     private func settle(_ item: Waiting, _ outcome: SyncOutcome) throws {
         // As it is now: its steps were noted while it was applied.
@@ -276,7 +296,9 @@ public enum SyncResult: Equatable, Sendable {
             if case let .createTask(id, _, _, _) = op, id.hasPrefix("t-"), case let block = String(id.dropFirst(2)), host.block(block, near: nil) != nil {
                 inDay = !order.ops.contains { if case .removeBlock(block, _, _, _) = $0 { true } else { false } }
             }
-            switch inDay ? .already : check(op, made: made, undoing: order.undoes != nil) {
+            // Not left yet, so nothing is seen of it, or it is seen as if it had: taking it back is asked for all the same.
+            let waits = order.undoes.map { host.waits(Self.undone($0, order, index)) } ?? false
+            switch waits ? .perform : inDay ? .already : check(op, made: made, undoing: order.undoes != nil) {
             case .perform: steps.append(op); own.remove(index)
             case .already: steps.append(nil)
             case let .stop(result): return own.isEmpty ? result : try await takeBack(order, own, result.outcome)
@@ -290,8 +312,8 @@ public enum SyncResult: Equatable, Sendable {
         }
         for (index, op) in steps.enumerated() {
             guard let op else { continue }
-            let undone = order.undoes.map { $0 + "/\(order.ops.count - 1 - index)" }
-            if steps.count > 1, let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
+            let undone = order.undoes.map { Self.undone($0, order, index) }
+            if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
                 log.inbox[place].steps.append(index); try save()
             }
             let result = await host.perform(SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order)))
@@ -305,6 +327,8 @@ public enum SyncResult: Equatable, Sendable {
         let end = await host.finish(order.id)
         return end == .done ? .done : try await takeBack(order, own, end.outcome)
     }
+    /// The step of `target` that this change of the order undoing it takes back: they go the other way round.
+    private static func undone(_ target: String, _ order: SyncOrder, _ index: Int) -> String { target + "/\(order.ops.count - 1 - index)" }
     /// Whole or nothing: something was refused after others were made, so those go back, newest first.
     private func takeBack(_ order: SyncOrder, _ made: Set<Int>, _ why: SyncOutcome) async throws -> SyncResult {
         if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), log.inbox[place].back == nil {
@@ -312,9 +336,12 @@ public enum SyncResult: Equatable, Sendable {
         }
         var left = false
         for step in made.sorted(by: >) where order.ops.indices.contains(step) {
-            guard let back = order.ops[step].inverse(at: now()) else { left = true; continue }
-            switch check(back, made: [], undoing: true) { case .perform: break; case .already: continue; case .stop: left = true; continue }
             let id = order.id + "/\(step)"
+            // Not left yet: whatever the Mac shows meanwhile, it goes no further.
+            if let withdrawn = await host.withdraw(id) { if case let .later(text) = withdrawn { return .later(text) }; continue }
+            guard let back = order.ops[step].inverse(at: now()) else { left = left || order.ops.count > 1; continue }
+            // Of one change alone, changed since by somebody else, there is no other part to speak of.
+            switch check(back, made: [], undoing: true) { case .perform: break; case .already: continue; case .stop: left = left || order.ops.count > 1; continue }
             switch await host.perform(SyncStep(op: back, id: id + "/back", undoes: id, ended: false)) {
             case .done: break
             case let .later(text): return .later(text)
@@ -353,7 +380,7 @@ public enum SyncResult: Equatable, Sendable {
         case let .createTask(id, _, _, detail): return host.task(id) == nil || detail?.priority != nil || detail?.minutes != nil ? .perform : .already
         case let .completeTask(id, done):
             guard let task = host.task(id) else { return made.contains(id) ? .perform : done ? .already : .stop(.refused("La tarea ya no existe")) }
-            return task.done == done ? .already : .perform
+            return task.done == done && !host.moving(id) ? .already : .perform
         case let .setDue(id, from, to):
             guard let task = host.task(id) else { return made.contains(id) ? .perform : .stop(.refused("La tarea ya no existe")) }
             if task.due == to { return .already }

@@ -201,7 +201,7 @@ func searchChecks(_ checks: Checks) throws {
         let started = Date(); _ = many.search(query); times.append(Date().timeIntervalSince(started))
     }
     let median = times.sorted()[2]
-    try checks.check("5000 rows: median search \(Int(median * 1000)) ms under 16 ms", median < 0.016)
+    try checks.check("5000 rows: median search \(Int(median * 1000)) ms under 16 ms", inTime(median, under: 0.016))
 
     // «#» being typed: suggestions for the picker; a tag without spaces names a project with them.
     let combo = projects + [CaptureProject(name: "CutMax + Budky", destination: budgyNotion, place: "Ambos")]

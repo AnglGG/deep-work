@@ -1,4 +1,6 @@
 import AppKit
+import struct MotionSystem.MotionPolicy
+import enum MotionSystem.Motion
 @testable import CaptureUI
 
 func keyboardChecks(_ checks: Checks) throws {
@@ -142,6 +144,11 @@ func keyboardChecks(_ checks: Checks) throws {
     try checks.check("panel is floating, non-activating and joins full-screen spaces", realPanel.styleMask.contains(.nonactivatingPanel)
         && realPanel.isFloatingPanel && realPanel.level == .floating && realPanel.canBecomeKey && !realPanel.canBecomeMain
         && realPanel.collectionBehavior.contains(.fullScreenAuxiliary) && realPanel.collectionBehavior.contains(.canJoinAllSpaces) && !realPanel.hidesOnDeactivate)
+    let motion = MotionPolicy()
+    MotionSystem.Motion.policy = MotionPolicy(reduceMotion: { true }, visible: { _ in false }); let still = realPanel.entrance
+    MotionSystem.Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in false }); let moving = realPanel.entrance
+    MotionSystem.Motion.policy = motion
+    try checks.check("with «Reducir movimiento» the panel is simply there", still == .none && moving == .alertPanel)
     let compact = realView.preferredHeight
     type("/llamar", into: realView)
     try checks.check("panel height follows the content", abs(realPanel.frame.height - realView.preferredHeight) < 0.5
@@ -168,7 +175,7 @@ func keyboardChecks(_ checks: Checks) throws {
     let started = Date()
     for count in 1...text.count { type(String(text.prefix(count)), into: realView); realView.layoutSubtreeIfNeeded() }
     let perKey = Date().timeIntervalSince(started) / Double(text.count)
-    try checks.check("3000 rows: \(String(format: "%.1f", perKey * 1000)) ms per keystroke, under 16 ms", perKey < 0.016)
+    try checks.check("3000 rows: \(String(format: "%.1f", perKey * 1000)) ms per keystroke, under 16 ms", inTime(perKey, under: 0.016))
     _ = hides
     try checks.check("tests never activate the app or show a window", !NSApp.isActive && !panel.isVisible && !realPanel.isVisible)
 }

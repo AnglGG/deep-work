@@ -71,7 +71,10 @@ public final class TaskSyncEngine {
     @discardableResult
     public func confirm(units: [TaskWriteUnit]) async -> [TaskWriteUnit] {
         record(units)
-        for id in ordered(units.map(\.id)) { await process(unitID: id) }
+        // What waits before them on the same field goes first: after them, it would undo them.
+        let behind = Set(units.flatMap { unit in store.units.first { $0.id == unit.id }?.writes.flatMap { $0.behind ?? [] } ?? [] })
+        let ahead = store.units.filter { $0.status.isPending && $0.writes.contains { $0.undo == nil && behind.contains($0.operationID) } }.map(\.id)
+        for id in ordered(ahead + units.map(\.id)) { await process(unitID: id) }
         return units.compactMap { unit in store.units.first { $0.id == unit.id } }
     }
 
@@ -79,6 +82,11 @@ public final class TaskSyncEngine {
     public func record(_ units: [TaskWriteUnit]) {
         for var unit in units where !store.units.contains(where: { $0.id == unit.id }) {
             unit.confirmedAt = now()
+            // A task made here and not there yet: whatever is said of it goes behind it.
+            for write in unit.writes where !write.isCreate && store.item(id: write.taskID) == nil {
+                let maker = store.units.last { $0.status.isPending && $0.writes.contains { $0.isCreate && $0.taskID == write.taskID && $0.undo == nil } }
+                if let maker, !unit.dependsOn.contains(maker.id) { unit.dependsOn.append(maker.id) }
+            }
             for index in unit.writes.indices where !unit.writes[index].isCreate {
                 if let item = store.item(id: unit.writes[index].taskID) {
                     unit.writes[index].before = observed(unit.writes[index].change, item)
@@ -87,13 +95,16 @@ public final class TaskSyncEngine {
                 } else {
                     unit.writes[index].state = .failed("unknown task")
                 }
+                let write = unit.writes[index], item = store.item(id: write.taskID)
+                let ahead = store.units.filter(\.status.isPending).flatMap(\.writes).filter { $0.taskID == write.taskID && $0.state == .pending && $0.undo == nil && ($0.isCreate || field($0.change, item) == field(write.change, item)) }
+                if !ahead.isEmpty { unit.writes[index].behind = ahead.map(\.operationID) }
             }
             store.units.append(unit)
         }
         persist()
     }
     /// A task whose creation still waits to go, as it will be: what is said of it meanwhile (its priority, how long)
-    /// goes behind. Not for completing it or its state: Notion gives a new page a state of its own, not known until it is made.
+    /// goes behind. The state Notion gives a new page is not known until it is made: `leftByEarlier` takes it for its own.
     private func beingMade(_ id: String, among units: [String]) -> TaskItem? {
         store.units.filter { units.contains($0.id) && $0.status.isPending }.flatMap(\.writes).lazy.compactMap { write -> TaskItem? in
             guard write.taskID == id, case let .create(title, due, origin, _, _, _) = write.change else { return nil }
@@ -139,6 +150,8 @@ public final class TaskSyncEngine {
         store.units[unitIndex].waitingOn = waiting
         persist()
         guard waiting.isEmpty, unit.writes.allSatisfy({ $0.undo == nil }) else { return }
+        let behind = Set(unit.writes.flatMap { $0.behind ?? [] })
+        guard behind.isEmpty || !store.units.contains(where: { $0.id != unitID && $0.status.isPending && $0.writes.contains { $0.state == .pending && behind.contains($0.operationID) } }) else { return }
 
         // Pre-check everything the unit touches; if any write cannot go, nothing of the unit is sent.
         var pendingIndices = unit.writes.indices.filter { unit.writes[$0].state == .pending }
@@ -181,8 +194,9 @@ public final class TaskSyncEngine {
         }
         let merged = store.merge(current, id: write.taskID)
         let value = write.change.value(of: merged)
-        // Two changes of the same field made with no connection: what the first one left is not an edit from elsewhere.
-        if write.sentAt == nil, observed(write.change, merged) != write.before, leftByEarlier(unitID, write, merged) {
+        // Two changes of the same field made with no connection: what the first one left is not an edit from elsewhere. Nor when this one
+        // had tried to leave as well: the first goes again before it.
+        if write.sentAt == nil || write.behind != nil, observed(write.change, merged) != write.before, leftByEarlier(unitID, write, merged) {
             write.before = observed(write.change, merged); update(unitID, index) { $0.before = write.before }
         }
         if value == write.change.target {
@@ -212,8 +226,10 @@ public final class TaskSyncEngine {
     private func leftByEarlier(_ unitID: String, _ write: TaskWrite, _ item: TaskItem) -> Bool {
         guard store.ownVersions[item.id] == item.version, let confirmed = store.units[index(of: unitID)!].confirmedAt else { return false }
         return store.units.prefix { $0.id != unitID }.flatMap(\.writes).contains { earlier in
-            earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (earlier.sentAt ?? .distantPast) >= confirmed
-                && field(earlier.change, item) == field(write.change, item)
+            // It may have left before this one was confirmed and its answer been lost, so its time of leaving says nothing; units of an earlier version do not say more.
+            earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (write.behind?.contains(earlier.operationID) ?? ((earlier.sentAt ?? .distantPast) >= confirmed))
+                // A task just made has what its origin gives a new one (Notion, a state): that is no edit either.
+                && (earlier.isCreate || field(earlier.change, item) == field(write.change, item))
         }
     }
 
@@ -341,6 +357,21 @@ public final class TaskSyncEngine {
 
     /// Where the origin keeps completion and the someday/waiting buckets in one status (Notion), a change to any
     /// of them is a change to that status: one field for conflicts, read-backs and undo.
+    /// The units still on their way that `change` would only take back, newest first: withdrawing them leaves nothing to send. nil: it is a change of its own.
+    public static func takenBack(by change: TaskChange, of task: String, in units: [TaskWriteUnit]) -> [String]? {
+        let here = units.filter { $0.status.isPending && $0.writes.contains { $0.taskID == task && $0.undo == nil } }
+        let back: [TaskWriteUnit]
+        switch change {
+        case .delete: back = here.contains { $0.writes.contains { $0.isCreate && $0.taskID == task } } ? here : []
+        case .create, .restore: back = here.filter { $0.writes.contains { $0.isDelete && $0.taskID == task } }
+        default:
+            back = here.filter { $0.writes.contains { $0.taskID == task && $0.change.field == change.field } }
+            // One that began from another value, or that carries more changes, is not undone by this one.
+            guard back.allSatisfy({ $0.writes.count == 1 && $0.writes[0].before == change.target }) else { return nil }
+        }
+        return back.isEmpty ? nil : back.reversed().map(\.id)
+    }
+
     func field(_ change: TaskChange, _ item: TaskItem?) -> String {
         guard item?.status != nil else { return change.field }
         switch change {

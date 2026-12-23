@@ -291,7 +291,7 @@ func performanceChecks(_ checks: Checks) throws {
     let start = Date()
     column.update(items: day, today: today, states: states); column.layoutSubtreeIfNeeded(); column.display()
     let elapsed = Date().timeIntervalSince(start) * 1000
-    try checks.check("A refreshed day (\(day.count) tasks) lays out and draws under 16 ms (\(String(format: "%.1f", elapsed)))", elapsed < 16)
+    try checks.check("A refreshed day (\(day.count) tasks) lays out and draws under 16 ms (\(String(format: "%.1f", elapsed)))", inTime(elapsed, under: 16))
     _ = window
 }
 

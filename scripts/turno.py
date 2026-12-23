@@ -1,11 +1,161 @@
 """Runs one command for at most so many seconds: past them it and everything it started are stopped, and the exit code is 124.
 
-Used by `turno.sh`, which keeps every other checkout waiting meanwhile: a command that hangs must not keep the turn.
+Used by `turno.sh`. Three lanes for every checkout of this Mac: the first is always open; the others only while there is memory, power and
+processor to spare, more for the third and more if someone is at the Mac. One simulator at a time, and what measures runs alone. First come, first served.
+Each turn leaves a line in `~/Library/Logs/deep-work-turno.jsonl`, only in this Mac: who, how long it waited and what it worked on.
 """
+import collections
+import fcntl
+import json
 import os
+from pathlib import Path
+import re
+import resource
 import signal
+import statistics
 import subprocess
 import sys
+import tempfile
+import threading
+import time
+
+LOG = Path(os.environ.get('TURNO_LOG') or Path.home() / 'Library/Logs/deep-work-turno.jsonl')
+# What a turn is doing: the first of these that any of its processes says.
+KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')), ('simulador', ('xcodebuild', 'simctl')),
+         ('medir', ('/bench', '/sample ', 'xctrace')), ('pruebas', ('/checks/', 'xctest', 'unittest'))]
+
+
+FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
+# The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other. A simulator only goes there,
+# so there are never two, whoever starts them.
+LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock')
+SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
+SIMULATOR = 'iPhone 17e'
+PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
+ALONE = ('bench.py', 'xctrace')
+# They speak of simulators and of bench.py without starting them.
+OURS = ('turno.py', 'turno.sh', 'test_turno.py', 'verify.py', 'swift_targets.py')
+
+
+def expanded(word, given):
+    return os.path.expanduser(re.sub(r'\$\{?(\w+)\}?', lambda each: given.get(each[1], each[0]), word))
+
+
+def said(command, folder=None):
+    """The command and the text of the scripts it names, and of those they name: what it is going to do is written there."""
+    folder, text, seen, pending, given = Path(folder or Path.cwd()), [], set(), [(' '.join(command), 0)], dict(os.environ)
+    while pending:
+        words, depth = pending.pop(); text.append(words)
+        if depth > 4 or len(seen) > 60: continue
+        # `U=/carpeta` in a script, then `zsh $U/otro.sh`.
+        for name, value in re.findall(r'''(?:^|[;\s])(\w+)=["']?([^\s"';]+)''', words): given[name] = expanded(value, given)
+        for word in set(re.findall(r'[\w./~$@{}+-]+\.(?:z?sh|py|bash)\b', words)) | (set(command) if depth == 0 else set()):
+            try:
+                path = Path(expanded(word, given))
+                path = (path if path.is_absolute() else folder / path).resolve()
+                # What every checkout has says of itself what it is: only these start a simulator or measure.
+                if path in seen or path.name in OURS or not path.is_file() or path.stat().st_size > 200_000: continue
+                seen.add(path); pending.append((path.read_text(errors='ignore'), depth + 1))
+            except (OSError, ValueError): pass
+    return '\n'.join(text)
+
+
+def needs(command):
+    text = said(command)
+    return {'phone': os.environ.get('TURNO_IPHONE') == '1' or any(sign in text for sign in PHONE),
+            'alone': os.environ.get('TURNO_SOLO') == '1' or any(sign in text for sign in ALONE)}
+
+
+def read(*command, seconds=5): return subprocess.run(command, capture_output=True, text=True, timeout=seconds).stdout
+
+
+def room(running=1):
+    """Whether one more fits now beside those `running` without getting in anyone's way."""
+    try:
+        power = read('pmset', '-g', 'batt')
+        if 'Battery Power' in power and int(re.search(r'(\d+)%', power)[1]) < 40: return False
+        # The load average counts who waits, and a simulator is a crowd that does little: what is left of the processor, over a second.
+        free, spare = int(read('sysctl', '-n', 'kern.memorystatus_level')), int(read('iostat', '-n', '0', '-c', '2', '-w', '1').split()[-4])
+        idle = next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
+    except (OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError): return False
+    memory, processor = {1: (30, 10), 2: (40, 35)}[running] if idle > 300 else {1: (40, 30), 2: (45, 45)}[running]
+    return free >= memory and spare >= processor
+
+
+def take(path):
+    """That lock, or None if someone has it."""
+    file = open(path, 'a')
+    try: fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: file.close(); return None
+    return file
+
+
+def queue(own=None):
+    """What those who wait need, in order. Each keeps its ticket locked while it lives: one that can be locked is nobody's."""
+    waiting = []
+    for path in (FOLDER / 'deep-work-cola').glob('*.json'):
+        if path == own: continue
+        try:
+            orphan = take(path)
+            if orphan: path.unlink(missing_ok=True); orphan.close(); continue
+            waiting.append(json.loads(path.read_text()))
+        except (OSError, ValueError): pass
+    return sorted(waiting, key=lambda ticket: ticket['since'])
+
+
+def turn(command, since, room=room, every=1.0):
+    """Waits for its lane. Returns what it needs and the locks it holds; the lane is freed when they close, also if this process dies."""
+    folder = FOLDER / 'deep-work-cola'
+    folder.mkdir(exist_ok=True)
+    path = folder / f'{os.getpid()}-{time.time_ns()}.json'
+    # Seen by the others only once it is locked: before, it would pass for an orphan.
+    draft = path.with_suffix('.new'); ticket = open(draft, 'a+'); fcntl.flock(ticket, fcntl.LOCK_EX); draft.rename(path)
+    try:
+        said_before = None
+        while True:
+            own = needs(command)  # Each time: its script may change while it waits.
+            if own != said_before:
+                ticket.seek(0); ticket.truncate(); ticket.write(json.dumps({'since': since, **own})); ticket.flush(); said_before = own
+            held = grant(own, [each for each in queue(path) if each['since'] < since], room)
+            if held and needs(command) == own: return own, held
+            for file in held or []: file.close()
+            time.sleep(every)
+    finally: path.unlink(missing_ok=True); ticket.close()
+
+
+def grant(own, before, room):
+    """The locks to go now, or None. The first lane is for whoever came first; the others, for the first of those without a simulator."""
+    if not before and (first := take(FOLDER / LANES[0])):
+        held = [first]
+        for name in LANES[1:] if own['alone'] else ():
+            if not (more := take(FOLDER / name)):
+                for file in held: file.close()
+                return None
+            held.append(more)
+        os.utime(first.fileno())
+        return held
+    # One that runs alone closes the other lanes only once it is the next: behind others, it would leave them empty all that time.
+    if own['phone'] or own['alone'] or any(place == 0 if each['alone'] else not each['phone'] for place, each in enumerate(before)): return None
+    # How many run says how much has to be left, not which lane is free: the second may empty before the third.
+    running, free = [], None
+    for name in LANES:
+        file = take(FOLDER / name)
+        if not file: running.append(name)
+        elif free or name == LANES[0]: file.close()
+        else: free = file
+    if not free: return None
+    entered = max((os.stat(FOLDER / name).st_mtime for name in running), default=0)
+    if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
+        os.utime(free.fileno())
+        return [free]
+    free.close(); return None
+
+
+def quiet_phone():
+    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then."""
+    try:
+        if not any(ticket['phone'] for ticket in queue()) and read('pgrep', '-x', 'launchd_sim'): read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
+    except (OSError, subprocess.SubprocessError): pass
 
 
 def family(root):
@@ -25,11 +175,31 @@ def stop(pids, how):
         except ProcessLookupError: pass
 
 
-def run(command, seconds, grace=10):
-    process = subprocess.Popen(command)
-    try: return process.wait(seconds)
-    except subprocess.TimeoutExpired: pass
-    print(f'turno.sh: más de {seconds / 60:.0f} minutos; se para y se suelta el turno: {" ".join(command)}', file=sys.stderr, flush=True)
+def doing(root):
+    lines = {}
+    for line in subprocess.check_output(['ps', '-axo', 'pid=,command='], text=True, errors='replace').splitlines():
+        pid, _, command = line.strip().partition(' ')
+        lines[int(pid)] = command + ' '
+    commands = [lines.get(pid, '') for pid in family(root)]
+    return next((kind for kind, signs in KINDS if any(sign in command for command in commands for sign in signs)), 'otro')
+
+
+def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
+    """`spent`: a counter that gets the seconds of each kind of work, looked at `every` so many. `forbidden`: a kind that ends it."""
+    process, end, before = subprocess.Popen(command), time.monotonic() + seconds, None
+    while (left := end - time.monotonic()) > 0:
+        begun = time.monotonic()
+        try: return process.wait(min(left, every))
+        except subprocess.TimeoutExpired: pass
+        if spent is None: continue
+        try:
+            kind = doing(process.pid); spent[kind] += time.monotonic() - begun
+            # Twice: `xcrun` calls xcodebuild for a moment to ask it where the SDK is.
+            if kind == forbidden == before: why = 'usa el simulador sin decirlo: lánzalo con TURNO_IPHONE=1'; break
+            before = kind
+        except (OSError, subprocess.SubprocessError, ValueError): pass  # Only the account is lost.
+    else: why = f'más de {seconds / 60:.0f} minutos'
+    print(f'turno.sh: {why}; se para y se suelta el turno: {" ".join(command)}', file=sys.stderr, flush=True)
     pids = family(process.pid)
     stop(pids, signal.SIGTERM)
     try: process.wait(grace)
@@ -39,6 +209,87 @@ def run(command, seconds, grace=10):
     return 124
 
 
-if __name__ == '__main__':
-    code = run(sys.argv[2:], float(sys.argv[1]))
-    sys.exit(code if code >= 0 else 128 - code)  # Ended by a signal: as a shell says it.
+class Watch:
+    """How much of this Mac was left while a turn worked, every few seconds: without it nobody knows whether a failure was the load."""
+    def __init__(self, seconds=10):
+        self.memory, self.seconds = [], seconds
+        try: self.process = subprocess.Popen(['iostat', '-n', '0', '-w', str(seconds)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError: self.process = None
+        threading.Thread(target=self.look, daemon=True).start()
+
+    def look(self):
+        while self.memory is not None:
+            try: self.memory.append(int(read('sysctl', '-n', 'kern.memorystatus_level')))
+            except (AttributeError, OSError, ValueError, subprocess.SubprocessError): pass
+            time.sleep(self.seconds)
+
+    def end(self):
+        memory, self.memory, idle = self.memory, None, []
+        if self.process:
+            self.process.terminate()
+            rows = [line.split() for line in self.process.communicate()[0].splitlines()]
+            idle = [int(row[2]) for row in rows if len(row) == 6 and row[2].isdigit()][1:]  # The first is since the Mac started.
+        return {**({'memoria': min(memory)} if memory else {}), **({'procesador': [round(statistics.mean(idle)), min(idle)]} if idle else {})}
+
+
+def note(line, log=LOG):
+    """One write: two turns never mix. Without it the turn goes on the same."""
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with os.fdopen(os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), 'w') as file: file.write(json.dumps(line, ensure_ascii=False) + '\n')
+    except OSError: pass
+
+
+def summary(lines, now, hours):
+    lines = [line for line in lines if line['fin'] > now - hours * 3600]
+    if not lines: return f'Sin turnos en las últimas {hours:g} h.'
+    worked, waited = sum(line['trabajo'] for line in lines), sorted(line['espera'] for line in lines)
+    span = max(line['fin'] for line in lines) - min(line['fin'] - line['trabajo'] for line in lines)
+    kinds, places = collections.Counter(), collections.defaultdict(list)
+    for line in lines:
+        kinds.update(line['en']); places[line['carpeta']].append(line)
+    text = [f'{len(lines)} turnos, {worked / 60:.0f} min de trabajo (ocupado el {100 * worked / span:.0f} %) · espera: mediana {statistics.median(waited) / 60:.1f} min, peor {waited[-1] / 60:.1f}']
+    text += [f'  {kind:<10} {spent / 60:6.1f} min' for kind, spent in kinds.most_common()]
+    text += [f'  {sum(l["trabajo"] for l in own) / 60:6.1f} min en {len(own):3} · espera media {statistics.mean(l["espera"] for l in own) / 60:5.1f} · {place}'
+             for place, own in sorted(places.items(), key=lambda item: -sum(l['trabajo'] for l in item[1]))]
+    return '\n'.join(text)
+
+
+def main(arguments):
+    if arguments[0] == '--resumen':
+        lines = [json.loads(line) for line in LOG.read_text().splitlines()] if LOG.exists() else []
+        print(summary(lines, time.time(), float(arguments[1]) if len(arguments) > 1 else 24))
+        return 0
+    command, begun, spent = arguments[1:], time.time(), collections.Counter()
+    try: queued = float(os.environ.pop('TURNO_DESDE').replace(',', '.'))
+    except (KeyError, ValueError): queued = begun
+    own, held = turn(command, queued)
+    for mark in ('TURNO_SOLO', 'TURNO_IPHONE'): os.environ.pop(mark, None)  # Of this turn, not of what it runs: another inside would inherit it.
+    lane = 'todos' if own['alone'] else str(1 + next(n for n, name in enumerate(LANES) if held[0].name.endswith('/' + name)))
+    begun = time.time()
+    def leave(number, _):
+        # Stopped from outside: nothing it started goes on without a turn.
+        rest = [pid for pid in family(os.getpid()) if pid != os.getpid()]
+        stop(rest, signal.SIGTERM); time.sleep(1); stop(rest, signal.SIGKILL); sys.exit(128 + number)
+    for number in (signal.SIGTERM, signal.SIGHUP): signal.signal(number, leave)
+    # Two at once make each slower: only what runs alone is judged by the clock.
+    if own['alone']: os.environ.pop('DEEPWORK_TIMES', None)
+    else: os.environ['DEEPWORK_TIMES'] = 'off'
+    # The simulator and who is at the Mac go before what works beside them, also for the disk.
+    beside = lane in ('2', '3')
+    os.nice(15 if beside else 10)
+    command = ['/usr/sbin/taskpolicy', '-d', 'utility', *command] if beside else command
+    watch = Watch()
+    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if beside else None)
+    finally:
+        if not beside: quiet_phone()
+        for file in held: file.close()
+    code = code if code >= 0 else 128 - code  # Ended by a signal: as a shell says it.
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    ended = time.time()
+    note({'fin': round(ended), 'espera': round(begun - queued, 1), 'trabajo': round(ended - begun, 1), 'cpu': round(used.ru_utime + used.ru_stime, 1),
+          'en': {kind: round(value, 1) for kind, value in spent.items()}, 'codigo': code, 'carril': lane, 'libre': watch.end(), 'carpeta': Path.cwd().name, 'orden': ' '.join(arguments[1:])[:300]})
+    return code
+
+
+if __name__ == '__main__': sys.exit(main(sys.argv[1:]))

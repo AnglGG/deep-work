@@ -9,6 +9,9 @@ extension PlannerGrid {
         return state.items.filter { $0.kind == .block && !$0.done && !$0.finished && $0.end > state.now
             && state.calendar.isDate($0.start, inSameDayAs: state.now) }.min { $0.start < $1.start }?.id
     }
+    /// The boxes in the order ↑ ↓ walk them, and the first that is not over.
+    private var walk: [PlannerItem] { placements.map(\.item).filter { [.block, .event].contains($0.kind) }.sorted { a, b in a.start != b.start ? a.start < b.start : a.id < b.id } }
+    var upcoming: PlannerItem? { let boxes = walk; return boxes.first { $0.end > state.now } ?? boxes.last }
     /// ⌫ ↵ esc ⌥↑ ⌥↓ ⌃⌥ and an arrow, c and ⌘E ⌘D ⌘C ⌘V. True when handled.
     func handleKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
@@ -29,14 +32,13 @@ extension PlannerGrid {
         }
         // ↑ ↓ walk the blocks and events by time (keyboard reach to every box); the first ↓ picks what comes next.
         if flags == [], event.keyCode == 125 || event.keyCode == 126 {
-            let boxes: [PlannerItem] = placements.map(\.item).filter { [.block, .event].contains($0.kind) }
-            let ordered = boxes.sorted { a, b in a.start != b.start ? a.start < b.start : a.id < b.id }
-            guard !ordered.isEmpty else { return false }
+            let ordered = walk
+            guard let upcoming else { return false }
             let step = event.keyCode == 125 ? 1 : -1
             let target: PlannerItem
             if let current = ordered.firstIndex(where: { $0.id == selectedID }) {
                 target = ordered[max(0, min(ordered.count - 1, current + step))]
-            } else { target = ordered.first { $0.end > state.now } ?? ordered[ordered.count - 1] }
+            } else { target = upcoming }
             select(target.id, grip: false); showsFocus = true
             if let view = itemViews[target.id] { scrollToVisible(view.frame.insetBy(dx: 0, dy: -24)) }
             NSAccessibility.post(element: itemViews[target.id] as Any, notification: .focusedUIElementChanged)

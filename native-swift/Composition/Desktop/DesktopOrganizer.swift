@@ -824,7 +824,7 @@ struct OrganizerState: Codable, Equatable {
     /// `undo`: the operation's one «Deshacer», for the notch to offer as well.
     /// `settled` gets the refusal's reason (nil when the write got to its origin or is queued for it) and whether it
     /// is only queued (accepted here, to reach the origin later).
-    func complete(_ id: String, inBlock block: String? = nil, settled: ((_ refusal: String?, _ queued: Bool) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
+    func complete(_ id: String, inBlock block: String? = nil, unit: String = UUID().uuidString, settled: ((_ refusal: String?, _ queued: Bool) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
                   offer: Bool = true) {
         guard let item = tasks.item(id: id) else { settled?("La tarea ya no está", false); return }
         let change: TaskChange = item.completed ? .uncomplete : .complete
@@ -855,7 +855,7 @@ struct OrganizerState: Codable, Equatable {
             if state.tasksDone.removeValue(forKey: id) != nil { saveState(); scheduleLog() }
             clearOutcome(id)
         }
-        write(TaskWriteUnit(title: item.title, writes: [TaskWrite(change, taskID: id)]),
+        write(TaskWriteUnit(id: unit, title: item.title, writes: [TaskWrite(change, taskID: id)]),
             notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).",
             after: { [weak self] stored in
                 if self?.completing.remove(id) != nil { self?.render() }
@@ -884,7 +884,7 @@ struct OrganizerState: Codable, Equatable {
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { shell?.dropUndo(place); return }
-            offerUndo("Creada en \(destination.label).", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
         }
     }
 
@@ -1178,6 +1178,13 @@ struct OrganizerState: Codable, Equatable {
         } catch { shell?.dropUndo(place); shell?.notify(error.localizedDescription); render() }
     }
 
+    /// A title in a notice: which one it speaks of, without filling the window.
+    static func quoted(_ title: String) -> String {
+        guard title.count > 40 else { return "«\(title)»" }
+        // Cut between words.
+        let words = title.prefix(39).split(separator: " ").dropLast()
+        return "«" + (words.isEmpty ? String(title.prefix(39)) : words.joined(separator: " ")) + "…»"
+    }
     /// A series change has no «Deshacer»: ⌘Z says it and never goes on to the change before.
     /// `split`: «Este y los siguientes» made a new series; its room is asked for again, and Google decides.
     func seriesChanged(_ notice: String, _ place: UUID? = nil, split: CalendarEvent? = nil) {

@@ -45,7 +45,7 @@ import CalendarDomain
             _ = spin(timeout: 0.05) { false }
         }
         slowest = max(slowest, best)
-        try check("\(name) answers within 250 ms with a real-sized load (best of 3: \(Int(best * 1000)) ms)", best < 0.25)
+        try check("\(name) answers within 250 ms with a real-sized load (best of 3: \(Int(best * 1000)) ms)", inTime(best, under: 0.25))
     }
     planner.select(.week); _ = spin(timeout: 0.05) { false }
     try plannerDragChecks(fixture, base: base, check)
@@ -87,17 +87,17 @@ import CalendarDomain
     let saved = fixture.service.events.first { $0.eventID == id }.flatMap { CalendarDates.parse($0.end) }
     try check("Resizing a block's end by an hour and a half writes the new end",
         saved == oldEnd.addingTimeInterval(5400) && todayBlock(id)?.item.end == oldEnd.addingTimeInterval(5400))
-    try check("120 resize events draw within 150 ms with a real-sized week (took \(Int(resize.frames * 1000)) ms)", resize.frames < 0.15)
-    try check("Dropping a resized block shows it within 100 ms (took \(Int(resize.drop * 1000)) ms)", resize.drop < 0.1)
+    try check("120 resize events draw within 150 ms with a real-sized week (took \(Int(resize.frames * 1000)) ms)", inTime(resize.frames, under: 0.15))
+    try check("Dropping a resized block shows it within 100 ms (took \(Int(resize.drop * 1000)) ms)", inTime(resize.drop, under: 0.1))
     guard let moved = todayBlock(id) else { return try check("Resized block stays on the planner", false) }
     let oldStart = moved.item.start, grab = NSPoint(x: moved.frame.minX + 4, y: moved.frame.midY)
     try check("The move grabs the resized block (\(grid.placement(at: grab)?.item.title ?? "nothing"))", grid.placement(at: grab)?.item.id == id)
     let move = drag(from: grab, dy: -hour)
     try check("Moving a block up an hour writes the new start", todayBlock(id)?.item.start == oldStart.addingTimeInterval(-3600))
-    try check("120 move events draw within 150 ms with a real-sized week (took \(Int(move.frames * 1000)) ms)", move.frames < 0.15)
+    try check("120 move events draw within 150 ms with a real-sized week (took \(Int(move.frames * 1000)) ms)", inTime(move.frames, under: 0.15))
     let column = grid.geometry.columnX(grid.geometry.dayIndex(base)!) + 20
     let create = drag(from: NSPoint(x: column, y: grid.geometry.y(hour: 5.1)), dy: hour * 1.5)
     try check("Drawing a new block opens its title draft", grid.draft != nil)
-    try check("120 create events draw within 150 ms with a real-sized week (took \(Int(create.frames * 1000)) ms)", create.frames < 0.15)
+    try check("120 create events draw within 150 ms with a real-sized week (took \(Int(create.frames * 1000)) ms)", inTime(create.frames, under: 0.15))
     grid.cancel()
 }

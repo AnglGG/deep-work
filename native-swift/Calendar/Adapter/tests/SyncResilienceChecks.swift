@@ -25,6 +25,8 @@ final class SyncTokenGoogleDouble: GoogleTransport {
     var retryAfterSeconds: TimeInterval = 0.05
     var dropNextInsertAfterApplying = false
     var force412EventID: String?
+    /// As Google: the end of a rule goes before its days.
+    var ordersRules = false
     var calls: [LoggedCall] = []
 
     var calendars: [[String: Any]] = [
@@ -234,6 +236,12 @@ final class SyncTokenGoogleDouble: GoogleTransport {
                 }
                 let rev = bumpRev()
                 for (k, v) in body { entry.json[k] = v }
+                if ordersRules, let rules = body["recurrence"] as? [String] {
+                    entry.json["recurrence"] = rules.map { line in
+                        let parts = line.split(separator: ";").map(String.init)
+                        return (parts.filter { !$0.hasPrefix("BYDAY=") } + parts.filter { $0.hasPrefix("BYDAY=") }).joined(separator: ";")
+                    }
+                }
                 entry.json["etag"] = "\"v\(rev)\""; entry.revision = rev
                 entry.isMaster = (entry.json["recurrence"] as? [String])?.isEmpty == false
                 rawByCal[calID]![tail] = entry
@@ -309,7 +317,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     let farCalls = google.snapshotCalls()
     try checks.check("Navigating +200d outside window issues 0 events.list calls, 0 main-thread blocks, and stays under 16 ms (\(String(format: "%.1f", navMs)) ms)",
-        farCalls.filter { $0.path.hasSuffix("/events") }.isEmpty && !farCalls.contains(where: \.onMain) && navMs < 16)
+        farCalls.filter { $0.path.hasSuffix("/events") }.isEmpty && !farCalls.contains(where: \.onMain) && inTime(navMs, under: 16))
 
     // 3. Incremental delta sync (1 external single edit + 1 master edit -> syncToken delta only, no full refetch)
     google.externalEdit(calID: "cal", eventID: "ev0", summary: "Editado externamente")
@@ -431,7 +439,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     let p95 = sortedMain[min(sortedMain.count - 1, Int(Double(sortedMain.count - 1) * 0.95))]
     let anyMainNet = google.snapshotCalls().contains(where: \.onMain)
     try checks.check("0 main-thread network blocks and p95 < 16 ms at 250 ms RTT (p95=\(String(format: "%.2f", p95)) ms)",
-        !anyMainNet && p95 < 16)
+        !anyMainNet && inTime(p95, under: 16))
 
     // 6. Deterministic fault injection & process restart durability (fast RTT = 0.02 s)
     google.rtt = 0.02

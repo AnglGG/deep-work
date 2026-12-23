@@ -125,6 +125,10 @@ import TasksUI
 
     /// Units confirmed here whose origin has not answered yet.
     private var awaited: [TaskWriteUnit] = []
+    /// Those on their way: the ones recorded and the ones leaving at this very moment, which are not in `units` yet.
+    var moving: [TaskWriteUnit] { units.filter(\.status.isPending) + awaited.filter { one in !units.contains { $0.id == one.id } } }
+    /// Until the last one has its answer, or is waiting for the origin: then `units` has them all.
+    func landed() async { while !awaited.isEmpty { await run { _ in } } }
     /// `items` with what is on its way already in them: a date, a title or a new task shows in the next frame, not when Todoist
     /// or Notion answer, and stays while there is no connection (its row says «Pendiente de guardar»). If
     /// the origin refuses, the snapshot that follows is the truth again and the row says why.
@@ -145,6 +149,8 @@ import TasksUI
             case let .setPriority(priority): items[index].priority = priority
             case let .setEstimate(minutes): items[index].estimateMinutes = minutes
             case .delete: items.remove(at: index)
+            // Open again at once: were it still done, the next press would reopen it instead of completing it.
+            case .uncomplete: items[index].completed = false
             default: break
             }
         }

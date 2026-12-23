@@ -46,6 +46,7 @@ extension DesktopOrganizer {
     func connectKeys() {
         // The calendar: ↑ ↓, ↵ and C work as the window opens, and ⇥ goes from it to the date.
         shell?.view.firstFocus = { [weak self] in self?.screen.planner.firstFocus }
+        shell?.view.onNotice = { [weak self] top in self?.screen.column.covered = max(0, top - OrganizerScreen.bottom) }
         shell?.view.keyFirst = { [weak self] event in
             guard let self else { return false }
             if let editor = screen.blockEditor { return editor.handleKey(event) }
@@ -251,8 +252,9 @@ extension DesktopOrganizer {
         openEditor(draft)
     }
     func closeEditor() {
+        let id = screen.blockEditor?.draft.id
         screen.blockEditor = nil
-        if let id = planReturnID { planReturnID = nil; screen.column.focusRow(id) }
+        if let id = planReturnID { planReturnID = nil; screen.column.focusRow(id) } else if id != nil { screen.planner.takeKeyboard(id) }
     }
     /// The draft as Google fields over `base` (the event itself, or a new one in the chosen calendar). What the editor does
     /// not show (guests, place, colour) is written as `base` has it.
@@ -299,7 +301,7 @@ extension DesktopOrganizer {
             let failed: String? = if !Self.reached(result), case let .failed(reason) = result { reason } else { nil }
             guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(place); if let failed { shell?.notify(failed) }; return }
             // Made, though its list did not take the length: it is what ⌘Z takes back now.
-            offerUndo("Guardado en \(target.label) como tarea\(failed == nil ? "" : ", sin su duración").", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("\(Self.quoted(draft.title)) guardado en \(target.label) como tarea\(failed == nil ? "" : ", sin su duración").", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
         }
     }
     func saveDraft(_ draft: PlannerBlockDraft) {
