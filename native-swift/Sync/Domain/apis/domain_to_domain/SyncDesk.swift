@@ -85,6 +85,8 @@ public enum SyncResult: Equatable, Sendable {
         var lateUntil: Date?
         /// Kept a day, to take the rest back if part of it is refused late.
         var parcel: SyncParcel?
+        /// The changes it made itself: what it found done is not its own to take back.
+        var made: [Int]?
         /// Its changes regretted before they left, which it neither made nor takes back.
         var dropped: [Int]?
         /// Of the Mac itself, refused after its answer: Ángel has not read it yet.
@@ -246,7 +248,7 @@ public enum SyncResult: Equatable, Sendable {
         let reason = back ? Self.halfDone(entry.outcome.reason ?? reason) : reason
         if !back, let parcel = entry.parcel, let header = try? SyncCoding.decode(SyncOrderHeader.self, parcel.data), let content = try? SyncCoding.decode(SyncOrder.self, parcel.data) {
             log.entries[order] = nil
-            log.inbox.append(Waiting(parcel: parcel, header: header, via: entry.via, steps: content.ops.indices.filter { entry.dropped?.contains($0) != true }, late: true, back: .refused(reason), dropped: entry.dropped))
+            log.inbox.append(Waiting(parcel: parcel, header: header, via: entry.via, steps: (entry.made ?? Array(content.ops.indices)).filter { content.ops.indices.contains($0) && entry.dropped?.contains($0) != true }, late: true, back: .refused(reason), dropped: entry.dropped))
         } else {
             log.entries[order]!.outcome = .refused(reason); log.entries[order]!.lateUntil = now().addingTimeInterval(Self.lateMemory); log.entries[order]!.parcel = nil
             if entry.device == "mac" { log.entries[order]!.unheard = true }
@@ -376,7 +378,7 @@ public enum SyncResult: Equatable, Sendable {
         log.inbox.removeAll { $0.parcel.id == item.parcel.id }
         var entry = Entry(outcome: outcome, device: item.header.device, title: item.header.title, via: item.via, at: now(), open: item.via != "")
         // Of one change alone there is no rest to take back.
-        if outcome == .done, item.steps.count > 1 { entry.parcel = item.parcel }
+        if outcome == .done, item.steps.count > 1 { entry.parcel = item.parcel; entry.made = item.steps }
         entry.dropped = item.dropped
         if item.late == true { entry.lateUntil = now().addingTimeInterval(Self.lateMemory) }
         let late = item.late == true || item.told == true && !answering.contains(item.parcel.id) ? outcome.reason : nil
@@ -484,6 +486,8 @@ public enum SyncResult: Equatable, Sendable {
             }
         }
         if await host.finish(order.id) != .done { left = true }
+        // Its «no» may have come in between, when nobody was asking.
+        if order.ops.count > 1, made.contains(where: { order.ops.indices.contains($0) && !there(order.ops[$0]) }) { left = true }
         guard left else { switch why { case .done: return .done; case let .conflict(text): return .conflict(text); case let .refused(text): return .refused(text) } }
         return .refused(Self.halfDone(why.reason ?? "Cancelada"))
     }

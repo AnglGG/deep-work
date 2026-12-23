@@ -76,6 +76,11 @@ import Foundation
     let backAgain = try p.phone.perform([.createBlock(id: "z", title: "Danza", span: span(15, 16), tasks: []), .deleteTask(id: "t-z", title: "Danza", due: SyncDue(day: "2026-12-21"))]); await p.round()
     try checks.check("a task turned back into a block that Google does not take is there again", p.world.blocks["z"] == nil && p.world.tasks["t-z"]?.title == "Danza" && p.world.tasks["t-z"]?.due?.day == "2026-12-21"
         && p.phone.outcome(of: backAgain.id) == .refused("Google rechazó el cambio"))
+    // One of its changes was already so when it came; refused later, that one is not taken back.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync(); p.world.tasks["a"] = nil
+    let partly = try p.phone.perform([.deleteTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24")), .changeBlock(id: "x", from: span(10, 11), to: span(12, 13)), .setTitle(task: "b", from: "Leer", to: "Leer más")]); await p.round()
+    let taken = p.phone.outcome(of: partly.id) == .done; try p.desk.refuse(partly.id, reason: "Google rechazó el cambio"); await p.round()
+    try checks.check("refused later, it takes back what it made and not what it found done", taken && p.world.tasks["a"] == nil && p.world.blocks["x"]?.span == span(10, 11) && p.world.tasks["b"]?.title == "Leer")
 
     // Batches.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
