@@ -653,6 +653,19 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         stand(at: 34.2); try again.perform(all: [([.changeBlock(id: id, from: planned, to: span(34, 34.75))], "Con Alba"), ([rests(id, 34, 34.2)], "Con Alba")]); pass()
     }
 
+    // His own block, begun with this Mac asleep: it makes room for the pause by itself, and what comes behind still speaks of the end it had.
+    for still in [false, true] {
+        service.events += [fixture.event("Sin Alba", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4"))), fixture.event("Cita", hour(35.25), hour(36), foreign: true)]
+        stand(at: 33.9); organizer.render(); pass()
+        let own = again.picture.blocks.first { $0.title == "Sin Alba" }!.id, before = again.notices.count, sooner = SyncOp.changeBlock(id: own, from: span(34, 35), to: span(34, 34.95))
+        func paused(_ since: Double, _ at: Double) -> SyncOp { .pauseWork(block: own, title: "Sin Alba", since: hour(since), at: hour(at)) }
+        stand(at: 34.6)
+        try again.perform(all: ([[.startWork(block: own, at: hour(34))], [paused(34, 34.2)]] + (still ? [[.startWork(block: own, at: hour(34.5))], [paused(34.5, 34.55), sooner]] : [[sooner, .startWork(block: own, at: hour(34.5))]])).map { ($0, "Sin Alba") }); pass()
+        try check("sync: his own block with a meeting behind, begun late here, \(still ? "ends up paused" : "goes on") (\(organizer.openSession?.phase ?? "-"), \(again.notices.map(\.reason)))", again.notices.count == before
+            && organizer.openSession?.phase == (still ? "paused" : "running") && organizer.openSession.flatMap(organizer.sessionBlock).map { id in google("Sin Alba").contains { $0.eventID == id } } == true)
+        organizer.finishOpen(); stand(at: 22.2); service.events.removeAll { ["Sin Alba", "Cita"].contains($0.title) }; organizer.render(); pass()
+    }
+
     // Deliveries. The iPhone's «Hecho» goes as `removeReminder`, also from one still queued by an older app.
     let board = TaskOrigin.notion(workspace: "w", database: "d"), soon = TaskDue(date: OrganizerFixture.day(hour(9), 2))
     let pages = TaskSourceFake(origin: board, key: "notion/w", items: [TaskItem(origin: board, originID: "n1", title: "Entregar la memoria", labels: ["entrega"], due: soon, version: "v1")])

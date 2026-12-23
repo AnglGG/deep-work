@@ -536,10 +536,13 @@ public enum SyncResult: Equatable, Sendable {
         }
     }
     /// It ends sooner on the phone because of a pause and a meeting behind. With somebody else in it neither its hours nor its timer change here, whatever the
-    /// phone thought they were: several pauses with no network each speak of the end the one before left.
+    /// phone thought they were: several pauses with no network each speak of the end the one before left. Nor if the Mac ends it at another time by now (begun
+    /// late, its pauses are in it already): refusing that would take the pause, or the going on, with it.
     private func waited(_ op: SyncOp, _ order: SyncOrder) -> Bool {
-        guard case let .changeBlock(id, from, to) = op, to.start == from.start, to.end < from.end, host.keeps(id) else { return false }
-        let what = working(op, order); return what.on || what.off
+        guard case let .changeBlock(id, from, to) = op, to.start == from.start, to.end < from.end, case let what = working(op, order), what.on || what.off else { return false }
+        if host.keeps(id) { return true }
+        guard let span = host.block(id, near: from.start)?.span else { return false }
+        return span.start == from.start && span.end != from.end && span.end != to.end && !host.aside(id, from: from)
     }
     /// What the order does with the session of the block whose hours it changes.
     private func working(_ op: SyncOp, _ order: SyncOrder) -> (on: Bool, off: Bool) {
