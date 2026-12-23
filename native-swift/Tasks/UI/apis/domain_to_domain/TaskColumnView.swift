@@ -342,6 +342,13 @@ public final class TaskColumnView: NSView {
     /// The row under the pointer, as the pointer shows it (offscreen renders).
     public func showHover(_ id: String?) { for (key, row) in rows { row.hovered = key == id } }
     var orderedRows: [TaskRowView] { orderedIDs.compactMap { rows[$0] } }
+    /// Where ⇥ stops in the column, from top to bottom: the list once (the first task in sight; ↑ ↓ go through the rest) and what follows it.
+    public var keyStops: [NSView] {
+        let rows = orderedRows
+        return [rows.first { $0.frame.maxY > position } ?? rows.first].compactMap { $0 } + memoRows + [newTask, filterButton].filter { !$0.isHidden }
+    }
+    /// The stop `view` belongs to: any task stands for the list.
+    public func keyStop(of view: NSView) -> NSView? { view is TaskRowView && view.isDescendant(of: document) ? keyStops.first { $0 is TaskRowView } : keyStops.first { $0 === view } }
     private func moveFocus(from row: TaskRowView, by step: Int) {
         let ordered = orderedRows
         guard let index = ordered.firstIndex(where: { $0 === row }), ordered.indices.contains(index + step) else { return }

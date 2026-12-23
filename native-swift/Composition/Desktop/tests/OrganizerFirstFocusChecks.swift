@@ -18,20 +18,25 @@ import AppKit
     window.perform(opening)
     try check("Opening leaves the focus on the calendar, with no ring, never on the date", window.firstResponder === grid && grid.focusRingType == .none)
 
-    func press(_ characters: String, _ code: UInt16) {
-        window.firstResponder?.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+    func press(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+        window.firstResponder?.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
             context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!)
     }
     var captures = 0; screen.column.onNewTask = { captures += 1 }
     press("n", 45); press("\u{F701}", 125)
     try check("From there N captures and ↓ takes the next block, now with its ring", captures == 1 && grid.selectedID != nil && grid.focusRingType != .none)
 
-    func reaches(_ step: () -> Void) -> Bool {
-        window.makeFirstResponder(grid)
-        for _ in 0..<60 { step(); if window.firstResponder === screen.title { return true } }
-        return false
-    }
-    try check("⇥ and ⇧⇥ reach the date from the calendar", reaches { window.selectNextKeyView(nil) } && reaches { window.selectPreviousKeyView(nil) })
+    // The tasks arrived after the window made its own order of the keys.
+    window.makeFirstResponder(grid)
+    var round: [NSResponder?] = []
+    for _ in 0..<5 { press("\t", 48); round.append(window.firstResponder) }
+    let rows = screen.column.orderedRows
+    try check("⇥ goes from the calendar to the date, the first task, «Nueva tarea», the filter and round again (\(round.map { String(describing: $0.map { type(of: $0) }) }))",
+        round.first! === screen.title && round[1] === rows.first && !rows.isEmpty && round.contains { $0 === screen.column.newTask } && round.contains { $0 === grid })
+    window.makeFirstResponder(rows.last); press("\t", 48)
+    try check("Any task is the same stop: one ⇥ leaves the list", window.firstResponder === screen.column.newTask)
+    press("\t", 48, .shift); press("\t", 48, .shift); press("\t", 48, .shift)
+    try check("⇧⇥ goes back the same way", window.firstResponder === grid)
     try check("The date's ring goes around the whole view, with room for the text inside",
         screen.title.focusRingType != .none && screen.title.focusRingMaskBounds == screen.title.bounds && screen.title.shownSize == OrganizerTitle.size)
     fixture.app.shell.onHide()

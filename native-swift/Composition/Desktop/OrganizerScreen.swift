@@ -242,7 +242,22 @@ final class OrganizerScreen: NSView {
         else if event.clickCount == 1 { dragWindow(window, event) }
     }
 
-    /// The column's N also with the focus on the calendar or the date.
-    override func keyDown(with event: NSEvent) { if !column.takesKey(event) { super.keyDown(with: event) } }
+    /// The column's N also with the focus on the calendar or the date; ⇥ and ⇧⇥ go round the date, the list and the calendar. AppKit fixes its own order when the window opens, before the tasks
+    /// are there, and never found them. A row being edited keeps its own round.
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard event.keyCode == 48, flags.isSubset(of: .shift), let from = window?.firstResponder as? NSView, let next = keyStop(after: from, by: flags == .shift ? -1 : 1) else {
+            if !column.takesKey(event) { super.keyDown(with: event) }
+            return
+        }
+        window?.makeFirstResponder(next)
+        if next !== planner.grid { next.scrollToVisible(next.bounds) }
+    }
+    private func keyStop(after view: NSView, by step: Int) -> NSView? {
+        let stops = ([title, notice] as [NSView]).filter { !$0.isHidden } + (column.isHidden ? [] : column.keyStops) + [planner.grid]
+        let at = column.keyStop(of: view) ?? view
+        return stops.firstIndex { $0 === at }.map { stops[($0 + step + stops.count) % stops.count] }
+    }
+
     override func accessibilityChildren() -> [Any]? { [title, notice, column, planner, detailBox, reconnectBox].filter { !$0.isHidden } }
 }
