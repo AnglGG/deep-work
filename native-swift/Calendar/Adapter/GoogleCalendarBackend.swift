@@ -940,12 +940,20 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
 
+    /// One change of a series at a time: «Este y los siguientes» leaves its later days in another series, and the next change, made over the old
+    /// one, would leave those days twice.
+    private func seriesFree(_ id: String) throws {
+        guard outbox.snapshotAll().contains(where: { ($0.kind == .saveSeries || $0.kind == .deleteSeries) && $0.expected?.seriesID == id }) else { return }
+        throw CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
+    }
+
     func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
                                 completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool {
         if scope == .this {
             saveInBackground(fields, replacing: occurrence, completion: completion)
             return true
         }
+        try seriesFree(occurrence.seriesID)
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[occurrence.seriesID] = gen }
 
@@ -976,6 +984,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             deleteShown(occurrence, completion: completion)
             return true
         }
+        try seriesFree(occurrence.seriesID)
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[occurrence.seriesID] = gen }
 

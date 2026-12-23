@@ -221,6 +221,29 @@ func seriesOnceChecks(_ root: URL, _ checks: Checks) throws {
             }
         }
     } }
+    // Another change of the same series before Google has the first one: refused and said, and it goes once the first is there.
+    let pair = try OutboxStory(0, root.appendingPathComponent("series-pair"), calm: true), google = pair.google, start = pair.day.addingTimeInterval(20 * 3600)
+    google.globalRev += 1
+    google.rawByCal["cal"]!["ser"] = .init(id: "ser", json: ["id": "ser", "etag": "\"v\(google.globalRev)\"", "status": "confirmed", "summary": "Serie", "organizer": ["self": true],
+        "start": ["dateTime": CalendarDates.text(start), "timeZone": "Europe/Madrid"], "end": ["dateTime": CalendarDates.text(start.addingTimeInterval(3600)), "timeZone": "Europe/Madrid"],
+        "recurrence": ["RRULE:FREQ=DAILY;COUNT=10"]], revision: google.globalRev, deleted: false, isMaster: true, seriesID: nil)
+    pair.backend.syncNow(force: true)
+    try pair.spin("la serie") { pair.shown().filter { $0.title == "Serie" }.count > 2 }
+    let days = pair.shown().filter { $0.title == "Serie" }.sorted { $0.start < $1.start }
+    var first = days[1], later = days[2]; first.title = "Desde mañana"; later.title = "Desde pasado"
+    _ = try pair.backend.saveSeriesInBackground(first, occurrence: days[1], scope: .following) { _ in }
+    try pair.rest()
+    var said: [String] = []
+    do { _ = try pair.backend.saveSeriesInBackground(later, occurrence: days[2], scope: .following) { _ in } } catch { said.append(error.localizedDescription) }
+    do { _ = try pair.backend.deleteSeriesInBackground(days[2], scope: .all) { _ in } } catch { said.append(error.localizedDescription) }
+    try pair.settle(); try pair.spin("la serie nueva") { pair.shown().contains { $0.title == "Desde mañana" && $0.originalStart != days[1].originalStart && !$0.seriesID.isEmpty && $0.seriesID != "ser" } }
+    let next = pair.shown().filter { $0.title == "Desde mañana" }.sorted { $0.start < $1.start }.last!
+    var again = next; again.title = "Desde pasado"
+    _ = try pair.backend.saveSeriesInBackground(again, occurrence: next, scope: .following) { _ in }
+    try pair.settle()
+    let names = google.rawByCal["cal"]!.values.filter { !$0.deleted && $0.isMaster }.compactMap { $0.json["summary"] as? String }.sorted()
+    try checks.check("One change of a series at a time: the next one waits for Ángel, and no day is twice (\(said.first ?? "-"), \(names))",
+        said.count == 2 && said.allSatisfy { $0.contains("aún no ha llegado a Google") } && names == ["Desde mañana", "Desde pasado", "Serie"])
     if !wrong.isEmpty { fputs(wrong.joined(separator: "\n") + "\n", stderr) }
     try checks.check("«Este y los siguientes» leaves one new series with its room, whatever fails or closes on the way (\(wrong.first ?? "30"))", wrong.isEmpty)
 }
