@@ -32,7 +32,7 @@ struct BlockView: View {
     private var stacked: Bool { big && scale > 1.4 }
     private var steps: [TaskEntry] {
         guard live || phase == .done, room > 150, block.tasks.count > 1 else { return [] }
-        return Array(block.tasks.compactMap { model.agenda.task($0) }.prefix(Int((room - 59 - 8) / 34)))
+        return Array(block.tasks.compactMap { model.agenda.task($0) }.prefix(Int((room - 59 - 8 - (feet ? foot : 0)) / 34)))
     }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: tight ? 10 : 16, style: .continuous) }
 
@@ -168,7 +168,7 @@ struct BlockView: View {
                 Button(action: action.1) { Text(action.0).font(.system(size: 13 * scale, weight: .semibold)) }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(block.isEvent ? .green : phase == .missed ? .gray : .hour(max(8, min(20, from)))).contentShape(.rect.inset(by: -11))
                     .frame(maxWidth: .infinity, minHeight: 22 * scale, maxHeight: 22 * scale, alignment: .trailing)
-                    .padding(.trailing, 10).padding(.top, below ? height - 30 * scale : tight ? max(0, (height - 22 * scale) / 2) : 10 * scale).accessibilityLabel("\(action.0), \(block.title)").accessibilityIdentifier("accion-\(block.id)")
+                    .padding(.trailing, 10).padding(.top, below ? height - 28 * scale : tight ? max(0, (height - 22 * scale) / 2) : 10 * scale).accessibilityLabel("\(action.0), \(block.title)").accessibilityIdentifier("accion-\(block.id)")
             }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 Button { model.step(step) } label: { Color.clear.frame(maxWidth: .infinity).frame(height: 34 * scale).contentShape(.rect.inset(by: min(0, (34 * scale - 44) / 2))) }
