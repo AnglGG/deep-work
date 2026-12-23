@@ -4,13 +4,13 @@ import AppKit
 final class TaskButton: NSButton {
     /// `checkbox`: Reminders' circle. `switchTask`: ▶'s place while a block runs, ⇄, so it never reads as a second start.
     /// `date`: a row's date, or a small calendar without one. `open`: a row's link. `add` and `menu`: the column's foot.
-    enum Kind { case checkbox(done: Bool, small: Bool), play, switchTask, more, date, text, start(switching: Bool), link, icon(ThemeIcon), open, add, menu }
-    var kind: Kind { didSet { configure() } }
+    enum Kind: Equatable { case checkbox(done: Bool, small: Bool), play, switchTask, more, date, text, start(switching: Bool), link, icon(ThemeIcon), open, add, menu }
+    var kind: Kind { didSet { if kind != oldValue { changed() } } }
     /// Replaces the kind's own colour (a date's urgency, the ink over a coloured row).
-    var tint: NSColor? { didSet { if tint != oldValue { configure() } } }
+    var tint: NSColor? { didSet { if tint != oldValue { changed() } } }
     /// `date` and `open`: the pointer or the focus is on their row. At rest they are only their words: a bezel, even an invisible
     /// one, costs the system some tens of KB, and there is one in each row.
-    var lively = false { didSet { if lively != oldValue { configure() } } }
+    var lively = false { didSet { if lively != oldValue { changed() } } }
     let style: TaskStyle
     var handler: () -> Void
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
@@ -19,11 +19,12 @@ final class TaskButton: NSButton {
         self.kind = kind; self.style = style; handler = action
         super.init(frame: .zero)
         target = self; self.action = #selector(invoke)
-        self.title = title; setAccessibilityLabel(label); configure()
+        changes { self.title = title; pending = true }
+        setAccessibilityLabel(label)
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc private func invoke() { handler() }
-    override var title: String { didSet { if title != oldValue { configure() } } }
+    override var title: String { didSet { if title != oldValue { changed() } } }
     var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
 
     /// A date sits on its task's line, 2 pt under the middle of its 24 pt; the bezel stays where it is.
@@ -36,11 +37,29 @@ final class TaskButton: NSButton {
         }
     }
 
+    /// Several properties at once: the system's button is set up for all of them together, and only if one changed.
+    func changes(_ body: () -> Void) {
+        held = true; body(); held = false
+        if pending { pending = false; configure() }
+    }
+    private var held = false, pending = false
+    private func changed() { if held { pending = true } else { configure() } }
+
+    /// Each circle, ▶ and «⋯» is the same picture in every row: made once for its colours.
+    private struct Symbol: Hashable { var name: String, size: CGFloat, weight: CGFloat, colors: [NSColor]? }
+    private static var symbols: [Symbol: NSImage] = [:]
+
     private func configure() {
         func symbol(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, colors: [NSColor]? = nil) {
-            var how = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
-            if let colors { how = how.applying(.init(paletteColors: colors)) }
-            image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(how)
+            let key = Symbol(name: name, size: size, weight: weight.rawValue, colors: colors)
+            if Self.symbols[key] == nil {
+                var how = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
+                if let colors { how = how.applying(.init(paletteColors: colors)) }
+                // The hour's inks have no end; the rest are a few.
+                if Self.symbols.count >= 64 { Self.symbols = [:] }
+                Self.symbols[key] = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(how)
+            }
+            image = Self.symbols[key]
             imagePosition = title.isEmpty ? .imageOnly : .imageLeading; imageHugsTitle = true
         }
         /// Only words or a symbol until the pointer comes, as a row's actions in the system's lists.
