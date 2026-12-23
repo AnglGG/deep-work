@@ -31,7 +31,10 @@ final class TaskButton: NSButton {
     private final class DateCell: NSButtonCell {
         override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in view: NSView) -> NSRect {
             var frame = frame
-            if case .date? = (view as? TaskButton)?.kind, let font { frame.origin.y = TaskRowView.dateBaseline - font.ascender }
+            if case .date? = (view as? TaskButton)?.kind, let font {
+                // The system centres the words in the room it gives: their own height with a bezel, the whole button without one.
+                frame.origin.y += TaskRowView.dateBaseline - (frame.midY - title.size().height / 2 + font.ascender)
+            }
             return super.drawTitle(title, withFrame: frame, in: view)
         }
     }
