@@ -12,7 +12,11 @@ public final class CapturePanel: NSPanel {
     public init(content: CapturePanelView) {
         self.content = content
         super.init(contentRect: NSRect(x: 0, y: 0, width: content.frame.width, height: content.preferredHeight),
-                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+                   styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
+        // The system's window with its bar put away: the corners, the rim and the shadow are one shape. A borderless one drew them
+        // square behind the glass.
+        titleVisibility = .hidden; titlebarAppearsTransparent = true
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(kind)?.isHidden = true }
         isFloatingPanel = true; level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         hidesOnDeactivate = false; becomesKeyOnlyIfNeeded = false; isReleasedWhenClosed = false
@@ -20,7 +24,7 @@ public final class CapturePanel: NSPanel {
         setAccessibilityLabel("Apuntar o buscar")
         appearance = NSAppearance(named: .darkAqua)
         content.floats = false; content.autoresizingMask = [.width, .height]
-        glass.cornerRadius = EditorTokens.cardRadius; glass.contentView = content; contentView = glass
+        glass.cornerRadius = 0; glass.contentView = content; contentView = glass
         content.onDismiss = { [weak self] in self?.hide() }
         content.onHeightChange = { [weak self] height in self?.resize(to: height) }
     }
@@ -33,15 +37,15 @@ public final class CapturePanel: NSPanel {
         if let area = (screen ?? NSScreen.main)?.visibleFrame {
             setFrameTopLeftPoint(NSPoint(x: area.midX - frame.width / 2, y: area.maxY - area.height / 4))
         }
+        // The whole window comes in, shadow included, as the system's panels do; it leaves at once, for it empties for the next time.
+        animationBehavior = .alertPanel
         makeKeyAndOrderFront(nil)
-        // Opens like the editors' card: grows from 0.96 with the «suave» spring (only a fade with Reduce Motion).
-        Motion.openEditor(glass, anchor: CGPoint(x: 0.5, y: 1))
         content.focusField()
     }
 
     public func hide() {
         guard isVisible else { return }
-        orderOut(nil); content.reset(); onHide()
+        animationBehavior = .none; orderOut(nil); content.reset(); onHide()
     }
 
     override public func resignKey() { super.resignKey(); hide() }
