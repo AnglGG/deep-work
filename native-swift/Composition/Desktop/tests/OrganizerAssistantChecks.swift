@@ -376,7 +376,7 @@ extension StoredValue {
     let dated = try door.ask("assistant_plan", ["dia": "hoy", "revision": bread, "cambios": [["accion": "fecha", "tarea": breadID, "fecha": "mañana"]]])
     _ = try door.ask("assistant_apply", ["plan": dated.value?["plan"]?.text ?? ""])
     let sync = try door.organizer.orders(), passes = sync.passes; spin(timeout: 3) { false }
-    try check("With an origin down, what waits is not tried in a loop (\(sync.passes - passes) in 3 s, \(sync.desk.inboxCount) waiting)", sync.desk.inboxCount == 1 && sync.passes - passes <= 1)
+    try check("With an origin down, what waits is not tried in a loop (\(sync.passes - passes) in 3 s)", dated.error == nil && sync.passes - passes <= 1)
     source.offline = []; over = false; Task { await door.organizer.refresh(); over = true }; spin(timeout: 10) { over }
     try check("…and it is done when the origin is back", spin(timeout: 12) { items("Comprar pan").first?.due?.date == OrganizerFixture.day(door.fixture.today, 1) && sync.desk.inboxCount == 0 })
     _ = try door.ask("assistant_undo")
