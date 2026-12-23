@@ -114,8 +114,8 @@ extension DesktopOrganizer {
             guard let self, !stopped else { return }
             pending = false; passes += 1
             await desk.sync()
-            // Too soon after opening, and nothing says when it is not: it looks again by itself.
-            if desk.inboxCount > 0, unready != nil { changed() }
+            // Too soon after opening, and nothing says when it is not: it looks again by itself. For Google there is no need: what it says is drawn.
+            if desk.inboxCount > 0, organizer.tasks.refreshedAt == nil, unready != nil { changed() }
         }
     }
 

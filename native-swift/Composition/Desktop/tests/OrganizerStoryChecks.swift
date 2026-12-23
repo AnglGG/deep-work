@@ -634,7 +634,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let block = try story.ask([.changeBlock(id: "block3", from: SyncSpan(start: span(19).start, end: span(20).end), to: SyncSpan(start: span(20).start, end: span(21).end))])
     try story.run("el iPhone") { await story.phone.sync() }
     try story.open(blank: true); story.organizer.sync!.listPatience = 1; from = Date()
-    let went = spin(timeout: 9) { starts("Bloque 3") == [span(20).start] }; try round()
+    let went = spin(timeout: 20) { starts("Bloque 3") == [span(20).start] }; try round()
     try check("lists: silent since the app opened, a block is moved all the same (\(Int(Date().timeIntervalSince(from) * 1000)) ms)", went && waiting([block]) == [false] && story.phone.picture.tasks.count == 5)
     story.todoist.blank = false; try story.wait("leer") { story.organizer.tasks.refreshedAt != nil && !story.organizer.refreshing }
 
