@@ -29,6 +29,8 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
         } }
         return (sum, read)
     }
+    /// The most light seen with a session and at rest.
+    var open: [Bool: Int] = [:]
     /// `back`: the frame where the pointer turns round.
     func film(_ name: String, watched: Bool = false, back: Int? = nil, _ begin: () -> Void) throws {
         begin()
@@ -59,10 +61,14 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
         try checks.expect("\(name): over, nothing is left on top nor cut", view.fade == nil && view.layer?.mask == nil && view.layer?.sublayers?.contains { $0.zPosition == 1000 } != true)
         surface.update(view.state.presentation)
         if watched {
-            let lights = frames.map(light), most = lights.map(\.sum).max()!, strip = Int(view.state.notchHeight)
-            // In a session, from the first to the last. At rest over the camera there is nothing to read: from where there is, until there is no more.
+            let lights = frames.map(light), strip = Int(view.state.notchHeight)
+            // In a session, from the first to the last. At rest over the camera there is nothing to read: from where there is, until there is no more;
+            // and there is soon.
             let rest = name.hasSuffix("en-reposo"), first = rest ? lights.firstIndex { $0.read.count > 60 } ?? 0 : 0, last = rest ? lights.lastIndex { $0.read.count > 60 } ?? 0 : lights.count - 1
+            // Against the notch wholly open, which a film that turns round never shows.
+            let most = max(lights.map(\.sum).max()!, open[rest] ?? 0); open[rest] = most
             try checks.expect("\(name): there is something to look at", last > first)
+            if rest, name.hasPrefix("abrir") { try checks.expect("\(name): something to read within four frames (\(first))", first <= 4) }
             for (index, light) in lights.enumerated() {
                 let edge = (light.read.map(\.x).min() ?? 9, frames[index].pixelsWide - 1 - (light.read.map(\.x).max() ?? frames[index].pixelsWide - 10))
                 if index >= first, index <= last { try checks.expect("\(name), frame \(index): something to read, never an empty black (\(light.read.count) lit)", light.read.count > 60) }

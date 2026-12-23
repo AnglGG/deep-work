@@ -2,11 +2,12 @@ import AppKit
 
 public final class ShellNotchView: NSView {
     public var state: ShellNotchState {
-        willSet { if newValue.isOpen != state.isOpen, !newValue.reduceMotion, fades, window != nil { beginFade(opening: newValue.isOpen) } }
-        didSet { stateChanged(from: oldValue) }
+        willSet { if newValue.isOpen != state.isOpen, !newValue.reduceMotion, fades, window != nil { beginFade(to: newValue) } }
+        didSet { stateChanged(from: oldValue); startFade() }
     }
     /// What it showed, leaving, while it opens or folds (stepped by the panel's spring).
     var fade: NotchFade?
+    var leaving: (NSBitmapImageRep, NSSize, Bool, CALayer)?
     /// Set by the surface that steps it.
     var fades = false
     /// What the tabs show. Equal feeds change nothing; a new one updates only the tab that shows it.
