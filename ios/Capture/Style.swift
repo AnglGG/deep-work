@@ -9,6 +9,17 @@ import SwiftUI
     static var quick: Animation? { unless(.snappy(duration: 0.25)) }
 }
 
+/// The agenda could not be read. The file stays as it was, so no empty day is shown nor written.
+struct UnreadView: View {
+    let retry: () -> Void
+    var body: some View {
+        ContentUnavailableView {
+            Label("No se han podido leer tus datos", systemImage: "exclamationmark.triangle")
+        } description: { Text("Siguen en el iPhone, no se ha cambiado nada.") } actions: { Button("Probar otra vez", action: retry).buttonStyle(.bordered) }
+            .background(.black)
+    }
+}
+
 /// The system's row, except with very large text: there it sends the second line of a title under the icon.
 struct RowLabel: LabelStyle {
     @Environment(\.dynamicTypeSize) private var type
