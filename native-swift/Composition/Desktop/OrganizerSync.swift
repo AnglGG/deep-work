@@ -44,6 +44,12 @@ extension DesktopOrganizer {
         var lent: Lent?
         /// The last thing Ángel did on this Mac with each session, by id.
         var hand: [String: Date]?
+        /// Blocks that left room by themselves for work past its time, by event: each place they had, until when, and where that left them.
+        struct Aside: Codable, Equatable {
+            struct Place: Codable, Equatable { var span: SyncSpan, until: Date }
+            var places: [Place], now: SyncSpan, session: String
+        }
+        var aside: [String: Aside]?
         /// Tasks' changes that had not left yet when their order was given as done, by step.
         var owed: [String]?
     }
@@ -565,6 +571,7 @@ extension DesktopOrganizer {
         memory.grown = memory.grown?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         memory.begun = memory.begun?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         memory.hand = memory.hand?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
+        memory.aside = memory.aside?.filter { $0.value.places.last.map { $0.until > now.addingTimeInterval(-7 * 86400) } ?? false }
         // Lost, the marks in the events still name them.
         try? store.save(SyncCoding.encode(memory))
     }
@@ -613,6 +620,36 @@ extension DesktopOrganizer {
     func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool {
         guard to.start == from.start, to.end < from.end, let open = organizer.openSession, let event = organizer.runningBlock, event.staysPut, clientID(event) == id || event.eventID == id else { return false }
         return lent(open) >= Int(from.end.timeIntervalSince(to.end) / 60)
+    }
+    private static func span(_ event: CalendarEvent) -> SyncSpan? {
+        guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
+        return SyncSpan(start: start, end: end)
+    }
+    /// Nobody asked for these: work past its time went over them (`followOvertime`).
+    func setAside(_ moves: [(event: CalendarEvent, to: SyncSpan)], for session: String) {
+        remember { memory in
+            for (event, to) in moves {
+                guard let from = Self.span(event) else { continue }
+                let before = memory.aside?[event.eventID].flatMap { $0.now == from ? $0.places : nil } ?? []
+                memory.aside = (memory.aside ?? [:]).merging([event.eventID: .init(places: before + [.init(span: from, until: now)], now: to, session: session)]) { $1 }
+            }
+        }
+    }
+    func aside(_ id: String, from span: SyncSpan) -> Bool {
+        guard let event = event(id, near: span.start), let aside = memory.aside?[event.eventID], Self.span(event) == aside.now else { return false }
+        return aside.places.contains { $0.span == span }
+    }
+    /// That work had ended at `until`, and this Mac did not know: what left it room afterwards goes back to where it was then. One that somebody has moved
+    /// since stays.
+    private func comeBack(_ session: String, _ until: Date) {
+        for (id, aside) in memory.aside ?? [:] where aside.session == session {
+            guard let place = aside.places.first(where: { $0.until > until })?.span, place != aside.now, let event = event(id, near: aside.now.start), Self.span(event) == aside.now,
+                  !event.staysPut, organizer.read(organizer.visibleRange(mode: .day, anchor: aside.now.start)).worked[event.eventID] == nil else { continue }
+            var fields = event; fields.start = CalendarDates.text(place.start); fields.end = CalendarDates.text(place.end)
+            let runtime = organizer.runtime
+            guard let queued = try? runtime.calendar.updateInBackground(event, to: fields, done: { [organizer] _ in organizer.render() }), queued || (try? runtime.calendar.update(event, to: fields, scope: .this)) != nil else { continue }
+            remember { $0.aside?[id]?.now = place; $0.names[id]?.start = place.start }
+        }
     }
     private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: from.start) else { return .refused("El bloque ya no existe") }
@@ -788,10 +825,11 @@ extension DesktopOrganizer {
                 if late, end { cut(open.id, until) }
                 // Only a session that has ended can be cut: it ends, and is paused again where the iPhone paused it.
                 else if late, counted(open, past: until) || idle(open, until) { try runtime.commands.finish(); cut(open.id, until); try? runtime.commands.undoFinish(recordID: open.id) }
+                if late { comeBack(open.id, until) }
             } catch { return .refused(Self.words(error)) } }
         } else if late, let past = event.flatMap(organizer.finishedRecord) ?? runtime.sessions.records().first(where: { Self.sessionID($0) == id }), !wentOn(past, after: until), counted(past, past: until) || idle(past, until) {
             // Without news of the iPhone it reached its end by itself, or he closed it here: the same, and closed by hand it is said.
-            cut(past.id, until)
+            cut(past.id, until); comeBack(past.id, until)
             if end, past.mode == "timer", past.elapsedMs < past.targetMs - 5000 {
                 let at = calendar.dateComponents([.hour, .minute], from: until)
                 organizer.shell?.notify("«\(past.objective.isEmpty ? "Deep work" : past.objective)» termina a la\(at.hour == 1 ? "" : "s") \(String(format: "%d:%02d", at.hour!, at.minute!)), como en el iPhone.")

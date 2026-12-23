@@ -21,6 +21,8 @@ import Foundation
     /// before writing it down) and must then leave a single result: creations use the id given, work is recorded by its hours.
     /// It need not wait for Google: `finish` does, once for the whole order.
     func perform(_ step: SyncStep) async -> SyncResult
+    /// The Mac took the block out of `span` by itself, because the work before it went on: nobody chose where it is now.
+    func aside(_ id: String, from span: SyncSpan) -> Bool
     /// Of one day, by the Mac's calendar.
     func sameDay(_ one: Date, _ other: Date) -> Bool
     /// The timer alone was made longer, so the block already reads as this asks: the minutes are still to be taken back.
@@ -41,6 +43,7 @@ extension SyncHost {
     public func stays(_ task: String) -> String? { nil }
     public func sameDay(_ one: Date, _ other: Date) -> Bool { Calendar.current.isDate(one, inSameDayAs: other) }
     public func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool { false }
+    public func aside(_ id: String, from span: SyncSpan) -> Bool { false }
     public func waits(_ step: String) -> Bool { false }
     public func withdraw(_ step: String) async -> SyncResult? { nil }
     public func finish(_ order: String) async -> SyncResult { .done }
@@ -594,12 +597,12 @@ public enum SyncResult: Equatable, Sendable {
             // after. A later end is fine («+15 min»).
             if to.start != from.start, host.work()?.block == id, !ended.contains(id) { return .stop(.refused("Ya está empezado, así que sigue a su hora")) }
             guard block.movable else { return .stop(.refused("Este bloque ya no se mueve desde aquí: cámbialo en el Mac")) }
-            return block.span == from ? .perform : .stop(.conflict("En el Mac está a otra hora"))
+            return block.span == from || host.aside(id, from: from) ? .perform : .stop(.conflict("En el Mac está a otra hora"))
         case let .removeBlock(id, _, span, _):
             guard let block = host.block(id, near: span.start) else { return .already }
             if undoing, host.work()?.block == id { return .stop(.conflict("«\(block.title)» está en marcha")) }
             guard block.movable else { return .stop(.refused("Este bloque ya no se quita desde aquí: bórralo en el Mac")) }
-            return block.span == span ? .perform : .stop(.conflict("En el Mac está a otra hora"))
+            return block.span == span || host.aside(id, from: span) ? .perform : .stop(.conflict("En el Mac está a otra hora"))
         case let .startWork(id, _):
             if let work = host.work(), !made.contains("work") {
                 if work.block == id { return work.running ? .already : .perform }

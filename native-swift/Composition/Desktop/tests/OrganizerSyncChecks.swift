@@ -285,6 +285,20 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     }
     try begunOnBoth()
 
+    // Ended on the iPhone with no network at 14:30: the Mac goes on, and by 15:40 has made the two blocks behind leave it room. Nobody has moved them.
+    func pushedAlone() throws {
+        try again.perform([.createBlock(id: "largo", title: "Largo", span: span(14, 15), tasks: [])]); try again.perform([.createBlock(id: "detras", title: "Detrás", span: span(15, 16), tasks: [])])
+        try again.perform([.createBlock(id: "ultimo", title: "Último", span: span(16, 17), tasks: [])]); stand(at: 14); pass(); organizer.startBlock(google("Largo")[0].eventID)
+        func hours(_ title: String) -> [Double] { google(title).compactMap { CalendarDates.parse($0.start) }.map { (($0.timeIntervalSince(hour(0)) / 3600) * 100).rounded() / 100 } }
+        for time in [15.1, 15.4, 15.6] { stand(at: time); organizer.followOvertime(); spin(timeout: 0.1) { false } }
+        let moved = hours("Detrás") != [15] && hours("Último") != [16]
+        let end = try again.perform([.finishWork(block: "largo", title: "Largo", since: hour(14), at: hour(14.5))]), gone = try again.perform([.removeBlock(id: "detras", title: "Detrás", span: span(15, 16), tasks: [])]); pass()
+        try check("sync: what left room for work that had ended is where it was, and the iPhone's changes over it are taken", moved && again.outcome(of: end.id) == .done && again.outcome(of: gone.id) == .done
+            && google("Detrás").isEmpty && hours("Último") == [16] && again.notices.isEmpty)
+        stand(at: 22.2); pass()
+    }
+    try pushedAlone()
+
     // «Lo hice», and its undo.
     try again.perform([.createBlock(id: "hecho", title: "Repasar", span: span(8, 9), tasks: [])]); pass()
     let did = try again.perform([.logWork(block: "hecho", title: "Repasar", span: span(8, 9))]); pass()

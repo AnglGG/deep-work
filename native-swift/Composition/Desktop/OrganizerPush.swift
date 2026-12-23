@@ -1,4 +1,6 @@
+import SyncDomain
 import AppKit
+import SyncDomain
 import CalendarDomain
 import Sessions
 import TasksDomain
@@ -240,6 +242,8 @@ extension DesktopOrganizer {
         // Said once, not every quarter of an hour.
         plan.overflow.removeAll(where: overtimeStuck.contains); overtimeStuck.formUnion(plan.overflow)
         guard !plan.pushed.isEmpty || !plan.overflow.isEmpty else { return }
+        let moves = plan.pushed.compactMap { move in known(move.id).map { ($0, SyncSpan(start: move.start, end: move.end)) } }
         rearrange(plan, notice: "Sigues con «\(block.title)».")
+        sync?.setAside(moves, for: open.id)
     }
 }

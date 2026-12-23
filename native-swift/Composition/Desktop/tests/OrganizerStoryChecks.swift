@@ -347,7 +347,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let environment = ProcessInfo.processInfo.environment, seeds = environment["SYNC_SEEDS"].flatMap(Int.init) ?? 8, from = environment["SYNC_FROM"].flatMap(Int.init) ?? 0
     for (calm, undoing) in kinds {
         var failures: [String] = [], stats: [String: Int] = [:]
-        for seed in from..<from + seeds { advanced("historia \(seed)")
+        // 47 and 440: with the iPhone away, the Mac moved the blocks behind work that had already ended.
+        for seed in Array(from..<from + seeds) + (undoing && environment["SYNC_SEEDS"] == nil ? [47, 440] : []) { advanced("historia \(seed)")
             do {
                 let story = try MacStory(seed, root, calm: calm, undoing: undoing); defer { story.close() }
                 for _ in 0..<30 { try story.step() }

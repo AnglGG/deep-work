@@ -72,6 +72,8 @@ let r = try await sync.desk.submit(cambios, id: idDelPlan, reading: [leido], tit
 - **Google, una sola espera**: todos los cambios salen seguidos y se espera a la vez.
 - **Un solo «Deshacer»** (`client.undo(id)`, o las órdenes de `SyncOrder.undoing` con `undoes:`), que **no pisa lo que Ángel cambió después**: si algo del
   lote ya no está como quedó, no se deshace nada y se dice.
+- **Lo que el Mac apartó solo** (una sesión que se alarga) no es un cambio de nadie: lo que pida el iPhone sobre la hora de antes vale. Y si esa sesión
+  había terminado antes sin que el Mac lo supiera, los bloques vuelven a donde estaban.
 - **Si el día cambió** desde la lectura (`reading:`), se rechaza entero con `.conflict`. Cuentan bloques, sesión y tareas con fecha hasta ese día; que pase el
   tiempo no. Un cliente lo saca de `client.picture.reading(of:calendar:)`, una por día.
 - Los ids los crea el cliente (`UUID().uuidString`) y sirven dentro del mismo lote: crear una tarea y su bloque va en una orden.

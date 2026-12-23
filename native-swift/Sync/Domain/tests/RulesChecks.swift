@@ -36,6 +36,16 @@ import Foundation
     try p.phone.perform([.completeTask(id: "b", done: true)]); await p.round()
     try checks.check("done on both is no conflict", p.phone.notices.isEmpty)
 
+    // Moved by the Mac on its own, with nobody deciding it, what the phone asked over the old hour is no conflict; moved by Ángel, it is.
+    for alone in [true, false] {
+        p = try Pair(); await p.desk.sync(); await p.phone.sync()
+        p.world.blocks["x"]?.span = span(11, 12); p.world.blocks["y"]?.span = span(13, 14); if alone { p.world.asides = ["x": span(10, 11), "y": span(12, 13)] }
+        let moves = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(15, 16))]), leaves = try p.phone.perform([.removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])]); await p.round()
+        try checks.check(alone ? "a block the Mac moved by itself goes where the phone says" : "one moved on purpose stays, and it is said", alone
+            ? p.world.blocks["x"]?.span == span(15, 16) && p.world.blocks["y"] == nil && p.phone.notices.isEmpty
+            : p.phone.outcome(of: moves.id) == .conflict("En el Mac está a otra hora") && p.phone.outcome(of: leaves.id) == .conflict("En el Mac está a otra hora") && p.world.blocks["x"]?.span == span(11, 12))
+    }
+
     // Editing what the Mac changed meanwhile.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.tasks["a"]?.title = "Pagar el agua"; p.world.blocks["x"]?.tasks.append(SyncBlockTask(id: "a", title: "Pagar"))
