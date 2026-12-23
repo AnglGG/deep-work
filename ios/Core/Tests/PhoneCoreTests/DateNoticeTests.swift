@@ -11,7 +11,7 @@ final class DateNoticeTests: XCTestCase {
         Agenda(tasks: [TaskEntry(id: "luz", title: "Pagar la luz", due: today), TaskEntry(id: "otra", title: "Otro día", due: today.adding(1, calendar))],
                reminders: [Reminder(id: "marta", title: "Cumpleaños de Marta", day: Day(year: 1990, month: 12, day: 21), yearly: true), Reminder(id: "p3", title: "Entrega de la Práctica 3", day: today, minutes: 23 * 60 + 59)])
     }
-    private func nine(_ a: Agenda) -> [PlannedNotice] { NoticePlan.make(a, now: at(8), calendar).filter { $0.at == at(9) } }
+    private func nine(_ a: Agenda) -> [PlannedNotice] { NoticePlan.make(a, now: at(8), calendar).filter { $0.at == NoticePlan.nine(today, calendar) } }
 
     func testOneNoticeWithEverythingWhatHasAnHourFirst() {
         let all = nine(agenda); XCTAssertEqual(all.count, 1); XCTAssertEqual(all[0].id, "hoy-2026-12-21"); XCTAssertEqual(all[0].title, "Hoy: 3 cosas")

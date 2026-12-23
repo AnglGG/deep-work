@@ -12,6 +12,7 @@ import XCTest
     func cancel(_ ids: [String]) { pending.removeAll { ids.contains($0.id) } }
     func withdraw(_ ids: [String]) { list.removeAll { ids.contains($0.id) } }
     func correct(_ n: PlannedNotice) async {}
+    func lift(_ id: String) async {}
     /// How many sound now.
     func pass(_ now: Date) -> Int { let due = pending.filter { $0.next! <= now }; cancel(due.map(\.id)); list += due; return due.count }
 }

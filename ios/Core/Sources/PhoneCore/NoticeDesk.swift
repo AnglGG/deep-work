@@ -19,6 +19,8 @@ public struct NoticeRecord: Equatable, Sendable {
     func add(_ notice: PlannedNotice, now: Date) async throws
     /// In the place of the given one of that name, on the list: no sound, no banner, the screen dark.
     func correct(_ notice: PlannedNotice) async
+    /// The given one of that name on top again, as it is, and as quietly.
+    func lift(_ id: String) async
     func cancel(_ ids: [String])
     func withdraw(_ ids: [String])
 }
@@ -45,11 +47,14 @@ public struct NoticeRecord: Equatable, Sendable {
     /// `counts`: a refusal in the background may be a passing one, and says nothing.
     public func place(_ agenda: Agenda, now: Date, _ calendar: Calendar, counts: Bool) async {
         // What it said is no longer so: begun here or on the Mac, moved, done, deleted. Of a list, what is left.
+        var covered = false
         for given in await centre.given() where agenda.knows(given) {
             if let block = given.block { if !agenda.stands(block, now: now) { centre.withdraw([given.id]) } }
-            else if let again = NoticePlan.again(given.id, given.things, agenda, now: now, calendar) { if again.title != given.title || again.body != given.body { await centre.correct(again) } }
+            else if let again = NoticePlan.again(given.id, given.things, agenda, now: now, calendar) { if again.title != given.title || again.body != given.body { await centre.correct(again); covered = true } }
             else { centre.withdraw([given.id]) }
         }
+        // What is put right goes on top, and hid the block's, that is the one with «Empezar».
+        if covered { for given in await centre.given().filter({ $0.block != nil }).sorted(by: { $0.block!.start < $1.block!.start }) { await centre.lift(given.id) } }
         let waiting = await centre.waiting(), has = Dictionary(waiting.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), before = memory.owed.union(has.keys)
         let plan = NoticePlan.make(agenda, now: now, calendar, pending: before, known: memory.known), wanted = Set(plan.map(\.id))
         let stale = waiting.filter { !wanted.contains($0.id) && agenda.knows($0) }.map(\.id), new = plan.filter { notice in has[notice.id].map { !Self.same($0, notice) && agenda.knows($0) } ?? true }

@@ -25,6 +25,8 @@ extension NoticePlan {
         } }
         return all + days.compactMap { digest($1, on: $0, calendar) }
     }
+    /// Just before nine: what begins at nine, a block or a meeting (that says so a minute before), comes after it, and is the one on top.
+    static func nine(_ day: Day, _ calendar: Calendar) -> Date { day.at(minutes: 9 * 60, calendar).addingTimeInterval(-61) }
     /// The name is the day's, so there is never a second one.
     private static func digest(_ things: [DayThing], on day: Day, _ calendar: Calendar) -> PlannedNotice? {
         guard let first = things.first else { return nil }
@@ -32,7 +34,7 @@ extension NoticePlan {
         let list = things.enumerated().sorted { ($0.element.minutes ?? 1440, $0.offset) < ($1.element.minutes ?? 1440, $1.offset) }.map(\.element)
         let lines = list.map { thing in (thing.minutes.map { Spanish.clock(minutes: $0) + " · " } ?? "") + thing.title }
         return PlannedNotice(id: "hoy-\(day)", title: list.count == 1 ? first.alone : "Hoy: \(list.count) cosas", body: list.count == 1 ? first.detail : lines.joined(separator: "\n"),
-                             at: day.at(minutes: 9 * 60, calendar), things: list)
+                             at: nine(day, calendar), things: list)
     }
     /// One already given, as it would be said now: today's, only of what it spoke of (`things`); a birthday's, until that day while its present can be written down.
     /// nil: nothing of it is so any more.
