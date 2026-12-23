@@ -153,10 +153,16 @@ extension StoredValue {
         rows("sin_medir") == ["Comer 60 -"] && value?["sin_medir_bloques"]?.int == 1 && value?["resumen"]?.text == "Medido: 2 h 55. 1 bloque pasado sin medir (1 h).")
     let one = try door.ask("assistant_time", ["desde": "ayer", "hasta": "ayer"]).value
     try check("One day alone, and the days to come do not count", one?["medido_min"]?.int == 135 && (try door.ask("assistant_time", ["hasta": "mañana"])).value?["hasta"]?.text == OrganizerFixture.day(fixture.today))
+    // The day says it too, so that it can be asked when it is organised: today only, and of the last day alone.
+    func before(_ day: String = "hoy") throws -> StoredValue? { try door.ask("assistant_day", ["dia": day]).value?["antes_sin_medir"] }
+    let lately = try before()
+    try check("Today says what went by the last day without measuring (\(lately?["bloques"]?.list.compactMap { $0["titulo"]?.text } ?? []))", lately?["dia"]?.text == OrganizerFixture.day(fixture.today, -1)
+        && lately?["bloques"]?.list.compactMap { $0["titulo"]?.text } == ["Comer"] && lately?["cuantos"]?.int == 1 && (try before("ayer")) == nil && (try before("mañana")) == nil)
     // «Lo de ayer sí lo hice»: what went by counts at its hours, and one undo takes it back.
     let lunch = value?["sin_medir"]?.list.first?["bloque"]?.text ?? ""
     let claimed = try door.ask("assistant_claim", ["bloques": [lunch]]), after = try door.ask("assistant_time").value
     try check("Said to be done, it counts at its hours (\(claimed.error ?? "ok"), \(after?["medido_min"]?.int ?? -1))", claimed.value?["cambio"]?.text != nil && after?["medido_min"]?.int == 235 && after?["sin_medir_bloques"]?.int == 0)
+    try check("…and the day no longer asks for it", try before() == nil)
     let twice = try door.ask("assistant_claim", ["bloques": [lunch]])
     try check("Said again, it is not counted twice", twice.value?["repetido"]?.flag == true && twice.value?["cambio"]?.text == nil && (try door.ask("assistant_time")).value?["medido_min"]?.int == 235)
     let meal = { fixture.service.events.filter { $0.title == "Comer" }.map { "\($0.start)–\($0.end) \($0.notes)" } }, held = meal()

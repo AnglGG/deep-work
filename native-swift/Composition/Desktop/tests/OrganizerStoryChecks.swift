@@ -457,6 +457,26 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try check("…but not over a list changed since", list("block2").map(\.taskID) == [task(2), task(3)] && called("Bloque 2") == ["block2"])
     try check("and a block Ángel took away and Google kept has its tasks again", left && list("block3") == own && shown("block3") == hour(19))
 
+    // Taken away with Google not answering and brought back with «Deshacer», with another task; then Google, where it had changed, says no to the first.
+    for closed in [false, true] {
+        try begin("undone-\(closed)"); story.google.fate = { nil }; story.google.tokens = true; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
+        fill("block1", 1); try story.runtime.calendar.setKind("shallow", event: story.organizer.event("block1")!, otherSessionRuns: true); story.google.fate = busy
+        story.organizer.deleteBlock("block1"); spin(timeout: 0.2) { false }; let went = shown("block1") == nil
+        story.app.shell.undoLast(); spin(timeout: 0.2) { false }
+        func twins() -> [String] { story.organizer.reading.events.filter { $0.title == "Bloque 1" }.map(\.eventID) }
+        let copy = twins(); if let copy = copy.first { fill(copy, 2) }; let filled = list(copy.first ?? "").map(\.taskID) == [task(2)]
+        story.google.edit("block1") { $0["location"] = "Aula" }
+        if closed { try reopen({ nil }, looking: false) } else { story.google.fate = { nil } }
+        spin(timeout: 5) { called("Bloque 1") == ["block1"] && twins() == ["block1"] && list("block1").map(\.taskID) == [task(2)] }; spin(timeout: 0.5) { false }
+        try check("a block brought back while its removal waited is one, the same, with what was put in it since, if Google kept it\(closed ? ", also after reopening" : "")",
+            went && filled && copy.count == 1 && copy != ["block1"] && called("Bloque 1") == ["block1"] && twins() == ["block1"] && shown("block1") == hour(13) && list("block1").map(\.taskID) == [task(2)])
+        try check("…and of the same kind\(closed ? ", reopened" : "")", story.organizer.event("block1").map(story.runtime.calendar.workKind) == "shallow")
+        guard closed else { continue }
+        // Its notice has not been read yet, and the block changes again: what was in it is still there.
+        try round(); try story.ask([.editBlock(id: "block1", at: hour(13), from: text("Bloque 1", 2), to: text("Estudiar", 2))]); try round(); spin(timeout: 0.5) { false }
+        try check("…and another change before its notice is read leaves its tasks", called("Estudiar") == ["block1"] && list("block1").map(\.taskID) == [task(2)])
+    }
+
     try begin("claude")
     try story.run("Claude") { _ = try? await story.organizer.orders().desk.submit([.changeBlock(id: "block1", from: span(13), to: span(16))], id: "plan", title: "Organizar la tarde") }
     let whole = "No se ha guardado «Organizar la tarde»: Google rechazó el cambio (400)."

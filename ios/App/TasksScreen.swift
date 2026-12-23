@@ -8,14 +8,19 @@ struct TasksScreen: View {
 
     var body: some View {
         let tasks = model.pending, dated = tasks.filter { $0.due != nil }, rest = tasks.filter { $0.due == nil }
+        // As on the Mac: what is late, today's and what comes, named only when there is more than one.
+        let groups = [("Atrasado", dated.filter { $0.due! < model.today }), ("Hoy", dated.filter { $0.due! == model.today }), ("Próximos días", dated.filter { $0.due! > model.today })].filter { !$0.1.isEmpty }
         let soon = model.agenda.upcoming(from: model.today, model.calendar)
         NavigationStack {
             List {
-                if !dated.isEmpty { Section { ForEach(dated) { row($0) } } }
-                if !rest.isEmpty { Section { ForEach(rest) { row($0) } } header: { if !dated.isEmpty { Text("Sin fecha") } } }
-                if !soon.isEmpty { Section("Que no se te olvide") { ForEach(soon, id: \.reminder.id) { reminder($0.reminder, $0.day) } } }
+                ForEach(groups, id: \.0) { name, tasks in
+                    if groups.count > 1 { heading(name, first: name == groups[0].0) }
+                    ForEach(tasks) { row($0, underToday: groups.count > 1 && name == "Hoy") }
+                }
+                if !rest.isEmpty { if !dated.isEmpty { heading("Sin fecha") }; ForEach(rest) { row($0) } }
+                if !soon.isEmpty { heading("Que no se te olvide", first: tasks.isEmpty); ForEach(soon, id: \.reminder.id) { reminder($0.reminder, $0.day) } }
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).background(.black)
+            .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black)
             .overlay { if tasks.isEmpty && soon.isEmpty {
                 if model.agenda.alone == true { ContentUnavailableView("Aún no ha llegado nada del Mac", systemImage: "icloud", description: Text("Abre Deep Work en el Mac para ver aquí tus tareas.")) }
                 else { ContentUnavailableView("Nada pendiente", systemImage: "checkmark.circle", description: Text("Lo que apuntes con + sale aquí.")) }
@@ -24,10 +29,15 @@ struct TasksScreen: View {
         }
     }
 
-    private func row(_ task: TaskEntry) -> some View {
+    /// A row, not the list's own header: that one stays at the top as it scrolls and was drawn over the clock.
+    private func heading(_ name: String, first: Bool = false) -> some View {
+        Text(name).font(.headline).foregroundStyle(.secondary).padding(.top, first ? 8 : 14).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+            .listRowInsets(.vertical, 0).listRowBackground(Color.black).listRowSeparator(.hidden)
+    }
+    private func row(_ task: TaskEntry, underToday: Bool = false) -> some View {
         let gone = leaving.contains(task.id)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button { finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large) }.buttonStyle(.borderless)
+            Button { finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
                 .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
             Button { model.openTask(task.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -35,15 +45,16 @@ struct TasksScreen: View {
                         if let p = task.priority { Text(String(repeating: "!", count: max(1, 4 - p))).foregroundStyle(.orange) }
                         Text(task.title).multilineTextAlignment(.leading)
                     }
-                    DueLine(task: task)
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                    DueLine(task: task, underToday: underToday)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 11).contentShape(.rect).padding(.vertical, -11) // A row of one line is touched across its whole height.
             }.buttonStyle(.plain).accessibilityLabel(spoken(task)).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
             if let link = task.link, let name = task.linkName {
                 Link(destination: link) { Image(systemName: "safari").font(.title3) }.buttonStyle(.borderless).foregroundStyle(.secondary)
                     .accessibilityLabel("Abrir el enlace de \(task.title), \(name)").accessibilityIdentifier("abrir-\(task.id)")
             }
         }
-        .opacity(gone ? 0.4 : 1).animation(.default, value: gone).listRowBackground(Color.black).listRowSeparator(.hidden)
+        .frame(minHeight: 30).opacity(gone ? 0.4 : 1).animation(.default, value: gone).listRowInsets(.vertical, 7).listRowBackground(Color.black).listRowSeparator(.hidden)
         .swipeActions(edge: .leading) { Button("Poner hora", systemImage: "calendar.badge.clock") { model.place(task) }.tint(.orange) }
         .swipeActions(edge: .trailing) {
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }.tint(.red)
@@ -81,9 +92,11 @@ struct TasksScreen: View {
 struct DueLine: View {
     @Environment(DayModel.self) private var model
     var task: TaskEntry
+    /// Listed under «Hoy», which already says it.
+    var underToday = false
     var body: some View {
         let left = task.due.map { $0.days(since: model.today, model.calendar) }
-        let due = task.due.map { Text(Spanish.due($0, today: model.today, model.calendar)).foregroundStyle(left! < 0 ? .red : left == 0 ? .orange : .secondary) }
+        let due = underToday ? nil : task.due.map { Text(Spanish.due($0, today: model.today, model.calendar)).foregroundStyle(left! < 0 ? .red : left == 0 ? .orange : .secondary) }
         let project = Text(task.project)
         Group {
             if let due { if task.project.isEmpty { due } else { Text("\(project) · \(due)") } } else if !task.project.isEmpty { project }

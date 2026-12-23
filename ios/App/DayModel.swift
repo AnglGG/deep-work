@@ -84,7 +84,7 @@ import WidgetKit
         let before = today; now = Place.now
         if day == before { day = today }
         reload(); tick()
-        if Place.shared?.bool(forKey: "avisar") == true { Place.shared?.removeObject(forKey: "avisar"); askForNotices() } else { Task { await Notices.shared.schedule(saved) } }
+        Task { await Notices.shared.schedule() }
         sync()
     }
     private func sync() {
@@ -93,13 +93,13 @@ import WidgetKit
     /// It asks the system for a moment more: what is written just before leaving the app still goes out.
     func synced() async {
         lastSync = .now
-        let time = UIApplication.shared.beginBackgroundTask()
-        defer { UIApplication.shared.endBackgroundTask(time) }
+        let time = Moment(); defer { time.over() }
         let was = saved
         connect(); await connection?.sync()
         connect(); reload()
         // What came from the Mac reaches the widgets too: without it they would go on asking to open the app.
         if saved != was { WidgetCenter.shared.reloadAllTimelines() }
+        await Notices.shared.schedule()
     }
     func subscribe() async { await connection?.subscribe() }
     func answer(_ failure: Connection.Failure, retry: Bool) {
@@ -154,8 +154,10 @@ import WidgetKit
     private func together(_ body: () -> Void) { together(Move.smooth, body) }
     private func together(_ animation: Animation?, _ body: () -> Void) { Telling.together({ tell in withAnimation(animation) { tell() } }, body) }
     private func published(_ agenda: Agenda) {
-        Task { await BlockActivity.sync(agenda); await Notices.shared.schedule(agenda) }
+        Task { await BlockActivity.sync(agenda); await Notices.shared.schedule() }
         Place.changed(); sync(); tick()
+        // Something said to Siri or shared, with a date.
+        if Place.shared?.bool(forKey: "avisar") == true { Place.shared?.removeObject(forKey: "avisar"); askForNotices() }
     }
 
     // MARK: Notice
@@ -196,7 +198,7 @@ import WidgetKit
             scroll(to: plan!.start)
         }
     }
-    func scroll(to date: Date) { target = Target(day: Day(date, calendar), hour: date.hour) }
+    func scroll(to date: Date, animated: Bool = true) { target = Target(day: Day(date, calendar), hour: date.hour, animated: animated) }
     /// Now, or where that day begins: never where another day was left.
     func opening(_ day: Day) -> Double { day == today ? now.hour - 98 / 62 : min(8, blocks(day).first?.start.hour ?? 8) - 0.2 }
 
@@ -227,6 +229,7 @@ import WidgetKit
             if let start { others = a.move(id, to: start, now: now, calendar) } else if let end { others = a.resize(id, to: end, now: now, calendar) }
         }
         Haptic.settle()
+        if saved.block(id)?.start != old?.start { askForNotices(for: id) }
     }
 
     // MARK: Measuring
@@ -236,7 +239,7 @@ import WidgetKit
         close(); var others: String?
         let kept = change(others, undoable: false) { let before = $0; $0.start(id, now: now, calendar); others = $0.pushed(since: before, by: id, calendar) }
         if kept, others == nil { toast = nil }
-        Haptic.settle()
+        Haptic.settle(); askIfAhead()
     }
     func togglePause() {
         let running = saved.running(at: now), paused = running?.openPause != nil
@@ -256,7 +259,7 @@ import WidgetKit
     func finish() {
         close(); var ended: Block?
         change(ended.map { "\($0.title), \(Spanish.duration($0.workedTime(at: now)))" + left($0) }) { ended = $0.finish(now: now, calendar) }
-        Haptic.close()
+        Haptic.close(); askIfAhead()
     }
     func extend(_ block: Block) { move(block.id, end: block.projectedEnd(at: now).addingTimeInterval(900)) }
     func didIt(_ id: String) { close(); change("Hecho") { $0.didIt(id) }; Haptic.close() }
@@ -272,7 +275,7 @@ import WidgetKit
     func openTask(_ id: String) { Haptic.pick(light: true); sheet = .task(id) }
     func close() { sheet = nil }
     /// The sheet is gone, by the finger or by a button.
-    func closed() { if sheet == nil { plan = nil } }
+    func closed() { if sheet == nil { if plan?.id != nil { askIfAhead() }; plan = nil } }
     func done(_ task: TaskEntry) { leave(task); change("Hecha") { $0.complete(task.id, true) } }
     func setDue(_ task: TaskEntry, _ due: Day?) {
         change { $0.setDue(task.id, due) }; Haptic.pick(light: true)
@@ -321,6 +324,7 @@ import WidgetKit
     func place(_ task: TaskEntry, in gap: DateInterval) {
         change(saved.blocks.last { $0.tasks == [task.id] }.map { "\(when($0)), \($0.title)" }, animation: Move.entry) { _ = $0.save(BlockPlan(start: gap.start, length: min(3600, gap.duration), tasks: [task.id]), now: now, calendar) }
         Haptic.settle()
+        askForNotices(for: saved.blocks.last { $0.tasks == [task.id] }?.id)
     }
     /// Straight into the first gap from today, an hour or what fits: one swipe.
     func place(_ task: TaskEntry) {
@@ -330,6 +334,7 @@ import WidgetKit
             change(made.flatMap { saved.block($0) }.map { "\(when($0)), \($0.title)" }) {
                 made = $0.save(BlockPlan(start: gap.start, length: min(3600, gap.duration), tasks: [task.id]), now: now, calendar)?.id
             }
+            askForNotices(for: made)
             return Haptic.settle()
         }
     }
@@ -346,6 +351,7 @@ import WidgetKit
         guard let plan else { return }
         defer { if starting, let id = plan.id { start(id) } }
         var made: (id: String, others: Int)?, pushed: String?
+        let old = plan.id.flatMap { saved.block($0) }?.start
         func said() -> String {
             guard let made, let block = saved.block(made.id) else { return "Ahí no cabe" }
             return pushed ?? "\(when(block)), \(block.title)"
@@ -353,6 +359,7 @@ import WidgetKit
         close()
         change(said(), animation: Move.entry) { let before = $0; made = $0.save(plan, now: now, calendar); pushed = made.flatMap { [after = $0] made in after.pushed(since: before, by: made.id, calendar) } }
         Haptic.settle()
+        if !starting, let made, saved.block(made.id)?.start != old { askForNotices(for: made.id) }
     }
 
     // MARK: Capture
@@ -371,7 +378,11 @@ import WidgetKit
                 if case .hour(let hour)? = where_?.tint { target = Target(day: day, hour: hour) }
             }
         }
-        if where_?.tint == .dated || where_?.tint == .remember { askForNotices() }
+        if let where_, where_.tint != .list { askForNotices() }
     }
-    private func askForNotices() { let agenda = saved; Task { await Notices.shared.needed(agenda) } }
+    private func askForNotices() { Task { await Notices.shared.needed() } }
+    /// A block just put or moved, still to come.
+    private func askForNotices(for id: String?) { if let block = id.flatMap({ saved.block($0) }), block.start > now { askForNotices() } }
+    /// He has used a block here, perhaps one planned on the Mac: the next ones will have their hour too.
+    private func askIfAhead() { if NoticePlan.make(saved, now: now, calendar).contains(where: { $0.block != nil }) { askForNotices() } }
 }

@@ -32,6 +32,10 @@ struct GoogleOutboxOp: Codable, Equatable {
     var tells: Bool?
     /// Where the whole series started when this change of it was about to leave for the first time: tried again, it aims at the same hours.
     var seriesStart: String?
+    /// The one it brings back (`CalendarAsker.instead`): it waits behind its removal, and does not go if Google kept it.
+    var instead: String?
+    /// Refused, a removal: the copies that were not made because of it.
+    var copies: [String]?
 }
 
 /// Thread-safe, crash-durable persistent outbox with coalescing rules:
@@ -46,6 +50,8 @@ final class GoogleCalendarOutbox {
     private var inFlight: GoogleOutboxOp?
     private var refused: [GoogleOutboxOp] = []
     private var generationCounter = 0
+    /// Copies taken away again before they left → the one they brought back.
+    private var twins: [String: String] = [:]
     /// The checks do not wait between tries.
     var haste = 1.0
 
@@ -63,7 +69,12 @@ final class GoogleCalendarOutbox {
         }
         // Any of them may have left before the app died: nothing here knows whether Google has it.
         refused = decoded.filter { $0.refused != nil }
-        ops = decoded.filter { $0.refused == nil }.map { var op = $0; op.attempts = max(1, op.attempts); return op }
+        var ahead = Set<String>()
+        ops = decoded.filter { $0.refused == nil }.map { var op = $0
+            // One that waits behind a removal has not left.
+            if op.instead.map(ahead.contains) != true { op.attempts = max(1, op.attempts) }
+            ahead.insert(op.eventID); return op
+        }
         generationCounter = decoded.map(\.generation).max() ?? 0
     }
 
@@ -102,6 +113,9 @@ final class GoogleCalendarOutbox {
         lock.withLock {
             var op = raw
             if op.generation == 0 { generationCounter += 1; op.generation = generationCounter }
+            if let instead = op.instead, let first = twins[instead] { op.instead = first }
+            // Changed since it was brought back, whatever it is that changed: that is only in this one, and it is made.
+            if op.kind != .delete { for index in ops.indices where ops[index].kind == .create && ops[index].eventID == op.eventID { ops[index].instead = nil } }
             // Only over one that never left: Google may already have the other, with its answer lost, and folding this into it would change or remove
             // something it does not know was made.
             if let idx = ops.lastIndex(where: { $0.eventID == op.eventID && $0.kind != .saveSeries && $0.kind != .deleteSeries }), ops[idx].attempts == 0 {
@@ -117,6 +131,7 @@ final class GoogleCalendarOutbox {
                     return .coalesced(merged, replacedOpID: prev.opID)
                 case (.create, .delete):
                     ops.remove(at: idx)
+                    if let instead = prev.instead { twins[prev.eventID] = instead }
                     persistLocked()
                     return .cancelled(cancelledOpID: prev.opID)
                 case (.patch, .patch):
@@ -155,7 +170,7 @@ final class GoogleCalendarOutbox {
             var events = Set<String>(), series = Set<String>(), days = Set<String>()
             if let readyIndex = ops.firstIndex(where: { op in
                 let whole = op.kind == .saveSeries || op.kind == .deleteSeries, of = op.expected?.seriesID ?? op.event.seriesID
-                let behind = events.contains(op.eventID) || series.contains(of) || whole && days.contains(of)
+                let behind = events.contains(op.eventID) || op.instead.map(events.contains) == true || series.contains(of) || whole && days.contains(of)
                 if op.nextRetryAt.map({ $0 <= now }) ?? true, !behind { return true }
                 events.insert(op.eventID)
                 if !of.isEmpty { if whole { series.insert(of) } else { days.insert(of) } }
@@ -190,11 +205,25 @@ final class GoogleCalendarOutbox {
     }
 
     /// Out of the queue and kept as refused in the same write to disk: closing the app now cannot lose either.
-    func refuseInFlight(_ opID: String, reason: String) {
+    /// Returns what goes with it: a removal refused leaves the event there, so the copy that was to bring it back is not made.
+    @discardableResult func refuseInFlight(_ opID: String, reason: String) -> [GoogleOutboxOp] {
         lock.withLock {
-            guard var op = inFlight, op.opID == opID else { return }
+            guard var op = inFlight, op.opID == opID else { return [] }
+            var spared: [GoogleOutboxOp] = []
+            if op.kind == .delete {
+                // As Google has it: a change folded into the removal did not get there, and the copy has it.
+                let there = op.expected ?? op.event
+                func same(_ copy: CalendarEvent) -> Bool {
+                    copy.title == there.title && copy.notes == there.notes && copy.location == there.location && copy.colorID == there.colorID
+                        && copy.calendarID == there.calendarID && CalendarDates.same(copy.start, there.start) && CalendarDates.same(copy.end, there.end)
+                }
+                spared = ops.filter { $0.instead == op.eventID && $0.attempts == 0 && same($0.event) }
+                ops.removeAll { copy in spared.contains { $0.opID == copy.opID } }
+                if !spared.isEmpty { op.copies = spared.map(\.eventID) }
+            }
             op.refused = reason; refused.append(op); inFlight = nil
             persistLocked()
+            return spared
         }
     }
     /// The refused ones nobody has been told of. One of an order with more changes on their way waits for them: it is taken back whole.

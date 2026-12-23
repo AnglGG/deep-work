@@ -1119,6 +1119,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                                  callback: @escaping (Result<CalendarEvent?, Error>) -> Void) {
         // Over the version of an answer that has just come: it goes to disk with it.
         var op = op; op.steps = [CalendarAsker.step]
+        if op.kind == .create { op.instead = CalendarAsker.instead }
         stateLock.withLock { if let own = ownTags[op.eventID], op.expectedEtag.map(own.contains) ?? true { op.expectedEtag = own.last } }
         let outcome = outbox.enqueue(op)
         switch outcome {
@@ -1229,9 +1230,9 @@ final class GoogleCalendarBackend: CalendarBackend {
                 }
 
             case .permanentFailure(let error):
-                outbox.refuseInFlight(op.opID, reason: error.localizedDescription)
+                let spared = outbox.refuseInFlight(op.opID, reason: error.localizedDescription)
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishOutboxOpFailure(op, error: error)
+                    self?.finishOutboxOpFailure(op, error: error, spared: spared)
                 }
             }
         }
@@ -1431,12 +1432,13 @@ final class GoogleCalendarBackend: CalendarBackend {
     var refusals: [CalendarRefusal] {
         outbox.untold.filter { orphans.contains($0.opID) && !unread.contains($0.calendarID) }.map { op in
             let change: CalendarRefusal.Change = switch op.kind { case .create: .create; case .patch, .saveSeries: .change; case .delete, .deleteSeries: .remove }
-            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""])
+            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""], copies: op.copies ?? [])
         }
     }
     func keepRefusal(_ id: String, for steps: [String]) { outbox.keepRefusal(id, for: steps) }
 
-    private func finishOutboxOpFailure(_ op: GoogleOutboxOp, error: Error) {
+    /// `spared`: what was not made because this was refused (`refuseInFlight`).
+    private func finishOutboxOpFailure(_ op: GoogleOutboxOp, error: Error, spared: [GoogleOutboxOp] = []) {
         let callbacks = opCallbacks.removeValue(forKey: op.opID) ?? []
         if !callbacks.isEmpty { outbox.keepRefusal(op.opID, for: []) }
         switch op.kind {
@@ -1456,6 +1458,12 @@ final class GoogleCalendarBackend: CalendarBackend {
                 rawByCalendar[op.calendarID]?[op.eventID] = record
             }
             readWhole(op.calendarID)
+            for copy in spared {
+                pendingWrites[copy.eventID] = nil; etags[copy.eventID] = nil
+                windows[copy.event.calendarID]?.events.removeAll { $0.eventID == copy.eventID }
+                let there = pending?.settled ?? removed ?? op.event
+                opCallbacks.removeValue(forKey: copy.opID)?.forEach { $0(.success(there)) }
+            }
         case .deleteSeries: readWhole(op.calendarID)
         case .saveSeries:
             // Re-sync the calendar cleanly in background to restore server state.

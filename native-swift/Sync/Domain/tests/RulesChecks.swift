@@ -45,6 +45,101 @@ import Foundation
     try checks.check("a task put in the block on the Mac stays when the phone takes another out", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.map(\.id) == ["a"])
     try p.phone.retry(p.phone.notices[0].id); await p.round()
     try checks.check("insisting puts the phone's name", p.world.tasks["a"]?.title == "Pagar la luz" && p.phone.notices.isEmpty)
+    // A change of its tasks alone, refused; the block gets another name, and then he insists.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in if case .editBlock = op { .refused("Google no lo aceptó") } else { nil } }
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: []), to: SyncBlockText(title: "Redes", tasks: [SyncBlockTask(id: "a", title: "Pagar")]))]); await p.round()
+    p.world.refuses = { _ in nil }
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: []), to: SyncBlockText(title: "Estudiar", tasks: []))]); await p.round()
+    try p.phone.retry(p.phone.notices[0].id); await p.round()
+    try checks.check("insisting on its tasks leaves the name it was given since", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.contains { $0.id == "a" } == true && p.phone.notices.isEmpty)
+    // «A la lista» with something else that is refused; then the block cannot come back, nor the task go.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in switch op { case .setTitle, .createBlock: .refused("Google no lo aceptó"); default: nil } }
+    let became = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("a block that cannot come back stays as the task it turned into, and it is said", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Redes"
+        && p.phone.outcome(of: became.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
+    // The same, and Google says it later, as it does: seen as back until then.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in if case .setTitle = op { .refused("Google no lo aceptó") } else { nil } }
+    p.world.ends = { [world = p.world] _ in guard world.blocks["x"] != nil else { return .done }; world.blocks["x"] = nil; return .refused("Google rechazó el cambio") }
+    let saidLater = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("…also when Google says so later", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Redes" && p.phone.outcome(of: saidLater.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
+    // And it does come back when Google lets it: the task it turned into goes.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in if case .setTitle = op { .refused("Google no lo aceptó") } else { nil } }
+    let cameBack = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("…and once back it is not in both places", p.world.blocks["x"]?.title == "Redes" && p.world.tasks["t-x"] == nil && p.phone.outcome(of: cameBack.id) == .refused("Google no lo aceptó"))
+    // «Deshacer» of «A la lista»: the block is made again and its task deleted; Google then does not take the block.
+    p = try Pair(); p.world.tasks["t-z"] = SyncTask(id: "t-z", title: "Danza", due: SyncDue(day: "2026-12-21")); await p.desk.sync(); await p.phone.sync()
+    p.world.ends = { [world = p.world] _ in guard world.blocks["z"] != nil else { return .done }; world.blocks["z"] = nil; return .refused("Google rechazó el cambio") }
+    let backAgain = try p.phone.perform([.createBlock(id: "z", title: "Danza", span: span(15, 16), tasks: []), .deleteTask(id: "t-z", title: "Danza", due: SyncDue(day: "2026-12-21"))]); await p.round()
+    try checks.check("a task turned back into a block that Google does not take is there again", p.world.blocks["z"] == nil && p.world.tasks["t-z"]?.title == "Danza" && p.world.tasks["t-z"]?.due?.day == "2026-12-21"
+        && p.phone.outcome(of: backAgain.id) == .refused("Google rechazó el cambio"))
+    // One of its changes was already so when it came; refused later, that one is not taken back.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync(); p.world.tasks["a"] = nil
+    let partly = try p.phone.perform([.deleteTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24")), .changeBlock(id: "x", from: span(10, 11), to: span(12, 13)), .setTitle(task: "b", from: "Leer", to: "Leer más")]); await p.round()
+    let taken = p.phone.outcome(of: partly.id) == .done; try p.desk.refuse(partly.id, reason: "Google rechazó el cambio"); await p.round()
+    try checks.check("refused later, it takes back what it made and not what it found done", taken && p.world.tasks["a"] == nil && p.world.blocks["x"]?.span == span(10, 11) && p.world.tasks["b"]?.title == "Leer")
+
+    // «En 15 min» pressed on the phone when its block has just begun on the Mac.
+    for (name, since) in [("under way", at(10)), ("paused", nil)] as [(String, Date?)] {
+        p = try Pair(); await p.desk.sync(); await p.phone.sync()
+        p.world.open = SyncWork(block: "x", title: "Redes", since: since, target: 3600)
+        let late = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10.25, 11.25))], title: "Redes"); await p.round()
+        try checks.check("a block \(name) on the Mac is not moved from afar: hours and timer stay, and it is said", p.phone.outcome(of: late.id) == .refused("Ya está empezado, así que sigue a su hora")
+            && p.world.blocks["x"]?.span == span(10, 11) && p.world.open?.target == 3600 && p.phone.picture == p.world.picture() && p.phone.picture.work?.block == "x")
+        try p.phone.dismiss(late.id)
+        let more = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10, 11.25))]); await p.round()
+        try checks.check("…a quarter more, \(name), is", p.phone.outcome(of: more.id) == .done && p.world.blocks["x"]?.span == span(10, 11.25) && p.world.open?.target == 4500)
+    }
+    p.world.open = SyncWork(block: "x", title: "Redes", since: at(10), target: 3600)
+    let twin = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11.25), to: span(10.1, 11.35)), .startWork(block: "x", at: at(10.1))]); await p.round()
+    try checks.check("begun on both, it goes on as the Mac has it and nothing is refused", p.phone.outcome(of: twin.id) == .done && p.world.blocks["x"]?.span == span(10, 11.25) && p.world.open?.since == at(10) && p.phone.picture == p.world.picture())
+    // Begun and ended on the phone meanwhile: its hours count all the same.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.open = SyncWork(block: "x", title: "Redes", since: at(10), target: 3600)
+    let apart = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10.05, 11.05)), .startWork(block: "x", at: at(10.05)), .finishWork(block: "x", title: "Redes", since: at(10.05), at: at(10.55))]); await p.round()
+    try checks.check("begun on both and ended on the phone, it ends with those hours and at its own hour", p.phone.outcome(of: apart.id) == .done && p.world.open == nil && p.world.blocks["x"]?.span == span(10, 11) && p.world.blocks["x"]?.worked == 1800)
+    // From one to another, when the Mac had already passed to it: what the order ends is the other, so this one is as begun as before.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.open = SyncWork(block: "x", title: "Redes", since: at(10), target: 3600)
+    let next = try p.phone.perform([.finishWork(block: "y", title: "Trabajo de Arte", since: at(9.5), at: at(10.05)), .changeBlock(id: "x", from: span(10, 11), to: span(10.05, 11.05)), .startWork(block: "x", at: at(10.05))]); await p.round()
+    try checks.check("passing to a block the Mac had already begun leaves it at its hour, and what was worked in the other is kept", p.phone.outcome(of: next.id) == .done && p.world.blocks["x"]?.span == span(10, 11)
+        && p.world.open?.since == at(10) && p.world.open?.target == 3600 && p.world.blocks["y"]?.worked == 1980)
+    // Nor does anybody make room for it, also past a meeting.
+    p.world.blocks["y"] = SyncBlock(id: "y", title: "Trabajo de Arte", span: span(11, 12)); p.world.blocks["m"] = SyncBlock(id: "m", title: "Daily", span: span(12, 12.5), own: false); p.world.blocks["v"] = SyncBlock(id: "v", title: "Correos", span: span(13, 14))
+    await p.round()
+    let crowd = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(10.25, 11.25)), .changeBlock(id: "y", from: span(11, 12), to: span(12.5, 13.5)), .changeBlock(id: "v", from: span(13, 14), to: span(13.5, 14.5)),
+        .startWork(block: "x", at: at(10.25))]); await p.round()
+    try checks.check("begun on both, nobody makes room for it, also past a meeting", p.phone.outcome(of: crowd.id) == .done && ["x", "y", "v"].map { p.world.blocks[$0]?.span } == [span(10, 11), span(11, 12), span(13, 14)]
+        && p.phone.picture == p.world.picture())
+    // Several gestures in one order, from a while without sending: what he moved himself is moved, and all the rest with it, never two at once.
+    p.world.blocks["w"] = SyncBlock(id: "w", title: "Fotos", span: span(15, 16)); await p.round()
+    let several = try p.phone.perform([.changeBlock(id: "v", from: span(13, 14), to: span(37, 38)), .changeBlock(id: "w", from: span(15, 16), to: span(9, 10)), .changeBlock(id: "x", from: span(10, 11), to: span(10.25, 11.25)),
+        .changeBlock(id: "y", from: span(11, 12), to: span(11.25, 12.25)), .startWork(block: "x", at: at(10.25))]); await p.round()
+    try checks.check("begun on both, a block he took to tomorrow or to an earlier hour in the same order goes there", p.phone.outcome(of: several.id) == .done
+        && ["x", "y", "v", "w"].map { p.world.blocks[$0]?.span } == [span(10, 11), span(11.25, 12.25), span(37, 38), span(9, 10)] && p.phone.picture == p.world.picture())
+    p.world.blocks["y"]?.span = span(11, 12); p.world.blocks["v"]?.span = span(37, 38); p.world.blocks["w"]?.span = span(15, 16); await p.round()
+    let between = try p.phone.perform([.changeBlock(id: "w", from: span(15, 16), to: span(11.25, 12.25)), .changeBlock(id: "y", from: span(11, 12), to: span(12.25, 13.25)), .changeBlock(id: "x", from: span(10, 11), to: span(10.25, 11.25)),
+        .startWork(block: "x", at: at(10.25))]); await p.round()
+    try checks.check("…and one he put between them does not end over the one it pushed", p.phone.outcome(of: between.id) == .done
+        && ["x", "w", "y"].map { p.world.blocks[$0]?.span } == [span(10, 11), span(11.25, 12.25), span(12.25, 13.25)] && p.phone.picture == p.world.picture())
+    p.world.blocks["w"] = nil; p.world.blocks["y"]?.span = span(11, 12); p.world.blocks["v"]?.span = span(13, 14)
+    p.world.blocks["x"]?.span = span(10, 11.25); await p.round()
+    // Paused and gone on with, on the phone: the same start of a session, but its block is where it was and makes room for the rest it took.
+    p.world.open = SyncWork(block: "x", title: "Redes", since: nil, done: 1800, target: 3600)
+    let onwards = try p.phone.perform([.changeBlock(id: "y", from: span(11, 12), to: span(11.25, 12.25)), .startWork(block: "x", at: at(10.75))]); await p.round()
+    try checks.check("gone on with after a pause, what comes behind makes room", p.phone.outcome(of: onwards.id) == .done && p.world.blocks["y"]?.span == span(11.25, 12.25) && p.world.open?.since == at(10.75))
+    try p.phone.perform([.pauseWork(block: "x", title: "Redes", since: at(10.75), at: at(10.8))]); await p.round()
+    let unpaused = try p.phone.perform([.changeBlock(id: "y", from: span(11.25, 12.25), to: span(11, 12)), .startWork(block: "x", at: at(10.9))]); await p.round()
+    try checks.check("a pause taken back puts back what it had moved", p.phone.outcome(of: unpaused.id) == .done && p.world.blocks["y"]?.span == span(11, 12) && p.world.open?.since == at(10.9))
+    try p.phone.perform([.pauseWork(block: "x", title: "Redes", since: at(10.9), at: at(11))]); await p.round()
+    let short = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11.25), to: span(10, 11.1)), .startWork(block: "x", at: at(11.05))]); await p.round()
+    try checks.check("gone on with before a meeting, it ends sooner", p.phone.outcome(of: short.id) == .done && p.world.blocks["x"]?.span == span(10, 11.1) && p.world.open?.since == at(11.05))
+    p.world.blocks["x"]?.span = span(10, 11.25); await p.round()
+    let freed = try p.phone.perform([.finishWork(block: "x", title: "Redes", since: at(10), at: at(10.5)), .changeBlock(id: "x", from: span(10, 11.25), to: span(12, 13.25))]); await p.round()
+    try checks.check("one ended in the same order can be moved", p.phone.outcome(of: freed.id) == .done && p.world.open == nil && p.world.blocks["x"]?.span == span(12, 13.25))
 
     // Batches.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()

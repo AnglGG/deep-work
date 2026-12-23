@@ -593,10 +593,11 @@ extension DesktopOrganizer {
             organizer.render()
         }
         return google(step) { answered in
-            guard let shown = try CalendarAsker.$step.withValue(step.id, operation: { try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
+            let write = { try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
                 if error != nil, let made { self?.drop(made) }
                 answered(error); self?.organizer.render()
-            }) }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
+            }) }
+            guard let shown = try CalendarAsker.$step.withValue(step.id, operation: { try CalendarAsker.$instead.withValue(kept?.event.eventID, operation: write) }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
             note(shown); return true
         }
     }
@@ -607,6 +608,7 @@ extension DesktopOrganizer {
         remember { $0.names[eventID] = nil }
     }
 
+    func sameDay(_ one: Date, _ other: Date) -> Bool { calendar.isDate(one, inSameDayAs: other) }
     private func lent(_ session: SessionRecord) -> Int { memory.lent?.session == session.id ? memory.lent!.minutes : 0 }
     func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool {
         guard to.start == from.start, to.end < from.end, let open = organizer.openSession, let event = organizer.runningBlock, event.staysPut, clientID(event) == id || event.eventID == id else { return false }

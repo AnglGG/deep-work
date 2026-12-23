@@ -11,7 +11,7 @@ Habla por stdin/stdout con la IA y, por cada herramienta, deja una petición en 
 
 | Herramienta | Qué hace | ¿Escribe? |
 | --- | --- | --- |
-| `ver_dia` | Hoy u otro día: en marcha, bloques, eventos, huecos, tareas en orden, avisos y lo hecho. Da la `revision` | No |
+| `ver_dia` | Hoy u otro día: en marcha, bloques, eventos, huecos, tareas en orden, avisos y lo hecho. Da la `revision`. Hoy, también los bloques sin medir del último día que los tuvo (tres días atrás como mucho), para preguntarlo al organizar | No |
 | `apuntar` | Lenguaje natural o campos. Con hora → calendario; con día → lista con fecha; cumpleaños → Recordatorios, cada año; sin nada → lista | Sí |
 | `organizar` | Vista previa de un plan (crear, colocar, mover, estirar, quitar, fecha): cambios, choques y cómo queda | No |
 | `aplicar_plan` | Aplica ese plan, entero o nada | Sí |

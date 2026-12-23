@@ -5,9 +5,12 @@ import SwiftUI
 struct RootView: View {
     @Environment(DayModel.self) private var model
     @Environment(\.undoManager) private var undoManager
+    /// A panel is still on screen, also while it goes away: nothing can be asked over it.
+    @State private var covered = false
 
     var body: some View {
         @Bindable var model = model
+        let asks = NoticeState.shared.wanted && !covered && model.sheet == nil
         TabView(selection: Binding { model.tab } set: { if $0 == .capture { model.openCapture() } else { if $0 == .day, model.tab == .day { model.show(model.today) }; model.tab = $0 } }) {
             Tab("Día", systemImage: "calendar.day.timeline.left", value: DayModel.Tab.day) { DayScreen() }.accessibilityIdentifier("dia")
             // The badge says what cannot wait, not how much there is.
@@ -15,13 +18,18 @@ struct RootView: View {
             Tab("Apuntar", systemImage: "plus", value: DayModel.Tab.capture, role: .prominent) { Color.clear }.accessibilityIdentifier("apuntar")
         }
         .tabViewBottomAccessory(isEnabled: model.toast != nil) { if let toast = model.toast { ToastView(toast: toast) } }
-        .sheet(item: $model.sheet, onDismiss: model.closed) { sheet in
+        .sheet(item: $model.sheet, onDismiss: { covered = model.sheet != nil; model.closed() }) { sheet in
             switch sheet {
             case .capture: CaptureView(agenda: model.saved, now: model.now, link: .constant(nil), cancel: model.close, save: model.save, draft: Place.shared)
             case .task(let id): if let task = model.saved.task(id) { TaskSheet(task: task) }
             case .plan: if model.plan != nil { BlockSheet() }
             }
         }
+        .onChange(of: model.sheet) { if model.sheet != nil { covered = true } }
+        .alert("¿Te aviso cuando sea la hora?", isPresented: Binding { asks } set: { if !$0 { NoticeState.shared.wanted = false } }) {
+            Button("Avisarme") { Task { await Notices.shared.answer(true) } }.keyboardShortcut(.defaultAction)
+            Button("Ahora no", role: .cancel) { Task { await Notices.shared.answer(false) } }
+        } message: { Text("A la hora de cada bloque, un minuto antes de cada reunión y con lo que vence ese día.") }
         .onChange(of: undoManager, initial: true) { model.system = undoManager }
     }
 }

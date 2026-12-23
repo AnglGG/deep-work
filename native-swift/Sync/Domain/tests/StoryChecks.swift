@@ -48,9 +48,10 @@ import Foundation
         while desk == nil { desk = try? SyncDesk(transports: transports, store: deskDisk, host: world, now: { [unowned self] in clock }); if deskDisk.dead { deskDisk.dead = false; world.dead = false; lines.forEach { $0.dead = false } } }
     }
     func restart(_ client: Client, _ index: Int) throws {
-        client.line.dead = true; client.disk.dead = false
+        client.line.dead = true
         client.line = Line(shelves[index]); let skew = client.skew
-        client.phone = try SyncClient(transport: client.line, queue: client.disk, photo: client.photos, now: { [unowned self] in clock.addingTimeInterval(skew) })
+        // It may die opening too: nothing goes on in a dead app, it is opened again, as the Mac's.
+        repeat { client.disk.dead = false; client.phone = try SyncClient(transport: client.line, queue: client.disk, photo: client.photos, now: { [unowned self] in clock.addingTimeInterval(skew) }) } while client.disk.dead
         stats["muertes del cliente", default: 0] += 1
     }
     /// `SYNC_TRACE=1` with `--stories calm|both SEED SEED+1` tells the story step by step on stderr.
@@ -65,11 +66,22 @@ import Foundation
     /// Hours of the Mac's today.
     func spot(_ a: Double, _ b: Double) -> SyncSpan { SyncSpan(start: world.today.addingTimeInterval(a * 3600), end: world.today.addingTimeInterval(b * 3600)) }
     func hours() -> SyncSpan { let a = 8 + Double(dice.roll(140)) / 4; return spot(a, a + Double(1 + dice.roll(8)) / 4) }
+    /// No client moves what it sees begun: only its end changes.
+    func placed(_ block: SyncBlock, _ to: SyncSpan, _ picture: SyncPicture) -> SyncSpan {
+        picture.work?.block == block.id ? SyncSpan(start: block.span.start, end: block.span.start.addingTimeInterval(to.duration)) : to
+    }
 
     func gesture(_ client: Client) -> ([SyncOp], [SyncReading]) {
         let picture = client.phone.picture, now = clock.addingTimeInterval(client.skew)
         let task = picture.tasks.filter { !$0.done }.randomElement(using: &dice), block = picture.blocks.filter(\.movable).randomElement(using: &dice)
         serial += 1; let id = "n\(serial)"
+        /// Begun now, at this hour: what is not begun yet comes with it, as on the iPhone. Every other time, without spending the dice: the stories
+        /// there were stay as they were.
+        func begin(_ block: SyncBlock) -> [SyncOp] {
+            let start = SyncOp.startWork(block: block.id, at: now)
+            guard !block.finished, block.worked == 0, serial.isMultiple(of: 2) else { return [start] }
+            return [.changeBlock(id: block.id, from: block.span, to: SyncSpan(start: now, end: now.addingTimeInterval(block.span.duration))), start]
+        }
         func one() -> [SyncOp] {
             switch dice.roll(20) {
             case 12, 13: return task.map { [.setTitle(task: $0.id, from: $0.title, to: "Nombre \(serial)")] } ?? []
@@ -93,14 +105,14 @@ import Foundation
             case 4: return picture.doneToday.randomElement(using: &dice).map { [.completeTask(id: $0.id, done: false)] } ?? []
             case 5: let to = due(); return task.map { [.setDue(task: $0.id, from: $0.due, to: to)] } ?? []
             case 6: return [.createTask(id: id, title: "Apunte \(serial)", due: nil), .createBlock(id: id + "b", title: "Apunte \(serial)", span: hours(), tasks: [SyncBlockTask(id: id, title: "Apunte \(serial)")])]
-            case 7: let to = hours(); return block.map { [.changeBlock(id: $0.id, from: $0.span, to: to)] } ?? []
+            case 7: let to = hours(); return block.map { [.changeBlock(id: $0.id, from: $0.span, to: placed($0, to, picture))] } ?? []
             // Time worked in a block keeps it on the Mac, and on the iPhone too.
             case 8: return block.flatMap { block in block.worked > 0 || block.finished || picture.work?.block == block.id ? nil : block }.map { [.removeBlock(id: $0.id, title: $0.title, span: $0.span, tasks: $0.tasks)] } ?? []
             case 9, 10:
                 // From one to another: the end and the start in the same order.
-                if let work = picture.work, let id = work.block, let block, block.id != id, !block.finished, dice.chance(25) { return [.finishWork(block: id, title: work.title, since: work.since, at: now), .startWork(block: block.id, at: now)] }
+                if let work = picture.work, let id = work.block, let block, block.id != id, !block.finished, dice.chance(25) { return [.finishWork(block: id, title: work.title, since: work.since, at: now)] + begin(block) }
                 if let work = picture.work, let id = work.block { return work.running && dice.chance(40) ? [.pauseWork(block: id, title: work.title, since: work.since, at: now)] : work.running || dice.chance(50) ? [.finishWork(block: id, title: work.title, since: work.since, at: now)] : [.startWork(block: id, at: now)] }
-                return block.map { [.startWork(block: $0.id, at: now)] } ?? []
+                return block.map(begin) ?? []
             default: return [.addReminder(SyncReminder(id: id, title: "Cumple \(serial)", due: SyncDue(day: "2027-01-0\(1 + dice.roll(9))"), yearly: true))]
             }
         }
@@ -108,7 +120,7 @@ import Foundation
         // A batch over different things, decided on the day as it was read.
         var ops: [SyncOp] = [], touched = Set<String>()
         for item in picture.tasks.filter({ !$0.done }).shuffled(using: &dice).prefix(3) where touched.insert(item.id).inserted { ops.append(.setDue(task: item.id, from: item.due, to: due())) }
-        if let block { ops.append(.changeBlock(id: block.id, from: block.span, to: hours())) }
+        if let block { ops.append(.changeBlock(id: block.id, from: block.span, to: placed(block, hours(), picture))) }
         for n in 0..<2 { ops.append(.createBlock(id: id + "c\(n)", title: "Lote \(serial)", span: hours(), tasks: [])) }
         return (ops, [picture.reading(of: now, calendar: world.calendar)])
     }
@@ -200,6 +212,7 @@ import Foundation
             }
         }
         try need(world.trampled.isEmpty, "written over something nobody had seen: \(world.trampled)")
+        try need(world.dragged.isEmpty, "a block under way keeps its beginning: \(world.dragged)")
         for (id, times) in world.created { try need(times == 1, "\(id) created \(times) times") }
         if let expecting {
             let show = clients[0].phone.picture

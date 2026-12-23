@@ -151,11 +151,12 @@ extension CalendarController {
         try validateFields(event)
         guard settings.enabled, permission == .fullAccess || (service.signsIn && !event.calendarID.isEmpty) else { throw CalendarFailure.permission }
         guard ["deep", "shallow", "personal"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
-        var shownID = ""
+        var shownID = "", copy: CalendarEvent?
         guard let shown = try service.createInBackground(event, completion: { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(let saved):
+                if let copy { settleCopy(copy, born: kind, saved) }
                 // The undo deletes the version Google keeps now, not the one shown while it answered.
                 if undoReceipt?.after?.eventID == saved.eventID, undoReceipt?.before == nil { undoReceipt = CalendarUndo(before: nil, after: saved) }
                 refreshSchedule(); done(nil)
@@ -164,7 +165,7 @@ extension CalendarController {
                 refreshSchedule(); done(error)
             }
         }) else { return nil }
-        shownID = shown.eventID
+        shownID = shown.eventID; copy = shown
         undoReceipt = CalendarUndo(before: nil, after: shown); refreshSchedule()
         try storeKind(kind, event: shown)
         return shown
@@ -290,6 +291,13 @@ extension CalendarController {
         guard settings.enabled, permission == .fullAccess else { throw CalendarFailure.permission }
         guard event.ownedEditable, !event.isSegment else { throw CalendarFailure.invalid("Solo lectura: evento ajeno o tramo de sesión.") }
     }
+    /// `event`: what answered for `copy`. Another one: the calendar never let it go, and it goes on being the same. `born`: the kind the copy was made with.
+    private func settleCopy(_ copy: CalendarEvent, born: String, _ event: CalendarEvent) {
+        guard !copy.eventID.isEmpty, event.eventID != copy.eventID else { return }
+        restoredAs[event.eventID] = nil; restoredAs[copy.eventID] = event.eventID
+        if workKind(copy) != born { try? storeKind(workKind(copy), event: event) }
+        onKept(copy.eventID, event.eventID)
+    }
     /// The last change of the calendar.
     public func undo() throws { try undo(undoTicket) }
     /// «Deshacer» without waiting for Google: the block reads as before at once, queued behind the write it undoes; a
@@ -303,7 +311,13 @@ extension CalendarController {
         }
         if let restore = receipt.restore {
             var fields = restore; fields.eventID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false
-            if let shown = try service.createInBackground(fields, completion: { answered($0.failure) }) { restoredEventID = shown.eventID }
+            var copy: CalendarEvent?, born = ""
+            let shown = try CalendarAsker.$instead.withValue(restore.eventID) { try service.createInBackground(fields) { [weak self] result in
+                if case .success(let event) = result, let copy { self?.settleCopy(copy, born: born, event) }
+                answered(result.failure)
+            } }
+            copy = shown; born = shown.map(workKind) ?? ""
+            if let shown { restoredEventID = shown.eventID }
             else { restoredEventID = try service.save(fields, replacing: nil).eventID }
         } else if let before = receipt.before, let after = receipt.after {
             service.saveInBackground(before, replacing: after) { answered($0.failure) }

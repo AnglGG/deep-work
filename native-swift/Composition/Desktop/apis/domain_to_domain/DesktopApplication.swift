@@ -43,6 +43,7 @@ import AppShell
         let changed = runtime.commands.changed
         runtime.commands.changed = { [weak organizer] in organizer?.coalescingRenders(changed) }
         runtime.calendar.onChange = { [weak organizer] _ in organizer?.renderSoon() }
+        runtime.calendar.onKept = { [weak organizer] copy, original in organizer?.keep(original, insteadOf: copy) }
         refresh()
     }
     func route(_ action: ShellAction) throws {

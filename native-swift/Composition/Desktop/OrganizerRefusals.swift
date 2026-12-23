@@ -16,6 +16,7 @@ extension DesktopOrganizer {
     /// `old`: the notice there was the last time, that has been read by now and can go.
     func tellRefusals(over old: String = "") {
         for refusal in runtime.calendar.refusals {
+            for copy in refusal.copies { keep(refusal.event.eventID, insteadOf: copy) }
             if refusal.change == .remove, refusal.steps.contains("") { comeBack(refusal.event) }
             if refusal.steps != [""] { sendBack(refusal) }
         }
@@ -55,6 +56,18 @@ extension DesktopOrganizer {
         guard let held = state.held[event.eventID], held.refused != true, let start = CalendarDates.parse(event.start),
               read(visibleRange(mode: .day, anchor: start)).events.contains(where: { $0.eventID == event.eventID }) else { return }
         putListBack(event.eventID)
+    }
+    /// Google kept `original`, so the block that was bringing it back was not made: what was put in that one is of the first. Harmless to repeat.
+    func keep(_ original: String, insteadOf copy: String) {
+        let mine = state.held.filter { $0.value.event == original && $0.value.refused != true }
+        // Once for each copy: the refusal is looked at in every render until it is read, and by then the list may be another change's.
+        guard state.held[copy]?.refused != true, !mine.isEmpty || state.blockTasks[copy] != nil else { return }
+        state.held[copy] = HeldList(event: copy, before: nil, day: nil, after: nil, at: now(), refused: true)
+        mine.keys.forEach { state.held[$0]!.refused = true }
+        state.blockTasks[original] = state.blockTasks.removeValue(forKey: copy) ?? (mine.values.contains { $0.before != nil } ? [] : nil)
+        if let day = state.blockDays.removeValue(forKey: copy) { state.blockDays[original] = day }
+        googleCache.removeAll { $0.eventID == copy }
+        saveState(); renderSoon()
     }
     /// Before `event`'s list changes to `after` along with something Google has to accept. Whoever changes it saves the state.
     func hold(_ key: String, _ event: String, after: [BlockTask]?) {

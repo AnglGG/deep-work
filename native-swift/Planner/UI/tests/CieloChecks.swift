@@ -35,7 +35,7 @@ private func planner(_ state:PlannerState,width:CGFloat=1068,height:CGFloat=820)
 func cieloChecks(_ root:URL,_ checks:Checks)throws{
     let folder=root.appendingPathComponent("cielo");try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
     try lookChecks(folder,checks);try levelChecks(folder,checks);try pushChecks(folder,checks);try keyMoveChecks(checks);try gapChecks(folder,checks)
-    try lowChecks(folder,checks);try joinChecks(folder,checks);try lateChecks(folder,checks);try shortChecks(folder,checks);try hourChecks(folder,checks)
+    try lowChecks(folder,checks);try joinChecks(folder,checks);try lateChecks(folder,checks);try shortChecks(folder,checks);try hourChecks(folder,checks);try finishedChecks(folder,checks)
 }
 
 private func lookChecks(_ folder:URL,_ checks:Checks)throws{
@@ -286,7 +286,22 @@ private func joinChecks(_ folder:URL,_ checks:Checks)throws{
     own=running(at:11.7);own.joinURL=link;view.update(day(11.7,[own,comer]))
     let live=grid.itemViews["pagos"]!
     try checks.check("join: on the running block it covers neither its time nor its pills",[live.countdown,live.extend,live.pause,live.end].allSatisfy{$0!.isHidden==false && !$0!.frame.intersects(live.join!.frame)})
-    try snapshot(view,folder.appendingPathComponent("unirse-en-marcha.png"));window.close()
+    try snapshot(view,folder.appendingPathComponent("unirse-en-marcha.png"))
+    // In a short meeting it is drawn inside too, and it is itself again in a long one.
+    for minutes in [15,30,45,15]{
+        var short=event("corta","Reunión con el equipo",12,12+Double(minutes)/60);short.joinURL=link;view.update(day(11.9,[short]))
+        let box=grid.itemViews["corta"]!,join=box.join!
+        try checks.check("join: \(minutes) min, drawn inside \(join.frame) of \(box.bounds), \(join.intrinsicContentSize.height) tall",!join.isHidden && box.bounds.contains(join.frame) && join.intrinsicContentSize.height<=join.frame.height
+            && (join.intrinsicContentSize.height==24)==(minutes==45) && box.lines.allSatisfy{$0.x+PlannerText.width($0.text,$0.font)<=join.frame.minX})
+        try snapshot(view,folder.appendingPathComponent("unirse-\(minutes).png"))
+    }
+    // Nor out of an own quarter of an hour, wherever the level is.
+    for minute in 1...14{
+        let to=12+Double(minute)/60;var item=block("propia","Reunión con el equipo","Tienda",12,12.25);item.active=true;item.session=span(12,to);item.countdown = .running(until:at(12.25));item.joinURL=link
+        view.update(day(to,[item]));let box=grid.itemViews["propia"]!,join=box.join!
+        try checks.check("join: an own quarter at minute \(minute), inside \(join.frame) of \(box.bounds)",!join.isHidden && box.bounds.contains(join.frame) && join.intrinsicContentSize.height<=join.frame.height)
+    }
+    window.close()
 }
 
 /// A running block of one row, wherever its work began or its level is: time, title and pills stand whole on one ground.
@@ -387,4 +402,28 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
     grid.itemViews["w"]!.changing=true
     try checks.check("week: and while it is dragged: \(texts("w"))",texts("w").last?.hasSuffix("…")==false);grid.itemViews["w"]!.changing=false
     try snapshot(view,folder.appendingPathComponent("semana-horas.png"));window.close()
+}
+
+/// A short block begun up to five minutes late (three in a very tall window) and finished at any other: its colour never crosses its title, and its
+/// edges stay by where the work was. Also in the week's columns, with their own line.
+private func finishedChecks(_ folder:URL,_ checks:Checks)throws{
+    for (mode,height) in [(PlannerMode.day,760),(.day,820),(.day,1000),(.week,820)] as [(PlannerMode,CGFloat)]{
+        var state=day(20,[]);state.mode=mode
+        let (view,window)=planner(state,height:height),grid=view.grid
+        for minutes in [20,25,30,35,40,45]{
+            var cut:[String]=[],off:[String]=[]
+            for late in 0...(height>900 ? 3:5){for end in (late+1)..<minutes{
+                var item=block("fin","Preparar la demo","Tienda",10,10+Double(minutes)/60)
+                item.finished=true;item.session=span(10+Double(late)/60,10+Double(end)/60);item.realMinutes=end-late
+                state.items=[item];view.update(state)
+                let box=grid.itemViews["fin"]!,line=box.lines[0],drawn=box.worked[0],real=box.placement.fills[0].offsetBy(dx:0,dy:-box.placement.frame.minY)
+                guard box.placement.short,box.bounds.height>PlannerGeometry.minimumHeight+0.5 else{continue}
+                if !box.edges.allSatisfy({line.top+line.height<=$0.lowerBound+0.6 || line.top>=$0.upperBound-0.6}){cut.append("\(late)–\(end)")}
+                if abs(drawn.minY-max(0,real.minY))+abs(drawn.maxY-min(real.maxY,box.bounds.height))>6.01{off.append("\(late)–\(end)")}
+                if height==820,mode == .day,minutes==30,late==3,end==14{try snapshot(view,folder.appendingPathComponent("terminado-pronto.png"))}
+            }}
+            try checks.check("\(minutes) min finished early, \(mode) \(Int(height)) pt: the colour cuts its title at \(cut) and is off at \(off)",cut.isEmpty && off.isEmpty)
+        }
+        window.close()
+    }
 }
