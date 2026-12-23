@@ -255,7 +255,7 @@ final class PlannerItemView: NSView {
         play?.frame = NSRect(x: right - hit, y: middle - hit / 2, width: hit, height: hit)
         play?.discSize = min(PlannerStartButton.disc, max(12, bounds.height - 6))
         // In half an hour they stay inside the outline; in a quarter, as tall as the system draws the lowest one.
-        let tall = max(16, min(24, bounds.height - 4))
+        let tall = max(PlannerPill.lowHeight, min(24, bounds.height - 4))
         // At the edge when no hours are beside it: the title keeps its air.
         if let didIt { didIt.frame = NSRect(x: trailingLeft - (trailingLeft < visibleWidth - textInset ? 16 : 0) - didIt.fittingWidth, y: middle - tall / 2, width: didIt.fittingWidth, height: tall) }
         if let move, let didIt { move.frame = NSRect(x: didIt.frame.minX - 8 - move.fittingWidth, y: didIt.frame.minY, width: move.fittingWidth, height: tall) }
@@ -281,9 +281,10 @@ final class PlannerItemView: NSView {
                 // The system's small one, at the side of the edge the title took, or at the other if it has more room. In the
                 // lowest box it may lean on the edge a little; its words never do.
                 let over = edge.lowerBound - 1, under = bounds.height - 1 - edge.upperBound, above = frame.midY <= (edge.lowerBound + edge.upperBound) / 2
-                pill.small = true; frame.size.height = PlannerPill.smallHeight
-                let up = above ? over >= min(PlannerPill.smallHeight, under) : over > under && under < PlannerPill.smallHeight
-                frame.origin.y = up ? edge.lowerBound - PlannerPill.smallHeight : edge.upperBound
+                let tall = pill.low ? PlannerPill.lowHeight : PlannerPill.smallHeight
+                pill.small = true; frame.size.height = tall
+                let up = above ? over >= min(tall, under) : over > under && under < tall
+                frame.origin.y = up ? edge.lowerBound - tall : edge.upperBound
             }
             // Never out of its box, however little room the level leaves.
             if view is PlannerPill { frame.origin.y = max(1, min(frame.minY, bounds.height - 1 - frame.height)) }
@@ -691,7 +692,8 @@ final class PlannerPill: SpokenButton {
     var low = false { didSet { if low != oldValue { resize() } } }
     /// Where the level leaves no room for the regular one, which is drawn 24 pt tall whatever its frame says.
     var small = false { didSet { if small != oldValue { resize() } } }
-    static let smallHeight: CGFloat = 20
+    /// As the system draws them.
+    static let smallHeight: CGFloat = 20, lowHeight: CGFloat = 16
     override var title: String { didSet { if title != oldValue { setAccessibilityLabel(title) } } }
     init(_ title: String, style: Style) {
         self.style = style

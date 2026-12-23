@@ -295,6 +295,12 @@ private func joinChecks(_ folder:URL,_ checks:Checks)throws{
             && (join.intrinsicContentSize.height==24)==(minutes==45) && box.lines.allSatisfy{$0.x+PlannerText.width($0.text,$0.font)<=join.frame.minX})
         try snapshot(view,folder.appendingPathComponent("unirse-\(minutes).png"))
     }
+    // Nor out of an own quarter of an hour, wherever the level is.
+    for minute in 1...14{
+        let to=12+Double(minute)/60;var item=block("propia","Reunión con el equipo","Tienda",12,12.25);item.active=true;item.session=span(12,to);item.countdown = .running(until:at(12.25));item.joinURL=link
+        view.update(day(to,[item]));let box=grid.itemViews["propia"]!,join=box.join!
+        try checks.check("join: an own quarter at minute \(minute), inside \(join.frame) of \(box.bounds)",!join.isHidden && box.bounds.contains(join.frame) && join.intrinsicContentSize.height<=join.frame.height)
+    }
     window.close()
 }
 
