@@ -96,7 +96,8 @@ private enum Outage: String, CaseIterable { case gone = "sin red", unheard = "si
     if reopened, door != .mac { try reopen() }
     undo(); spin(timeout: 0.15) { false }
     // Taken back, nothing is on its way; closed in the middle of it, it would not be the app's to answer for.
-    if door == .mac, !spin(timeout: 20, until: { !organizer.tasks.units.contains(where: \.status.isPending) }) { return "deshecho, sigue en camino" }
+    // A creation may have got there: it goes on being taken back until the origin says, and that is kept on disk.
+    if door == .mac, !spin(timeout: 20, until: { !organizer.tasks.units.contains { $0.status.isPending && $0.status != .undoing } }) { return "deshecho, sigue en camino" }
     if reopened, door == .mac { try reopen() }
     away(false)
     for _ in 0..<3 { wait { await organizer.refresh() }; round() }
