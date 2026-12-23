@@ -194,6 +194,11 @@ func fillingChecks(_ checks: Checks) throws {
     picked = []; key(gift, 49, " "); _ = gift.accessibilityCustomActions()?.first?.handler?(); gift.dateButton.performClick(nil); parent.childBoxes[0].performClick(nil)
     try checks.check("Space, VoiceOver, the date and a subtask's circle choose the row too, and nothing is done (\(picked))",
         picked == ["gift", "gift", "gift", parent.item.id] && recorder.completed.isEmpty && recorder.edits.isEmpty && gift.accessibilityCustomActions()?.count == 1)
+    // VoiceOver hears what each one does here, also after the pointer has been over the row (its date is set up again).
+    parent.hovered = true; parent.hovered = false
+    let said: [TaskButton] = [parent.checkbox, parent.dateButton] + parent.childBoxes
+    try checks.check("Every circle and the date say they put the task in the gap, as buttons",
+        said.allSatisfy { $0.accessibilityLabel() == "Poner «\(parent.item.title)» en el hueco" && $0.accessibilityRole() == .button })
     column.update(items: dayItems().filter { $0.id != "invoice" }, today: today)
     try checks.check("Then the next one is suggested", column.orderedRows.first?.metaText == "Lo primero, era para ayer")
     column.update(items: dayItems().filter { $0.due == nil }, today: today)
@@ -201,6 +206,10 @@ func fillingChecks(_ checks: Checks) throws {
     key(column.rows["gift"]!, 53, "\u{1b}")
     column.filling = nil
     try checks.check("Esc leaves the gap and the list is itself again", cancelled == 1 && column.rows["gift"]?.look.filling == false)
+    column.update(items: dayItems(), today: today)
+    let again = column.orderedRows.first { !$0.childBoxes.isEmpty }!
+    try checks.check("…and to VoiceOver a box and a menu again", again.checkbox.accessibilityRole() == .checkBox && again.childBoxes[0].accessibilityRole() == .checkBox
+        && again.dateButton.accessibilityRole() == .popUpButton && again.childBoxes[0].accessibilityLabel()?.hasPrefix("Poner") == false)
 }
 
 func editorChecks(_ checks: Checks) throws {

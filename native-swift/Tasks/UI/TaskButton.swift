@@ -12,6 +12,8 @@ final class TaskButton: SpokenButton {
     /// `date` and `open`: the pointer or the focus is on their row. At rest they are only their words: a bezel, even an invisible
     /// one, costs the system some tens of KB, and there is one in each row.
     var lively = false { didSet { if lively != oldValue { changed() } } }
+    /// It answers «¿Qué haces a las 13:00?» as the whole row does: to VoiceOver a button, neither a box nor a menu.
+    var answers = false { didSet { if answers != oldValue { changed() } } }
     let style: TaskStyle
     var handler: () -> Void
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
@@ -87,5 +89,6 @@ final class TaskButton: SpokenButton {
             }
         case .menu: quiet(.large); symbol("chevron.down", 10, .bold); imagePosition = .imageTrailing; font = .systemFont(ofSize: 15); setAccessibilityRole(.popUpButton)
         }
+        if answers { setAccessibilityRole(.button); setAccessibilityValue(nil) }
     }
 }
