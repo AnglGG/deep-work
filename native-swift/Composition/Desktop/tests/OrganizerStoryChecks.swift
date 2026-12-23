@@ -183,8 +183,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         // Decided before each write, off the main thread but one at a time.
         let fates = NSLock(); var luck = Dice(seed &+ 77_777)
         google.fate = { [weak self] in guard let self else { return nil }; return fates.withLock { guard self.rough else { return nil }; if !calm, luck.chance(5) { return (false, 400) }; return luck.chance(18) ? (luck.chance(50), 503) : nil } }
-        todoist.fate = { [unowned self] in fates.withLock { guard rough else { return nil }; if away { return (false, .network("sin red")) }; if !calm, luck.chance(5) { return (false, .rejected(status: 403, message: "no")) }; return luck.chance(18) ? (luck.chance(50), .network("sin red")) : nil } }
-        todoist.deaf = { [unowned self] in fates.withLock { rough && away && deaf } }
+        todoist.fate = { [weak self] in guard let self else { return nil }; return fates.withLock { guard self.rough else { return nil }; if self.away { return (false, .network("sin red")) }; if !calm, luck.chance(5) { return (false, .rejected(status: 403, message: "no")) }; return luck.chance(18) ? (luck.chance(50), .network("sin red")) : nil } }
+        todoist.deaf = { [weak self] in guard let self else { return false }; return fates.withLock { self.rough && self.away && self.deaf } }
         // The desk of a story that is over may still be publishing.
         shelf.fault = { [weak self] in guard let self, rough, dice.chance(20) else { return .none }; return [.lost, .answerLost, .partial][dice.roll(3)] }
         phone = try SyncClient(transport: shelf, queue: Paper(), photo: Paper(), now: { [unowned self] in now })
