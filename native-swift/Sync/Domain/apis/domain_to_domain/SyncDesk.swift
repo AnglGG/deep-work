@@ -21,6 +21,8 @@ import Foundation
     /// before writing it down) and must then leave a single result: creations use the id given, work is recorded by its hours.
     /// It need not wait for Google: `finish` does, once for the whole order.
     func perform(_ step: SyncStep) async -> SyncResult
+    /// Why a task done from here cannot be opened again, when it cannot: one that repeats has gone to its next date.
+    func stays(_ task: String) -> String?
     /// What that step wrote is still here, on its way: undoing it takes it back before it leaves, whatever is seen meanwhile.
     func waits(_ step: String) -> Bool
     /// Takes it back before it leaves. nil: it had left already, or was never written.
@@ -32,6 +34,7 @@ extension SyncHost {
     public func unready(for ops: [SyncOp]) -> String? { nil }
     public func picture(of span: SyncSpan) -> SyncPicture { picture() }
     public func moving(_ task: String) -> Bool { false }
+    public func stays(_ task: String) -> String? { nil }
     public func waits(_ step: String) -> Bool { false }
     public func withdraw(_ step: String) async -> SyncResult? { nil }
     public func finish(_ order: String) async -> SyncResult { .done }
@@ -233,7 +236,10 @@ public enum SyncResult: Equatable, Sendable {
             // session, and the hours before it still count.
             if let target = header.undoes ?? opposite(item), let waitingFor = log.inbox.first(where: { $0.parcel.id == target }), log.applying != target, !waitingFor.header.touches.contains("work") {
                 if !waitingFor.steps.isEmpty, let order = try? SyncCoding.decode(SyncOrder.self, waitingFor.parcel.data) {
-                    if case let .later(text) = try await takeBack(order, Set(waitingFor.steps), .done) { hold(text); continue }
+                    let result = try await takeBack(order, Set(waitingFor.steps), .done)
+                    if case let .later(text) = result { hold(text); continue }
+                    // It had been done, and that stays: whoever takes it back is told.
+                    if result != .done { try settle(waitingFor, .done); try settle(item, result.outcome); continue }
                 }
                 try settle(waitingFor, .done); try settle(item, .done); continue
             }
@@ -341,7 +347,10 @@ public enum SyncResult: Equatable, Sendable {
             if let withdrawn = await host.withdraw(id) { if case let .later(text) = withdrawn { return .later(text) }; continue }
             guard let back = order.ops[step].inverse(at: now()) else { left = left || order.ops.count > 1; continue }
             // Of one change alone, changed since by somebody else, there is no other part to speak of.
-            switch check(back, made: [], undoing: true) { case .perform: break; case .already: continue; case .stop: left = left || order.ops.count > 1; continue }
+            switch check(back, made: [], undoing: true) { case .perform: break; case .already: continue; case let .stop(result):
+                if order.ops.count == 1, why == .done, case .refused = result { return result }
+                left = left || order.ops.count > 1; continue
+            }
             switch await host.perform(SyncStep(op: back, id: id + "/back", undoes: id, ended: false)) {
             case .done: break
             case let .later(text): return .later(text)
@@ -380,7 +389,8 @@ public enum SyncResult: Equatable, Sendable {
         case let .createTask(id, _, _, detail): return host.task(id) == nil || detail?.priority != nil || detail?.minutes != nil ? .perform : .already
         case let .completeTask(id, done):
             guard let task = host.task(id) else { return made.contains(id) ? .perform : done ? .already : .stop(.refused("La tarea ya no existe")) }
-            return task.done == done && !host.moving(id) ? .already : .perform
+            guard task.done == done, !host.moving(id) else { return .perform }
+            return !done ? host.stays(id).map { Check.stop(.refused($0)) } ?? .already : .already
         case let .setDue(id, from, to):
             guard let task = host.task(id) else { return made.contains(id) ? .perform : .stop(.refused("La tarea ya no existe")) }
             if task.due == to { return .already }

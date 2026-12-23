@@ -96,6 +96,7 @@ public final class TaskSyncEngine {
                     unit.writes[index].state = .failed("unknown task")
                 }
                 let write = unit.writes[index], item = store.item(id: write.taskID)
+                if write.change == .complete, item?.repeats != nil { unit.writes[index].asked = item?.due }
                 let ahead = store.units.filter(\.status.isPending).flatMap(\.writes).filter { $0.taskID == write.taskID && $0.state == .pending && $0.undo == nil && ($0.isCreate || field($0.change, item) == field(write.change, item)) }
                 if !ahead.isEmpty { unit.writes[index].behind = ahead.map(\.operationID) }
             }
@@ -204,6 +205,10 @@ public final class TaskSyncEngine {
         if write.change == .complete, write.sentFrom.map({ movedOn(merged, from: $0) }) ?? (merged.repeats != nil && leftByEarlier(unitID, write, merged, closing: true)) {
             store.ownVersions[merged.id] = merged.version
             update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }; return .done
+        }
+        if write.change == .complete, write.sentAt == nil, let asked = write.asked, merged.repeats != nil, TaskDates.isLater(merged.due, than: asked) {
+            noteOutsideEdit(merged)
+            update(unitID, index) { $0.state = .conflict(value) }; return .stop
         }
         if value == write.change.target {
             if write.sentAt == nil {
@@ -526,6 +531,11 @@ public final class TaskSyncEngine {
             update(unitID, index) { $0.state = .failed("deleted"); $0.undo = .failed("deleted") }; return
         }
         let merged = store.merge(current, id: write.taskID)
+        // It got there, though it is open: it repeats.
+        if write.change == .complete, let from = write.sentFrom, movedOn(merged, from: from) {
+            store.ownVersions[merged.id] = merged.version
+            update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version; $0.undo = .failed("repeats") }; return
+        }
         guard write.change.value(of: merged) == write.change.target else {
             update(unitID, index) { $0.state = .cancelled; $0.undo = .undone }; return
         }
@@ -567,7 +577,7 @@ public final class TaskSyncEngine {
                 return
             }
             // One that repeats went to its next date and is open: opening it again changes nothing, and that is not undoing it.
-            if write.change == .complete, write.sentFrom?.repeats != nil, !current.completed {
+            if write.change == .complete, let from = write.sentFrom, movedOn(current, from: from) {
                 store.merge(current); update(unitID, index) { $0.undo = .failed("repeats") }; return
             }
             if let restore, sent, restore.value(of: current) == restore.target {

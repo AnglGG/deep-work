@@ -121,6 +121,12 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     source.offline = []; wait { await organizer.refresh() }; round(); round()
     try check("sync: one that repeats, done with no connection, moves one date and nobody says it failed", source.items["rep"]?.due?.date == next
         && phone.pending.isEmpty && phone.notices.isEmpty)
+    // Taken back once it is there: the date does not go back, and the phone is told instead of hearing that it did.
+    try phone.perform([.completeTask(id: water, done: false)]); round()
+    try check("sync: taking it back is refused with its reason", phone.notices.first?.reason.contains("se repite") == true && source.items["rep"]?.due?.date == next)
+    if let told = phone.notices.first { try phone.dismiss(told.id) }
+    organizer.followFinished()
+    try check("sync: and it is known that it was done here", organizer.tasks.wentOn(water) != nil)
     source.items["rep"] = nil; wait { await organizer.refresh() }; round()
 
     // Blocks.

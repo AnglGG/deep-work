@@ -249,6 +249,10 @@ extension DesktopOrganizer {
     func moving(_ task: String) -> Bool {
         organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
     }
+    func stays(_ task: String) -> String? {
+        guard organizer.tasks.wentOn(task) != nil, let item = organizer.tasks.item(id: task) else { return nil }
+        return "«\(item.title)» se repite y ya ha pasado a su siguiente fecha: cámbiala en \(OrganizerText.source(item))"
+    }
     func task(_ id: String) -> SyncTask? { organizer.tasks.item(id: id).map { task($0) } }
     func block(_ id: String, near: Date?) -> SyncBlock? {
         guard let event = event(id, near: near), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }

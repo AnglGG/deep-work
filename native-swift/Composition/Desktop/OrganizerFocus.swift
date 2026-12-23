@@ -167,7 +167,7 @@ extension DesktopOrganizer {
     func followFinished() {
         if let id = activeTask, let item = tasks.item(id: id), Self.finished(item) { stopFocus(id) }
         var changed = false
-        for (id, _) in state.tasksDone { if let item = tasks.item(id: id), !Self.finished(item) { state.tasksDone[id] = nil; changed = true } }
+        for (id, _) in state.tasksDone { if let item = tasks.item(id: id), !Self.finished(item), tasks.wentOn(id) == nil { state.tasksDone[id] = nil; changed = true } }
         // Reopened in its origin (not by a completion still on its way): no block counts it done any more, so every
         // surface shows it open and its check completes it again.
         let completing = Set(tasks.units.flatMap { unit in
@@ -177,7 +177,7 @@ extension DesktopOrganizer {
             var list = list, touched = false
             for index in list.indices where list[index].outcome == PlannerBlockTask.Outcome.complete.rawValue {
                 let id = list[index].taskID
-                guard let item = tasks.item(id: id), !Self.finished(item), !completing.contains(id) else { continue }
+                guard let item = tasks.item(id: id), !Self.finished(item), !completing.contains(id), tasks.wentOn(id) == nil else { continue }
                 list[index].outcome = nil; touched = true
             }
             if touched { state.blockTasks[block] = list; changed = true }

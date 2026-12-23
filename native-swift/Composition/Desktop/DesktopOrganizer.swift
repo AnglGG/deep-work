@@ -757,7 +757,7 @@ struct OrganizerState: Codable, Equatable {
             case .undone: restore()
             // Still on its way: the local marks wait for the engine's answer, however late (`settlePendingUndos`).
             case .undoing: pendingUndos[unitID] = restore; shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
-            default: shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit.status))
+            default: shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit))
             }
             render()
         }
@@ -771,9 +771,12 @@ struct OrganizerState: Codable, Equatable {
             switch unit.status {
             case .undoing: continue
             case .undone: pendingUndos[unitID] = nil; restore()
-            default: pendingUndos[unitID] = nil; shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit.status))
+            default: pendingUndos[unitID] = nil; shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit))
             }
         }
+    }
+    static func undoRefusal(_ unit: TaskWriteUnit) -> String {
+        unit.writes.contains { $0.undo == .failed("repeats") } ? "No se pudo deshacer: se repite y ya ha pasado a su siguiente fecha." : undoRefusal(unit.status)
     }
     static func undoRefusal(_ status: TaskUnitStatus) -> String {
         switch status {
@@ -950,7 +953,8 @@ struct OrganizerState: Codable, Equatable {
             let finished = active?.id == watched && active?.phase == "finished"
                 || runtime.sessions.records().contains { $0.id == watched && $0.phase == "finished" }
             if finished { onSessionFinished(watched) }
-            if finished, let taskID = state.sessionTasks[watched], let item = tasks.item(id: taskID), !item.completed {
+            if finished, let taskID = state.sessionTasks[watched], let item = tasks.item(id: taskID), !item.completed,
+               !(tasks.wentOn(taskID)?.confirmedAt.map { calendar.isDate($0, inSameDayAs: now()) } ?? false) {
                 shell?.offer("Sesión de «\(item.title)» terminada.", button: "Marcar hecha") { [weak self] in
                     guard self?.tasks.item(id: taskID)?.completed == false else { return }
                     self?.complete(taskID)

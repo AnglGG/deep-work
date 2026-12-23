@@ -157,6 +157,16 @@ private func repeatingChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Done again later, it moves on", next.status == .applied && date() == "2026-11-12")
     await h.engine.undo(unitID: next.id)
     try checks.check("Undoing it is not possible, and nobody says it was", h.engine.status(of: next.id) == .undoConflict && date() == "2026-11-12" && h.engine.pending.isEmpty)
+    // Done, its answer lost, and taken back before knowing: it had got there, so it is not undone either.
+    h.source.readErrors = []; h.source.lostResponses = [.network("offline")]; h.source.beforeApply = { h.source.readErrors = offline + offline }
+    let gone = await close()
+    try checks.check("Its answer lost and nothing to read, it waits", gone.status == .pending)
+    h.source.readErrors = []; h.source.lostResponses = []; await h.engine.undo(unitID: gone.id)
+    try checks.check("Undone without knowing that it got there: refused as well", h.engine.status(of: gone.id) == .undoConflict && date() == "2026-11-13")
+    // Asked for with no connection, and done in Todoist meanwhile: it does not skip a date.
+    h.source.readErrors = offline; let late = await close()
+    h.source.readErrors = []; h.source.edit("r") { $0.due = TaskDue(date: "2026-11-14") }; await h.engine.resume()
+    try checks.check("Done there too before it left, it is not done twice", h.engine.status(of: late.id) == .conflict && date() == "2026-11-14")
     h.source.beforeApply = { h.source.edit("r") { $0.title = "Regar las plantas" } }
     let edited = await close()
     try checks.check("Edited elsewhere at the same time, it is still a conflict", edited.status == .conflict)
