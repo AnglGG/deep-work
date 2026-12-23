@@ -135,7 +135,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         geometry = PlannerGeometry(state: state, width: bounds.width, hourHeight: hourHeight)
         let previous = placements
         placements = geometry.placements(shownItems)
-        let pushed = Set(rearrangement?.pushed.map(\.id) ?? []), leaving = Set(rearrangement?.overflow ?? [])
+        let pushed = Set(rearrangement?.pushed.map(\.id) ?? []), stuck = Set(rearrangement?.overflow ?? [])
         var added = false
         var reused: [String: PlannerItemView] = [:]
         for placement in placements {
@@ -152,7 +152,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 view = makeView(placement); added = true
             }
             view.hovered = id == hoveredID; view.selected = id == selectedID; view.next = id == nextID; view.grip = id == gripID
-            view.leaving = leaving.contains(id); view.changing = pushed.contains(id) || (began && gesture?.id == id)
+            view.stuck = stuck.contains(id); view.changing = pushed.contains(id) || (began && gesture?.id == id)
             reused[id] = view
         }
         for (id, view) in itemViews where reused[id] !== view { view.removeFromSuperview() }
