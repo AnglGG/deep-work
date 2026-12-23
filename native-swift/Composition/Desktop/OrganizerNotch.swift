@@ -188,7 +188,8 @@ import DayDomain
             if item.completed == done { notch.settleTask(id, done: done); continue }
             let unit = organizer.tasks.units.last { $0.writes.contains { $0.taskID == id } }
             // Undone before it was sent («Deshacer»): a cancellation, not a refusal — the row just shows the origin's state.
-            if unit?.status == .undone { notch.settleTask(id, done: item.completed); continue }
+            // One that repeats is open again, on its next date: done, not refused.
+            if unit?.status == .undone || unit?.status == .applied { notch.settleTask(id, done: item.completed); continue }
             // It left the queue refused: the row says why, from the write itself, and shows what the origin has.
             let reason = DesktopOrganizer.refusal(unit, source: OrganizerText.source(item)) ?? "\(OrganizerText.source(item)) no aceptó el cambio"
             notch.settleTask(id, done: item.completed, refusal: reason)

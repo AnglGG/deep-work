@@ -113,6 +113,15 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         all("Dentista").map(\.priority) == [1] && all("Llamar al seguro").map(\.priority) == [1] && all("Otra").isEmpty && phone.outcome(of: dated.id) == .done && phone.notices.isEmpty)
     try phone.undo(dated.id); wait { await organizer.undoUnits(mac!.1) }; round()
     try check("sync: and undoing takes each away whole", all("Dentista").isEmpty && all("Llamar al seguro").isEmpty && !service.events.contains { $0.title == "Dentista" })
+    // One that repeats is never read as done: the order knows it did it, and the date moves once.
+    source.items["rep"] = TaskItem(origin: .todoist, originID: "rep", title: "Regar", due: TaskDue(date: day), version: "v1"); source.items["rep"]!.repeats = "every day"
+    wait { await organizer.refresh() }; round()
+    let water = fixture.taskID("rep"); source.offline = ["rep"]
+    try phone.perform([.completeTask(id: water, done: true)]); round(); round()
+    source.offline = []; wait { await organizer.refresh() }; round(); round()
+    try check("sync: one that repeats, done with no connection, moves one date and nobody says it failed", source.items["rep"]?.due?.date == next
+        && phone.pending.isEmpty && phone.notices.isEmpty)
+    source.items["rep"] = nil; wait { await organizer.refresh() }; round()
 
     // Blocks.
     let gym = SyncBlockTask(id: "phone-2", title: "Gimnasio")

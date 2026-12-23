@@ -73,7 +73,10 @@ final class TaskSourceFake: TaskSource {
         if case .delete = write.change, let id = write.originID, items[id] != nil { items[id] = nil; return nil }
         guard let id = write.originID, var item = items[id] else { throw TaskSourceError.rejected(status: 404, message: "deleted") }
         switch write.change {
-        case .complete: item.completed = true
+        // As Todoist: one that repeats moves to its next date and stays open.
+        case .complete:
+            if item.repeats == nil || origin == .reminders { item.completed = true }
+            else { item.due = item.due.flatMap { RoutineDays.date($0.date, .current) }.map { TaskDue(date: RoutineDays.key($0.addingTimeInterval(36 * 3600), .current)) } }
         case .uncomplete: item.completed = false
         case let .setDue(due): item.due = due
         case let .setTitle(title): item.title = title

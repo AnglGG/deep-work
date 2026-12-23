@@ -5,6 +5,7 @@ func engineChecks(_ checks: Checks, _ root: URL) async throws {
     try await syncChecks(checks, root)
     try await retryChecks(checks, root)
     try await stopChecks(checks, root)
+    try await repeatingChecks(checks, root)
     try await sameFieldChecks(checks, root)
     try await uncertainChecks(checks, root)
     try await undoChecks(checks, root)
@@ -134,6 +135,31 @@ private func sameFieldChecks(_ checks: Checks, _ root: URL) async throws {
     let done = await h.engine.confirm(units: [unit("Completar", [TaskWrite(.complete, taskID: h.local("c").id)])])
     try checks.check("A status the phone moved is a conflict too, whatever this Mac had left before",
                      done[0].status == .conflict && h.source.remote["c"]!.status == "En curso")
+}
+
+/// Todoist moves a task that repeats to its next date when it is done, and never closes it.
+private func repeatingChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "repeating"), offline: [TaskSourceError] = Array(repeating: .network("offline"), count: 3)
+    h.source.seed("r", title: "Regar", due: TaskDue(date: "2026-11-08")); h.source.edit("r") { $0.repeats = "every day" }
+    await h.engine.refresh()
+    func close() async -> TaskWriteUnit { h.now += 60; return await h.engine.confirm(units: [unit("Hecha", [TaskWrite(.complete, taskID: h.local("r").id)])])[0] }
+    func date() -> String? { h.source.remote["r"]?.due?.date }
+    let done = await close()
+    try checks.check("Done, one that repeats is on its next date: that is no conflict", done.status == .applied && date() == "2026-11-09" && h.local("r").due?.date == "2026-11-09")
+    h.source.lostResponses = offline; let lost = await close()
+    h.source.lostResponses = []; await h.engine.resume()
+    try checks.check("Its answer lost, it is not done again", h.engine.status(of: lost.id) == .applied && date() == "2026-11-10")
+    h.source.readErrors = offline; let first = await close()
+    h.source.readErrors = offline; let again = await close()
+    h.source.readErrors = []; h.now += 60; await h.engine.resume()
+    try checks.check("Pressed twice with no connection, it moves one date", [first, again].allSatisfy { h.engine.status(of: $0.id) == .applied } && date() == "2026-11-11")
+    let next = await close()
+    try checks.check("Done again later, it moves on", next.status == .applied && date() == "2026-11-12")
+    await h.engine.undo(unitID: next.id)
+    try checks.check("Undoing it is not possible, and nobody says it was", h.engine.status(of: next.id) == .undoConflict && date() == "2026-11-12" && h.engine.pending.isEmpty)
+    h.source.beforeApply = { h.source.edit("r") { $0.title = "Regar las plantas" } }
+    let edited = await close()
+    try checks.check("Edited elsewhere at the same time, it is still a conflict", edited.status == .conflict)
 }
 
 private func stopChecks(_ checks: Checks, _ root: URL) async throws {

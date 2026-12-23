@@ -824,6 +824,7 @@ struct OrganizerState: Codable, Equatable {
     /// `undo`: the operation's one «Deshacer», for the notch to offer as well.
     /// `settled` gets the refusal's reason (nil when the write got to its origin or is queued for it) and whether it
     /// is only queued (accepted here, to reach the origin later).
+    /// `unit`: the write's name, when who asks may ask again.
     func complete(_ id: String, inBlock block: String? = nil, unit: String = UUID().uuidString, settled: ((_ refusal: String?, _ queued: Bool) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
                   offer: Bool = true) {
         guard let item = tasks.item(id: id) else { settled?("La tarea ya no está", false); return }
