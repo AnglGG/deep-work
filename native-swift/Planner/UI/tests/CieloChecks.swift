@@ -350,5 +350,14 @@ private func shortChecks(_ folder:URL,_ checks:Checks)throws{
         try checks.check("«Unirse» inside at \(to): \(box.join!.frame)",box.join!.isHidden==false && box.bounds.contains(box.join!.frame) && box.join!.frame.maxX<=box.pause!.frame.minX)
     }
     try checks.check("«Unirse» goes back to its size: \(heights)",heights[1]<heights[0] && heights[2]==heights[0])
+    // «Mover a…» and «Lo hice» in a short one that went by: drawn inside, apart, and clear of the title.
+    for minutes in [15,30,45]{
+        var item=block("corto","Llamar al gestor","Personal",17,17+Double(minutes)/60);item.moveTo=at(20.75)
+        view.update(day(20.7,[item]));let box=grid.itemViews["corto"]!,pills=[box.didIt!,box.move!],title=box.lines[0]
+        try checks.check("\(minutes) min gone by: «Mover» drawn inside \(pills.map(\.frame)) of \(box.bounds)",
+            pills.allSatisfy{!$0.isHidden && box.bounds.contains($0.frame) && $0.intrinsicContentSize.height<=$0.frame.height}
+            && box.move!.frame.maxX<box.didIt!.frame.minX && title.text==item.title && title.x+PlannerText.width(title.text,title.font)<box.move!.frame.minX)
+        try snapshot(view,folder.appendingPathComponent("mover-\(minutes).png"))
+    }
     window.close()
 }

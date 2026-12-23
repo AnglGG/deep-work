@@ -241,8 +241,8 @@ final class PlannerItemView: NSView {
         let right = trailingLeft < visibleWidth - textInset ? trailingLeft - 10 : visibleWidth - max(4, textInset - 6)
         play?.frame = NSRect(x: right - hit, y: middle - hit / 2, width: hit, height: hit)
         play?.discSize = min(PlannerStartButton.disc, max(12, bounds.height - 6))
-        // In half an hour they stay inside the outline.
-        let tall = min(24, bounds.height - 4)
+        // In half an hour they stay inside the outline; in a quarter, as tall as the system draws the lowest one.
+        let tall = max(16, min(24, bounds.height - 4))
         if let didIt { didIt.frame = NSRect(x: trailingLeft - 16 - didIt.fittingWidth, y: middle - tall / 2, width: didIt.fittingWidth, height: tall) }
         if let move, let didIt { move.frame = NSRect(x: didIt.frame.minX - 8 - move.fittingWidth, y: didIt.frame.minY, width: move.fittingWidth, height: tall) }
         if let join {
