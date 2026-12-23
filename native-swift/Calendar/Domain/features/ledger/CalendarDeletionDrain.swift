@@ -101,10 +101,6 @@ extension CalendarController {
         guard let raw = try deletions.loadDeletions().first(where: { $0.object["id"]?.string == conflict.sessionID && (conflict.operationID == nil || $0.object["calendarOperationID"]?.string == conflict.operationID) }),
               let item = ledgerItems(try deletionRecord(raw)).first(where: { $0.index == conflict.index }),
               let event = try findLedgerEvent(item, desired: desiredEvent(item)) else { throw CalendarFailure.conflict("El evento ya no está disponible.") }
-        if !keepCalendar, plannedEvent(item) != nil {
-            try patchDeletion(recordID:conflict.sessionID,operationID:conflict.operationID,index:nil,
-                values:["plannedEvent":try JSONDecoder().decode(StoredValue.self,from:JSONEncoder().encode(event))])
-        }
         let ref = reference(event, separate: item.fields["calendarEvent"]?.object["separate"]?.string == "true")
         let value = try JSONDecoder().decode(StoredValue.self, from: JSONEncoder().encode(ref))
         try patchDeletion(recordID: conflict.sessionID, operationID: conflict.operationID, index: conflict.index,

@@ -67,8 +67,8 @@ import Sessions
     panel.show(.conflicts); panel.layoutSubtreeIfNeeded(); view?.layoutSubtreeIfNeeded()
     try check("«Por resolver» says how many there are", panel.picker.segmentCount == 4 && panel.picker.label(forSegment: 3) == "Por resolver · 2" && view?.isHidden == false)
     let rows = view?.rows ?? [], titles = Set(rows.map { $0.title.stringValue }), names = rows.map { $0.buttons.map { $0.title } }
-    try check("…and what each one is", titles == ["Primera", "Segunda"] && rows.allSatisfy { $0.why.stringValue.hasPrefix("En Google está así: ") }
-        && names == [["Dejar el de Google", "Poner mis horas"], ["Dejar el de Google", "Poner mis horas"]])
+    try check("…and what each one is", titles == ["Primera", "Segunda"] && rows.allSatisfy { $0.why.stringValue.hasPrefix("Ahora en Google es ") }
+        && names == [["Dejar el de Google", "Poner lo de Deep Work"], ["Dejar el de Google", "Poner lo de Deep Work"]])
     for row in rows {
         row.layoutSubtreeIfNeeded()
         let outside = row.subviews.filter { !row.bounds.contains($0.frame) }
@@ -79,7 +79,7 @@ import Sessions
     try check("Looking changes nothing", service.events == changed)
     func press(_ title: String, _ button: Int) { view?.rows.first { $0.title.stringValue == title }?.buttons[button].performClick(nil); runtime.settleNow() }
     press("Primera", 1)
-    try check("«Poner mis horas» changes that one and leaves the other for him", CalendarDates.same(end("Primera"), mine) && end("Segunda") == theirs
+    try check("«Poner lo de Deep Work» changes that one and leaves the other for him", CalendarDates.same(end("Primera"), mine) && end("Segunda") == theirs
         && view?.conflicts.map(\.title) == ["Segunda"] && panel.picker.label(forSegment: 3) == "Por resolver · 1")
     press("Segunda", 0)
     try check("«Dejar el de Google» leaves it, and nothing is left", end("Segunda") == theirs && service.events.count == 2 && view?.rows.isEmpty == true

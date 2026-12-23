@@ -56,6 +56,11 @@ extension CalendarController: CalendarSessionSync {
                 block.notes = (plan.notes.isEmpty ? "" : plan.notes + "\n\n") + "Previsto: " + plan.start + " – " + plan.end + "\n" + desired.notes + "\ndeepwork-session:" + item.record.id
                 desired = block }
             else { return try prepareApart(&item) }
+        } else if let current {
+            // The rest of it is his: colour, place, reminder.
+            var own = current; own.calendarID = desired.calendarID; own.url = desired.url
+            own.title = desired.title; own.notes = desired.notes; own.start = desired.start; own.end = desired.end
+            desired = own
         }
         if let current, sameContent(current, desired) && item.fields["calendarPending"] != .bool(true) { return .skip }
         if let current { try validateLedger(current, item: item, desired: desired) }
@@ -77,9 +82,9 @@ extension CalendarController: CalendarSessionSync {
     func held(_ item: CalendarLedgerItem) -> Bool {
         guard let plan = plannedEvent(item), item.fields["calendarEvent"]?.object["writtenStart"] == nil, item.fields["calendarAttempt"] == nil else { return false }
         return (reading.records() + (reading.snapshot().active.map { [$0] } ?? [])).contains { other in
-            other.id != item.record.id && ledgerItems(other).contains { one in
-                // Its attempt counts too: closed before Google answered, only that says so.
-                guard one.fields["calendarEvent"]?.object["writtenStart"] != nil || one.fields["calendarAttempt"] != nil || inFlight.contains(one.key),
+            other.id != item.record.id && other.calendarSync?.values["plannedEvent"]?.object["eventID"]?.string == plan.eventID && ledgerItems(other).contains { one in
+                // Its attempt counts too: closed before Google answered, only that says so. One that was left as it is gave nothing.
+                guard one.fields["calendarAccepted"] != .bool(true), one.fields["calendarEvent"]?.object["writtenStart"] != nil || one.fields["calendarAttempt"] != nil || inFlight.contains(one.key),
                       let its = plannedEvent(one) else { return false }
                 return its.eventID == plan.eventID && its.calendarID == plan.calendarID
             }

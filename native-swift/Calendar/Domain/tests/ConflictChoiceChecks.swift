@@ -1,6 +1,7 @@
 import Foundation
 import Sessions
 import CalendarDomain
+import Contracts
 
 /// «Por resolver»: what each one says it is, and that a choice does that to that one only.
 func conflictChoiceChecks(_ checks: Checks) throws {
@@ -52,18 +53,21 @@ func conflictChoiceChecks(_ checks: Checks) throws {
         try calendar.cancelDeletion(recordID: "cambiada")
         try checks.rejects("What he changed in Google is not written over") { try reconcileSessions(calendar, reading) }
         let seen = calendar.syncConflicts[0]
-        try checks.check("It is there, and he may give it his hours", seen.finding == .there && seen.choices == [.leave, .hours])
-        try checks.check("It says how it is in Google", seen.event?.end == service.events[0].end && seen.end != seen.event?.end)
-        service.events[0].title = "Otra vez cambiado"
+        try checks.check("It is there, and Deep Work's may go back", seen.finding == .there && seen.choices == [.leave, .replace])
+        try checks.check("It says what is different in Google", seen.event?.end == service.events[0].end && seen.changes == [.hours])
+        service.events[0].title = "Otra vez cambiado"; service.events[0].location = "Biblioteca"; service.events[0].colorID = "5"
         let before = service.events
-        try checks.rejects("A choice made over something that changed again does nothing") { try calendar.resolveSyncConflict(seen, .hours) }
+        try checks.rejects("A choice made over something that changed again does nothing") { try calendar.resolveSyncConflict(seen, .replace) }
         try checks.check("…not even to it", service.events == before && calendar.syncConflicts.count == 1)
         service.fail = true
         let blind = calendar.syncConflicts[0]
         try checks.check("What cannot be read is not said to be gone", blind.finding == .unread && blind.choices == [.leave])
         service.fail = false
-        try calendar.resolveSyncConflict(calendar.syncConflicts[0], .hours); try reconcileSessions(calendar, reading)
-        try checks.check("«Poner mis horas» gives it the session's", service.events.count == 1 && CalendarDates.same(service.events[0].end, mine.end)
+        let again = calendar.syncConflicts[0]
+        try checks.check("…and then says that too", again.changes == [.hours, .title])
+        try calendar.resolveSyncConflict(again, .replace); try reconcileSessions(calendar, reading)
+        try checks.check("What Deep Work does not write stays: its place and colour", service.events[0].location == "Biblioteca" && service.events[0].colorID == "5")
+        try checks.check("«Poner lo de Deep Work» gives it the session's", service.events[0].title == mine.title && service.events.count == 1 && CalendarDates.same(service.events[0].end, mine.end)
             && calendar.syncConflicts.isEmpty && sessions.records()[0].calendarSync?.values["calendarPending"] == .bool(false))
     }
     // A session deleted here whose event had changed: it goes only if he says so.
@@ -78,5 +82,77 @@ func conflictChoiceChecks(_ checks: Checks) throws {
         try calendar.resolveSyncConflict(seen, choice); try reconcileSessions(calendar, reading)
         try checks.check("Google keeps or loses that one, as he chose", service.events.map(\.title) == (choice == .leave ? ["Cambiado en Google", "Otro evento"] : ["Otro evento"])
             && settings.queue.isEmpty && calendar.syncConflicts.isEmpty)
+    }
+    // Kept, and the session moves on here: Google keeps his, and he is asked again.
+    do {
+        let (calendar, service, _, reading, sessions) = try edited("dejada")
+        service.events[0].title = "El suyo"; try calendar.cancelDeletion(recordID: "dejada")
+        try checks.rejects("It is a conflict") { try reconcileSessions(calendar, reading) }
+        try calendar.resolveSyncConflict(calendar.syncConflicts[0], .leave); try reconcileSessions(calendar, reading)
+        try checks.check("Kept, it is settled", calendar.syncConflicts.isEmpty && service.events[0].title == "El suyo")
+        try calendar.queueDeletion(sessions.records()[0]); reading.excluded = ["dejada"]
+        try checks.rejects("Deleting the session does not take the one he kept") { try reconcileSessions(calendar, reading) }
+        try checks.check("…it asks", service.events.map(\.title) == ["El suyo"] && calendar.syncConflicts.map(\.deleting) == [true])
+    }
+    // The session's own event, now with a guest or in a series: another would carry its mark, so it is not offered.
+    for guests in [true, false] {
+        let (calendar, service, _, reading, _) = try edited("acompañada")
+        if guests { service.events[0].hasOtherAttendees = true } else { service.events[0].recurrent = true }
+        service.events[0].title = "Con más"; try calendar.cancelDeletion(recordID: "acompañada")
+        try checks.rejects("It is not written over") { try reconcileSessions(calendar, reading) }
+        try checks.check("Only what works is offered", calendar.syncConflicts[0].choices == [.leave])
+    }
+    // A planned block: the hours of another session are looked at before the block itself, and what is left alone holds nothing.
+    func planned(_ records: [SessionRecord], _ events: [CalendarEvent]) throws -> (CalendarController, Service, MemorySettings, VisibleSessions) {
+        let settings = MemorySettings(), service = Service(), clock = Clock(), store = MemorySessions(); service.events = events
+        store.archive = SessionsArchive(configuration: SessionConfiguration(), active: nil, records: records)
+        let sessions = try makeSessions(storage: store, clock: clock), reading = VisibleSessions(sessions)
+        return (try CalendarController(storage: settings, deletions: settings, service: service, reading: reading, metadata: sessions,
+                                       clock: { Date(timeIntervalSince1970: clock.now / 1000) }), service, settings, reading)
+    }
+    do {
+        var used = plan; used.end = stamp(40)
+        let first = try record("puntual", 0, 40, ["calendarPending": false, "calendarEvent": ["eventID": plan.eventID, "calendarID": "work", "separate": "false",
+            "writtenStart": used.start, "writtenEnd": used.end, "writtenTitle": used.title, "writtenNotes": used.notes]])
+        let (calendar, _, _, _) = try planned([first, try record("otra", 45, 60, marked)], [used])
+        try checks.check("Found at its hour, it is still the other session's", calendar.syncConflicts[0].finding == .taken && calendar.syncConflicts[0].choices == [.leave, .apart])
+    }
+    do {
+        let (calendar, _, _, _) = try planned([try record("una", 10, 40, marked), try record("dos", 45, 60, marked)], [])
+        let all = calendar.syncConflicts
+        try checks.check("With the block gone, both say so", all.map(\.finding) == [.gone, .gone])
+        try calendar.resolveSyncConflict(all[0], .leave)
+        try checks.check("Leaving one does not change what is true of the other", calendar.syncConflicts.map(\.finding) == [.gone])
+    }
+    // Its session deleted here, the block had been changed there.
+    do {
+        var moved = plan; moved.end = stamp(200); moved.title = "Cambiado"
+        let worked = try record("prevista", 10, 40, ["calendarPending": false, "calendarEvent": ["eventID": plan.eventID, "calendarID": "work", "separate": "false",
+            "writtenStart": plan.start, "writtenEnd": stamp(40), "writtenTitle": plan.title, "writtenNotes": plan.notes]])
+        let (calendar, service, settings, reading) = try planned([worked], [moved])
+        try calendar.queueDeletion(worked); reading.excluded = ["prevista"]
+        try checks.rejects("It is not put back without asking") { try calendar.synchronize() }
+        let seen = calendar.syncConflicts[0]
+        try checks.check("Going back to the plan is offered", seen.choices == [.leave, .restore] && seen.changes == [.hours, .title] && service.events == [moved])
+        try calendar.resolveSyncConflict(seen, .restore); try calendar.synchronize()
+        try checks.check("«Volver a lo previsto» does", service.events.count == 1 && service.events[0].title == plan.title && service.events[0].end == plan.end && settings.queue.isEmpty)
+    }
+    // Two stretches, the first one waiting for him; he deletes the second: only that one is said to be deleted.
+    do {
+        let settings = MemorySettings(), service = Service(), clock = Clock()
+        let sessions = try makeSessions(storage: MemorySessions(), clock: clock, identify: { "tramos" })
+        let calendar = try controller(settings, service, sessions, clock)
+        try sessions.start(objective: "tramos"); clock.now += 600_000; try sessions.pause(); clock.now += 600_000
+        try sessions.resume(); clock.now += 600_000; try sessions.finish(); try reconcileSessions(calendar, sessions)
+        var entry = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sessions.records()[0])) as! [String: Any]
+        var stretches = entry["segments"] as! [[String: Any]]
+        for (index, done) in [true, false].enumerated() {
+            let sync = (stretches[index].removeValue(forKey: "calendarSync") as? [String: Any])?["values"] as? [String: Any] ?? [:]
+            stretches[index].merge(sync) { _, new in new }
+            stretches[index]["calendarConflict"] = "conflicto"; stretches[index]["calendarDeleted"] = done
+        }
+        entry["segments"] = stretches; entry.removeValue(forKey: "calendarSync")
+        settings.queue = [try JSONDecoder().decode(StoredValue.self, from: JSONSerialization.data(withJSONObject: entry))]
+        try checks.check("A stretch he did not delete is not offered to delete", calendar.syncConflicts.map(\.index) == [1])
     }
 }
