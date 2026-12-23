@@ -617,28 +617,38 @@ extension DesktopOrganizer {
     func sameDay(_ one: Date, _ other: Date) -> Bool { calendar.isDate(one, inSameDayAs: other) }
     private func lent(_ session: SessionRecord) -> Int { memory.lent?.session == session.id ? memory.lent!.minutes : 0 }
     func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool {
-        guard to.start == from.start, to.end < from.end, let open = organizer.openSession, let event = organizer.runningBlock, event.staysPut, clientID(event) == id || event.eventID == id else { return false }
+        guard to.start == from.start, to.end < from.end, let open = organizer.openSession, let event = organizer.runningBlock, clientID(event) == id || event.eventID == id else { return false }
         return lent(open) >= Int(from.end.timeIntervalSince(to.end) / 60)
     }
+    /// The timer is the block's again: nothing of it is lent.
+    func settled() { if memory.lent != nil { remember { $0.lent = nil } } }
     private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: from.start) else { return .refused("El bloque ya no existe") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: from.start)), runtime = organizer.runtime
-        if event.staysPut {
-            let refusal = SyncResult.refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): cámbialo en el Mac")
-            // Only the timer follows, and only for the iPhone: a thread is told hours, and these stay as they are.
-            guard !step.ours, to.start == from.start, let open = organizer.openSession, organizer.runningBlock?.eventID == event.eventID else { return refusal }
-            // What comes is how much longer: «+15 min» twice are thirty.
-            let more = Int(to.end.timeIntervalSince(from.end) / 60), had = lent(open)
-            // «Seguir» next to a meeting asks for a shorter end: there is nothing to take from the timer.
-            if memory.grown?[step.id] != nil || more == 0 || more < 0 && step.resumes { return .done }
-            // The other way it only gives back what it lent: any other hour was the event's, before it had to stay.
-            guard more > 0 ? step.undoes.map({ memory.grown?[$0] != nil }) ?? true : had >= -more else { return refusal }
+        // Only the timer follows, and only for the iPhone: a thread is told hours, and these stay as they are.
+        let open = step.ours || to.start != from.start || organizer.runningBlock?.eventID != event.eventID ? nil : organizer.openSession
+        // What comes is how much longer: «+15 min» twice are thirty.
+        let more = Int(to.end.timeIntervalSince(from.end) / 60)
+        func lend(_ open: SessionRecord) -> SyncResult {
             do {
                 if more > 0 { try runtime.commands.addTime(minutes: more) }
                 else { try runtime.commands.retarget(endAtMs: (now.timeIntervalSince1970 + organizer.secondsLeft(open) + Double(more * 60)) * 1000, objective: nil) }
             } catch { return .refused(Self.words(error)) }
+            let had = lent(open)
             remember { $0.grown = ($0.grown ?? [:]).merging([step.id: now]) { $1 }; $0.lent = .init(session: open.id, minutes: had + more) }
             organizer.scheduleEndWarning(); return .done
+        }
+        if open != nil, memory.grown?[step.id] != nil { return .done }
+        // What was lent to the timer alone goes back from it alone, also with nobody in the block by now.
+        if let open, more < 0, !step.resumes, lent(open) >= -more { return lend(open) }
+        if event.staysPut {
+            let refusal = SyncResult.refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): cámbialo en el Mac")
+            guard let open else { return refusal }
+            // «Seguir» next to a meeting, or a pause after several with no network, asks for a shorter end: there is nothing to take from the timer.
+            if more == 0 || more < 0 && (step.resumes || step.pauses) { return .done }
+            // Any other shorter hour was the event's, before it had to stay.
+            guard more > 0, step.undoes.map({ memory.grown?[$0] != nil }) ?? true else { return refusal }
+            return lend(open)
         }
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
         var fields = event; fields.start = CalendarDates.text(to.start); fields.end = CalendarDates.text(to.end)

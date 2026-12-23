@@ -62,6 +62,8 @@ public struct SyncStep: Sendable {
     public var ours = false
     /// The same order goes on with the session of this block.
     public var resumes = false
+    /// The same order pauses the session of this block, and none goes on with it.
+    public var pauses = false
     /// The order it belongs to.
     public var order: String { String(id.prefix { $0 != "/" }) }
 }
@@ -441,7 +443,7 @@ public enum SyncResult: Equatable, Sendable {
             if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
                 log.inbox[place].steps.append(index); try save()
             }
-            var step = SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order), ours: Self.ours(order), resumes: resumes(op, order))
+            var step = SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order), ours: Self.ours(order), resumes: working(op, order).on, pauses: working(op, order).off)
             step.others = order.ops.contains { switch $0 { case .logWork, .unlogWork: false; default: true } } && !order.ops.contains { if case .unlogWork = $0 { true } else { false } }
             let result = await host.perform(step)
             switch result {
@@ -521,9 +523,11 @@ public enum SyncResult: Equatable, Sendable {
         default: nil
         }
     }
-    private func resumes(_ op: SyncOp, _ order: SyncOrder) -> Bool {
-        guard case let .changeBlock(id, _, _) = op else { return false }
-        return order.ops.contains { if case .startWork(id, _) = $0 { true } else { false } }
+    /// What the order does with the session of the block whose hours it changes.
+    private func working(_ op: SyncOp, _ order: SyncOrder) -> (on: Bool, off: Bool) {
+        guard case let .changeBlock(id, _, _) = op else { return (false, false) }
+        let on = order.ops.contains { if case .startWork(id, _) = $0 { true } else { false } }
+        return (on, !on && order.ops.contains { if case .pauseWork(id, _, _, _) = $0 { true } else { false } })
     }
     /// The end of the same block waiting behind a start.
     private func ended(_ op: SyncOp, _ order: SyncOrder) -> Bool {
