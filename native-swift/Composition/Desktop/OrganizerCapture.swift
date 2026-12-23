@@ -210,7 +210,8 @@ extension DesktopOrganizer {
         var last: TaskUnitStatus?
         for case let .unit(id) in steps { tasks.keep(undo: id) }
         for case let .unit(id) in steps.reversed() { last = await tasks.undo(unitID: id)?.status }
-        if let last, ![.undone, .undoing].contains(last) { shell?.forgetUndo(); shell?.notify(Self.undoRefusal(last)) }
+        // Refused in the meantime: there is nothing of it.
+        if let last, ![.undone, .undoing, .failed, .expired].contains(last) { shell?.forgetUndo(); shell?.notify(Self.undoRefusal(last)) }
         render()
     }
 

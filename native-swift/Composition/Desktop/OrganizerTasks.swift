@@ -92,12 +92,13 @@ import TasksUI
         let new = units.filter { unit in !kept.units.contains { $0.id == unit.id } }
         guard !new.isEmpty else { return }
         kept.units += new; saveKept()
-        items = Self.showing(items, new); index()
+        draw()
     }
     func keep(undo unit: String) {
         loadSaved()
         guard !holding, !kept.undos.contains(unit) else { return }
         kept.undos.append(unit); saveKept()
+        draw()
     }
     /// The engine has them, or they will not be made after all.
     func forget(_ units: [String] = [], undo: String? = nil) {
@@ -175,13 +176,18 @@ import TasksUI
     nonisolated private static func perform<T>(_ engine: TaskSyncEngine, _ work: (TaskSyncEngine) async -> T) async -> T { await work(engine) }
 
     private func publish() {
-        units = engine.store.units
-        // Those asked for that still wait for their turn count too.
-        let later = kept.units.filter { one in !kept.undos.contains(one.id) && !units.contains { $0.id == one.id } && !awaited.contains { $0.id == one.id } }
-        items = Self.showing(engine.store.items, units.filter { $0.status.isPending } + awaited + later)
-        index()
+        units = engine.store.units; read = engine.store.items
+        draw()
         unread = holding && engine.store.cursors.isEmpty ? nil : engine.unread; sourceErrors = engine.sourceErrors; persistError = engine.persistError ?? keptError
         onChange()
+    }
+    /// As the engine left them the last time: while it works they are its own, on another thread.
+    private var read: [TaskItem] = []
+    private func draw() {
+        // Those asked for that still wait for their turn count too; the ones taken back no longer do.
+        let later = kept.units.filter { one in !units.contains { $0.id == one.id } && !awaited.contains { $0.id == one.id } }
+        items = Self.showing(read, (units.filter { $0.status.isPending } + awaited + later).filter { !kept.undos.contains($0.id) })
+        index()
     }
     private func index() {
         bySource = nil; known = Known()
@@ -252,7 +258,7 @@ import TasksUI
         }
         keep([unit])
         awaited.append(unit)
-        items = Self.showing(items, [unit]); index(); onChange()
+        draw(); onChange()
         return await run(settling: unit.id) { engine in await engine.confirm(units: [unit]).first }
     }
 

@@ -715,7 +715,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 
     // «Deshacer» of one made in a block comes with it, not when its list answers.
     try begin("inside"); story.organizer.createTaskInBlock("block1", title: "Dentro", minutes: 25); spin(timeout: 0.1) { false }
-    story.app.shell.undoLast(); let out = story.organizer.state.blockTasks["block1"] == nil; try story.revive(try story.moment()); spin(timeout: 10) { quiet() }
+    story.app.shell.undoLast(); let out = story.organizer.state.blockTasks["block1"] == nil && !story.organizer.tasks.items.contains { $0.title == "Dentro" }; try story.revive(try story.moment()); spin(timeout: 10) { quiet() }
     try check("kept: a task made in a block is undone at once, and does not come back", out && there("Dentro").isEmpty && story.organizer.state.blockTasks["block1"] == nil && !story.organizer.tasks.items.contains { $0.title == "Dentro" })
 
     // The tasks could not be read: what he has just written down is still there.
