@@ -107,15 +107,17 @@ import TasksDomain
         find(title).map { CalendarDates.parse($0.start) == start && $0.location == dressed.location && $0.colorID == "6" && $0.attendees == dressed.attendees } ?? false
     }
     try check("The card of a block tells its place and who goes", organizer.blockDetail(dressed.eventID).map { $0.place == dressed.location && $0.guests.count == 3 } ?? false)
+    // Leo and Ana hear of the name and the hour: each step asks first.
+    func agree() -> Bool { let asks = planner.scopeDialog?.alert.informativeText == "Se avisará a 2 invitados."; planner.scopeDialog?.answer(.alertFirstButtonReturn); return asks }
     planner.onEdit(dressed.eventID)
     var renamed = organizer.screen.blockEditor!.draft
     renamed.title = "Comida con Ana y Leo"; renamed.start = fixture.at(13, 15)
     organizer.screen.blockEditor!.onSave(renamed)
-    try check("Editing a block keeps its guests with their answers, its place and its colour", kept("Comida con Ana y Leo", fixture.at(13, 15)))
+    try check("Editing a block keeps its guests with their answers, its place and its colour", agree() && kept("Comida con Ana y Leo", fixture.at(13, 15)))
     shell.undoNotice()
-    try check("…and so does undoing the edit", kept("Comida con Ana", fixture.at(13)))
+    try check("…and so does undoing the edit", agree() && kept("Comida con Ana", fixture.at(13)))
     planner.onChangeBlock(dressed.eventID, fixture.at(13, 30), fixture.at(14, 30))
-    try check("…and moving it", kept("Comida con Ana", fixture.at(13, 30)))
+    try check("…and moving it", agree() && kept("Comida con Ana", fixture.at(13, 30)))
     try check("The planner draws the block in its Google colour", planner.state.items.first { $0.id == dressed.eventID }?.color == Theme.googleColor("6"))
 
     // Duplicate, copy/paste.
@@ -157,6 +159,12 @@ import TasksDomain
     try check("Moving a repeating event asks «Mover» with three choices first", planner.scopeDialog?.heading == "Mover «Reunión CutMax»"
         && service.series.isEmpty && CalendarDates.parse(find("Reunión CutMax")!.start) == fixture.at(10))
     planner.scopeDialog?.onCancel()
+    // With a change of the series still on its way, what would be refused is said in the question itself, not after it.
+    service.holding = [.following, .all]
+    planner.onChangeBlock(weekly.eventID, fixture.at(10, 30), fixture.at(11, 30))
+    try check("A series on its way to Google offers only this day, and says why", planner.scopeDialog?.alert.buttons.map(\.isEnabled) == [true, false, false, true]
+        && planner.scopeDialog?.alert.informativeText.contains("aún no ha llegado a Google") == true)
+    planner.scopeDialog?.onCancel(); service.holding = []
     try check("Cancelar leaves the series as it was", planner.scopeDialog == nil && CalendarDates.parse(find("Reunión CutMax")!.start) == fixture.at(10))
     planner.onChangeBlock(weekly.eventID, fixture.at(10, 30), fixture.at(11, 30))
     planner.scopeDialog?.onChoose(.following)

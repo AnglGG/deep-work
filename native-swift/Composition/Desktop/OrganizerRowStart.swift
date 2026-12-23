@@ -14,6 +14,7 @@ extension DesktopOrganizer {
     /// True when ▶ switched the running block's task instead of starting a session.
     func switchToTask(_ id: String) -> Bool {
         guard let block = runningBlock, tasks.item(id: id) != nil else { return false }
+        stillHere()
         if blockMinutes(block) != nil { focusDrop(id, inBlock: block) } else { switchFocus(to: id) }
         return true
     }

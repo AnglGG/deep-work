@@ -6,6 +6,7 @@ import CalendarDomain
 import SyncDomain
 import TasksDomain
 @testable import AppShell
+@testable import PlannerUI
 
 /// The door for an AI (`assistant_*`, integrations/mcp) over the real channel files, with fakes for Google and Todoist.
 @MainActor func organizerAssistantChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -29,6 +30,8 @@ import TasksDomain
     try alreadyDoneChecks(root.appendingPathComponent("already"), check)
     try dateElsewhereChecks(root.appendingPathComponent("date"), check)
     try doubtChecks(root.appendingPathComponent("doubt"), check)
+    try guestDoorChecks(root.appendingPathComponent("guests"), check)
+    try guestRunningChecks(root.appendingPathComponent("guests-running"), check)
 }
 
 extension StoredValue {
@@ -232,6 +235,93 @@ extension StoredValue {
     try check("What Claude does shows on the iPhone, which can go on with it", made != nil)
     if let made { try phone.perform([.changeBlock(id: made.id, from: made.span, to: SyncSpan(start: door.fixture.at(14, 30), end: door.fixture.at(15, 30)))]); round() }
     try check("…and then Claude's undo does not overwrite it", try door.ask("assistant_undo").error == "cambio_despues" && door.hours.contains("14:30–15:30 Estudiar"))
+}
+
+/// Nobody is written to from a thread: what touches a block with guests says it is done on the Mac, and nothing of it is written nor asked on screen.
+@MainActor private func guestDoorChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let ana = [CalendarAttendee(email: "ana@example.com", name: "Ana")]
+    let door = try Door(root) { fixture in
+        var memory = fixture.event("Memoria", fixture.at(16), fixture.at(17), guests: true), booked = fixture.event("Taller", fixture.at(20), fixture.at(21)); memory.attendees = ana; booked.hasRoom = true
+        fixture.service.events = [memory, fixture.event("Correo", fixture.at(17), fixture.at(17, 30)), booked]
+    }
+    defer { door.mailbox.stop() }
+    let service = door.fixture.service, practice = door.fixture.taskID("t1"), gestor = door.fixture.taskID("t3")
+    func place(_ title: String) -> Int { service.events.firstIndex { $0.title == title }! }
+    // A block of a task: without one, a meeting of his is an event.
+    service.events[place("Memoria")].url = OrganizerPlan.blockURL(taskID: practice); service.events[place("Taller")].url = OrganizerPlan.blockURL(taskID: gestor); door.organizer.render()
+    func quiet() -> Bool { service.told.isEmpty && door.organizer.screen.planner.scopeDialog == nil }
+    func says(_ answer: (value: StoredValue?, error: String?), _ error: String, _ words: String) -> Bool { answer.error == error && answer.value?.text?.contains(words) == true }
+    var before = service.events
+    for change in [["accion": "mover", "inicio": "18:00"], ["accion": "mover", "dia": "mañana"], ["accion": "estirar", "fin": "17:15"], ["accion": "quitar"]] {
+        let answer = try door.plan([change.merging(["bloque": id(door, "Memoria")]) { $1 }])
+        try check("guests: a thread cannot \(change.values.sorted().joined(separator: " ")) (\(answer.value?.text ?? "-"))", says(answer, "no_se_toca", "(tiene invitados: cámbialo en el Mac)") && service.events == before && quiet())
+    }
+    try check("guests: with a room alone it says so, and it stays put too", try says(door.plan([["accion": "mover", "bloque": id(door, "Taller"), "inicio": "21:00"]]), "no_se_toca", "(tiene una sala reservada: cámbialo en el Mac)") && service.events == before)
+    // A plan over it: what is asked for goes after, and only the ones without guests make room.
+    let full = try door.apply(door.plan([["accion": "crear", "titulo": "Informe", "inicio": "16:30", "duracion_min": 60]]).value)
+    try check("guests: a plan that pushes the day goes round it", full.error == nil && door.hours == ["16:00–17:00 Memoria", "17:00–18:00 Informe", "18:00–18:30 Correo", "20:00–21:00 Taller"] && quiet())
+    try check("guests: and is undone as always", try door.ask("assistant_undo").error == nil && door.hours == ["16:00–17:00 Memoria", "17:00–17:30 Correo", "20:00–21:00 Taller"] && quiet())
+    // Its task is his alone: done and reopened, its event is not touched. The same with a room.
+    before = service.events
+    for (name, task, origin) in [("guests", practice, "t1"), ("a room", gestor, "t3")] {
+        let done = try door.ask("assistant_complete", ["tareas": [task]]), was = door.fixture.source.items[origin]?.completed
+        let undone = try door.ask("assistant_undo")
+        try check("guests: the task of a block with \(name) is done and reopened, and its event stays", done.error == nil && was == true && undone.error == nil && door.fixture.source.items[origin]?.completed == false && service.events == before && quiet())
+    }
+    // Invited after a thread moved it, or made it: taking it back would write to her.
+    let moved = try door.apply(door.plan([["accion": "mover", "bloque": id(door, "Correo"), "inicio": "18:00"]]).value)
+    service.events[place("Correo")].hasOtherAttendees = true; service.events[place("Correo")].attendees = ana; door.organizer.render(); before = service.events
+    let back = try door.ask("assistant_undo")
+    try check("guests: somebody invited since, a thread's undo refuses (\(back.value?.text ?? "-"))", moved.error == nil && says(back, "no_deshecho", "cámbialo en el Mac") && service.events == before && quiet())
+    let noted = try door.ask("assistant_note", ["titulo": "Cena", "hora": "21:30", "proyecto": "CutMax"]), writes = door.fixture.source.items.count
+    service.events[place("Cena")].hasOtherAttendees = true; service.events[place("Cena")].attendees = ana; door.organizer.render(); before = service.events
+    let away = try door.ask("assistant_undo")
+    try check("guests: nor does it take away what it noted, block or task (\(away.value?.text ?? "-"))", noted.error == nil && says(away, "no_deshecho", "en el Mac") && service.events == before && door.fixture.source.items.count == writes && quiet())
+}
+
+/// The block under way, stretched by a thread, and somebody invited in between: its hours stay, so nothing is given as done.
+@MainActor private func guestRunningChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root) { $0.service.events = [$0.event("Correo", $0.at(16), $0.at(16, 30))] }
+    defer { door.mailbox.stop() }
+    let service = door.fixture.service, organizer = door.organizer
+    _ = try door.ask("assistant_work", ["accion": "empezar", "tarea": door.fixture.taskID("t1")])
+    door.fixture.clock.now += 30 * 60000
+    let running = id(door, "Práctica 4 de Redes")
+    func invite(_ yes: Bool) {
+        let place = service.events.firstIndex { $0.eventID == running }!
+        service.events[place].hasOtherAttendees = yes; service.events[place].attendees = yes ? [CalendarAttendee(email: "ana@example.com", name: "Ana")] : []; organizer.render()
+    }
+    // The session writes down its own time apart, whenever it is its turn: it is not one of these blocks.
+    var blocks: [CalendarEvent] { service.events.filter { !$0.title.hasPrefix("Deep work · ") } }
+    var hours: [String] { door.hours.filter { !$0.contains(" Deep work · ") } }
+    func left() throws -> Int? { try door.ask("assistant_day").value?["en_marcha"]?["quedan_min"]?.int }
+    func stretch(_ end: String) throws -> StoredValue? { try door.plan([["accion": "estirar", "bloque": running, "fin": end]]).value }
+    func refused(_ answer: (value: StoredValue?, error: String?), _ code: String) -> Bool { answer.error == code && answer.value?.text?.contains("Tiene invitados: cámbialo en el Mac") == true }
+    for (what, end, minutes) in [("longer", "15:30", 60), ("shorter", "14:45", 15)] {
+        let done = try door.apply(stretch(end)); invite(true)
+        let before = blocks, back = try door.ask("assistant_undo")
+        try check("guests: invited after a thread made it \(what), its undo says it cannot (\(back.value?.text ?? "-"))", done.error == nil && refused(back, "no_deshecho") && blocks == before && left() == minutes && service.told.isEmpty)
+        // Ángel's own button says it to him, and stays for when he has put it right.
+        organizer.shell?.undoLast()
+        let said = spin(timeout: 5) { organizer.shell?.view.notice.stringValue == "No se ha deshecho. Tiene invitados: cámbialo tú." }
+        try check("guests: the app's «Deshacer» tells him so, in his words (\(organizer.shell?.view.notice.stringValue ?? "-"))", said && blocks == before && service.told.isEmpty)
+        invite(false); organizer.shell?.undoLast()
+        try check("guests: and ⌘Z is still there for it", spin(timeout: 5) { hours == ["14:00–15:00 Práctica 4 de Redes", "16:00–16:30 Correo"] } && left() == 30)
+    }
+    let plan = try stretch("16:15"); invite(true)
+    let before = blocks, applied = try door.apply(plan)
+    try check("guests: invited between a plan and its yes, it is not applied and nothing makes room (\(applied.value?.text ?? "-"))", refused(applied, "plan_no_aplicado") && hours == ["14:00–15:00 Práctica 4 de Redes", "16:00–16:30 Correo"]
+        && Set(blocks.map(\.eventID)) == Set(before.map(\.eventID)) && left() == 30 && service.told.isEmpty)
+    // Refused by Google when it had been given as done: «Correo» goes back, and what cannot is said.
+    invite(false); _ = try door.apply(stretch("16:15"))
+    // Not the hours Google has of the one under way: its session keeps them, this order does not decide them, and its timer is looked at below.
+    func mail() -> [String] { hours.filter { $0.hasSuffix(" Correo") } }
+    let pushed = mail() == ["16:15–16:45 Correo"]; invite(true)
+    let order = organizer.sync!.desk.last("", since: .distantPast)?.id ?? ""
+    try organizer.sync!.desk.refuse(order, reason: "Google no lo aceptó"); door.settle()
+    let after = try left()
+    try check("guests: a plan refused late does not say this block went back (\(organizer.shell?.view.notice.stringValue ?? "-") \(pushed) \(hours) \(after ?? 0) \(service.told))", organizer.shell?.view.notice.stringValue.contains("Una parte ya estaba hecha y no se pudo deshacer") == true
+        && pushed && mail() == ["16:00–16:30 Correo"] && after == 105 && service.told.isEmpty)
 }
 
 @MainActor private func refusedPlanChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {

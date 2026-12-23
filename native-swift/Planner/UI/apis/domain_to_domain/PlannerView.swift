@@ -21,6 +21,8 @@ public final class PlannerView: NSView {
     public var onPause: (String) -> Void = { _ in }, onExtend: (String) -> Void = { _ in }
     /// «Lo hice» on a block whose time passed unmeasured, and «Reajustar» on one a meeting landed on.
     public var onDidIt: (String) -> Void = { _ in }, onReadjust: (String) -> Void = { _ in }
+    /// «Mover a 17:00» on a past block nobody did: its id and the hour it said.
+    public var onMoveLater: (String, Date) -> Void = { _, _ in }
     /// A task's circle on its block: block id, task id and whether it was done.
     public var onToggleBlockTask: (String, String, Bool) -> Void = { _, _, _ in }
     /// The first step of a drag that moves, resizes or creates on the grid: the caller folds its own notice.
@@ -114,7 +116,7 @@ public final class PlannerView: NSView {
         grid.onResume = { [weak self] in self?.onResume($0) }; grid.onPause = { [weak self] in self?.onPause($0) }
         grid.onExtend = { [weak self] in self?.onExtend($0) }; grid.onDidIt = { [weak self] in self?.onDidIt($0) }
         grid.onReadjust = { [weak self] in self?.onReadjust($0) }; grid.onPart = { [weak self] in self?.onToggleBlockTask($0, $1, $2) }
-        grid.onJoin = { [weak self] in self?.onJoinMeet($0) }
+        grid.onJoin = { [weak self] in self?.onJoinMeet($0) }; grid.onMoveLater = { [weak self] in self?.onMoveLater($0, $1) }
         // A new drag folds the caller's notice of the last one.
         grid.onGestureBegan = { [weak self] in self?.onGestureBegan() }
         grid.onQuickCreate = { [weak self] in self?.onQuickCreate() }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
@@ -275,6 +277,10 @@ public final class PlannerView: NSView {
     /// The system's popover the card or the picker is in, on screen (`SystemPopover`).
     var popover: SystemPopover?, closedBy: (id: String, click: Int)?
     var scopeDialog: PlannerScopeDialog?
+    /// The window of the last question: just answered, it may still be on its way out.
+    weak var lastQuestion: NSWindow?
+    /// A question with the window closed: shows it. nil in the checks, whose windows are never on screen.
+    public var onUnseen: (() -> Void)?
     var taskPicker: PlannerTaskPicker?
     var taskPickerBlock: String?
     /// A row to focus once a new state brings it into the open card (an add written after the picker closed).

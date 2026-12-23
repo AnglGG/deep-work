@@ -58,6 +58,8 @@ public protocol CalendarService: AnyObject {
     /// Series delete off the main thread (`.following` or `.all`). False: use synchronous `deleteSeries`.
     func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
                                   completion: @escaping (Error?) -> Void) throws -> Bool
+    /// What would be refused now of a series with a change still on its way (`fields` nil: it is deleted), to say it before asking anything.
+    func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope>
     /// Requests an immediate incremental delta sync and outbox drain.
     func syncNow(force: Bool)
     /// Tells the service whether the app is in foreground (for adaptive polling cadence).
@@ -89,6 +91,7 @@ extension CalendarService {
                                        completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool { false }
     public func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
                                          completion: @escaping (Error?) -> Void) throws -> Bool { false }
+    public func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { [] }
     public func syncNow(force: Bool) {}
     public func setForeground(_ foreground: Bool) {}
 }

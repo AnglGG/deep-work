@@ -65,7 +65,12 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
 
     var onStart: (String) -> Void = { _ in }, onFinish: (String) -> Void = { _ in }, onResume: (String) -> Void = { _ in }
     var onExtend: (String) -> Void = { _ in }, onPause: (String) -> Void = { _ in }, onDidIt: (String) -> Void = { _ in }
-    var onJoin: (String) -> Void = { _ in }
+    var onJoin: (String) -> Void = { _ in }, onMoveLater: (String, Date) -> Void = { _, _ in }
+    /// The block on its way to the hour its «Mover a 17:00» said: it glides there.
+    private var gliding: String?
+    func moveLater(_ id: String, _ to: Date) { gliding = id; vacated = true; onMoveLater(id, to); gliding = nil }
+    /// A block just left from under the pointer: the second click of a double one is not for the hour it left free.
+    var vacated = false
     var onReadjust: (String) -> Void = { _ in }, onPart: (String, String, Bool) -> Void = { _, _, _ in }
     /// The first step of a drag: the caller folds what an earlier gesture left (its toast).
     var onGestureBegan: () -> Void = {}
@@ -145,7 +150,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                     let from = existing.frame
                     existing.now = state.now; existing.calendar = state.calendar; existing.placement = placement
                     // Pushed blocks glide out of the way; the one under the pointer follows it.
-                    if gesture?.changesBlock == true, id != gesture?.id, from != existing.frame { Motion.move(existing, from: from) }
+                    if gesture?.changesBlock == true && id != gesture?.id || id == gliding, from != existing.frame { Motion.move(existing, from: from) }
                 }
                 view = existing
             } else {
@@ -178,6 +183,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         view.onResume = { [weak self] in self?.onResume($0) }; view.onExtend = { [weak self] in self?.onExtend($0) }
         view.onPause = { [weak self] in self?.onPause($0) }; view.onDidIt = { [weak self] in self?.onDidIt($0) }
         view.onReadjust = { [weak self] in self?.onReadjust($0) }; view.onJoin = { [weak self] in self?.onJoin($0) }
+        view.onMoveLater = { [weak self] in self?.moveLater($0, $1) }
         view.onPart = { [weak self] part, done in self?.onPart(id, part, done) }
         view.onOpen = { [weak self] id in self?.select(id); self?.onOpenFocused(id) }
         return view
