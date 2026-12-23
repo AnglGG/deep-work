@@ -6,6 +6,8 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
 
     func toggleComplete() {
         guard !look.placeholder else { return }
+        // «¿Qué haces a las 13:00?»: the circle answers as the rest of the row, it never marks the task done.
+        if look.filling { onClick(); return }
         if item.completed { onEdit(item.id, [.uncomplete]); return }
         // Checked at once; a refusal brings the row back with its reason (`configure`).
         checkbox.kind = .checkbox(done: true, small: false)
@@ -77,8 +79,8 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         func action(_ name: String, _ run: @escaping (TaskRowView) -> Void) -> NSAccessibilityCustomAction {
             NSAccessibilityCustomAction(name: name) { [weak self] in guard let self else { return false }; run(self); return true }
         }
+        if look.filling { return [action("Poner en el hueco") { $0.onClick() }] }
         var result = [action(item.completed ? "Marcar como pendiente" : "Completar") { $0.toggleComplete() }]
-        if look.filling { return [action("Poner en el hueco") { $0.onClick() }] + result }
         if !item.completed && !look.active { result.append(action(look.switching ? "Cambiar a esta tarea" : "Empezar") { $0.start() }) }
         if openButton != nil { result.append(action("Abrir enlace") { $0.onOpenLink($0.item.id) }) }
         result.append(action("Ver detalles") { $0.onClick() })

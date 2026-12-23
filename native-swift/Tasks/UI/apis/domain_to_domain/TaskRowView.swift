@@ -144,7 +144,7 @@ public final class TaskRowView: NSView {
         let title = item.title, tint = highlightInk
         dateWidth = !canDate ? 0 : dateText.map { style.width($0, dateFont) } ?? 22
         checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint
-        checkbox.setAccessibilityLabel(item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»")
+        checkbox.setAccessibilityLabel(look.filling ? "Poner «\(title)» en el hueco" : item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»")
         checkbox.isHidden = look.placeholder || editor != nil
         if let hoverButtons { name(hoverButtons) }
         dateButton.title = dateText ?? ""; dateButton.tint = dateColor

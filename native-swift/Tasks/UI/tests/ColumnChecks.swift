@@ -161,7 +161,7 @@ func fillingChecks(_ checks: Checks) throws {
     window.makeFirstResponder(gift); key(gift, 36, "\r")
     try checks.check("A click or ↵ chooses the task and opens nothing", picked == ["invoice", "gift"] && gift.editor == nil && column.detail == nil && !gift.showsPlay)
     first.checkbox.performClick(nil)
-    try checks.check("The suggestion can be marked done from there", recorder.completed == ["invoice"])
+    try checks.check("Its circle chooses it too and never marks it done", picked == ["invoice", "gift", "invoice"] && recorder.completed.isEmpty && recorder.edits.isEmpty)
     column.update(items: dayItems().filter { $0.id != "invoice" }, today: today)
     try checks.check("Then the next one is suggested", column.orderedRows.first?.metaText == "Lo primero, era para ayer")
     column.update(items: dayItems().filter { $0.due == nil }, today: today)
