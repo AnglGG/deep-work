@@ -353,7 +353,10 @@ final class CaptureField: NSTextField {
     required init?(coder: NSCoder) { fatalError() }
     @objc(textView:shouldChangeTextInRange:replacementString:) func textView(_ editor: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
         guard let text, text.rangeOfCharacter(from: .newlines) != nil else { return true }
-        editor.insertText(text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " "), replacementRange: range)
+        // Each break is one space, so a line pasted before a word does not join it; ⌥↵ alone writes nothing.
+        if !text.allSatisfy(\.isWhitespace) {
+            editor.insertText(text.replacingOccurrences(of: "\\h*+\\R\\s*", with: " ", options: .regularExpression), replacementRange: range)
+        }
         return false
     }
 }

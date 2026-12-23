@@ -177,7 +177,14 @@ func keyboardChecks(_ checks: Checks) throws {
     type("", into: long); longPanel.layoutIfNeeded()
     try checks.check("emptied, it is one line again", long.preferredHeight == single)
     type("Llamar a Marta\n  mañana a las 10\n", into: long)
-    try checks.check("several pasted lines are one title: \(long.text)", long.text == "Llamar a Marta mañana a las 10")
+    try checks.check("several pasted lines are one title: «\(long.text)»", long.text == "Llamar a Marta mañana a las 10 ")
+    type("Llamar a mañana", into: long); writer.insertText("Marta\n", replacementRange: NSRange(location: 9, length: 0))
+    try checks.check("a whole line pasted before a word does not join it: «\(long.text)»", long.text == "Llamar a Marta mañana")
+    type("Llamar", into: long); writer.insertText(" a Ana\r\n  y a Luis", replacementRange: NSRange(location: 6, length: 0))
+    try checks.check("nor after one: «\(long.text)»", long.text == "Llamar a Ana y a Luis")
+    type("Llamar a Marta", into: long); writer.setSelectedRange(NSRange(location: 9, length: 5))
+    command(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), long); command(#selector(NSResponder.insertLineBreak(_:)), long)
+    try checks.check("⌥↵ and ⌃↵ leave what is selected: «\(long.text)»", long.text == "Llamar a Marta")
 
     // Accessibility and hit areas.
     try checks.check("field and rows have VoiceOver labels", !(realView.field.accessibilityLabel() ?? "").isEmpty
