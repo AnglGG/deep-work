@@ -23,5 +23,5 @@ zsh scripts/turno.sh zsh ios/build.sh                                           
 DESTINO='platform=iOS Simulator,name=iPhone 17' zsh scripts/turno.sh zsh ios/build.sh test   # recorridos de interfaz
 ```
 
-Solo en Debug: `-datos ejemplo|vacio|nuevo|ilegible` (nuevo: el Mac no ha mandado nada; ilegible: el archivo no se puede leer), `-ahora 2026-12-21T11:42:00` y `-sinPermisos YES`.
+Solo en Debug: `-datos ejemplo|vacio|nuevo|ilegible` (nuevo: el Mac no ha mandado nada; ilegible: el archivo no se puede leer), `-ahora 2026-12-21T11:42:00`, `-sinPermisos YES` y `-control YES` (como si se abriera desde el control «Apuntar»; con la app abierta, la señal `local.angel.deepwork.control`).
 En el iPhone de Ángel: `zsh scripts/turno.sh zsh ios/device.sh install`, solo si él lo pide ([iCloud](../docs/SYNC-CLOUDKIT.md)).
