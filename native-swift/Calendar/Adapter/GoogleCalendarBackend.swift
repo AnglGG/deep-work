@@ -821,10 +821,31 @@ final class GoogleCalendarBackend: CalendarBackend {
         return body
     }
 
-    func query(_ value: CalendarEvent, replacing expected: CalendarEvent?) -> [String: String?] {
+    /// `tells`: he agreed (`agreed`). nil: a write queued by a version that did not ask.
+    func query(_ value: CalendarEvent, replacing expected: CalendarEvent?, tells: Bool?) -> [String: String?] {
         var query: [String: String?] = ["conferenceDataVersion": "1"]
-        if !value.attendees.isEmpty || expected?.attendees.isEmpty == false { query["sendUpdates"] = "all" }
+        guard let tells else {
+            if !value.attendees.isEmpty || expected?.attendees.isEmpty == false { query["sendUpdates"] = "all" }
+            return query
+        }
+        // Another calendar is told by its own request (`moveQuery`).
+        var value = value; if let expected { value.calendarID = expected.calendarID }
+        if value.shared || expected?.shared == true { query["sendUpdates"] = tells && value.guestsTold(over: expected) > 0 ? "all" : "none" }
         return query
+    }
+    /// Taking it to another calendar: they hear of it here, unless the change that went before has just told them.
+    func moveQuery(_ value: CalendarEvent, from expected: CalendarEvent, tells: Bool?) -> [String: String?] {
+        guard let tells, value.shared || expected.shared else { return ["destination": value.calendarID] }
+        return ["destination": value.calendarID, "sendUpdates": tells && query(value, replacing: expected, tells: tells)["sendUpdates"] != "all" ? "all" : "none"]
+    }
+
+    /// The door of every write: one its guests would be told about goes no further unless he agreed to it. The yes stays here.
+    static func agreed(_ value: inout CalendarEvent, over expected: CalendarEvent?, scope: CalendarScope = .this) throws -> Bool {
+        let yes = value.tellsGuests; value.tellsGuests = false
+        guard yes || value.guestsTold(over: expected, scope: scope) == 0 else {
+            throw CalendarFailure.invalid("No se ha guardado: «\(value.title)» tiene invitados y Google les escribiría.")
+        }
+        return yes
     }
 
     /// A list that does change goes with what the app does not read of the one Google has: the other reminders and the booked rooms.
@@ -857,7 +878,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     struct SavePlan {
-        let value: CalendarEvent, expected: CalendarEvent?, startsSeries: Bool, moves: Bool
+        let value: CalendarEvent, expected: CalendarEvent?, startsSeries: Bool, moves: Bool, tells: Bool
         let body: [String: Any], query: [String: String?], etag: String?, insertKey: String?
     }
     struct SaveAnswer { var patched: [String: Any]?, json: [String: Any]?, failure: Error? }
@@ -878,6 +899,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             }
             return
         }
+        guard !splitAway(expected) else { DispatchQueue.main.async { completion(.failure(Self.stillGoing)) }; return }
         saveShown(plan, expected, completion)
     }
 
@@ -905,7 +927,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
         let op = GoogleOutboxOp(opID: UUID().uuidString, kind: .patch, calendarID: expected.calendarID, eventID: id,
                                 generation: gen, event: shown, expected: expected, expectedEtag: plan.etag,
-                                scope: nil, createdAt: clock())
+                                scope: nil, createdAt: clock(), tells: plan.tells)
         enqueueOutboxOp(op, delay: coalesceDelay) { result in
             switch result {
             case .success(let event): completion(.success(event ?? shown))
@@ -921,7 +943,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     func createShown(_ value: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent {
         let plan = try planSave(value, replacing: nil)
         guard let id = plan.body["id"] as? String else { throw CalendarFailure.invalid("Bloque no válido.") }
-        var shown = value
+        var shown = plan.value
         shown.eventID = id; shown.seriesID = id; shown.isOwn = true; shown.editable = true; shown.recurrent = !value.recurrence.isEmpty
         shown.calendarTitle = calendarList?.first { $0.option.id == value.calendarID }?.option.title ?? ""
 
@@ -937,7 +959,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
         let op = GoogleOutboxOp(opID: UUID().uuidString, kind: .create, calendarID: value.calendarID, eventID: id,
                                 generation: gen, event: shown, expected: nil, expectedEtag: nil,
-                                scope: nil, createdAt: clock())
+                                scope: nil, createdAt: clock(), tells: plan.tells)
         enqueueOutboxOp(op, delay: 0) { result in
             switch result {
             case .success(let event): completion(.success(event ?? shown))
@@ -952,6 +974,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     func deleteShown(_ value: CalendarEvent, completion: @escaping (Error?) -> Void) {
+        guard !splitAway(value) else { DispatchQueue.main.async { completion(Self.stillGoing) }; return }
         let id = value.eventID
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[id] = gen }
@@ -976,9 +999,26 @@ final class GoogleCalendarBackend: CalendarBackend {
         guard outbox.snapshotAll().contains(where: { op in
             (op.kind == .saveSeries || op.kind == .deleteSeries) && op.expected?.seriesID == id && !(whole && op.kind == .saveSeries && op.scope == CalendarScope.all.rawValue && !(moves && op.expected.map { Self.moves($0, to: op.event) } == true))
         }) else { return }
-        throw CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
+        throw Self.stillGoing
+    }
+    private static let stillGoing = CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
+    /// A day that a «Este y los siguientes» on its way takes out of its series, or removes: a change of it alone would go where it no longer is.
+    private func splitAway(_ day: CalendarEvent) -> Bool {
+        func first(_ event: CalendarEvent) -> Date? { CalendarDates.parse(event.originalStart.isEmpty ? event.start : event.originalStart) }
+        // Also when it was cut to stop repeating, and that day reads already as one alone.
+        guard !day.seriesID.isEmpty, let at = first(day) else { return false }
+        return outbox.snapshotAll().contains { op in
+            guard op.kind == .saveSeries || op.kind == .deleteSeries, op.scope == CalendarScope.following.rawValue, let from = op.expected, from.seriesID == day.seriesID, let cut = first(from) else { return false }
+            return at >= cut
+        }
     }
 
+    func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> {
+        Set(CalendarScope.allCases.filter { scope in
+            guard scope != .this else { return splitAway(occurrence) }
+            return (try? seriesFree(occurrence.seriesID, whole: fields != nil && scope == .all, moves: fields.map { Self.moves(occurrence, to: $0) } ?? false)) == nil
+        })
+    }
     private static func moves(_ event: CalendarEvent, to fields: CalendarEvent) -> Bool {
         event.allDay != fields.allDay || CalendarDates.parse(event.start) != CalendarDates.parse(fields.start) || CalendarDates.parse(event.end) != CalendarDates.parse(fields.end)
     }
@@ -989,6 +1029,8 @@ final class GoogleCalendarBackend: CalendarBackend {
             return true
         }
         try seriesFree(occurrence.seriesID, whole: scope == .all, moves: Self.moves(occurrence, to: fields))
+        var fields = fields
+        let tells = try Self.agreed(&fields, over: occurrence, scope: scope)
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[occurrence.seriesID] = gen }
 
@@ -1003,7 +1045,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
         let op = GoogleOutboxOp(opID: UUID().uuidString, kind: .saveSeries, calendarID: occurrence.calendarID, eventID: occurrence.eventID,
                                 generation: gen, event: fields, expected: occurrence, expectedEtag: etags[occurrence.eventID],
-                                scope: scope.rawValue, createdAt: clock())
+                                scope: scope.rawValue, createdAt: clock(), tells: tells)
         enqueueOutboxOp(op, delay: 0) { result in
             switch result {
             case .success(let event): completion(.success(event ?? optimistic))
@@ -1191,7 +1233,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 var bodyDict = self.body(op.event, replacing: nil, rule: op.event.recurrence.isEmpty ? nil : op.event.recurrence)
                 bodyDict["id"] = op.eventID
                 bodyDict["reminders"] = Self.reminders(op.event.reminderMinutes)
-                let q = self.query(op.event, replacing: nil)
+                let q = self.query(op.event, replacing: nil, tells: op.tells)
                 let json = try createIdempotent(calendarID: op.calendarID, body: bodyDict, query: q)
                 guard var ev = snapshot(json, calendarID: op.calendarID) else {
                     return .permanentFailure(CalendarFailure.unavailable("Google devolvió un evento no válido."))
@@ -1207,7 +1249,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let startsSeries = expected?.recurrent != true && !op.event.recurrence.isEmpty
                 let moves = expected.map { $0.calendarID != op.event.calendarID } ?? false
                 let bodyDict = self.body(op.event, replacing: expected, rule: startsSeries ? op.event.recurrence : nil)
-                let q = self.query(op.event, replacing: expected)
+                let q = self.query(op.event, replacing: expected, tells: op.tells)
                 let path = "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))"
                 var json: [String: Any]
                 // There and back before it left: nothing to say to Google, nor a version to argue about.
@@ -1220,7 +1262,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 }
                 if moves {
                     json = try writeRaw("POST", "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))/move",
-                                        nil, etag: nil, query: ["destination": op.event.calendarID])
+                                        nil, etag: nil, query: moveQuery(op.event, from: expected ?? op.event, tells: op.tells))
                 }
                 guard var ev = snapshot(json, calendarID: op.event.calendarID) else {
                     return .permanentFailure(CalendarFailure.unavailable("Google devolvió un evento no válido."))
@@ -1244,7 +1286,8 @@ final class GoogleCalendarBackend: CalendarBackend {
                 guard let occ = op.expected, let scope = op.scope.flatMap(CalendarScope.init(rawValue:)) else {
                     return .permanentFailure(CalendarFailure.invalid("Serie no válida."))
                 }
-                let result = try executeSaveSeriesHTTP(op.event, occurrence: occ, scope: scope, newID: op.opID.lowercased().filter { $0.isHexDigit })
+                let result = try executeSaveSeriesHTTP(op.event, occurrence: occ, scope: scope, newID: op.opID.lowercased().filter { $0.isHexDigit }, tells: op.tells,
+                                                        from: op.seriesStart.flatMap(CalendarDates.parse)) { [outbox] in outbox.aim(op.opID, from: $0) }
                 let refresh = result.destCalendar != occ.calendarID ? [occ.calendarID, result.destCalendar] : [occ.calendarID]
                 return .done(event: result.event, newTag: result.etag, rawUpdated: [], refreshCalIDs: refresh)
 
@@ -1284,6 +1327,30 @@ final class GoogleCalendarBackend: CalendarBackend {
         there.title == asked.title && CalendarDates.parse(there.start) == CalendarDates.parse(asked.start) && CalendarDates.parse(there.end) == CalendarDates.parse(asked.end)
             && there.notes == asked.notes && there.url == asked.url && there.colorID == asked.colorID && there.location == asked.location
             && there.reminderMinutes == asked.reminderMinutes && Set(there.attendees.map(\.email)) == Set(asked.attendees.map(\.email))
+    }
+
+    /// Google has all this change sends; of the rest it says nothing.
+    private func has(_ json: [String: Any], _ change: [String: Any]) -> Bool {
+        func parts(_ rules: Any?) -> Set<Set<String>> { Set((rules as? [String] ?? []).map { Set($0.split(whereSeparator: { ";:".contains($0) }).map(String.init)) }) }
+        func people(_ list: Any?) -> Set<String> { Set((list as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool != true }.compactMap { ($0["email"] as? String)?.lowercased() }) }
+        func popup(_ value: Any?) -> Int? { ((value as? [String: Any])?["overrides"] as? [[String: Any]] ?? []).first { $0["method"] as? String == "popup" }?["minutes"] as? Int }
+        func link(_ value: Any?) -> String { ((value as? [String: Any])?["private"] as? [String: Any])?["deepworkURL"] as? String ?? "" }
+        return change.allSatisfy { key, asked in
+            let there = json[key]
+            switch key {
+            case "start", "end":
+                guard let asked = asked as? [String: Any], let there = there as? [String: Any] else { return false }
+                return date(asked) == date(there) && (asked["date"] is String) == (there["date"] is String)
+            case "recurrence": return parts(asked) == parts(there)
+            case "attendees": return people(asked) == people(there)
+            // The calendar's own reminders are not in the list, and they do sound. Of several, the first is the one the app shows.
+            case "reminders": return (there as? [String: Any])?["useDefault"] as? Bool != true && popup(asked) == popup(there)
+            // Asked for a Meet, or for none.
+            case "conferenceData": return (asked is NSNull) == (there == nil || there is NSNull)
+            case "extendedProperties": return link(asked) == link(there)
+            default: return (asked as? String ?? "") == (there as? String ?? "")
+            }
+        }
     }
 
     private func finishOutboxOpSuccess(_ op: GoogleOutboxOp, event: CalendarEvent?, newTag: String?,
@@ -1396,23 +1463,25 @@ final class GoogleCalendarBackend: CalendarBackend {
     // MARK: - Save Plan & Synchronous Helpers
 
     func planSave(_ value: CalendarEvent, replacing expected: CalendarEvent?) throws -> SavePlan {
+        var value = value
+        let tells = try Self.agreed(&value, over: expected)
         let startsSeries = expected?.recurrent != true && !value.recurrence.isEmpty
         let moves = expected.map { $0.calendarID != value.calendarID } ?? false
         if moves, expected?.recurrent == true {
             throw CalendarFailure.invalid("Una sola repetición no cambia de calendario: elige «Todos» o «Este y los siguientes».")
         }
         var body = self.body(value, replacing: expected, rule: startsSeries ? value.recurrence : nil)
-        let query = self.query(value, replacing: expected)
+        let query = self.query(value, replacing: expected, tells: tells)
         guard let expected else {
             let key = [value.calendarID, value.url.isEmpty ? value.title + "|" + value.start + "|" + value.end : value.url].joined(separator: "|")
             let retry = pendingInserts[key].flatMap { pendingWrites[$0] == nil && deleting[$0] == nil ? $0 : nil }
             let id = retry ?? makeID(); pendingInserts[key] = id
             body["id"] = id
             body["reminders"] = Self.reminders(value.reminderMinutes)
-            return SavePlan(value: value, expected: nil, startsSeries: startsSeries, moves: moves, body: body, query: query, etag: nil, insertKey: key)
+            return SavePlan(value: value, expected: nil, startsSeries: startsSeries, moves: moves, tells: tells, body: body, query: query, etag: nil, insertKey: key)
         }
         let tag = etags[expected.eventID] ?? stateLock.withLock { sharedEtags[expected.eventID] }
-        return SavePlan(value: value, expected: expected, startsSeries: startsSeries, moves: moves, body: body, query: query, etag: tag, insertKey: nil)
+        return SavePlan(value: value, expected: expected, startsSeries: startsSeries, moves: moves, tells: tells, body: body, query: query, etag: tag, insertKey: nil)
     }
 
     func send(_ plan: SavePlan) -> SaveAnswer {
@@ -1422,7 +1491,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let path = "/calendars/\(escape(expected.calendarID))/events/\(escape(expected.eventID))"
                 let json = try write("PATCH", path, Self.whole(plan.body, over: existing(path)), etag: plan.etag, query: plan.query)
                 answer.patched = json; answer.json = json
-                if plan.moves { answer.json = try move(expected.eventID, from: expected.calendarID, to: plan.value.calendarID) }
+                if plan.moves { answer.json = try move(expected.eventID, from: expected.calendarID, query: moveQuery(plan.value, from: expected, tells: plan.tells)) }
             } catch { answer.json = nil; answer.failure = error }
         } else {
             do { answer.json = try create(calendarID: plan.value.calendarID, body: plan.body, query: plan.query) } catch { answer.failure = error }
@@ -1467,8 +1536,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         return event
     }
 
-    func move(_ eventID: String, from calendarID: String, to destination: String) throws -> [String: Any] {
-        try write("POST", "/calendars/\(escape(calendarID))/events/\(escape(eventID))/move", nil, etag: nil, query: ["destination": destination])
+    func move(_ eventID: String, from calendarID: String, query: [String: String?]) throws -> [String: Any] {
+        try write("POST", "/calendars/\(escape(calendarID))/events/\(escape(eventID))/move", nil, etag: nil, query: query)
     }
 
     func create(calendarID: String, body: [String: Any], query: [String: String?] = [:]) throws -> [String: Any] {
@@ -1571,7 +1640,8 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// Thread-safe HTTP execution for `.all` and `.following` series edits (used by both sync `saveSeries` and background outbox).
     /// `newID`: the series «Este y los siguientes» makes always has the same id for the same change, kept in the outbox: closed half way or
     /// with an answer lost, it goes on from where it was instead of making another.
-    private func executeSaveSeriesHTTP(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope, newID: String? = nil) throws -> (event: CalendarEvent, etag: String?, destCalendar: String) {
+    private func executeSaveSeriesHTTP(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope, newID: String? = nil, tells: Bool?,
+                                       from first: Date? = nil, aims: (Date) -> Void = { _ in }) throws -> (event: CalendarEvent, etag: String?, destCalendar: String) {
         let (json, path) = try master(occurrence)
         let rules = json["recurrence"] as? [String] ?? occurrence.recurrence
         let calendarID = occurrence.calendarID
@@ -1586,20 +1656,33 @@ final class GoogleCalendarBackend: CalendarBackend {
             guard let masterStart = date(json["start"] as? [String: Any] ?? [:]) else {
                 throw CalendarFailure.unavailable("Google devolvió una serie no válida.")
             }
+            // Tried again, it may be there already: the hours are counted from where the series was the first time, never from where this left it.
+            if first == nil { aims(masterStart) }
             var whole = fields
             if !removed {
-                let shifted = masterStart.addingTimeInterval(newStart.timeIntervalSince(CalendarDates.parse(occurrence.start) ?? oldStart))
+                let shifted = (first ?? masterStart).addingTimeInterval(newStart.timeIntervalSince(CalendarDates.parse(occurrence.start) ?? oldStart))
                 whole.start = CalendarDates.text(shifted); whole.end = CalendarDates.text(shifted.addingTimeInterval(newEnd.timeIntervalSince(newStart)))
             }
             let moved = removed || fields.allDay != occurrence.allDay || newStart != CalendarDates.parse(occurrence.start) || newEnd != CalendarDates.parse(occurrence.end)
             // Its first day is not this one: with the same hours there is nothing to say about them.
             if !moved { whole.start = occurrence.start; whole.end = occurrence.end }
-            var sent = try writeRaw("PATCH", path, Self.whole(body(whole, replacing: occurrence, rule: removed ? [] : unchanged || fields.recurrence.isEmpty ? nil : fields.recurrence, hours: moved), over: json),
-                                    etag: json["etag"] as? String, query: query(whole, replacing: occurrence))
-            if fields.calendarID != calendarID {
-                sent = try writeRaw("POST", "/calendars/\(escape(calendarID))/events/\(escape(occurrence.seriesID))/move",
-                                    nil, etag: nil, query: ["destination": fields.calendarID])
+            let rule = removed ? [] : unchanged || fields.recurrence.isEmpty ? nil : fields.recurrence, asking = query(whole, replacing: occurrence, tells: tells)
+            let change = body(whole, replacing: occurrence, rule: rule, hours: moved), goes = fields.calendarID != calendarID, moving = moveQuery(whole, from: occurrence, tells: tells)
+            // Its answer was lost: written again, its guests would hear of it twice.
+            let made = first != nil && has(json, change)
+            if !made, let first, moved, !removed, masterStart != first, masterStart != CalendarDates.parse(whole.start) {
+                throw CalendarFailure.conflict("La serie cambió en Google mientras tanto; no se ha tocado.")
             }
+            // Whom he saw is whom he agreed to write to, or left out: anybody else in the series is neither.
+            if tells == true, !made && asking["sendUpdates"] == "all" || goes && moving["sendUpdates"] == "all" || !made && change["attendees"] != nil {
+                let seen = Set((occurrence.attendees + fields.attendees).map { $0.email.lowercased() })
+                if let other = snapshot(json, calendarID: calendarID)?.attendees.first(where: { !$0.isSelf && !seen.contains($0.email.lowercased()) }) {
+                    throw CalendarFailure.conflict("En la serie «\(occurrence.title)» también está \(other.email), que no salía en ese día. No se ha cambiado: ábrela en otro día y repítelo.")
+                }
+            }
+            var sent = json
+            if !made { sent = try writeRaw("PATCH", path, Self.whole(change, over: json), etag: json["etag"] as? String, query: asking) }
+            if goes { sent = try writeRaw("POST", "/calendars/\(escape(calendarID))/events/\(escape(occurrence.seriesID))/move", nil, etag: nil, query: moving) }
             guard let event = snapshot(sent, calendarID: fields.calendarID) else {
                 throw CalendarFailure.unavailable("Google devolvió un evento no válido.")
             }
@@ -1627,7 +1710,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             for key in ["visibility", "transparency", "guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests", "attachments"] { nextBody[key] = json[key] }
             if next.reminderMinutes == occurrence.reminderMinutes, let same = json["reminders"] { nextBody["reminders"] = same }
             let rooms = (json["attendees"] as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool == true && $0["responseStatus"] as? String != "declined" }
-            var asking = self.query(next, replacing: nil)
+            var asking = self.query(next, replacing: nil, tells: tells)
             if nextBody["attachments"] != nil { asking["supportsAttachments"] = "true" }
             var contJSON = try done ?? createIdempotent(calendarID: next.calendarID, body: nextBody, query: asking)
             guard var continuation = snapshot(contJSON, calendarID: next.calendarID) else {
@@ -1638,7 +1721,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             let days = (json["start"] as? [String: Any])?["date"] != nil
             if !Self.ends(rules, as: cut, allDay: days) {
                 do {
-                    _ = try writeRaw("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String)
+                    _ = try writeRaw("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String, query: ["sendUpdates": "none"])
                 } catch {
                     let now = (try? get(path, [:]))?["recurrence"] as? [String]
                     // Cut after all: only the answer was lost.
@@ -1646,8 +1729,11 @@ final class GoogleCalendarBackend: CalendarBackend {
                         // It is tried again, with this same new series: nothing is taken back.
                         if newID != nil, now == nil || Self.passes(error) { throw Self.passes(error) ? error : CalendarFailure.unavailable("Google no está disponible ahora; queda pendiente.") }
                         guard now != nil else { return (continuation, contJSON["etag"] as? String, next.calendarID) }
-                        _ = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String)
-                        throw error
+                        let told = asking["sendUpdates"] == "all", gone = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String,
+                                             query: told ? ["sendUpdates": "all"] : [:])
+                        // Only those this same change had invited, and he hears of it.
+                        guard told, gone != nil else { throw error }
+                        throw CalendarFailure.conflict(((error as? LocalizedError)?.errorDescription ?? "Google no aceptó el cambio.") + " Sus invitados recibieron la invitación, y se les ha avisado de que no vale.")
                     }
                 }
             }
@@ -1697,7 +1783,8 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
         guard scope != .this else { return try save(fields, replacing: occurrence) }
-        let calendarID = occurrence.calendarID
+        var fields = fields
+        let tells = try Self.agreed(&fields, over: occurrence, scope: scope), calendarID = occurrence.calendarID
         defer {
             seriesRules[occurrence.seriesID] = nil
             if loadsInBackground {
@@ -1710,7 +1797,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             }
         }
         do {
-            return try executeSaveSeriesHTTP(fields, occurrence: occurrence, scope: scope).event
+            return try executeSaveSeriesHTTP(fields, occurrence: occurrence, scope: scope, tells: tells).event
         } catch HTTPError.rateLimited, HTTPError.serverUnavailable {
             throw CalendarFailure.unavailable("Google no está disponible ahora; queda pendiente.")
         } catch HTTPError.gone {
