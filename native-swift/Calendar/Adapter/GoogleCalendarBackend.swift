@@ -91,7 +91,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     private var networkOnline = true
     private var fixedPollInterval: TimeInterval?
     private var timer: Timer?
-    private var polling = false
+    private(set) var polling = false
     /// What was written from here and Google confirmed, in order. A reading that began before one of them does not know of it: it is put
     /// back over what it brings, or the block just made would leave the screen until the next one.
     private struct OwnWrite { let number: Int, calendarID: String, eventID: String, record: GoogleRawRecord?, was: String? }

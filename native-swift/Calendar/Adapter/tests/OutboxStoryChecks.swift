@@ -128,8 +128,10 @@ final class OutboxStory {
     }
     func settle() throws {
         while !backend.outbox.isEmpty { try rest(); if gate.knocking { let before = gate.passed; gate.open(.fine); try spin("la respuesta") { gate.passed > before } } }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.005)); backend.syncNow(force: true); try spin("el repaso") { !backend.refreshing }
         RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        // One whole reading asked for once all is written, and no more: asked for with another on its way, it would not be made.
+        try spin("el repaso de antes") { !backend.polling && !backend.refreshing }
+        backend.syncNow(force: true); try spin("el repaso") { !backend.polling && !backend.refreshing }
     }
     func verify() throws {
         let tale = log.suffix(20).joined(separator: "\n"), there = google.rawByCal["cal"]!.filter { !$0.value.deleted }
