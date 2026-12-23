@@ -101,9 +101,10 @@ struct BlockView: View {
                     if !big, !under, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.transition(.identity) }
                 }.frame(minHeight: 22 * scale, maxHeight: wraps ? nil : 22 * scale).layoutPriority(1).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : action != nil && !below ? actionWidth : small ? 98 : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
-                else if !line.isEmpty && room >= 48 { Text(line).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : below && room < 50 + foot ? actionWidth : 0).offset(y: lift[1]) }
+                else if beside { ViewThatFits(in: .horizontal) { Text(line).fixedSize(); Color.clear.frame(width: 1) }.font(.system(size: 13 * scale).monospacedDigit()).frame(height: 18 * scale, alignment: .leading).padding(.trailing, actionWidth) }
+                else if !line.isEmpty && room >= 48 { Text(line).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
-            }.contentTransition(.identity).frame(maxHeight: wraps ? height - (18 + foot) * scale : nil, alignment: .top).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
+            }.contentTransition(.identity).frame(maxHeight: wraps ? height - (18 + foot) * scale : nil, alignment: .top).padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : (beside ? 6 : 10) * scale)
             if big && !stacked && clock { corner }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 HStack(spacing: 11) {
@@ -128,7 +129,7 @@ struct BlockView: View {
     /// Beside those buttons the title has little room: the time left goes under it, or the title was cut.
     private var under: Bool { (small || narrow) && room >= 48 }
     /// Beside a button at the foot only the hour fits.
-    private var line: String { [under ? detail : "", below && room < 50 + foot ? "" : about].filter { !$0.isEmpty }.joined(separator: " · ") }
+    private var line: String { [under ? detail : "", beside ? "" : about].filter { !$0.isEmpty }.joined(separator: " · ") }
     /// While it runs, until when; else its project, or what is in it.
     private var about: String {
         let own = model.agenda.subtitle(of: block)
@@ -158,6 +159,8 @@ struct BlockView: View {
     }
     /// Half the width: its buttons go to the foot, or the title had room for three letters. The words end above them.
     private var below: Bool { narrow && action != nil && room >= 56 }
+    /// In an hour the button is beside the second line, not under it.
+    private var beside: Bool { below && room < 50 + foot }
     private var feet: Bool { narrow && live && room > 120 }
     private var foot: CGFloat { below ? 26 : feet ? 52 : 0 }
     private var actionWidth: CGFloat { (phase == .missed ? 72 : 84) * scale }
