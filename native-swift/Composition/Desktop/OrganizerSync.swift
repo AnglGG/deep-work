@@ -428,7 +428,7 @@ extension DesktopOrganizer {
         write.taskID = id; write.operationID = id
         let units = organizer.tasks.units
         // An earlier one of it may have got there and is still being taken back: that one first, or there would be two.
-        if units.contains(where: { unit in unit.id != step && unit.status == .undoing && unit.writes.contains { $0.isCreate && $0.taskID == id } }) { return .later("\(destination.label) no responde") }
+        if units.contains(where: { unit in unit.id != step && unit.status == .undoing && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }) { return .later("\(destination.label) no responde") }
         // Deleted from here before: it comes back whole, with what the client never saw of it.
         let before = units.last { unit in unit.id != step && unit.writes.contains { $0.taskID == id && $0.change == .delete && $0.state == .applied && $0.undo != .undone } }
         if let before, let unit = await organizer.tasks.undo(unitID: before.id) {
