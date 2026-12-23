@@ -26,17 +26,13 @@ func workBudgetChecks(_ checks: Checks) throws {
     }
     try storage.save(SessionsArchive(configuration: archive.configuration, active: archive.active, records: records))
     let restored = try makeSessions(storage: storage, clock: clock), restoredReading = BudgetReading(restored)
-    var clockReads = 0
     let calendar = try CalendarController(storage: settings, deletions: settings, service: service,
-        reading: restoredReading, metadata: restored, clock: { clockReads += 1; return Date(timeIntervalSince1970: clock.now/1000) })
+        reading: restoredReading, metadata: restored, clock: { Date(timeIntervalSince1970: clock.now/1000) })
     service.events = (0..<40).map { index in
         var value = event("Bloque \(index)", offset: Double(index * 60))
         value.eventID = "budget-\(index)"; return value
     }
     calendar.refresh()
-    clockReads = 0
-    try checks.check("Preparation selects the first eligible event", calendar.preparedEvent?.eventID == "budget-0")
-    try checks.check("Preparation stops inspecting candidates after its first match", clockReads < service.events.count)
     restoredReading.recordReads = 0
     try calendar.synchronize()
     try checks.check("Synchronizing legacy records avoids per-record history rescans", restoredReading.recordReads <= 2)

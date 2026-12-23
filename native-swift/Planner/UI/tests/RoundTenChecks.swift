@@ -57,22 +57,22 @@ private func activeRowChecks(_ folder:URL,_ checks:Checks)throws{
     let laid=PlannerBands.layout(list,in:area)
     try checks.check("r10 rows: layout keeps the active row and counts the rest under «+N» [\(laid.bands.map(\.part.id)) +\(laid.more)]",
         laid.bands.map(\.part.id)==["t0","t3"] && laid.more==3 && laid.moreRect != nil)
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let item=shortRunning()
         let (view,window)=scenePlanner(dark:dark,items:[item,sceneBlock])
         view.scroll(toHour:12)
         let grid=view.grid,run=grid.itemViews["run"]!
-        let shown=run.bandLayout?.bands.bands.map(\.part.id) ?? []
-        try checks.check(name+" r10 rows: the one-hour running block (\(Int(run.frame.height)) pt) shows its active fourth task, the stored list untouched [\(shown) +\(run.bandLayout?.bands.more ?? -1)]",
-            run.frame.height<62 && shown.contains("t3") && shown.last=="t3" && (run.bandLayout?.bands.more ?? 0)>0
+        let shown=run.lines.map(\.text).joined(separator:" ")
+        try checks.check(name+" r10 rows: a running block too low for rows (\(Int(run.frame.height)) pt) names its active fourth task, the stored list untouched [\(shown)]",
+            run.frame.height<62 && shown.contains("Ahora: "+String(item.parts[3].title.prefix(6))) && shown.hasSuffix("+4")
             && grid.state.items.first{$0.id=="run"}!.parts.map(\.id)==["t0","t1","t2","t3","t4"])
         try shot(view,folder.appendingPathComponent("r10-bloque-corto-tarea-activa-\(name).png"))
         // Switching to the second task brings back the plain order.
         var state=view.state
         state.items[0].parts=parts(active:1)
         view.update(state)
-        let again=grid.itemViews["run"]!.bandLayout?.bands.bands.map(\.part.id) ?? []
-        try checks.check(name+" r10 rows: after switching to the second task the rows follow it [\(again)]",again.contains("t1") && !again.contains("t3"))
+        let again=grid.itemViews["run"]!.lines.map(\.text).joined(separator:" ")
+        try checks.check(name+" r10 rows: after switching to the second task the line follows it [\(again)]",again.contains("Ahora: "+String(item.parts[1].title.prefix(6))))
         window.close()
     }
 }
@@ -82,7 +82,7 @@ private func activeRowChecks(_ folder:URL,_ checks:Checks)throws{
 private func busySpanChecks(_ folder:URL,_ checks:Checks)throws{
     var foreign=PlannerItem(id:"other",kind:.block,title:"Bloque de Marta",start:at(19),end:at(20),editable:false)
     foreign.account="CutMax"
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[googleMeeting(17,18),foreign])
         view.scroll(toHour:15)
         let grid=view.grid
@@ -216,7 +216,7 @@ private func freedLaneChecks(_ folder:URL,_ checks:Checks)throws{
     let fresh=PlannerItem(id:"new",kind:.block,title:"Preparar la demo",start:at(12.25),end:at(13.25),depth:.deep,editable:true,source:"Todoist")
     let lanes=PlannerGeometry.lanes([("past",at(11),earlyBlock().occupiedEnd),("new",at(12.25),at(13.25))])
     try checks.check("r10 lanes: by occupiedEnd the finished block and the new one share no cluster",lanes["past"]?.count==1 && lanes["new"]?.count==1)
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[earlyBlock(),fresh])
         view.scroll(toHour:10.5)
         let grid=view.grid

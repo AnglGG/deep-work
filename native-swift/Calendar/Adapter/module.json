@@ -2,15 +2,8 @@
   "name": "CalendarAdapter",
   "owner": "calendar",
   "state": "Google Calendar API session (refresh token in the app's keychain item, in-memory access token, per-calendar event windows) and read-only EventKit handles for other accounts",
-  "api": "apis/domain_to_domain",
-  "sources": "**/*.swift",
-  "consumers": [
-    "DesktopComposition",
-    "verification"
-  ],
   "dependencies": [
-    "CalendarDomain",
-    "Infrastructure"
+    "CalendarDomain"
   ],
   "frameworks": [
     "Foundation",
@@ -18,14 +11,14 @@
     "Network",
     "Security"
   ],
-  "extraSources": [],
   "kind": "adapter",
-  "impact": "local",
   "tests": {
     "group": "swift-calendar-adapter",
     "harness": "native-swift/Calendar/Adapter/tests",
-    "runner": "module",
-    "visual": false,
-    "dependencies": []
+    "dependencies": [
+      "Infrastructure",
+      "Contracts",
+      "Sessions"
+    ]
   }
 }

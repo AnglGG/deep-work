@@ -101,7 +101,7 @@ func backgroundBlockChecks(_ root:URL,_ checks:Checks)throws{
     let service=makeGoogleCalendarService(store:MemoryCredentials(),transport:slow,local:{nil},pollInterval:nil,background:true)
     let calendar=try makeCalendarController(directory:directory,service:service,reading:sessions,metadata:sessions,clock:{Date(timeIntervalSince1970:clock.now/1000)})
     let around=Date(timeIntervalSince1970:clock.now/1000)
-    calendar.setRange(around,week:false)
+    calendar.setRange(around)
     settle{(try? service.calendars()) != nil}
     settle{(try? service.read(start:around.addingTimeInterval(-86400),end:around.addingTimeInterval(86400),calendarIDs:["cal"])) != nil}
     calendar.refreshSchedule()
@@ -156,7 +156,7 @@ func backgroundUndoChainChecks(_ root:URL,_ checks:Checks)throws{
     let service=makeGoogleCalendarService(store:MemoryCredentials(),transport:slow,local:{nil},pollInterval:nil,background:true)
     let calendar=try makeCalendarController(directory:directory,service:service,reading:sessions,metadata:sessions,clock:{Date(timeIntervalSince1970:clock.now/1000)})
     let around=Date(timeIntervalSince1970:clock.now/1000)
-    calendar.setRange(around,week:false)
+    calendar.setRange(around)
     settle{(try? service.calendars()) != nil}
     settle{(try? service.read(start:around.addingTimeInterval(-86400),end:around.addingTimeInterval(86400),calendarIDs:["cal"])) != nil}
     calendar.refreshSchedule()
@@ -171,8 +171,9 @@ func backgroundUndoChainChecks(_ root:URL,_ checks:Checks)throws{
     _=try calendar.removeInBackground(blocks()[0],done:done); try calendar.undo()
     _=try calendar.removeInBackground(blocks()[0],done:done); try calendar.undo()
     let quick=blocks().count
-    settle(10){slow.writes>=5 && google.events.count<=1}
-    RunLoop.current.run(until:Date().addingTimeInterval(1.5))
+    // Until nothing has been sent for five answers' time: queued writes are joined, so their number is not fixed.
+    var sent=slow.writes,quiet=Date()
+    settle(12){if slow.writes != sent{sent=slow.writes;quiet=Date()};return Date().timeIntervalSince(quiet)>1.5}
     calendar.refreshSchedule()
     try checks.check("Delete, undo, delete, undo in a row: one block at once (\(quick)), one after Google answers (\(blocks().count) here, \(google.events.count) in Google; \(errors))",
         quick==1 && blocks().count==1 && google.events.count==1 && errors.isEmpty)

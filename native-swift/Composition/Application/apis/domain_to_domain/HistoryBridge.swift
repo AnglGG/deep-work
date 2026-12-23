@@ -27,7 +27,11 @@ public final class HistoryBridge {
                         calendarConflicts: runtime.calendar.syncConflicts.filter { $0.sessionID == record.id }.count,
                         pendingHistory: pending?.contains { $0.before?.id == record.id || $0.after?.id == record.id })
     }
-    public func read(id: String) throws -> Snapshot { try snapshot(record(id)) }
+    public func read(id: String) throws -> Snapshot {
+        // The answer names what the calendar said of this record, and the calendar may mark it: what is owed goes first.
+        runtime.settleNow()
+        return try snapshot(record(id))
+    }
     public func edit(id: String, version: String, objective: String, kind: String, note: String) throws -> Snapshot {
         guard UUID(uuidString: id) != nil, ["deep", "shallow"].contains(kind),
               objective.count <= 180, note.utf8.count <= 16384 else { throw Failure.invalidFields }
@@ -58,6 +62,7 @@ public final class HistoryBridge {
     }
     /// Preserve the existing Calendar event when exactly one conflict exists for this record.
     public func keepCalendar(id: String, version: String) throws -> Snapshot {
+        runtime.settleNow()
         let before = try record(id)
         guard let expected = versions[version], expected == before, expected.id == id else { throw Failure.conflict }
         let conflicts = runtime.calendar.syncConflicts.filter { $0.sessionID == id && !$0.deleting }

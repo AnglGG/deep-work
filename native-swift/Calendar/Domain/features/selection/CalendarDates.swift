@@ -9,24 +9,11 @@ public enum CalendarDates {
         return abs(a.timeIntervalSince(b))<1
     }
     public static func text(_ date: Date) -> String {
-        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return iso.string(from: date)
+        CalendarDateParser.lock.withLock { CalendarDateParser.fractional.string(from: date) }
     }
-    public static func range(_ date: Date, week: Bool = false, calendar: Calendar = .current) -> CalendarRange {
-        var start = calendar.startOfDay(for: date)
-        if week { start = calendar.date(byAdding: .day, value: -(calendar.component(.weekday, from: start) + 5) % 7, to: start)! }
-        return CalendarRange(start: start, end: calendar.date(byAdding: .day, value: week ? 7 : 1, to: start)!)
-    }
-    public static func selection(day: Date, anchor: Double, point: Double? = nil) -> CalendarRange? {
-        guard anchor.isFinite, point?.isFinite != false else { return nil }
-        let a = min(1435, max(0, (anchor / 5).rounded() * 5))
-        let b = min(1440, max(0, ((point ?? (a + 30)) / 5).rounded() * 5))
-        let cal = Calendar.current, day = cal.startOfDay(for: day)
-        func local(_ minutes: Int) -> Date {
-            if minutes == 1440 { return cal.date(byAdding: .day, value: 1, to: day)! }
-            return cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day)!
-        }
-        return CalendarRange(start: local(Int(min(a,b))), end: local(Int(max(min(a,b)+5,a,b))))
+    public static func range(_ date: Date, calendar: Calendar = .current) -> CalendarRange {
+        let start = calendar.startOfDay(for: date)
+        return CalendarRange(start: start, end: calendar.date(byAdding: .day, value: 1, to: start)!)
     }
     static func valid(_ event: CalendarEvent) -> Bool {
         guard let start = parse(event.start), let end = parse(event.end) else { return false }
@@ -37,9 +24,10 @@ public enum CalendarDates {
 private enum CalendarDateParser {
     static let lock = NSLock()
     /// Every stamp already parsed, canonical ones included: a render reads the same event dates many times, and
-    /// parsing one costs far more than finding it here. Bounded: it starts again once it holds `limit` stamps.
+    /// parsing one costs far more than finding it here. Bounded: it starts again once it holds `limit` stamps (a real calendar
+    /// of 2.000 events has more than 4.000: with a smaller limit each read parsed them all again).
     nonisolated(unsafe) static var parsed: [String: Date] = [:]
-    static let limit = 4096
+    static let limit = 16384
     static let fractional: ISO8601DateFormatter = {
         let value = ISO8601DateFormatter()
         value.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

@@ -10,67 +10,15 @@ public enum PlannerMode: CaseIterable, Equatable {
 /// Kind of work, as declared when planning or starting a session.
 public enum PlannerDepth: Equatable { case deep, shallow }
 
-/// One app used inside a block or session, as «Lo hecho» names it («TikTok · 12 min»).
-public struct PlannerApp: Equatable {
-    public var name: String, minutes: Int
-    /// iPhone use; otherwise the Mac.
-    public var iPhone: Bool
-    /// A distraction app inside a deep block: drawn in the warning colour.
-    public var distraction: Bool
-    /// When this app was used inside its stretch (the activity strip's apps), to note the time lost on it alone.
-    public var spans: [DateInterval]
-    public init(name: String, minutes: Int, iPhone: Bool = false, distraction: Bool = false, spans: [DateInterval] = []) {
-        self.name = name; self.minutes = minutes; self.iPhone = iPhone; self.distraction = distraction; self.spans = spans
-    }
-}
-
-/// One use of a distraction app inside deep work, at its own hours: «Instagram · 17:42 – 17:44 · 1 min 24 s».
-public struct PlannerUse: Equatable {
-    public var name: String
-    public var start: Date, end: Date
-    public var iPhone: Bool
-    public init(name: String, start: Date, end: Date, iPhone: Bool = false) {
-        self.name = name; self.start = start; self.end = end; self.iPhone = iPhone
-    }
-    public var seconds: Int { max(0, Int(end.timeIntervalSince(start).rounded())) }
-}
-
-/// Past time noted from the planner: work done (a registered session) or time lost on an app.
-public enum PlannerLog: Equatable { case work, waste }
-
-/// One stretch of real use on the activity strip, with its apps most used first. The strip has two lanes on one time
-/// axis: the Mac's and, beside it, the iPhone's; each device keeps all its own time, so where both were used both show.
-public struct PlannerActivity: Equatable {
-    public var start: Date
-    public var end: Date
-    public var apps: [PlannerApp]
-    /// When the distraction happened, painted at its hours inside the stretch.
-    public var distraction: [DateInterval]
-    /// The iPhone's lane; otherwise the Mac's.
-    public var iPhone: Bool
-    /// Minutes really used, rounded once from the apps' seconds (nil: the sum of the apps' minutes).
-    var used: Int?
-    public init(start: Date, end: Date, apps: [PlannerApp], distraction: [DateInterval] = [], iPhone: Bool = false, usedMinutes: Int? = nil) {
-        self.start = start; self.end = end; self.apps = apps; self.distraction = distraction; self.iPhone = iPhone; used = usedMinutes
-    }
-    public var minutes: Int { Int((end.timeIntervalSince(start) / 60).rounded()) }
-    /// Minutes really used: the apps' own time, without the short pauses a stretch joins.
-    public var usedMinutes: Int { used ?? apps.reduce(0) { $0 + $1.minutes } }
-    public var distractionMinutes: Int { apps.filter(\.distraction).reduce(0) { $0 + $1.minutes } }
-}
-
-/// One thing drawn on the calendar. Times are absolute; minutes come already attributed by the caller
-/// (real = session minus iPhone), the view never derives them from the geometry.
+/// One thing drawn on the calendar. Times are absolute; minutes come from the caller, never from the geometry.
 public struct PlannerItem: Equatable {
     public enum Kind: Equatable {
-        /// Planned task block (outline). `session` and `iPhone` paint what really happened inside it.
+        /// An own block: an outline while planned, filled with what was worked (`session` minus `pauses`).
         case block
-        /// Session with no planned block: fill without outline, «título · minutos».
+        /// Session with no planned block: only its fill.
         case session
-        /// Google event: grey outline, never filled.
+        /// Any other Google event: quiet grey, never filled.
         case event
-        /// Local routine with its round check.
-        case routine
     }
     public var id: String
     public var kind: Kind
@@ -82,26 +30,22 @@ public struct PlannerItem: Equatable {
     public var editable: Bool
     /// Block only: the session started from this block (its fill may run past the outline).
     public var session: DateInterval?
-    /// iPhone use attributed to this item: left out of its fill (the iPhone's own lane on the strip shows it).
-    public var iPhone: [DateInterval]
     public var realMinutes: Int
-    public var iPhoneMinutes: Int
     public var taskID: String?
     /// Origin named with text: «Todoist», «Notion», «Notion Budgy».
     public var source: String?
     public var project: String?
     /// Calendar account of an event («Personal», «CutMax»).
     public var account: String?
-    /// A done routine or block (the block's task is done): routines get their fill, blocks a quiet title.
+    /// The block's task is done.
     public var done: Bool
-    public var streak: Int?
     /// The block being worked on now (blue outline).
     public var active: Bool
     /// The second line when the caller words it («Notion · 1 h 30»); nil: the default.
     public var subtitle: String?
     /// Another project's block while the column is filtered (Proyectos): drawn at 35 %, still taking its slot.
     public var dimmed = false
-    /// The Google colour chosen for this block or event: only its border takes it (BloqueEditor).
+    /// The Google colour chosen for this block or event: kept and editable, never painted («el color es la hora»).
     public var color: NSColor?
     /// A Google event shown from the last read while Google needs reconnecting (Reconectar): dashed grey border.
     public var stale = false
@@ -115,14 +59,6 @@ public struct PlannerItem: Equatable {
     }
     public var writeStatus: WriteStatus?
     public var syncLabel: String? { stale ? "Sin actualizar · Solo lectura" : writeStatus?.rawValue }
-    /// What was used inside it, longest first (Mac and iPhone): the third line, the help tag and the card.
-    public var apps: [PlannerApp] = []
-    /// Distraction inside a deep block or session: highlighted over the fill.
-    public var distraction: [DateInterval] = []
-    /// «25 de 60 min en TikTok/Instagram» when there was distraction.
-    public var distractionSummary: String?
-    /// Each distraction use behind `distraction`, by start: «N distracciones en foco · X ›» on the card, listed in its popover.
-    public var distractionUses: [PlannerUse] = []
     /// Block only: the tasks done inside it, in order. The block draws one band per task instead of its text lines.
     public var parts: [PlannerBlockPart] = []
     /// Block only: its one session was finished with ■ (un bloque = una sesión). It never offers ▶ again: its control
@@ -136,22 +72,52 @@ public struct PlannerItem: Equatable {
     /// Block only: the task the block's title names (its `taskID`, kept out of `parts`) is the one in focus while its
     /// session runs. VoiceOver then says «Ahora: «título»», and a one-line box marks it as its active task.
     public var titleTaskActive = false
+    /// The meeting to join now, a few minutes before and while it lasts: «Unirse» on its box opens this link.
+    public var joinURL: String?
+    /// Own planned block a meeting landed on (it came from Google): marked, with «Reajustar» on it. Nothing moves alone.
+    public var clash = false
+    /// Its time was noted by hand («Lo hice»), not measured: said on the block, its help tag and VoiceOver.
+    public var manual = false
+    /// Running block only: its session is paused («Seguir» instead of «Pausar») and what its big countdown reads.
+    public var paused = false
+    public var countdown: PlannerCountdown?
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
-                editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,
-                iPhoneMinutes: Int = 0, taskID: String? = nil, source: String? = nil, project: String? = nil,
-                account: String? = nil, done: Bool = false, streak: Int? = nil, active: Bool = false, subtitle: String? = nil,
+                editable: Bool = false, session: DateInterval? = nil, realMinutes: Int = 0, taskID: String? = nil, source: String? = nil, project: String? = nil,
+                account: String? = nil, done: Bool = false, active: Bool = false, subtitle: String? = nil,
                 color: NSColor? = nil, stale: Bool = false) {
         self.id = id; self.kind = kind; self.title = title; self.start = start; self.end = end; self.depth = depth
-        self.editable = editable; self.session = session; self.iPhone = iPhone; self.realMinutes = realMinutes
-        self.iPhoneMinutes = iPhoneMinutes; self.taskID = taskID; self.source = source; self.project = project
-        self.account = account; self.done = done; self.streak = streak; self.active = active; self.subtitle = subtitle
+        self.editable = editable; self.session = session; self.realMinutes = realMinutes
+        self.taskID = taskID; self.source = source; self.project = project
+        self.account = account; self.done = done; self.active = active; self.subtitle = subtitle
         self.color = color; self.stale = stale
     }
 }
 
-/// A task inside a block as the block draws it: a band with its planned attention, the real time worked on it in the
-/// block, the part of that time lost to distraction, and whether it is done or the one Ángel is on now.
+/// The running block's countdown: towards `end` while it runs (past it, the overtime), or the time `left` while paused.
+public enum PlannerCountdown: Equatable {
+    case running(until: Date), paused(left: TimeInterval)
+    /// «1:17:57», «42:05», «+3:12» once the time is up.
+    public func text(at now: Date) -> String {
+        let left: TimeInterval = switch self { case let .running(end): end.timeIntervalSince(now); case let .paused(left): left }
+        let seconds = Int(abs(left).rounded(left < 0 ? .down : .up)), hours = seconds / 3600
+        let tail = String(format: hours > 0 ? "%02d:%02d" : "%d:%02d", seconds / 60 % 60, seconds % 60)
+        return (left < 0 && seconds > 0 ? "+" : "") + (hours > 0 ? "\(hours):" : "") + tail
+    }
+}
+
+/// What moving or stretching a block did to the day: the block itself, the ones it pushed, and the ones that no longer
+/// fit before midnight (they go back to the list). One gesture, one «Deshacer».
+public struct PlannerRearrangement: Equatable {
+    public struct Move: Equatable {
+        public var id: String, start: Date, end: Date
+        public init(id: String, start: Date, end: Date) { self.id = id; self.start = start; self.end = end }
+    }
+    public var block: Move, pushed: [Move], overflow: [String]
+    public init(block: Move, pushed: [Move] = [], overflow: [String] = []) { self.block = block; self.pushed = pushed; self.overflow = overflow }
+}
+
+/// A task inside a block as the block draws it: whether it is done, and whether it is the one Ángel is on now.
 public struct PlannerBlockPart: Equatable {
     public var id: String, title: String
     public var done: Bool
@@ -160,12 +126,6 @@ public struct PlannerBlockPart: Equatable {
     public init(id: String, title: String, done: Bool = false, active: Bool = false) {
         self.id = id; self.title = title; self.done = done; self.active = active
     }
-}
-
-/// Tasks that are due and have no free slot left today.
-public struct PlannerRisk: Equatable {
-    public var tasks: [String]
-    public init(tasks: [String]) { self.tasks = tasks }
 }
 
 /// A task's deadline (Todoist `deadline`, not its planned day): a flag under its day's title, «⚑ título · vence · origen».
@@ -184,74 +144,22 @@ public struct PlannerDeadlineFlag: Equatable {
     }
 }
 
-/// Figures of the «Semana · Repaso» panel; the Week/Month selector only swaps which set is shown.
-public struct PlannerReview: Equatable {
-    public struct Project: Equatable {
-        public var name: String, source: String?, minutes: Int
-        public var logo: NSImage?
-        public init(name: String, source: String? = nil, minutes: Int, logo: NSImage? = nil) {
-            self.name = name; self.source = source; self.minutes = minutes; self.logo = logo
-        }
-    }
-    /// One project's row of the week strip: per day, Ángel's sessions as fractions of the day's working hours (0…1).
-    public struct Strip: Equatable {
-        public var name: String
-        public var logo: NSImage?
-        public var you: [[ClosedRange<Double>]]
-        public init(name: String, logo: NSImage? = nil, you: [[ClosedRange<Double>]]) {
-            self.name = name; self.logo = logo; self.you = you
-        }
-    }
-    public struct Figures: Equatable {
-        public var deepPlanned: Int, deepReal: Int, tasksDone: Int, iPhone: Int, routinesDone: Int, routinesTotal: Int
-        public var projects: [Project]
-        /// «Tu tiempo»: every session.
-        public var you: Int
-        /// The week strip, by project; `days` names its columns («L», «M»…). Empty: no strip.
-        public var strip: [Strip], days: [String]
-        public init(deepPlanned: Int, deepReal: Int, tasksDone: Int, iPhone: Int, routinesDone: Int, routinesTotal: Int,
-                    projects: [Project], you: Int = 0,
-                    strip: [Strip] = [], days: [String] = []) {
-            self.deepPlanned = deepPlanned; self.deepReal = deepReal; self.tasksDone = tasksDone; self.iPhone = iPhone
-            self.routinesDone = routinesDone; self.routinesTotal = routinesTotal; self.projects = projects
-            self.you = you; self.strip = strip; self.days = days
-        }
-    }
-    public var week: Figures, month: Figures
-    public init(week: Figures, month: Figures) {
-        self.week = week; self.month = month
-    }
-}
-
 public struct PlannerState: Equatable {
     public var mode: PlannerMode
     /// Any moment inside the first visible day (week: any day of the week).
     public var anchor: Date
     public var now: Date
     public var items: [PlannerItem]
-    public var risk: PlannerRisk?
-    public var review: PlannerReview?
     /// Time zone and first weekday used for days and weeks.
     public var calendar: Calendar
-    /// Planned minutes shown beside a day's title («Mañana · dom 9  4 h 10»), by start of day.
-    public var dayLoads: [Date: Int] = [:]
-    /// What was really used, app by app: the day's «iPhone · total ▾» detail, and the strip beside the blocks when shown.
-    public var activity: [PlannerActivity] = []
-    /// The usage strip (Mac and iPhone lanes) beside the blocks; off by default, switched from the day's usage detail.
-    public var showsUsageStrip = false
-    /// «Hoy» instead of «Hoy · sáb 8» (the narrow calendar of «Cerrar el día»).
-    public var shortDayTitles = false
     /// Deadlines (entregas) of the visible days: a mark at their hour, never a block.
     public var deadlines: [PlannerDeadline] = []
-    /// «Repaso del día» beside Día and 3 días; nil: no review to show.
-    public var dayReview: PlannerDayReview?
     /// Todoist deadlines (`deadline`) of the visible days, drawn as flags under the day titles.
     public var deadlineFlags: [PlannerDeadlineFlag] = []
     /// All-day Google events/blocks of the visible days, drawn in a compact strip above the grid when non-empty.
     public var allDay: [PlannerItem] = []
-    public init(mode: PlannerMode, anchor: Date, now: Date, items: [PlannerItem] = [], risk: PlannerRisk? = nil,
-                review: PlannerReview? = nil, calendar: Calendar = .current) {
-        self.mode = mode; self.anchor = anchor; self.now = now; self.items = items; self.risk = risk; self.review = review
+    public init(mode: PlannerMode, anchor: Date, now: Date, items: [PlannerItem] = [], calendar: Calendar = .current) {
+        self.mode = mode; self.anchor = anchor; self.now = now; self.items = items
         self.calendar = calendar
     }
 }

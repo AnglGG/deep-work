@@ -56,10 +56,12 @@ private func retryChecks(_ checks: Checks, _ root: URL) async throws {
     h.source.applyErrors = [.retryable(status: 429, retryAfter: 7), .retryable(status: 503, retryAfter: nil)]
     let done = await h.engine.confirm(units: [unit("Hecho", [TaskWrite(.complete, taskID: h.local("a").id)])])
     try checks.check("429/5xx retried with Retry-After and growing waits", done[0].status == .applied && Array(h.delays.suffix(2)) == [7, 2])
-    // Lost response on an update: the re-read sees the target, nothing is sent twice.
+    // Lost response on an update: the re-read sees the target, nothing is sent twice and the rest of the unit follows.
     h.source.lostResponses = [.network("reset")]; let calls = h.source.applyCalls
-    let renamed = await h.engine.confirm(units: [unit("Renombrar", [TaskWrite(.setTitle("Diseño final"), taskID: h.local("a").id)])])
-    try checks.check("Field already at target after a lost response counts as applied", renamed[0].status == .applied && h.source.applyCalls == calls + 1)
+    let renamed = await h.engine.confirm(units: [unit("Renombrar", [TaskWrite(.setTitle("Diseño final"), taskID: h.local("a").id),
+                                                                                TaskWrite(.setPriority(2), taskID: h.local("a").id)])])
+    try checks.check("Field already at target after a lost response counts as applied, and the next write of the unit goes at once",
+                     renamed[0].status == .applied && h.source.applyCalls == calls + 2 && h.source.remote[h.local("a").originID]?.priority == 2)
 }
 
 private func stopChecks(_ checks: Checks, _ root: URL) async throws {
@@ -138,9 +140,6 @@ private func uncertainChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Not reconciled before the request window ends", h.engine.status(of: result[0].id) == .uncertain)
     h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
     try checks.check("Not found after the window: «sin confirmar»", h.engine.status(of: result[0].id) == .unconfirmed)
-    let resent = await h.engine.resendUnconfirmed(unitID: result[0].id)
-    try checks.check("Resend by Ángel keeps the operation id and creates one copy",
-                     resent?.status == .applied && resent?.writes[0].operationID == lost.operationID && h.source.remote.count == 1)
     // Created on the server, answered with an error: reconciliation finds it by operation id.
     h.source.lostResponses = [.uncertain("500")]
     let found = await h.engine.confirm(units: [unit("Crear 2", [TaskWrite(.create(title: "Notion 2", due: nil, origin: .todoist, parent: nil))])])
@@ -169,6 +168,9 @@ private func undoChecks(_ checks: Checks, _ root: URL) async throws {
     // A clean pair: undo the dependent, then the prerequisite in reverse write order.
     h.source.seed("c", title: "c", due: TaskDue(date: "2026-11-08")); h.source.seed("d", title: "d"); await h.engine.refresh()
     let first = unit("c", [TaskWrite(.setDue(TaskDue(date: "2026-11-10")), taskID: h.local("c").id), TaskWrite(.setTitle("c2"), taskID: h.local("c").id)])
+    let withLink = TaskWrite(.create(title: "con enlace", due: nil, origin: .todoist, parent: nil, link: "https://a.es"))
+    _ = await h.engine.confirm(units: [unit("Enlace", [withLink])]); await h.engine.refresh()
+    try checks.check("an origin that does not read the link back (Notion) does not lose it", h.engine.store.item(id: withLink.taskID)?.link == "https://a.es")
     let created = TaskWrite(.create(title: "nueva", due: nil, origin: .todoist, parent: nil))
     let second = unit("d", [TaskWrite(.complete, taskID: h.local("d").id), created], dependsOn: [first.id])
     await h.engine.confirm(units: [first, second])

@@ -9,7 +9,7 @@ import MotionSystem
 @testable import AppShell
 
 /// Diseño B (aprobado el 19/12/2026): the bar keeps only the title; the range moves with ⌘T ⌘← ⌘→ ⌘1 ⌘2 ⌘3 and the
-/// «Visualización» menu (legend on demand, appearance); the column is one Bandeja; dropping makes blocks without a
+/// «Visualización» menu; the column is one Bandeja; dropping makes blocks without a
 /// dialog (the running block stays on the day, timer in the notch); ↓ ↑ walk the blocks and ↵ starts the selected one;
 /// tokens follow «Aumentar contraste». Renders: bandeja-unica.png, bloque-en-marcha.png.
 @MainActor func organizerDesignBChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -21,8 +21,7 @@ import MotionSystem
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
                          characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
     }
-    func render(_ name: String, dark: Bool) throws {
-        shell.chooseAppearance(dark ? .dark : .light)
+    func render(_ name: String) throws {
         try fixture.render(NSSize(width: 1440, height: 900), to: root.appendingPathComponent(name))
     }
 
@@ -40,35 +39,20 @@ import MotionSystem
     try check("Plain keys and keys while typing are not navigation", organizer.navigation(for: key("t", code: 17)) == nil
         && organizer.navigation(for: key("2", code: 19, flags: [.command, .shift])) == nil)
     let menu = organizer.viewMenuItems()
-    try check("«Visualización» lists Ir a hoy ⌘T, Anterior, Siguiente, Día ⌘1, 3 días ⌘2, Semana ⌘3, Mostrar leyenda and Apariencia",
-        menu.filter { !$0.isSeparatorItem }.map(\.title) == ["Ir a hoy", "Anterior", "Siguiente", "Día", "3 días", "Semana", "Mostrar leyenda", "Apariencia"]
-        && menu.first?.keyEquivalent == "t" && menu.first { $0.title == "Semana" }?.keyEquivalent == "3"
-        && menu.first { $0.title == "Apariencia" }?.submenu?.items.contains { $0.title == "Oscuro" } == true)
-    try check("The legend is hidden until asked for", !planner.showsLegend && planner.legendFrame == nil)
-    if let legend = menu.first(where: { $0.title == "Mostrar leyenda" }) as? OrganizerMenuItem {
-        legend.onRun(); organizer.render(); screen.layoutSubtreeIfNeeded()
-        try check("«Mostrar leyenda» shows it (and ticks)", planner.showsLegend && legend.state == .on)
-        legend.onRun()
-    }
+    try check("«Visualización» lists Ir a hoy ⌘T, Anterior, Siguiente, Día ⌘1, 3 días ⌘2, Semana ⌘3",
+        menu.filter { !$0.isSeparatorItem }.map(\.title) == ["Ir a hoy", "Anterior", "Siguiente", "Día", "3 días", "Semana"]
+        && menu.first?.keyEquivalent == "t" && menu.first { $0.title == "Semana" }?.keyEquivalent == "3")
     shell.view.frame.size = NSSize(width: 1440, height: 900); shell.view.layoutSubtreeIfNeeded()
     let mainMenu = shell.makeMenu()
     try check("The single screen's menu bar carries «Visualización»", mainMenu.items.contains { $0.submenu?.title == "Visualización" })
 
-    // 2. One Bandeja by priority (undated tasks inside it), then «Más adelante» folded.
+    // 2. One list by date, the undated last.
     organizer.render()
-    let titles = column.listing.sections.compactMap(\.title)
-    try check("Bandeja única: no tabs on screen, by priority with the undated task inside, «Más adelante · 1 ▸» folded (\(titles))",
-        column.tabButtons.values.allSatisfy(\.isHidden) && titles.first == "P2 · 1" && !titles.contains { $0.hasPrefix("Sin fecha") }
-        && column.listing.sections.contains { $0.items.contains { $0.originID == "t5" } } && titles.contains("Más adelante · 1 ▸")
-        && column.listing.sections.first { TaskListing.isLater($0) }?.items.isEmpty == true && !column.laterToggle.isHidden)
-    column.laterToggle.handler()
-    try check("Its toggle unfolds «Más adelante» with the tasks of later days", column.laterOpen
-        && column.listing.sections.first { TaskListing.isLater($0) }?.items.map(\.originID) == ["t4"]
-        && column.laterToggle.accessibilityLabel()?.hasSuffix("desplegado") == true)
+    try check("One list: by date (overdue, today, coming), then «Sin fecha»", column.listing.sections.map(\.title) == [nil, "Sin fecha"]
+        && column.listing.sections.map { $0.items.map(\.originID) } == [["t2", "t3", "t1", "t4"], ["t5"]])
     let all = column.listing.sections.flatMap(\.items).map(\.id)
     try check("No task is listed twice in the Bandeja", all.count == Set(all).count)
-    try render("bandeja-unica.png", dark: false)
-    column.toggleLater()
+    try render("bandeja-unica.png")
 
     // 3. Dropping on the hour now starts the block, with the day still on screen; a second task joins it.
     let practice = fixture.taskID("t1"), budget = fixture.taskID("t2")
@@ -82,7 +66,7 @@ import MotionSystem
     organizer.render()
     try check("A task dropped on the running block joins its list and becomes the active one",
         organizer.state.blockTasks[block]?.contains { $0.taskID == budget } == true && organizer.activeTask == budget)
-    try render("bloque-en-marcha.png", dark: false)
+    try render("bloque-en-marcha.png")
     try fixture.runtime.commands.finish(); organizer.sessionChanged(); organizer.render()
 
     // 7. The calendar by keyboard: ↓ picks the next box, ↵ starts a block of today.
@@ -117,7 +101,7 @@ import MotionSystem
     Theme.systemIncreasesContrast = true
     let high = (hex(Theme.text2), hex(Theme.muted), hex(Theme.line))
     Theme.systemIncreasesContrast = false
-    try check("Aumentar contraste darkens secondary text, quiet text and lines (\(normal) → \(high))",
-        normal == ("62625E", "6B6B67", "E6E6E2") && high == ("3D3D3A", "4E4E4A", "8C8C88"))
+    try check("Aumentar contraste lightens secondary text, quiet text and lines (\(normal) → \(high))",
+        normal == ("98989D", "98989D", "2A2A2C") && high == ("C7C7CC", "C7C7CC", "8E8E93"))
     organizer.stop()
 }

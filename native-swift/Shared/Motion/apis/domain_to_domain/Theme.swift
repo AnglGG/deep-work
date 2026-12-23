@@ -1,8 +1,8 @@
 import AppKit
 
-/// The organizer's colour tokens (canvas-v2 `tokens.css`), each with its light and dark value. Dynamic colours:
-/// they resolve against the drawing appearance (a view's `effectiveAppearance` inside `draw`), so a view that
-/// draws with them follows the window's theme without storing it. sRGB, as the mockups.
+/// The organizer's colour tokens («Cielo», `docs/design-research/2026-12-21-cielo`). Dynamic colours: they resolve
+/// against the drawing appearance (a view's `effectiveAppearance` inside `draw`), so a view that draws with them follows
+/// «Aumentar contraste» without storing it. sRGB, as the prototype. The hour's colours are `DayDomain.DayColor`.
 public enum Theme {
     public static func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
         NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF)/255, green: CGFloat(hex >> 8 & 0xFF)/255, blue: CGFloat(hex & 0xFF)/255, alpha: alpha)
@@ -44,8 +44,6 @@ public enum Theme {
             }
         }
     }
-    /// The drawing appearance right now (inside `draw`, the view's).
-    public static var drawingDark: Bool { isDark(NSAppearance.currentDrawing()) }
     /// Resolves a dynamic colour for a layer or a CGColor under `appearance`.
     public static func cgColor(_ color: NSColor, for appearance: NSAppearance) -> CGColor {
         var value = color.cgColor
@@ -53,68 +51,78 @@ public enum Theme {
         return value
     }
 
-    // Surfaces
-    public static let surface = color(0xFAFAF8, 0x19191B)
-    public static let toolbar = color(0xF6F6F4, 0x232322)
-    public static let aside = color(0xFBFBFA, 0x1F1F1E)
-    public static let today = color(0xFDFDFB, 0x1B1B1D)
-    public static let track = color(0xEBEBE8, 0x2C2C2A)
-    public static let sunken = color(0xF1F1EE, 0x272725)
-    public static let hover = color(0xF6F6F4, 0x252524)
-    public static let control = color(0xFCFCFA, 0x2A2A28)
-    public static let segOn = color(0xFFFFFF, 0x3A3A38)
-    public static let popBackground = color(0xFCFCFA, 0x262625)
-    public static let toastBackground = color(0x18181A, 0x2E2E2C)
-    public static let toastText = color(0xFFFFFF, 0xEDEDEA)
-    public static let desk = color(0xE9E9E6, 0x0E0E0E)
-    /// A list item drawn as its own card inside a panel (task rows).
-    public static let card = color(0xF5F4F1, 0x242426)
-    public static let canvas = color(0xE7E6E2, 0x0E0E0F)
+    /// «Cielo» (Ángel, 21/12/2026): the app is always dark, so a token is the same under any appearance (a view drawn
+    /// under aqua, a popover, an offscreen render); only «Aumentar contraste» changes it.
+    public static func night(_ hex: UInt32, alpha: CGFloat = 1, high: UInt32? = nil, highAlpha: CGFloat? = nil) -> NSColor {
+        color(hex, hex, alpha: alpha, darkAlpha: alpha, high: high, highDark: high, highAlpha: highAlpha, highDarkAlpha: highAlpha)
+    }
+
+    // Surfaces: everything sits on black; what floats (cards, menus, fields) rises in greys.
+    public static let surface = night(0x000000)
+    public static let toolbar = night(0x000000)
+    public static let aside = night(0x1C1C1E)
+    public static let today = night(0x000000)
+    public static let track = night(0x2C2C2E)
+    public static let sunken = night(0x1C1C1E)
+    public static let hover = night(0x1C1C1E)
+    public static let control = night(0x2C2C2E)
+    public static let segOn = night(0x48484A)
+    public static let popBackground = night(0x1F1F21)
+    /// The undo notice: ink on black, as the prototype's.
+    public static let toastBackground = night(0xF5F5F7)
+    public static let toastText = night(0x000000)
+    public static let desk = night(0x000000)
+    /// A raised card (task detail, popovers' rows).
+    public static let card = night(0x1F1F21)
+    public static let canvas = night(0x000000)
+    /// Someone else's event, a hovered row and other quiet surfaces on black.
+    public static let soft = night(0x1C1C1E, high: 0x2C2C2E)
+    /// The running block's ground, under its level.
+    public static let running = night(0x161618)
+    /// A free gap under the pointer («1 h libre»).
+    public static let gap = night(0x111113, high: 0x1C1C1E)
     // Lines
-    public static let line = color(0xE6E6E2, 0x333331, high: 0x8C8C88, highDark: 0x8E8E89)
-    public static let lineStrong = color(0xDADAD6, 0x3D3D3A, high: 0x62625E, highDark: 0xA3A39E)
-    public static let hair = color(0xEFEFEC, 0x2A2A28, high: 0xC9C9C4, highDark: 0x4A4A47)
-    public static let grid = color(0xF1F1EE, 0x29292C, high: 0xC9C9C4, highDark: 0x4A4A47)
-    public static let windowBorder = color(0xDADAD6, 0x3A3A38, high: 0x8C8C88, highDark: 0x8E8E89)
-    /// A control's resting outline (an unchecked checkbox): ≥ 3:1 against the popover, control and surface fills in
-    /// both themes (WCAG 2.1 non-text contrast); darker or lighter still with «Aumentar contraste».
-    public static let controlOutline = color(0x767672, 0x8E8E89, high: 0x62625E, highDark: 0xA3A39E)
+    public static let line = night(0x2A2A2C, high: 0x8E8E93)
+    public static let lineStrong = night(0x48484C, high: 0xAEAEB2)
+    public static let hair = night(0x2A2A2C, high: 0x636366)
+    public static let grid = night(0x2A2A2C, high: 0x636366)
+    /// The outline of a block whose time passed with nothing measured.
+    public static let unmeasured = night(0x48484C, high: 0xAEAEB2)
+    /// A control's resting outline (an unchecked checkbox): ≥ 3:1 against the popover, control and surface fills
+    /// (WCAG 2.1 non-text contrast); lighter still with «Aumentar contraste».
+    public static let controlOutline = night(0x98989D, high: 0xC7C7CC)
     // Text
-    public static let text = color(0x18181A, 0xEDEDEA)
-    public static let text2 = color(0x62625E, 0xA3A39E, high: 0x3D3D3A, highDark: 0xCFCFCB)
-    public static let text3 = color(0x3D3D3A, 0xCFCFCB)
-    /// Quiet text and icons: ≥ 4.5:1 on surface and card in both themes (WCAG 2.1 AA).
-    public static let muted = color(0x6B6B67, 0x8E8E89, high: 0x4E4E4A, highDark: 0xB5B5B0)
-    public static let primary = color(0x18181A, 0xEDEDEA)
-    public static let onPrimary = color(0xFFFFFF, 0x18181A)
+    public static let text = night(0xF5F5F7)
+    /// Secondary text: ≥ 4.5:1 on black and on every raised grey.
+    public static let text2 = night(0x98989D, high: 0xC7C7CC)
+    public static let text3 = night(0xD1D1D6)
+    public static let muted = night(0x98989D, high: 0xC7C7CC)
+    public static let primary = night(0xF5F5F7)
+    public static let onPrimary = night(0x000000)
     // Meaning
-    public static let accent = color(0x2F4FD8, 0x8EA2FF)
-    public static let activeBackground = color(0xEEF2FF, 0x1F2645)
-    public static let deep = color(0x6F86E3, 0x7F95F0)
-    public static let deepFill = color(0xE3E9FF, 0x25305C)
-    public static let shallow = color(0xAD8638, 0xC9A35A)
-    public static let shallowFill = color(0xFCEBCF, 0x3D3020)
-    public static let routineFill = color(0xEDEDEA, 0x2E2E2C)
-    public static let event = color(0x8C8C88, 0x74746F, high: 0x4E4E4A, highDark: 0xB5B5B0)
-    public static let now = color(0xE5484D, 0xFF6369)
-    public static let warnBackground = color(0xFFF6E6, 0x2E2618)
-    public static let warnLine = color(0xF4E1BF, 0x594524)
-    public static let warnText = color(0x9A5F0E, 0xE5AC62)
-    public static let ok = color(0x237A52, 0x3DBE84)
-    /// Error and distraction text: ≥ 4.5:1 on surface and on deepFill in both themes.
-    public static let error = color(0xA8231A, 0xFF7070)
+    /// Focus, selection and what is under way: ink, as everything that is not an hour of the day.
+    public static let accent = night(0xF5F5F7)
+    /// Deep and shallow stay as data; «Cielo» paints the hour, not the kind of work.
+    public static let deep = night(0xF5F5F7)
+    public static let shallow = night(0x98989D)
+    public static let event = night(0x8E8E93, high: 0xC7C7CC)
+    public static let now = night(0xF5F5F7)
+    public static let warnBackground = night(0x2E2618)
+    public static let warnLine = night(0x594524)
+    public static let warnText = night(0xFFB154)
+    public static let ok = night(0x3DBE84)
+    /// Error and distraction text: ≥ 4.5:1 on black and on the raised greys.
+    public static let error = night(0xFF7070)
     /// Highlighted menu row.
-    public static let menuHighlight = color(0x2F4FD8, 0x3D5AE0)
+    public static let menuHighlight = night(0x48484A)
     // Translucent
-    public static let scrim = color(0x18181A, 0x000000, alpha: 0.22, darkAlpha: 0.45)
-    public static let phoneStripe = color(0x6B6B67, 0xC8C8C3, alpha: 0.28, darkAlpha: 0.20)
-    public static let scrollThumb = color(0x000000, 0xFFFFFF, alpha: 0.22, darkAlpha: 0.26)
-    public static let logoRing = color(0x000000, 0xFFFFFF, alpha: 0, darkAlpha: 0.16)
-    /// Shadow colour of popovers (pop-shadow: rgba(0,0,0,.14) light, .55 dark) and their 1 px ring.
-    public static let popShadow = color(0x000000, 0x000000, alpha: 0.14, darkAlpha: 0.55)
-    public static let popRing = color(0x000000, 0xFFFFFF, alpha: 0.06, darkAlpha: 0.08)
-    /// The 1 px edge of an organizer card over the canvas.
-    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0.08, darkAlpha: 0.12, highAlpha: 0.45, highDarkAlpha: 0.5)
+    public static let scrim = night(0x000000, alpha: 0.55)
+    public static let logoRing = night(0xFFFFFF, alpha: 0.16)
+    /// Shadow colour of popovers and their 1 px ring.
+    public static let popShadow = night(0x000000, alpha: 0.55)
+    public static let popRing = night(0xFFFFFF, alpha: 0.08, highAlpha: 0.45)
+    /// The 1 px edge of a floating card over black.
+    public static let cardRing = night(0xFFFFFF, alpha: 0.12, highAlpha: 0.5)
 
     /// The 11 Google Calendar event colours (same in both themes; in dark they are only borders and dots).
     public static let googleColors: [(id: String, name: String, color: NSColor)] = [
@@ -142,51 +150,27 @@ public enum Theme {
     }
 }
 
-/// Lucide icons (ISC licence) the mockups use, drawn as template images tinted at draw time, so they follow the
-/// theme. Shapes are the original 24 × 24 SVG with `stroke-width` 2 unless given.
-public enum ThemeIcon: String, CaseIterable {
-    case sun, moon, layers, history, squarePen, search, chevronDown, x, pencil, copy, trash, video, users, alignLeft
-    case link, calendar, fingerprint, calendarDays, server, check
+/// The system's symbols the app draws itself (what a control shows, the control draws: `NSImage(systemSymbolName:)`).
+public enum ThemeIcon: String {
+    case layers = "square.3.layers.3d", chevronDown = "chevron.down", x = "xmark", pencil, copy = "plus.square.on.square", trash
+    case video, users = "person.2", alignLeft = "text.alignleft", link, calendar, fingerprint = "touchid", calendarDays = "calendar.badge.clock"
+    case server = "server.rack", check = "checkmark"
 
-    var body: String {
-        switch self {
-        case .sun: #"<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>"#
-        case .moon: #"<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>"#
-        case .layers: #"<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>"#
-        case .history: #"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>"#
-        case .squarePen: #"<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>"#
-        case .search: #"<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>"#
-        case .chevronDown: #"<path d="m6 9 6 6 6-6"/>"#
-        case .x: #"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#
-        case .pencil: #"<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>"#
-        case .copy: #"<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>"#
-        case .trash: #"<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>"#
-        case .video: #"<path d="m16 13 5.22 3.48a.5.5 0 0 0 .78-.42V7.87a.5.5 0 0 0-.76-.42L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>"#
-        case .users: #"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>"#
-        case .alignLeft: #"<path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h12"/>"#
-        case .link: #"<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>"#
-        case .calendar: #"<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>"#
-        case .fingerprint: #"<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>"#
-        case .calendarDays: #"<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/>"#
-        case .server: #"<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>"#
-        case .check: #"<path d="M20 6 9 17l-5-5"/>"#
-        }
-    }
-
-    private static var cache: [String: NSImage] = [:]
-    /// The black template image of the icon at `stroke` width.
-    public func image(stroke: CGFloat = 2) -> NSImage {
-        let key = rawValue + "@\(stroke)"
-        if let image = Self.cache[key] { return image }
-        let svg = #"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width=""# + "\(stroke)" + #"" stroke-linecap="round" stroke-linejoin="round">"# + body + "</svg>"
-        let image = NSImage(data: Data(svg.utf8)) ?? NSImage(size: NSSize(width: 24, height: 24))
-        image.isTemplate = true
-        Self.cache[key] = image
+    private struct Drawn: Hashable { var name: String, size: CGFloat, weight: CGFloat }
+    nonisolated(unsafe) private static var drawn: [Drawn: NSImage] = [:]
+    /// The template symbol at `size` points.
+    public func image(size: CGFloat = 15, weight: NSFont.Weight = .regular) -> NSImage {
+        let key = Drawn(name: rawValue, size: size, weight: weight.rawValue)
+        if let known = Self.drawn[key] { return known }
+        let image = NSImage(systemSymbolName: rawValue, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight)) ?? NSImage()
+        image.isTemplate = true; Self.drawn[key] = image
         return image
     }
-    /// Draws the icon in `rect` tinted with `color` (resolved now, so inside `draw` it follows the theme).
-    public func draw(in rect: NSRect, color: NSColor, stroke: CGFloat = 2, alpha: CGFloat = 1) {
-        ThemeIcon.tint(image(stroke: stroke), in: rect, color: color, alpha: alpha)
+    /// Draws the symbol centred in `rect`, as tall as text of that height, tinted with `color`.
+    public func draw(in rect: NSRect, color: NSColor, weight: NSFont.Weight = .regular, alpha: CGFloat = 1) {
+        let image = image(size: rect.height * 0.8, weight: weight), fit = min(1, rect.width / max(1, image.size.width), rect.height / max(1, image.size.height))
+        let size = NSSize(width: image.size.width * fit, height: image.size.height * fit)
+        Self.tint(image, in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height), color: color, alpha: alpha)
     }
     /// Draws any template image tinted with `color`.
     public static func tint(_ image: NSImage, in rect: NSRect, color: NSColor, alpha: CGFloat = 1) {

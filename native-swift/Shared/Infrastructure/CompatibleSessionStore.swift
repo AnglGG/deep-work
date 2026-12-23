@@ -51,8 +51,3 @@ public final class CompatibleSessionStore: SessionConfigurationStorage {
         next["active"] = try archive.active.map(encode) ?? NSNull()
     }
 }
-
-public struct SystemSessionClock: SessionClock {
-    public init() {}
-    public var now: Double { Date().timeIntervalSince1970 * 1000 }
-}

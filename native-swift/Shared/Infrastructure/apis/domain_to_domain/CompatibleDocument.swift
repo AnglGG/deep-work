@@ -9,6 +9,9 @@ public final class CompatibleDocument {
     private var envelope: [String: Any]?
     private init(directory: URL) { store = StateStore(directory: directory) }
     public static func open(directory: URL) -> CompatibleDocument {
+        // Foundation only resolves links of a path that exists: created now, its later opens find this same owner instead
+        // of a second one that would write over it.
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let directory = directory.standardizedFileURL.resolvingSymlinksInPath()
         registryLock.lock()
         defer { registryLock.unlock() }
@@ -43,8 +46,7 @@ public final class CompatibleDocument {
         var next = try loaded()
         try change(&next)
         StateSchema.stamp(&next)
-        let data = try JSONSerialization.data(withJSONObject: next, options: [.sortedKeys])
-        try store.write(String(decoding: data, as: UTF8.self))
+        try store.write(next)
         envelope = next // Publish only after the atomic write acknowledges success.
     }
     public func sessions() -> CompatibleSessionStore { CompatibleSessionStore(document: self) }

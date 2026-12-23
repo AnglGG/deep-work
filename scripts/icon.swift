@@ -1,153 +1,51 @@
 import AppKit
 
-// Deep Work icon: a tunnel of wells stepping down towards a glowing lime core.
-// Body follows Apple's macOS grid: 824 px rounded body on a 1024 canvas.
-let output = CommandLine.arguments[1]
-let size = 1024
-let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,
-                           samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                           colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-let context = NSGraphicsContext.current!.cgContext
+// Deep Work icon: the day as three blocks in the colours of its hours, the one under way lit.
+// Usage: swift scripts/icon.swift OUT.png [ios]. On the Mac, an 824 px body on the 1024 canvas; on iOS, the whole square.
+let ios = CommandLine.arguments.count > 2
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
-
 func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
-    CGColor(colorSpace: space, components: [CGFloat(hex >> 16 & 0xff) / 255, CGFloat(hex >> 8 & 0xff) / 255,
-                                           CGFloat(hex & 0xff) / 255, alpha])!
+    CGColor(colorSpace: space, components: [CGFloat(hex >> 16 & 0xff) / 255, CGFloat(hex >> 8 & 0xff) / 255, CGFloat(hex & 0xff) / 255, alpha])!
 }
+func gradient(_ stops: [UInt32]) -> CGGradient { CGGradient(colorsSpace: space, colors: stops.map { color($0) } as CFArray, locations: nil)! }
+func round(_ rect: CGRect, _ radius: CGFloat) -> CGPath { CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil) }
+// The App Store and the iPhone want no alpha.
+let context = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                        bitmapInfo: (ios ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)!
 
-func gradient(_ stops: [(UInt32, CGFloat, CGFloat)]) -> CGGradient {
-    CGGradient(colorsSpace: space, colors: stops.map { color($0.0, $0.1) } as CFArray,
-               locations: stops.map { $0.2 })!
-}
-
-func disc(_ center: CGPoint, _ radius: CGFloat) -> CGPath {
-    CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2),
-           transform: nil)
-}
-
-// Apple's icon outline: 185 px corners on the 824 px body (scaled for insets).
-func squircle(_ rect: CGRect) -> CGPath {
-    let radius = 185 * rect.width / 824
-    return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-}
-
-// Soft shadow cast inside a shape, as if its edge were a lip above it.
-func innerShadow(_ shape: CGPath, offset: CGSize, blur: CGFloat, _ shade: CGColor) {
+if !ios {
+    let body = round(CGRect(x: 100, y: 100, width: 824, height: 824), 185)
     context.saveGState()
-    context.addPath(shape)
-    context.clip()
-    let outside = CGMutablePath()
-    outside.addRect(shape.boundingBox.insetBy(dx: -400, dy: -400))
-    outside.addPath(shape)
-    context.setShadow(offset: offset, blur: blur, color: shade)
-    context.addPath(outside)
-    context.setFillColor(color(0x000000))
-    context.fillPath(using: .evenOdd)
+    context.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: color(0x000000, 0.3))
+    context.addPath(body); context.setFillColor(color(0x0B0B0C)); context.fillPath()
     context.restoreGState()
+    context.addPath(body); context.clip()
+    context.translateBy(x: 100, y: 100); context.scaleBy(x: 824 / 1024, y: 824 / 1024)
 }
+context.drawLinearGradient(gradient([0x1C1C20, 0x050506]), start: CGPoint(x: 0, y: 1024), end: .zero, options: [])
 
-let bodyRect = CGRect(x: 100, y: 100, width: 824, height: 824)
-let body = squircle(bodyRect)
-let lime: UInt32 = 0xC8F53C
-
-// Body: porcelain white with a soft overhead light and the standard drop shadow.
-context.saveGState()
-context.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: color(0x000000, 0.28))
-context.addPath(body)
-context.setFillColor(color(0xF2F2F3))
-context.fillPath()
-context.restoreGState()
-context.saveGState()
-context.addPath(body)
-context.clip()
-context.drawLinearGradient(gradient([(0xFFFFFF, 1, 0), (0xF6F6F7, 1, 0.55), (0xE7E7E9, 1, 1)]),
-                           start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-context.drawRadialGradient(gradient([(0xFFFFFF, 0.08, 0), (0xFFFFFF, 0, 1)]),
-                           startCenter: CGPoint(x: 512, y: 900), startRadius: 0,
-                           endCenter: CGPoint(x: 512, y: 900), endRadius: 560, options: [])
-context.restoreGState()
-
-// Wells: each step is smaller, darker and lower, so the eye travels down the tunnel.
-let top = CGPoint(x: 512, y: 548)
-let wells: [(radius: CGFloat, drop: CGFloat, fill: UInt32)] = [
-    (330, 0, 0x1E1E20),
-    (262, 44, 0x151516),
-    (200, 80, 0x0D0D0E),
-    (146, 106, 0x060607),
+let sky = gradient([0x68C2FA, 0xA4DCFC, 0xFCECCC, 0xFFD670, 0xFFB154, 0xFF8A5C, 0xF5687E, 0x9A62E8])
+let blocks: [(rect: CGRect, radius: CGFloat, lit: Bool)] = [
+    (CGRect(x: 232, y: 664, width: 560, height: 136), 60, false),
+    (CGRect(x: 232, y: 372, width: 560, height: 260), 84, true),
+    (CGRect(x: 232, y: 224, width: 560, height: 116), 56, false),
 ]
-let corePoint = CGPoint(x: top.x, y: top.y - 120)
-let coreRadius: CGFloat = 84
-for (index, well) in wells.enumerated() {
-    let center = CGPoint(x: top.x, y: top.y - well.drop)
-    let shape = disc(center, well.radius)
+for block in blocks {
+    let path = round(block.rect, block.radius)
+    if block.lit {
+        context.saveGState()
+        context.setShadow(offset: .zero, blur: 110, color: color(0xFFC870, 0.55))
+        context.addPath(path); context.setFillColor(color(0x0A0A0B)); context.fillPath()
+        context.restoreGState()
+    }
     context.saveGState()
-    context.addPath(shape)
-    context.clip()
-    context.setFillColor(color(well.fill))
-    context.fill(bodyRect)
-    // The core lights the lower walls of the tunnel, stronger in the deeper steps.
-    let strength = 0.05 + 0.05 * CGFloat(index)
-    context.drawRadialGradient(gradient([(lime, strength, 0), (lime, 0, 1)]),
-                               startCenter: corePoint, startRadius: coreRadius,
-                               endCenter: corePoint, endRadius: well.radius * 1.15, options: [])
-    context.restoreGState()
-    innerShadow(shape, offset: CGSize(width: 0, height: -16), blur: 26, color(0x000000, 0.75))
-    // Fine highlight on the lower lip, the edge facing the overhead light.
-    context.saveGState()
-    context.addPath(shape)
-    context.clip()
-    context.addPath(disc(CGPoint(x: center.x, y: center.y + 5), well.radius))
-    context.setLineWidth(6)
-    context.setStrokeColor(color(0xFFFFFF, 0.09))
-    context.strokePath()
+    context.addPath(path); context.clip()
+    context.drawLinearGradient(sky, start: CGPoint(x: 0, y: 800), end: CGPoint(x: 0, y: 220), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     context.restoreGState()
 }
-
-// Lime core: emissive glow, spherical shading and a soft highlight.
-context.saveGState()
-context.setShadow(offset: .zero, blur: 90, color: color(lime, 0.6))
-context.addPath(disc(corePoint, coreRadius))
-context.setFillColor(color(lime))
-context.fillPath()
-context.restoreGState()
-context.saveGState()
-context.addPath(disc(corePoint, coreRadius))
-context.clip()
-context.drawRadialGradient(gradient([(0xF2FFB0, 1, 0), (0xD4FA4E, 1, 0.45), (0x9CCB12, 1, 1)]),
-                           startCenter: CGPoint(x: corePoint.x - 22, y: corePoint.y + 30), startRadius: 0,
-                           endCenter: corePoint, endRadius: coreRadius, options: [.drawsAfterEndLocation])
-context.restoreGState()
-context.saveGState()
-context.addPath(disc(corePoint, coreRadius))
-context.clip()
-context.drawRadialGradient(gradient([(0xFFFFFF, 0.35, 0), (0xFFFFFF, 0, 1)]),
-                           startCenter: CGPoint(x: corePoint.x - 24, y: corePoint.y + 34), startRadius: 0,
-                           endCenter: CGPoint(x: corePoint.x - 24, y: corePoint.y + 34), endRadius: 46, options: [])
-context.restoreGState()
-
-// Glass rim: bright at the top, fading down, darker at the bottom so the body holds its edge on a light Dock.
-context.saveGState()
-context.addPath(squircle(bodyRect.insetBy(dx: 2, dy: 2)))
-context.setLineWidth(5)
-context.replacePathWithStrokedPath()
-context.clip()
-context.drawLinearGradient(gradient([(0xFFFFFF, 0.9, 0), (0x000000, 0.04, 0.5), (0x000000, 0.10, 1)]),
-                           start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-context.restoreGState()
-
-// Fine grain removes gradient banding on large displays.
-context.saveGState()
-context.addPath(body)
-context.clip()
-var generator = SystemRandomNumberGenerator()
-for _ in 0..<60000 {
-    let x = CGFloat(Int.random(in: 100..<924, using: &generator))
-    let y = CGFloat(Int.random(in: 100..<924, using: &generator))
-    context.setFillColor(color(Bool.random(using: &generator) ? 0xFFFFFF : 0x000000, 0.025))
-    context.fill(CGRect(x: x, y: y, width: 1, height: 1))
+if !ios {
+    // A fine edge, so the black body does not melt into a dark Dock.
+    context.addPath(round(CGRect(x: 3, y: 3, width: 1018, height: 1018), 228))
+    context.setLineWidth(6); context.setStrokeColor(color(0xFFFFFF, 0.12)); context.strokePath()
 }
-context.restoreGState()
-
-NSGraphicsContext.current = nil
-try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: output))
+try NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

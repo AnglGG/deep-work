@@ -6,33 +6,26 @@ public final class ShellWindowController: NSObject, NSWindowDelegate {
     public let host: ShellHost
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private let presentationAllowed: Bool
-    public static let legacySize = NSSize(width: 560, height: 660), organizerSize = NSSize(width: 1440, height: 900)
-    public init(host: ShellHost, size: NSSize = ShellWindowController.legacySize,
+    public init(host: ShellHost, size: NSSize = NSSize(width: 1440, height: 900),
                 frameAutosaveName: String? = nil, presentationAllowed: Bool = false) {
         self.host = host; self.presentationAllowed = presentationAllowed
-        let single = host.singleScreen
-        window = NSWindow(contentRect: NSRect(origin: .zero, size: single && size == Self.legacySize ? Self.organizerSize : size),
-            styleMask: single ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-                : [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init()
-        if single {
-            // The organizer draws its own 52 px toolbar under a transparent title bar; an empty unified toolbar
-            // centres the window buttons in that band. The theme follows the host's appearance.
-            window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
-            let toolbar = NSToolbar(identifier: "DeepWorkOrganizer"); toolbar.showsBaselineSeparator = false
-            window.toolbar = toolbar; window.toolbarStyle = .unified
-        }
+        // The organizer draws its own 52 px toolbar under a transparent title bar; an empty unified toolbar
+        // centres the window buttons in that band.
+        window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
+        let toolbar = NSToolbar(identifier: "DeepWorkOrganizer"); toolbar.showsBaselineSeparator = false
+        window.toolbar = toolbar; window.toolbarStyle = .unified
         window.title = "Deep Work"; window.isReleasedWhenClosed = false
-        // In legacy mode, Display P3 matches the 3D session dial's frames. In the single-screen organizer there is no
-        // dial and every token is sRGB, so sRGB keeps 32-bit BGRA backing stores instead of 64-bit RGhA (half the RAM).
-        window.colorSpace = single ? .sRGB : .displayP3
-        window.contentMinSize = single ? NSSize(width: 960, height: 600) : NSSize(width: 420, height: 520)
+        // Every token is sRGB: 32-bit BGRA backing stores instead of the 64-bit RGhA of a P3 screen (half the RAM).
+        window.colorSpace = .sRGB
+        window.contentMinSize = NSSize(width: 960, height: 600)
         host.view.presentationsAllowed = presentationAllowed
         window.contentView = host.view; window.delegate = self
         if let name = frameAutosaveName { window.setFrameAutosaveName(name) }
         host.onShow = { [weak self] in self?.show() }
         host.onHide = { [weak self] in self?.window.orderOut(nil) }
-        host.onAppearance = { [weak self] _ in self?.window.appearance = self?.host.view.appearance }
         window.appearance = host.view.appearance
     }
     public func show() {

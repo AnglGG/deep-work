@@ -44,6 +44,12 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("A priority is written as the select «P1»…«P4»",
                      ((try? source.properties(.setPriority(1), mapping))?["Prioridad"] as? [String: Any])
                         .flatMap { ($0["select"] as? [String: Any])?["name"] as? String } == "P1")
+    var dateless = mapping; dateless.databaseID = "db-2"; dateless.dateProperty = nil; dateless.estimateProperty = nil
+    let boards = NotionSource(workspace: "personal", token: "secret", databases: [mapping, dateless], transport: transport)
+    let dated = TaskOrigin.notion(workspace: "personal", database: "db-1"), undated = TaskOrigin.notion(workspace: "personal", database: "db-2")
+    try checks.check("A board without a date property says it keeps no dates, before anything is written",
+                     boards.keepsDates(dated) && boards.keepsEstimates(dated) && !boards.keepsDates(undated) && !boards.keepsEstimates(undated)
+                     && (try? boards.properties(.setDue(TaskDue(date: "2026-11-09")), dateless)) == nil)
     try checks.check("Notion requests carry the documented version header and no filter on a full read",
                      transport.requests[0].value(forHTTPHeaderField: "Notion-Version") == "2022-06-28" && transport.requests[0].json["filter"] == nil)
     try checks.check("A database removed from organizer.json still belongs to its workspace, so a full read drops its tasks",
@@ -139,6 +145,19 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     let placedBody = transport.requests.last { $0.path == "/v1/pages" }!.json
     let area = ((placedBody["properties"] as? [String: Any])?["Área"] as? [String: Any])?["select"] as? [String: Any]
     try checks.check("A create with a place writes it as the project select", placedID == "page-new" && area?["name"] as? String == "Budky")
+
+    // The link: the page's text on any board; its own column only if the board has one named so.
+    let withLink = TaskChange.create(title: "Leer", due: nil, origin: essay.origin, parent: nil, link: "https://a.es/b")
+    _ = try await source.apply(TaskSourceWrite(operationID: "l", change: withLink, origin: essay.origin, originID: nil, localID: "l"))
+    let inText = transport.requests.last { $0.path == "/v1/pages" }!.json
+    let paragraph = ((inText["children"] as? [[String: Any]])?.first?["paragraph"] as? [String: Any])?["rich_text"] as? [[String: Any]]
+    source.linkColumns["db-1"] = "Enlace"
+    _ = try await source.apply(TaskSourceWrite(operationID: "l2", change: withLink, origin: essay.origin, originID: nil, localID: "l2"))
+    let inColumn = transport.requests.last { $0.path == "/v1/pages" }!.json, column = (inColumn["properties"] as? [String: Any])?["Enlace"] as? [String: Any]
+    try checks.check("Notion keeps the link in the page, or in «Enlace» when the board has it; it never makes a column",
+                     (paragraph?.first?["text"] as? [String: Any])?["content"] as? String == "https://a.es/b" && (inText["properties"] as? [String: Any])?["Enlace"] == nil
+                     && column?["url"] as? String == "https://a.es/b" && inColumn["children"] == nil)
+    source.linkColumns = [:]
 
     // Lookup by «Deep Work id» trusts only this integration's pages inside the window.
     transport.handler = { request in

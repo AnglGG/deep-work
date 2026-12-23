@@ -11,7 +11,8 @@
   "dependencies": [
     "CaptureDomain",
     "RoutinesDomain",
-    "MotionSystem"
+    "MotionSystem",
+    "DayDomain"
   ],
   "frameworks": [
     "Foundation",

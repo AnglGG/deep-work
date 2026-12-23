@@ -4,7 +4,7 @@ import TasksUI
 import AppShell
 @testable import DesktopComposition
 
-/// The notch's «Tareas» tab fed by composition: the bandeja's order. Pure, no app.
+/// The notch's «Tareas» tab fed by composition: the column's order. Pure, no app.
 func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
     var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Europe/Madrid")!
     let now = ISO8601DateFormatter().date(from: "2026-11-16T10:00:00Z")!
@@ -18,15 +18,15 @@ func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
     // Projects configured in Ajustes (the catalog's): «Proyecto · Origen».
     let listed = OrganizerNotch.tasks(items, now: now, calendar: calendar, project: { $0.project.isEmpty ? nil : $0.project },
                                       configured: { $0.project.isEmpty ? nil : $0.project })
-    try check("Notch tasks: the bandeja's order (overdue, then by time), then done; subtasks and later days (folded) out",
+    try check("Notch tasks: the column's order (overdue, then by time), then done; subtasks and later days out",
               listed.tasks.map(\.id) == ["late", "timed", "open", "done"] && listed.done == 1 && listed.total == 4 && listed.more == 0)
     try check("Notch tasks: detail says project, origin and «atrasada», never an estimate; a project gets a stable tint",
               listed.tasks[0].detail.hasPrefix("Budgy · ") && listed.tasks[0].detail.hasSuffix("atrasada") && listed.tasks[1].detail == "Todoist"
               && listed.tasks[0].tint != nil && listed.tasks[1].tint == nil && OrganizerNotch.tint("Budgy") == OrganizerNotch.tint("Budgy"))
     let extra = (0..<14).map { TaskItem(id: "p\($0)", origin: .todoist, originID: "p\($0)", title: "Objetivo", priority: 1, version: "v") }
     let capped = OrganizerNotch.tasks(items + extra, now: now, calendar: calendar, active: "p13", project: { _ in nil })
-    try check("P1s without dates lead the list (by priority), the count covers every loaded task and the active one fits",
-        capped.tasks.first?.id == "p0" && capped.tasks[11].id == "p13" && capped.total == 18 && capped.more == 5)
+    try check("The list's order (dated first, then the undated P1s), the count covers every loaded task and the active one fits",
+        capped.tasks.prefix(4).map(\.id) == ["late", "timed", "open", "p0"] && capped.tasks[11].id == "p13" && capped.total == 18 && capped.more == 5)
     let undated = OrganizerNotch.tasks(items + extra, now: now, calendar: calendar, active: "p1",
         context: TaskColumnContext(activeID: "p1"), project: { _ in nil })
     try check("An active undated task leads «En curso» and appears once",

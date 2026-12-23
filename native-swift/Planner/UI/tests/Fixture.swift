@@ -2,9 +2,11 @@ import AppKit
 @testable import PlannerUI
 
 final class Checks{
-    var values:[[String:Any]]=[]
+    var values:[[String:Any]]=[],failed=0
     func check(_ name:String,_ result:@autoclosure()throws->Bool)throws{
-        let value=try result();values.append(["name":name,"passed":value]);if !value{throw NSError(domain:name,code:1)}
+        let value=try result();values.append(["name":name,"passed":value])
+        // CHECKS_KEEP_GOING lists every failure of a run instead of stopping at the first one.
+        if !value{if ProcessInfo.processInfo.environment["CHECKS_KEEP_GOING"]==nil{throw NSError(domain:name,code:1)};failed+=1;fputs("✗ "+name+"\n",stderr)}
     }
 }
 
@@ -15,16 +17,14 @@ func span(_ a:Double,_ b:Double,day:Int=0)->DateInterval{DateInterval(start:at(a
 let now=at(13.5)
 
 let sem=PlannerItem(id:"sem",kind:.block,title:"Estudiar SEM · ejercicios del tema 4",start:at(9),end:at(11),depth:.deep,editable:true,
-    session:span(9,10+55/60.0),iPhone:[span(9+40/60.0,9+55/60.0)],realMinutes:100,iPhoneMinutes:15,taskID:"todoist:1",source:"Todoist",project:"Universidad")
+    session:span(9,10+55/60.0),realMinutes:100,taskID:"todoist:1",source:"Todoist",project:"Universidad")
 let mail=PlannerItem(id:"mail",kind:.block,title:"Correo y facturas",start:at(11.25),end:at(12),depth:.shallow,editable:true,
-    session:span(11.25,12+25/60.0),iPhone:[span(12+5/60.0,12.25)],realMinutes:60,iPhoneMinutes:10,taskID:"notion:2",source:"Notion Budgy",project:"Budgy")
+    session:span(11.25,12+25/60.0),realMinutes:60,taskID:"notion:2",source:"Notion Budgy",project:"Budgy")
 let paper=PlannerItem(id:"paper",kind:.block,title:"Leer paper de atención",start:at(7.5),end:at(9),depth:.deep,editable:true,
-    iPhone:[span(7.6,9)],iPhoneMinutes:84,taskID:"todoist:3",source:"Todoist",project:"Universidad")
+    taskID:"todoist:3",source:"Todoist",project:"Universidad")
 let call=PlannerItem(id:"call",kind:.session,title:"Llamada con Budgy",start:at(12+40/60.0),end:at(13+5/60.0),depth:.shallow,realMinutes:25)
 let meeting=PlannerItem(id:"meeting",kind:.event,title:"Reunión CutMax",start:at(9.5),end:at(10),account:"CutMax")
 let tutor=PlannerItem(id:"tutor",kind:.event,title:"Tutoría SEM",start:at(15),end:at(16),account:"Universidad")
-let gym=PlannerItem(id:"gym",kind:.routine,title:"Gimnasio",start:at(8),end:at(8.25),editable:true,done:true,streak:5)
-let meditate=PlannerItem(id:"meditate",kind:.routine,title:"Meditar",start:at(20),end:at(20+10/60.0),editable:true)
 let design=PlannerItem(id:"design",kind:.block,title:"Diseño pantalla Hoy",start:at(18),end:at(19.5),depth:.deep,editable:true,taskID:"notion:4",source:"Notion",project:"Deep Work")
 
 func weekItems()->[PlannerItem]{
@@ -33,26 +33,14 @@ func weekItems()->[PlannerItem]{
         items.append(PlannerItem(id:"b\(day)",kind:.block,title:day%2==0 ? "Memoria TFG":"Landing CutMax",start:at(9,day:day),end:at(11,day:day),depth:.deep,editable:true,source:"Todoist",project:"CutMax"))
         items.append(PlannerItem(id:"e\(day)",kind:.event,title:"Clase",start:at(12,day:day),end:at(13.5,day:day),account:day%2==0 ? "Universidad":"Personal"))
         items.append(PlannerItem(id:"s\(day)",kind:.block,title:"Revisar PRs",start:at(15,day:day),end:at(16,day:day),depth:.shallow,editable:true))
-        items.append(PlannerItem(id:"r\(day)",kind:.routine,title:"Gimnasio",start:at(8,day:day),end:at(8.25,day:day),editable:true))
     }
     return items
 }
-let monday:[PlannerItem]=[sem,mail,paper,call,meeting,tutor,gym,meditate,design]
-let review=PlannerReview(
-    week:.init(deepPlanned:15*60,deepReal:12*60+30,tasksDone:14,iPhone:3*60+10,routinesDone:5,routinesTotal:7,
-        projects:[.init(name:"Universidad",source:"Todoist",minutes:6*60+10),.init(name:"Budgy",source:"Notion Budgy",minutes:4*60+20),
-                  .init(name:"CutMax",source:"Todoist",minutes:2*60)],
-        you:13*60+20,
-        strip:[.init(name:"Universidad",you:[[0.1...0.25],[],[0.3...0.4],[],[],[],[]]),
-               .init(name:"Budgy",you:[[],[0.5...0.6],[],[0.1...0.2],[],[],[]])],
-        days:["L","M","X","J","V","S","D"]),
-    month:.init(deepPlanned:60*60,deepReal:41*60+15,tasksDone:52,iPhone:13*60+40,routinesDone:21,routinesTotal:30,
-        projects:[.init(name:"Universidad",source:"Todoist",minutes:20*60),.init(name:"CutMax",source:"Todoist",minutes:12*60)]))
-func state(_ mode:PlannerMode,items:[PlannerItem]=monday+weekItems(),risk:PlannerRisk?=PlannerRisk(tasks:["Entrega práctica 3 de SEM"]))->PlannerState{
-    // The usage strip is a choice (off by default); the fixture shows it, so the strip's checks keep their geometry.
-    var value=PlannerState(mode:mode,anchor:at(0),now:now,items:items,risk:risk,review:review,calendar:utc);value.showsUsageStrip=true;return value
+let monday:[PlannerItem]=[sem,mail,paper,call,meeting,tutor,design]
+func state(_ mode:PlannerMode,items:[PlannerItem]=monday+weekItems())->PlannerState{
+    PlannerState(mode:mode,anchor:at(0),now:now,items:items,calendar:utc)
 }
-func host(_ view:NSView,dark:Bool=false)->NSWindow{
+func host(_ view:NSView,dark:Bool=true)->NSWindow{
     let window=NSWindow(contentRect:view.bounds,styleMask:.borderless,backing:.buffered,defer:false)
     window.isReleasedWhenClosed=false;window.appearance=NSAppearance(named:dark ? .darkAqua:.aqua);window.contentView=view;view.layoutSubtreeIfNeeded()
     return window

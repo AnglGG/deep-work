@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pantalla de bloqueo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: linear-gradient(#0a0f1f, #1b3a63 55%, #5d9fd0 100%); color: #fff; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none">
+<div style="position: absolute; top: 84px; left: 0; right: 0; text-align: center"><div style="font-size: 19px; line-height: 24px; font-weight: 600">Lunes, 21 de diciembre</div><div style="font-size: 96px; line-height: 104px; font-weight: 600; letter-spacing: -0.03em">11:42</div></div>
+<div style="position: absolute; left: 12px; right: 12px; bottom: 116px; display: flex; flex-direction: column; gap: 10px">
+<section aria-label="Aviso" style="border-radius: 26px; background: rgba(28,28,30,.82); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 14px"><div><div style="font-size: 16px; line-height: 21px; font-weight: 600">Marta cumple en 3 días</div><div style="font-size: 15px; line-height: 20px; color: #c7c7cc">¿Apunto comprar el regalo?</div></div><button type="button" style="flex: none; height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #f5f5f7; color: #000; font: 600 16px/20px -apple-system, sans-serif">Sí</button></section>
+<section aria-label="Bloque en marcha" style="border-radius: 26px; background: #000; padding: 18px; overflow: hidden"><div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px"><div><div style="font-size: 19px; line-height: 24px; font-weight: 600">Conectar pagos</div><div style="font-size: 15px; line-height: 20px; color: #a1a1a6">hasta las 13:00</div></div><div style="font-size: 40px; line-height: 44px; font-weight: 300; letter-spacing: -0.04em">1:18:00</div></div>
+<div aria-hidden="true" style="height: 12px; border-radius: 6px; background: #2a2a2c; margin: 14px 0 16px; overflow: hidden"><div style="width: 57%; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #68c2fa, #a4dcfc)"></div></div>
+<div style="display: flex; gap: 8px"><button type="button" style="flex: 1; height: 46px; border: 0; border-radius: 23px; background: #2a2a2c; color: #f5f5f7; font: 600 16px/20px -apple-system, sans-serif">Pausar</button><button type="button" style="flex: 1; height: 46px; border: 0; border-radius: 23px; background: #2a2a2c; color: #f5f5f7; font: 600 16px/20px -apple-system, sans-serif">Terminar</button><button type="button" style="flex: 1; height: 46px; border: 0; border-radius: 23px; background: #f5f5f7; color: #000; font: 600 16px/20px -apple-system, sans-serif">Apuntar</button></div></section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

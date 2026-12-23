@@ -1,18 +1,19 @@
 import AppKit
 
-/// Controls shared by the block card, the editor and the repeat dialog (BloquePopover, BloqueEditor, BloqueGestos):
-/// `dw-btn-primary`, `dw-btn`, `dw-icon-btn`, `ed-field` and quiet text links, drawn with the theme tokens.
+/// Controls shared by the block card, the editor, the picker and the repeat dialog: the system's buttons, checkboxes and
+/// radios, with the keys a task's row answers to while it has the focus. Only the colour discs are drawn here (the system
+/// has a colour well, not a row of Google's eleven colours).
 final class BlockButton: NSButton {
-    enum Style { case primary, bordered, icon(ThemeIcon), field, link
-        /// «Todo el día», the Termina radios, the L–D week days and the colour discs of BloqueEditor.
-        case check(Bool), radio(Bool), day(Bool), swatch(NSColor?, Bool)
-        /// Editores relajados: a pill in the field fill (ink when `on`, like «Deep work»); a destination pill filled with
-        /// its colour when chosen; the accent capsule «Guardar en … ⌘↵».
-        case chip(Bool), destination(NSColor, Bool), accent
+    enum Style {
+        /// The one action of a panel (on ↵, or ⌘↵ in the editor, where ↵ belongs to the text), and any other.
+        case primary, accent, bordered
+        case icon(ThemeIcon), link, check(Bool), radio(Bool)
+        /// On or off (a week day, «Todo el día»); with `chevron`, a menu.
+        case day(Bool), chip(Bool), destination(NSColor, Bool), swatch(NSColor?, Bool)
     }
     var style: Style {
         didSet {
-            needsDisplay = true
+            configure()
             // A check that really flips tells VoiceOver its new value; the same value set again (a refresh) says nothing.
             if case let .check(on) = style, case let .check(was) = oldValue, on != was {
                 valueChanges += 1
@@ -23,21 +24,16 @@ final class BlockButton: NSButton {
     /// How many value changes this check has announced to VoiceOver (one per real flip).
     private(set) var valueChanges = 0
     var handler: () -> Void
-    var font13 = NSFont.systemFont(ofSize: 13, weight: .regular)
-    /// `field` only: a coloured dot before the text and «▾» after it.
-    var dot: NSColor?, chevron = false
-    /// `field` only: the focus ring of the menu that is open (BloqueEditor «Repetición»).
-    var focused = false { didSet { needsDisplay = true } }
-    var trailing: String?
-    /// A leading icon (the Meet camera) in its own colour.
-    var leading: (icon: ThemeIcon, color: NSColor)?
-    private(set) var feedback: ControlFeedback!
+    /// A coloured dot before the title; «⌄» after it, for a button that opens a menu.
+    var dot: NSColor? { didSet { if dot != oldValue { configure() } } }
+    var chevron = false { didSet { if chevron != oldValue { configure() } } }
+    /// A leading symbol (the Meet camera) in its own colour.
+    var leading: (icon: ThemeIcon, color: NSColor)? { didSet { configure() } }
     /// A control shown only on hover or focus (a row's «×») still takes the focus it is handed while hidden; ⇥ skips it
     /// while it is hidden (the key loop skips hidden views).
     var keepsFocusWhenHidden = false
-    /// `check` only: the box's top in the button; nil centres it (a two-line row keeps it beside its first line).
-    var boxTop: CGFloat? { didSet { needsDisplay = true } }
     override var acceptsFirstResponder: Bool { isEnabled && (!isHidden || keepsFocusWhenHidden) }
+    override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
     /// The focus arrived or left (the block card outlines the focused row and shows its «×»).
     var onFocusChange: ((Bool) -> Void)?
     /// ⌫ (or ⌦) while this control has the focus: «Sacar del bloque» on a task row; nil leaves the key to others.
@@ -53,8 +49,8 @@ final class BlockButton: NSButton {
     /// `check` only: only the box (and Space, VoiceOver's press) runs the check's action; a press on the title runs
     /// `onTitlePress` or nothing. The block card's task rows: a second click on a title never completes a task.
     var boxOnly = false
-    /// Where a check's title begins: the 15 pt box and the gap after it.
-    static let titleX: CGFloat = 18
+    /// Where a check's title begins: the box and the gap after it.
+    static let titleX: CGFloat = 20
     private var titlePress = false
     /// S with no modifier.
     static func isSwitchKey(_ event: NSEvent) -> Bool {
@@ -95,12 +91,44 @@ final class BlockButton: NSButton {
     init(_ title: String, style: Style, label: String? = nil, action: @escaping () -> Void = {}) {
         self.style = style; handler = action
         super.init(frame: .zero)
-        self.title = title; isBordered = false; focusRingType = .none; target = self; self.action = #selector(invoke)
+        self.title = title; target = self; self.action = #selector(invoke)
         setAccessibilityLabel(label ?? title); if case .icon = style { toolTip = label }
-        setButtonType(.momentaryChange)
-        feedback = ControlFeedback(self)
+        configure()
     }
     required init?(coder: NSCoder) { fatalError() }
+    /// The system's button for each style.
+    private func configure() {
+        func push(_ size: NSControl.ControlSize = .large) {
+            bezelStyle = .push; isBordered = true; controlSize = size; font = .systemFont(ofSize: NSFont.systemFontSize(for: size))
+        }
+        func toggle(_ on: Bool) { setButtonType(.pushOnPushOff); push(); state = on ? .on : .off }
+        switch style {
+        case .primary, .accent:
+            setButtonType(.momentaryPushIn); push(); tintProminence = .primary; keyEquivalent = "\r"
+            if case .accent = style { keyEquivalentModifierMask = .command }
+        case .bordered: setButtonType(.momentaryPushIn); push()
+        case let .icon(icon):
+            setButtonType(.momentaryPushIn); push(.regular); bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; borderShape = .circle
+            image = icon.image(size: 14, weight: .medium); imagePosition = .imageOnly; contentTintColor = .secondaryLabelColor
+        case .link:
+            setButtonType(.momentaryPushIn); push(.small); bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; contentTintColor = .secondaryLabelColor
+        case let .check(on): setButtonType(.switch); controlSize = .regular; font = .systemFont(ofSize: NSFont.systemFontSize); state = on ? .on : .off
+        case let .radio(on): setButtonType(.radio); controlSize = .regular; font = .systemFont(ofSize: NSFont.systemFontSize); state = on ? .on : .off
+        case let .day(on): toggle(on); borderShape = .circle
+        case let .chip(on): if chevron { setButtonType(.momentaryPushIn); push() } else { toggle(on) }
+        case let .destination(color, on): toggle(on); image = Self.disc(color); imagePosition = .imageLeading
+        case .swatch: isBordered = false; imagePosition = .noImage
+        }
+        if let leading { image = leading.icon.image(size: 13).withSymbolConfiguration(.init(paletteColors: [leading.color])); imagePosition = .imageLeading }
+        if let dot, case .chip = style { image = Self.disc(dot); imagePosition = .imageLeading }
+        if chevron, image == nil { image = ThemeIcon.chevronDown.image(size: 10, weight: .semibold); imagePosition = .imageTrailing }
+        // A menu opens on the press, as the system's.
+        sendAction(on: chevron ? .leftMouseDown : .leftMouseUp)
+        needsDisplay = true
+    }
+    private static func disc(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 10, height: 10), flipped: false) { color.setFill(); NSBezierPath(ovalIn: $0.insetBy(dx: 1, dy: 1)).fill(); return true }
+    }
     @objc func invoke() { if titlePress { onTitlePress?() } else { handler() } }
     /// Whether a press at `point` (in this control) is the title's, not the box's.
     func pressesTitle(at point: NSPoint) -> Bool { (boxOnly || onTitlePress != nil) && point.x >= Self.titleX }
@@ -110,8 +138,7 @@ final class BlockButton: NSButton {
         titlePress = pressesTitle(at: convert(event.locationInWindow, from: nil))
         defer { titlePress = false }
         // The box shows the press only when the press is the box's.
-        let box = !titlePress
-        if box { feedback.press(true) }; super.mouseDown(with: event); if box { feedback.press(false) }
+        if titlePress { invoke() } else { super.mouseDown(with: event) }
     }
     /// Reached with the keyboard (⇥) inside a scrolled list (the block card's rows): scrolled into view with a little room.
     override func becomeFirstResponder() -> Bool {
@@ -121,126 +148,20 @@ final class BlockButton: NSButton {
         return became
     }
 
-    var textFont: NSFont {
-        switch style {
-        case .primary, .accent: NSFont.systemFont(ofSize: 13, weight: .semibold)
-        case .link: NSFont.systemFont(ofSize: 12)
-        case .chip, .destination: NSFont.systemFont(ofSize: 12.5, weight: .medium)
-        default: font13
-        }
-    }
-    /// Width for the title with the style's padding.
-    var fittingWidth: CGFloat {
-        let text = PlannerText.width(title, textFont) + (trailing.map { PlannerText.width(" " + $0, textFont) } ?? 0)
-        switch style {
-        case .icon: return 28
-        case .check, .radio: return ceil(text) + 22
-        case .day: return 26
-        case .swatch: return 20
-        case .primary: return ceil(text) + 28
-        case .bordered: return ceil(text) + 24 + (leading == nil ? 0 : 24)
-        case .field: return ceil(text) + 18 + (dot == nil ? 0 : 14) + (chevron ? 14 : 0)
-        case .link: return ceil(text)
-        case .chip: return ceil(text) + 22 + (dot == nil ? 0 : 14) + (chevron ? 14 : 0) + (leading == nil ? 0 : 20)
-        case .destination: return ceil(text) + 22 + 14
-        case .accent: return ceil(text) + 32
-        }
-    }
+    /// Width for the title with the system's margins.
+    var fittingWidth: CGFloat { if case .swatch = style { return 20 }; return ceil(intrinsicContentSize.width) }
     override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
-        var color = Theme.text
-        switch style {
-        case .primary:
-            let path = NSBezierPath(continuousRect: bounds, radius: 8)
-            Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); color = Theme.onPrimary
-        case .bordered:
-            let path = NSBezierPath(continuousRect: rect, radius: 7.5)
-            Theme.control.setFill(); path.fill(); feedback.fill(path); Theme.cardBorder(Theme.control).setStroke(); path.stroke()
-        case .field:
-            let path = NSBezierPath(continuousRect: rect, radius: 7.5)
-            if focused {
-                Theme.accent.withAlphaComponent(0.25).setStroke()
-                let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: -1.5, dy: -1.5), radius: 9.5); ring.lineWidth = 3; ring.stroke()
-            }
-            Theme.control.setFill(); path.fill(); feedback.fill(path); (focused ? Theme.accent : feedback.blend(Theme.cardBorder(Theme.control), Theme.muted)).setStroke(); path.stroke()
-        case let .icon(icon):
-            feedback.fill(NSBezierPath(continuousRect: bounds, radius: 8))
-            icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: feedback.blend(Theme.text2, Theme.text))
-            return
-        case .link: color = feedback.blend(Theme.text2, Theme.text)
-        case let .chip(on):
-            let path = NSBezierPath(continuousRect: bounds, radius: bounds.height / 2)
-            (on ? EditorTokens.ink : EditorTokens.field).setFill(); path.fill(); feedback.fill(path, on ? .primary : .surface)
-            color = on ? EditorTokens.card : (isEnabled ? EditorTokens.ink : EditorTokens.muted)
-            if focused || window?.firstResponder === self { EditorTokens.drawFocus(NSBezierPath(continuousRect: bounds.insetBy(dx: -2, dy: -2), radius: bounds.height / 2 + 2)) }
-        case let .destination(fill, on):
-            let path = NSBezierPath(continuousRect: bounds, radius: bounds.height / 2)
-            (on ? fill : EditorTokens.field).setFill(); path.fill(); feedback.fill(path, on ? .primary : .surface)
-            color = on ? EditorDestination.onColor : EditorTokens.muted
-            (on ? EditorDestination.onColor : fill).setFill()
-            NSBezierPath(ovalIn: NSRect(x: 10, y: bounds.midY - 4, width: 8, height: 8)).fill()
-            if window?.firstResponder === self { EditorTokens.drawFocus(NSBezierPath(continuousRect: bounds.insetBy(dx: -2, dy: -2), radius: bounds.height / 2 + 2)) }
-            let font = textFont, height = ceil(font.ascender - font.descender)
-            PlannerText.draw(title, x: 24, top: (bounds.height - height) / 2, height: height, font: font, color: color); return
-        case .accent:
-            let path = NSBezierPath(continuousRect: bounds, radius: bounds.height / 2)
-            (isEnabled ? EditorTokens.accent : EditorTokens.field).setFill(); path.fill(); feedback.fill(path, .primary)
-            color = isEnabled ? EditorTokens.onAccent : EditorTokens.muted
-            if window?.firstResponder === self { EditorTokens.drawFocus(NSBezierPath(continuousRect: bounds.insetBy(dx: -2, dy: -2), radius: bounds.height / 2 + 2)) }
-        case let .check(on):
-            let box = NSRect(x: 0.5, y: (boxTop ?? (bounds.height - 15) / 2) + 0.5, width: 14, height: 14)
-            let path = NSBezierPath(continuousRect: box, radius: 3.5)
-            if on { Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); ThemeIcon.check.draw(in: box.insetBy(dx: 2, dy: 2), color: Theme.onPrimary) }
-            else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.controlOutline, Theme.muted).setStroke(); path.stroke() }
-            let font = font13, height = ceil(font.ascender - font.descender)
-            PlannerText.draw(title, x: 22, top: (bounds.height - height) / 2, height: height, font: font, color: Theme.text); return
-        case let .radio(on):
-            let ring = NSBezierPath(ovalIn: NSRect(x: 0.75, y: (bounds.height - 15) / 2 + 0.75, width: 13.5, height: 13.5)); ring.lineWidth = 1.5
-            Theme.control.setFill(); ring.fill(); feedback.fill(ring)
-            (on ? Theme.primary : feedback.blend(Theme.lineStrong, Theme.muted)).setStroke(); ring.stroke()
-            if on { Theme.primary.setFill(); NSBezierPath(ovalIn: NSRect(x: 4, y: (bounds.height - 15) / 2 + 4, width: 7, height: 7)).fill() }
-            let font = font13, height = ceil(font.ascender - font.descender)
-            PlannerText.draw(title, x: 22, top: (bounds.height - height) / 2, height: height, font: font, color: Theme.text); return
-        case let .day(on):
-            (on ? Theme.primary : Theme.sunken).setFill(); NSBezierPath(ovalIn: bounds).fill(); feedback.fill(NSBezierPath(ovalIn: bounds), on ? .primary : .surface)
-            let font = NSFont.systemFont(ofSize: 12, weight: .semibold), width = PlannerText.width(title, font)
-            PlannerText.draw(title, x: (bounds.width - width) / 2, top: (bounds.height - 15) / 2, height: 15, font: font, color: on ? Theme.onPrimary : Theme.text2); return
-        case let .swatch(fill, on):
-            let disc = NSRect(x: (bounds.width - 20) / 2, y: (bounds.height - 20) / 2, width: 20, height: 20)
-            if let fill {
-                if on { let ring = NSBezierPath(ovalIn: disc.insetBy(dx: -3, dy: -3)); ring.lineWidth = 2; fill.setStroke(); ring.stroke() }
-                fill.setFill(); NSBezierPath(ovalIn: disc).fill(); feedback.fill(NSBezierPath(ovalIn: disc), .primary)
-                if on { ThemeIcon.check.draw(in: disc.insetBy(dx: 5, dy: 5), color: Theme.white) }
-            } else {
-                // The calendar's own colour: dashed ring around its dot.
-                let ring = NSBezierPath(ovalIn: disc.insetBy(dx: 0.75, dy: 0.75)); ring.lineWidth = 1.2; ring.setLineDash([2, 1.6], count: 2, phase: 0)
-                feedback.fill(NSBezierPath(ovalIn: disc))
-                (on ? Theme.text : Theme.lineStrong).setStroke(); ring.stroke()
-                (dot ?? Theme.accent).setFill(); NSBezierPath(ovalIn: disc.insetBy(dx: 6, dy: 6)).fill()
-            }
-            return
-        }
-        let font = textFont, height = ceil(font.ascender - font.descender)
-        var x: CGFloat
-        switch style {
-        case .field: x = 9
-        case .chip: x = 11
-        case .link: x = 0
-        default: x = (bounds.width - PlannerText.width(title, font) - (trailing.map { PlannerText.width(" " + $0, font) } ?? 0) - (leading == nil ? 0 : 24)) / 2
-        }
-        let top = (bounds.height - height) / 2
-        if let leading {
-            leading.icon.draw(in: NSRect(x: x, y: (bounds.height - 18) / 2, width: 18, height: 18), color: leading.color); x += 24
-        }
-        if let dot {
-            dot.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: bounds.midY - 4, width: 8, height: 8)).fill(); x += 14
-        }
-        PlannerText.draw(title, x: x, top: top, height: height, font: font, color: color)
-        x += PlannerText.width(title, font)
-        if let trailing { PlannerText.draw(" " + trailing, x: x, top: top, height: height, font: font, color: color.withAlphaComponent(0.6)) }
-        if chevron {
-            if case .chip = style { ThemeIcon.chevronDown.draw(in: NSRect(x: bounds.width - 21, y: bounds.midY - 5, width: 10, height: 10), color: EditorTokens.muted, stroke: 2.4) }
-            else { PlannerText.draw("▾", x: bounds.width - 9 - 8, top: top + 1, height: height, font: NSFont.systemFont(ofSize: 9), color: Theme.text2) }
+        guard case let .swatch(fill, on) = style else { super.draw(dirtyRect); return }
+        let disc = NSRect(x: (bounds.width - 20) / 2, y: (bounds.height - 20) / 2, width: 20, height: 20)
+        if let fill {
+            if on { let ring = NSBezierPath(ovalIn: disc.insetBy(dx: -3, dy: -3)); ring.lineWidth = 2; fill.setStroke(); ring.stroke() }
+            fill.setFill(); NSBezierPath(ovalIn: disc).fill()
+            if on { ThemeIcon.check.draw(in: disc.insetBy(dx: 5, dy: 5), color: Theme.white, weight: .bold) }
+        } else {
+            // The calendar's own colour: dashed ring around its dot.
+            let ring = NSBezierPath(ovalIn: disc.insetBy(dx: 0.75, dy: 0.75)); ring.lineWidth = 1.2; ring.setLineDash([2, 1.6], count: 2, phase: 0)
+            (on ? Theme.text : Theme.lineStrong).setStroke(); ring.stroke()
+            (dot ?? Theme.accent).setFill(); NSBezierPath(ovalIn: disc.insetBy(dx: 6, dy: 6)).fill()
         }
     }
 }

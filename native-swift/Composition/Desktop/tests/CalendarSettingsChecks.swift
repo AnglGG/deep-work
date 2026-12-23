@@ -1,54 +1,38 @@
 import AppKit
-import DesktopComposition
+@testable import DesktopComposition
 import NativeApp
-import Sessions
-import CalendarDomain
 @testable import AppShell
 @testable import CalendarUI
 
+/// Ajustes › Calendarios through the composed app: access is asked only on a press, and what is saved survives a restart
+/// without touching the session in progress.
 @MainActor func calendarSettingsChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
-    let clock = Clock(), service = CalendarServiceFake(), pulse = Pulse()
+    let clock = Clock(), service = CalendarServiceFake()
     service.permission = .unknown
     let runtime = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: service)
-    let app = try DesktopApplication(runtime: runtime, clock: clock, engine: Engine(), factories: ShellAdapterFactories(pulse: { pulse }))
-    let window = ShellWindowController(host: app.shell)
+    let app = try composedApp(root, runtime, clock)
     try runtime.commands.start(objective: "Conservar sesión")
     let active = runtime.sessions.snapshot().active
-    for target in ShellDestination.allCases {
-        let requestsBefore = service.requests
-        app.shell.navigate(target)
-        let menu = app.shell.makeOptionsMenu(), item = menu.items.first { $0.title == "Calendario…" }!
-        item.target?.perform(item.action, with: item)
-        let chooser = app.shell.calendarPopover!.contentViewController!.view as! CalendarChooser
-        try check("Global Calendar settings stay on \(target) without permission prompt", app.shell.destination == target && service.requests == requestsBefore && runtime.sessions.snapshot().active == active)
-        chooser.buttons[1].performClick(nil)
-        try check("Unknown permission requested only by deliberate gesture", service.requests == 1)
-        chooser.enabled.state = .on; chooser.destination.selectItem(at: 0)
-        chooser.visible.forEach { $0.state = .off }; chooser.visible.last?.state = .on
-        chooser.buttons[0].performClick(nil)
-        let saved = runtime.calendar.settings
-        try check("Composed settings commit writable destination and independent readonly selection", saved.enabled && saved.destination == "work" && saved.visibleIDs == ["readonly"])
+    func open() -> CalendarChooser {
         app.shell.showCalendarSettings()
-        let reopened = app.shell.calendarPopover!.contentViewController!.view as! CalendarChooser
-        try check("Composed reopen reads same Calendar owner", reopened.enabled.state == .on && reopened.visible.last?.state == .on)
-        for dark in [false, true] {
-            app.shell.chooseAppearance(dark ? .dark : .light)
-            for size in [NSSize(width: 420, height: 520), NSSize(width: 560, height: 660)] {
-                app.shell.view.frame.size = size; app.shell.view.layoutSubtreeIfNeeded()
-                reopened.frame = NSRect(x: (size.width-320)/2, y: 64, width: 320, height: 380)
-                app.shell.view.addSubview(reopened); reopened.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                window.window.makeFirstResponder(reopened.buttons[0])
-                try snapshot(app.shell.view, root.appendingPathComponent("settings-\(target)-\(dark ? "dark" : "light")-\(Int(size.width)).png"))
-                try check("Global settings fit compact host and keep local focus", app.shell.view.bounds.contains(reopened.frame) && window.window.firstResponder === reopened.buttons[0])
-                reopened.removeFromSuperview()
-            }
-        }
-        reopened.cancelOperation(nil)
-        service.permission = .fullAccess
+        let panel = app.shell.calendarPopover!.contentViewController!.view as! OrganizerSettingsPanel
+        return panel.calendars as! CalendarChooser
     }
-    let restore = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: CalendarServiceFake())
-    try check("Settings persist across real runtime restart without changing session", restore.calendar.settings.visibleIDs == ["readonly"] && restore.calendar.settings.destination == "work" && restore.sessions.snapshot().active?.id == active?.id)
-    let appMenu = app.shell.makeMenu().items[0].submenu!
-    try check("Application menu exposes Calendar settings with standard shortcut", appMenu.items.contains { $0.title == "Calendario…" && $0.keyEquivalent == "," })
-    try check("Settings composed fixture remains hidden", !window.window.isVisible && !NSApp.isActive)
+    let chooser = open()
+    try check("Opening Ajustes asks for no permission", service.requests == 0 && runtime.sessions.snapshot().active == active)
+    chooser.buttons[1].performClick(nil)
+    try check("The permission is asked on Ángel's press", service.requests == 1)
+    chooser.enabled.state = .on; chooser.destination.selectItem(at: 0)
+    chooser.visible.forEach { $0.state = .off }; chooser.visible.last?.state = .on
+    chooser.buttons[0].performClick(nil)
+    let saved = runtime.calendar.settings
+    try check("«Guardar» keeps the destination apart from the visible calendars", saved.enabled && saved.destination == "work" && saved.visibleIDs == ["readonly"])
+    app.shell.calendarPopover?.close()
+    let reopened = open()
+    try check("Ajustes reopens with what was saved", reopened.enabled.state == .on && reopened.visible.last?.state == .on)
+    app.shell.calendarPopover?.close()
+    let restarted = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: CalendarServiceFake())
+    try check("The calendar settings survive a restart with the session untouched", restarted.calendar.settings.visibleIDs == ["readonly"]
+        && restarted.calendar.settings.destination == "work" && restarted.sessions.snapshot().active?.id == active?.id)
+    try check("The app menu opens Ajustes with ⌘,", app.shell.makeMenu().items[0].submenu!.items.contains { $0.title == "Ajustes…" && $0.keyEquivalent == "," })
 }

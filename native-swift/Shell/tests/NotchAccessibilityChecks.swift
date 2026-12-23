@@ -6,7 +6,7 @@ import AppKit
 /// are drawn in (and the collapsed notch as one button), the keyboard walks the controls in reading order, and the status
 /// and notice colours keep WCAG AA on black. Frames go to the run directory as notch-a11y-*.png.
 func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block
@@ -32,7 +32,7 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     // 1. A notice over a running session: hover still opens the tabbed notch; the notice waits in the wings. «Quedan 5 min»
     // comes with the clock it announces (4:30 left), so its renders show one real moment.
     let plainWidth = max(185 + 2 * ShellNotchState.sessionWing + 60, ShellNotchState.tabsWidth)
-    var nearEnd = ShellPresentation(phase: "running", clock: "4:30", objective: running.objective, worked: "55 min", mode: "timer", today: "Hoy 2 h 38")
+    var nearEnd = ShellPresentation(phase: "running", clock: "4:30", objective: running.objective, worked: "55 min", mode: "timer")
     nearEnd.progress = "55:30 de 60:00"; nearEnd.fraction = 55.5 / 60; nearEnd.planned = "60 min"
     view.state.update(nearEnd)
     view.state.notice = "Quedan 5 min"; view.state.noticeFold = "+15 min"; view.state.noticeOverSession = true
@@ -70,7 +70,7 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     view.buttons["snooze"]!.performClick(nil); view.mouseDown(with: click)
     try checks.expect("…its fold and a click on the wings reach the host once each", folded == 1 && noticeOpened == 1 && actions.isEmpty)
     var ready = view.state
-    ready.update(ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: ""))
+    ready.update(ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer"))
     ready.hover(true)
     try checks.expect("Without a session a notice still keeps the notch collapsed", ready.nudging && !ready.isOpen)
     view.state.notice = nil; view.state.noticeOverSession = false; view.state.update(running); resize()
@@ -85,7 +85,7 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     let titles = drawn.filter { $0.hasPrefix("Tarea ") }
     try checks.expect("Six tasks, four done, the active sixth: Tarea 6, Tarea 5, then two done ones; «y 2 más» (\(circles.map(\.taskID)), \(drawn))",
         circles.map(\.taskID) == ["t6", "t5", "t1", "t2"] && circles.map(\.done) == [false, false, true, true]
-            && titles.suffix(4) == ["Tarea 6", "Tarea 5", "Tarea 1", "Tarea 2"] && drawn.contains("y 2 más") && view.hiddenBlockTasks == 2
+            && titles.suffix(4) == ["Tarea 6", "Tarea 5", "Tarea 1", "Tarea 2"] && (view.buttons["moreTasks"] as? NotchTextButton)?.text == "y 2 más" && view.hiddenBlockTasks == 2
             && circles[0].accessibilityLabel() == "Tarea 6, en curso" && circles[0].accessibilityRole() == .checkBox
             && circles[0].accessibilityValue() as? NSNumber == 0 && circles[2].accessibilityValue() as? NSNumber == 1)
     let more = view.buttons["moreTasks"] as! NotchTextButton
@@ -118,11 +118,11 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
                  index(circles[0]), index(circles[3]), index(more), index(next)]
     try checks.expect("…in reading order: tabs, status, title, clock, pills, checks, «y 2 más», «Después» (\(order))",
         !order.contains(-1) && order == order.sorted())
-    view.state.update(ShellPresentation(phase: "paused", clock: "32:10", objective: running.objective, worked: "27 min", mode: "timer", today: ""))
+    view.state.update(ShellPresentation(phase: "paused", clock: "32:10", objective: running.objective, worked: "27 min", mode: "timer"))
     view.state.expanded = true; resize()
     try checks.expect("Paused, the clock reads «32:10 restantes, en pausa»", view.accessibleClock == "32:10 restantes, en pausa"
         && (view.accessibilityChildren() ?? []).contains { ($0 as? NotchAccessibleText)?.text == "32:10 restantes, en pausa" })
-    var over = ShellPresentation(phase: "running", clock: "5:00", objective: running.objective, worked: "65 min", mode: "timer", today: "")
+    var over = ShellPresentation(phase: "running", clock: "5:00", objective: running.objective, worked: "65 min", mode: "timer")
     over.overtime = true; over.planned = running.planned
     view.state.update(over); resize()
     try checks.expect("Over time, the clock reads «5:00 de más»", view.accessibleClock == "5:00 de más")

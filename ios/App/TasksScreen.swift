@@ -1,0 +1,99 @@
+import PhoneCore
+import SwiftUI
+
+/// What there is to do, like a list of Reminders. The circle completes, a swipe gives it an hour or deletes it, a tap opens it.
+struct TasksScreen: View {
+    @Environment(DayModel.self) private var model
+    @State private var leaving: Set<String> = []
+
+    var body: some View {
+        let tasks = model.pending, dated = tasks.filter { $0.due != nil }, rest = tasks.filter { $0.due == nil }
+        let soon = model.agenda.upcoming(from: model.today, model.calendar)
+        NavigationStack {
+            List {
+                if !dated.isEmpty { Section { ForEach(dated) { row($0) } } }
+                if !rest.isEmpty { Section { ForEach(rest) { row($0) } } header: { if !dated.isEmpty { Text("Sin fecha") } } }
+                if !soon.isEmpty { Section("Que no se te olvide") { ForEach(soon, id: \.reminder.id) { reminder($0.reminder, $0.day) } } }
+            }
+            .listStyle(.plain).scrollContentBackground(.hidden).background(.black)
+            .overlay { if tasks.isEmpty && soon.isEmpty { ContentUnavailableView("Nada pendiente", systemImage: "checkmark.circle", description: Text("Lo que apuntes con + sale aquí.")) } }
+            .navigationTitle("Tareas").toolbarTitleDisplayMode(.inlineLarge)
+        }
+    }
+
+    private func row(_ task: TaskEntry) -> some View {
+        let gone = leaving.contains(task.id)
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Button { finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.title2) }.buttonStyle(.borderless)
+                .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
+            Button { model.openTask(task.id) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        if let p = task.priority { Text(String(repeating: "!", count: max(1, 4 - p))).foregroundStyle(.orange) }
+                        Text(task.title).multilineTextAlignment(.leading)
+                    }
+                    DueLine(task: task)
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityLabel(spoken(task)).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
+            if let link = task.link, let name = task.linkName {
+                Link(destination: link) { Image(systemName: "safari").font(.title3) }.buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .accessibilityLabel("Abrir el enlace de \(task.title), \(name)").accessibilityIdentifier("abrir-\(task.id)")
+            }
+        }
+        .opacity(gone ? 0.4 : 1).animation(.default, value: gone).listRowBackground(Color.black).listRowSeparator(.hidden)
+        .swipeActions(edge: .leading) { Button("Poner hora", systemImage: "calendar.badge.clock") { model.place(task) }.tint(.orange) }
+        .swipeActions(edge: .trailing) {
+            Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }.tint(.red)
+            Button("Mañana", systemImage: "sunrise") { model.setDue(task, model.today.adding(1, model.calendar)) }.tint(.indigo)
+        }
+        .contextMenu {
+            Button("Poner hora…", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }
+            Section { DueButtons(task: task) }
+            Picker("Prioridad", systemImage: "exclamationmark", selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() }.pickerStyle(.menu)
+            Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }
+        }
+    }
+    private func spoken(_ task: TaskEntry) -> String {
+        [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+    private func finish(_ task: TaskEntry) {
+        guard !leaving.contains(task.id) else { return }
+        leaving.insert(task.id); Haptic.complete()
+        Task { try? await Task.sleep(for: .seconds(0.6)); model.done(task); leaving.remove(task.id) }
+    }
+    private func reminder(_ r: Reminder, _ day: Day) -> some View {
+        let left = day.days(since: model.today, model.calendar), hour = r.minutes.map { ", " + Spanish.clock(minutes: $0) } ?? ""
+        let when = left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)
+        return Label {
+            VStack(alignment: .leading, spacing: 2) { Text(r.title); Text(when + hour).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary) }
+        } icon: { Image(systemName: r.yearly ? "gift" : "bell").foregroundStyle(.secondary) }
+            .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
+            .swipeActions { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) }
+    }
+}
+
+/// «Personal · del viernes»: red if it is late.
+struct DueLine: View {
+    @Environment(DayModel.self) private var model
+    var task: TaskEntry
+    var body: some View {
+        let left = task.due.map { $0.days(since: model.today, model.calendar) }
+        let due = task.due.map { Text(Spanish.due($0, today: model.today, model.calendar)).foregroundStyle(left! < 0 ? .red : left == 0 ? .orange : .secondary) }
+        let project = Text(task.project)
+        Group {
+            if let due { if task.project.isEmpty { due } else { Text("\(project) · \(due)") } } else if !task.project.isEmpty { project }
+        }.font(.subheadline).foregroundStyle(.secondary)
+    }
+}
+struct DueButtons: View {
+    @Environment(DayModel.self) private var model
+    var task: TaskEntry
+    var body: some View {
+        Button("Hoy", systemImage: "calendar") { model.setDue(task, model.today) }
+        Button("Mañana", systemImage: "sunrise") { model.setDue(task, model.today.adding(1, model.calendar)) }
+        if task.due != nil { Button("Sin fecha", systemImage: "calendar.badge.minus") { model.setDue(task, nil) } }
+    }
+}
+struct PriorityNames: View {
+    var body: some View { Text("Ninguna").tag(4); Text("Baja").tag(3); Text("Media").tag(2); Text("Alta").tag(1) }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "SyncAdapter",
+  "owner": "sync",
+  "state": "CloudKit private database behind SyncTransport: one zone, orders and the photo; on only in an app signed for the container",
+  "dependencies": [
+    "SyncDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "CloudKit"
+  ],
+  "kind": "adapter",
+  "tests": {
+    "group": "swift-sync-adapter",
+    "harness": "native-swift/Sync/Adapter/tests"
+  }
+}

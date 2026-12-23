@@ -12,12 +12,30 @@ do {
     try MainActor.assumeIsolated {
         let check: (String, Bool) throws -> Void = { name, passed in
         checks.append(["name": name, "passed": passed])
-        if !passed { throw NSError(domain: name, code: 1) }
+        // CHECKS_KEEP_GOING lists every failure of a run instead of stopping at the first one.
+        if !passed, ProcessInfo.processInfo.environment["CHECKS_KEEP_GOING"] == nil { throw NSError(domain: name, code: 1) }
+        if !passed { errorText += (errorText.isEmpty ? "" : "\n") + "✗ " + name }
         }
         if CommandLine.arguments.contains("--drag-only") { try organizerDragChecks(root.appendingPathComponent("drag"), check); return }
-        if CommandLine.arguments.contains("--audit-only") { try organizerAuditChecks(root.appendingPathComponent("audit"), check); return }
+        if CommandLine.arguments.contains("--switching-only") { try organizerSwitchingChecks(root.appendingPathComponent("organizer/switching"), check); return }
+        if CommandLine.arguments.contains("--cielo-only") { try organizerCieloChecks(root.appendingPathComponent("cielo"), check); return }
         if CommandLine.arguments.contains("--energy-only") { try organizerEnergyChecks(root.appendingPathComponent("energy"), check); return }
+        if CommandLine.arguments.contains("--stories-only") { try organizerStoryChecks(root.appendingPathComponent("stories"), check); return }
+        if CommandLine.arguments.contains("--assistant-serve") { try organizerAssistantServe(root); return }
+        if CommandLine.arguments.contains("--orders-only") {
+            // Every failure of the group in one pass, not only the first.
+            var failed: [String] = []
+            let note: (String, Bool) throws -> Void = { name, passed in
+                checks.append(["name": name, "passed": passed]); if !passed { failed.append(name) }
+            }
+            // The iPhone and Claude share the executor: both or none.
+            do { try organizerSyncChecks(root.appendingPathComponent("sync"), note) } catch { failed.append(String(describing: error)) }
+            try organizerAssistantChecks(root.appendingPathComponent("assistant"), note)
+            if !failed.isEmpty { throw NSError(domain: failed.joined(separator: "\n"), code: failed.count) }
+            return
+        }
         try organizerChecks(root.appendingPathComponent("organizer"), check)
+        try organizerSyncChecks(root.appendingPathComponent("sync"), check)
         if CommandLine.arguments.contains("--organizer-only") { return }
         try mailboxWakeupChecks(root.appendingPathComponent("mailbox-wakeups"), check)
         try test_shouldReportReplayFailure_whenForegroundReturns(root.appendingPathComponent("foreground-failure"), check)
@@ -25,31 +43,18 @@ do {
         try test_shouldRejectUnknownOperation_whenMailboxRequestIsAuthenticated(root.appendingPathComponent("mailbox-operation"), check)
         try test_shouldPreserveCommittedEdit_whenMailboxResponseIsLost(root.appendingPathComponent("mailbox-response-failure"), check)
         try focusControlChecks(root.appendingPathComponent("focus-control"), check)
-        try calendarExecutionChecks(root.appendingPathComponent("calendar-execution"), check)
-        try calendarContextStartChecks(root.appendingPathComponent("calendar-context"), check)
-        try backgroundRefreshChecks(root.appendingPathComponent("background-refresh"), check)
-        try calendarLatencyChecks(root.appendingPathComponent("calendar-latency"), check)
+        try organizerAssistantChecks(root.appendingPathComponent("assistant"), check)
         try historyMailboxChecks(root.appendingPathComponent("history-mailbox"), check)
         try notchFeedChecks(check)
-        try latencyChecks(root.appendingPathComponent("latency"), check)
-        // A heavy organizer load; after the latency groups so its leftover layout work never lands in their timings.
         try organizerSwitchingChecks(root.appendingPathComponent("organizer/switching"), check)
-        if !CommandLine.arguments.contains("--latency-only") {
-            try activeMusicChecks(root.appendingPathComponent("active-music"), check)
-            try soundHostingChecks(root.appendingPathComponent("sound-hosting"), check)
-            try sessionOverlapRemovalChecks(root.appendingPathComponent("session-context-removal"), check)
-            try calendarSettingsChecks(root.appendingPathComponent("calendar-settings"), check)
-            try videoSoundChecks(root.appendingPathComponent("video194512"), check)
-            try videoWorkChecks(root.appendingPathComponent("video153440"), check)
-            try parityChecks(root.appendingPathComponent("parity"), check)
-            try desktopChecks(root, check)
-            try connectedChecks(root.appendingPathComponent("connected"), check)
-        }
+        try organizerStoryChecks(root.appendingPathComponent("stories"), check)
+        try oldDataChecks(root.appendingPathComponent("old-data"), check)
+        try calendarSettingsChecks(root.appendingPathComponent("calendar-settings"), check)
     }
-} catch { errorText = String(describing: error) }
+} catch { errorText += (errorText.isEmpty ? "" : "\n") + String(describing: error) }
 NotificationCenter.default.removeObserver(observer)
 let report: [String: Any] = ["passed": errorText.isEmpty, "error": errorText, "checks": checks,
     "verification": ["becameActive": becameActive || app.isActive], "windowCountVisible": app.windows.filter(\.isVisible).count,
-    "nativeAudio": ["outputMuted": true], "services": "external fakes only; real composed domain modules and views"]
+    "services": "external fakes only; real composed domain modules and views"]
 try JSONSerialization.data(withJSONObject: report).write(to: root.appendingPathComponent("native-module.json"))
 if !errorText.isEmpty { fputs(errorText + "\n", stderr); exit(1) }

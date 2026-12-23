@@ -516,29 +516,28 @@ final class NotchField: NSTextField {
 /// state asked for at `savingAlpha`, under a thin arc that turns once a second; with Reduce Motion a still dashed ring.
 final class NotchCheck: NSButton {
     var taskID = ""
-    var tint: NSColor = .white
-    var done = false { didSet { if oldValue != done { setAccessibilityValue(NSNumber(value: done ? 1 : 0)) } } }
+    var tint: NSColor = .white { didSet { if oldValue != tint { show() } } }
+    var done = false { didSet { if oldValue != done { setAccessibilityValue(NSNumber(value: done ? 1 : 0)); show() } } }
     /// The circle's state when its press waits for the answer drawn at this opacity, so it reads as not operable.
     static let savingAlpha: CGFloat = 0.4
-    /// Reduce Motion: the saving cue stands still (checks override it; the system's setting in the app).
-    static var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    /// The press of this circle's task waits for its answer: drawn dimmed with the saving cue.
-    var saving = false { didSet { if oldValue != saving { needsDisplay = true; updateSpin() } } }
-    /// The turning arc's redraws while saving and shown (about 30 a second, only this 22 pt circle).
-    private(set) var spin: Timer?
-    /// Where the arc starts (radians): the time, so every saving circle turns together.
-    static var spinAngle: () -> CGFloat = { CGFloat(Date().timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)) * 2 * .pi }
-    private func updateSpin() {
-        let turning = saving && !isHidden && window != nil && !Self.reduceMotion()
-        guard turning != (spin != nil) else { return }
-        spin?.invalidate(); spin = nil
-        guard turning else { return }
-        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }
-        RunLoop.main.add(timer, forMode: .common); spin = timer
+    /// The press of this circle's task waits for its answer: dimmed, with the system's progress indicator around it (it turns in
+    /// the screen's own process, and stands still with «Reducir movimiento»).
+    var saving = false { didSet { if oldValue != saving { show() } } }
+    private(set) var spinner: NSProgressIndicator?
+    private func show() {
+        let symbol = NSImage(systemSymbolName: done ? "checkmark.circle.fill" : "circle", accessibilityDescription: nil)
+        image = symbol?.withSymbolConfiguration(.init(pointSize: 16, weight: .medium).applying(.init(paletteColors: done ? [NSColor.black.withAlphaComponent(0.75), tint] : [tint])))
+        (cell as? NSButtonCell)?.imageDimsWhenDisabled = false
+        contentAlpha = saving ? Self.savingAlpha : 1
+        if saving, spinner == nil {
+            let spinner = NSProgressIndicator(frame: bounds.insetBy(dx: 3, dy: 3))
+            spinner.style = .spinning; spinner.controlSize = .small; spinner.isIndeterminate = true; spinner.appearance = NSAppearance(named: .darkAqua)
+            spinner.setAccessibilityElement(false); addSubview(spinner); spinner.startAnimation(nil); self.spinner = spinner
+        } else if !saving { spinner?.stopAnimation(nil); spinner?.removeFromSuperview(); spinner = nil }
+        needsDisplay = true
     }
-    override var isHidden: Bool { didSet { if oldValue != isHidden { updateSpin() } } }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateSpin() }
-    deinit { spin?.invalidate() }
+    private var contentAlpha: CGFloat = 1
+    override func layout() { super.layout(); spinner?.frame = bounds.insetBy(dx: 3, dy: 3) }
     /// Keys a focused circle answers besides Space and Return (Tareas: ⌫ deletes, S switches); true when it acted.
     var keyAction: ((NSEvent) -> Bool)?
     /// The circle took or lost keyboard focus: its row redraws its highlight.
@@ -569,62 +568,28 @@ final class NotchCheck: NSButton {
         return resigned
     }
     override init(frame: NSRect) {
-        super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage
-        setAccessibilityRole(.checkBox); setAccessibilityValue(NSNumber(value: 0))
+        super.init(frame: frame); isBordered = false; title = ""; imagePosition = .imageOnly; setButtonType(.momentaryChange)
+        setAccessibilityRole(.checkBox); setAccessibilityValue(NSNumber(value: 0)); show()
     }
     override func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
     override func accessibilityValue() -> Any? { NSNumber(value: done ? 1 : 0) }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     override func draw(_ dirtyRect: NSRect) {
-        let circle = NSRect(x: 2, y: 2, width: 18, height: 18)
-        let alpha = saving ? Self.savingAlpha : 1
-        if done {
-            tint.withAlphaComponent(tint.alphaComponent * alpha).setFill(); NSBezierPath(ovalIn: circle).fill()
-            let mark = NSBezierPath(); mark.move(to: NSPoint(x: 6.5, y: 11)); mark.line(to: NSPoint(x: 9.5, y: 14)); mark.line(to: NSPoint(x: 15.5, y: 8))
-            mark.lineWidth = 2; mark.lineCapStyle = .round; mark.lineJoinStyle = .round; NSColor.black.withAlphaComponent(0.75).setStroke(); mark.stroke()
-        } else {
-            let ring = NSBezierPath(ovalIn: circle.insetBy(dx: 1, dy: 1)); ring.lineWidth = 2
-            tint.withAlphaComponent(tint.alphaComponent * alpha).setStroke(); ring.stroke()
-            if isHighlighted && !saving { tint.withAlphaComponent(0.3).setFill(); ring.fill() }
-        }
-        if saving { drawSavingCue() }
-        if NotchKeyboard.showsFocus(self) {
-            Theme.white.setStroke(); let focus = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75)); focus.lineWidth = 1.5; focus.stroke()
-        }
+        guard contentAlpha < 1, let context = NSGraphicsContext.current?.cgContext else { super.draw(dirtyRect); return }
+        context.saveGState(); context.setAlpha(contentAlpha); context.beginTransparencyLayer(auxiliaryInfo: nil)
+        super.draw(dirtyRect)
+        context.endTransparencyLayer(); context.restoreGState()
     }
 }
 
-extension NotchCheck {
-    /// The saving cue around the circle: a thin quarter arc turning with `spinAngle`, or with Reduce Motion a still dashed
-    /// ring; muted white, so it reads as «working» over any project colour.
-    func drawSavingCue() {
-        let center = NSPoint(x: bounds.midX, y: bounds.midY), radius = bounds.width / 2 - 1
-        let path = NSBezierPath(); path.lineWidth = 1.5; path.lineCapStyle = .round
-        Theme.white.withAlphaComponent(0.85).setStroke()
-        if Self.reduceMotion() {
-            path.appendOval(in: NSRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
-            path.setLineDash([2, 3], count: 2, phase: 0)
-        } else {
-            let start = Self.spinAngle() * 180 / .pi
-            path.appendArc(withCenter: center, radius: radius, startAngle: start, endAngle: start + 100)
-        }
-        path.stroke()
-    }
-}
-
-/// The bin of a hovered task row.
+/// A hovered row's action: the bin, or ⇄ on the running block's rows.
 final class NotchTrash: NSButton {
-    var isSwitch = false
+    var isSwitch = false { didSet { configure() } }
     var taskID: String?
-    override var isFlipped: Bool { true }
-    override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage }
+    override init(frame: NSRect) { super.init(frame: frame); title = ""; bezelStyle = .push; borderShape = .circle; imagePosition = .imageOnly; configure() }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
-    override func draw(_ dirtyRect: NSRect) {
-        let color = isSwitch ? NSColor.white : Theme.error
-        color.withAlphaComponent(isHighlighted ? 0.28 : 0.16).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
-        NSImage(systemSymbolName: isSwitch ? "arrow.left.arrow.right" : "trash", accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [color])))?
-            .draw(in: bounds.insetBy(dx: 7, dy: 7), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    private func configure() {
+        image = NSImage(systemSymbolName: isSwitch ? "arrow.left.arrow.right" : "trash", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold)); contentTintColor = isSwitch ? nil : .systemRed
     }
 }

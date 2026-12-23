@@ -2,12 +2,6 @@
   "name": "PowerUI",
   "owner": "power",
   "state": "presentation only: words and durations of «Mantener despierto» (status, the lid note, the limit); the notch draws them",
-  "api": "apis/domain_to_domain",
-  "sources": "**/*.swift",
-  "consumers": [
-    "DesktopComposition",
-    "verification"
-  ],
   "dependencies": [
     "PowerDomain"
   ],
@@ -15,14 +9,9 @@
     "Foundation",
     "AppKit"
   ],
-  "extraSources": [],
   "kind": "ui",
-  "impact": "local",
   "tests": {
     "group": "swift-power-ui",
-    "harness": "native-swift/Power/UI/tests",
-    "runner": "module",
-    "visual": false,
-    "dependencies": []
+    "harness": "native-swift/Power/UI/tests"
   }
 }

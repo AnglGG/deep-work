@@ -1,40 +1,18 @@
 import AppKit
 
-public enum ShellDestination: Int, CaseIterable { case session, history, calendar }
-public enum ShellAppearance: String, CaseIterable { case system, light, dark }
 public enum ShellAction: Equatable {
-    case show, toggle, pause, finish, distraction, sound, previous, next, agenda, undo
-    /// «Descanso»: pauses the running session for `ShellHost.restMinutes` with a countdown in the notch.
-    case rest
-    case source(String), track(String), youtubeSource(String), musicLibrary, volume(Int), exportHistory, credits, revealData, about, quit
+    case show, toggle, pause, finish, undo
+    case revealData, about, quit
 }
 // Views retain their domain owner. Callbacks run synchronously on the host's main executor.
 public struct ShellContent {
     public let view: NSView
     public let refresh: () -> Void
-    /// The pulse's «time passed» render (every second on screen, every 15 s otherwise). Content that only shows
-    /// minutes skips the seconds here; `refresh` stays a full render for real changes. Defaults to `refresh`.
+    /// The pulse's «time passed» render (every second on screen, every 15 s otherwise): content that only shows
+    /// minutes skips the seconds here; `refresh` stays a full render for real changes.
     public let tick: () -> Void
-    public let appearance: (Bool) -> Void
-    public let focusPrimary: () -> Void
-    public let pulse: () -> Void
-    public let needsPulse: () -> Bool
-    public let command: (ShellAction) -> Bool
-    public init(view: NSView, refresh: @escaping () -> Void = {},
-                appearance: @escaping (Bool) -> Void = { _ in }, focusPrimary: @escaping () -> Void = {}, command: @escaping (ShellAction) -> Bool = { _ in false }, pulse: @escaping () -> Void = {},
-                needsPulse: @escaping () -> Bool = { false }, tick: (() -> Void)? = nil) {
-        self.view = view; self.refresh = refresh; self.tick = tick ?? refresh; self.appearance = appearance; self.focusPrimary = focusPrimary; self.command = command
-        self.pulse = pulse; self.needsPulse = needsPulse
-    }
-}
-public struct ShellSlots {
-    public let session: ShellContent
-    public let history: ShellContent
-    public let calendar: ShellContent
-    public let sound: ShellContent
-    public var calendarSettings: (@escaping () -> Void) -> NSView = { _ in NSView() }
-    public init(session: ShellContent, history: ShellContent, calendar: ShellContent, sound: ShellContent) {
-        self.session = session; self.history = history; self.calendar = calendar; self.sound = sound
+    public init(view: NSView, refresh: @escaping () -> Void = {}, tick: (() -> Void)? = nil) {
+        self.view = view; self.refresh = refresh; self.tick = tick ?? refresh
     }
 }
 public protocol ShellStatusSurface: AnyObject {

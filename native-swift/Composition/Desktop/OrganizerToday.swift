@@ -226,15 +226,4 @@ extension DesktopOrganizer {
         }
         return today
     }
-
-    /// Minutes still pending in the list: each open task's estimate (the list's, else the task's).
-    func todayPendingMinutes(_ today: TaskToday) -> Int {
-        today.order.reduce(0) { total, id in
-            if let item = tasks.item(id: id) {
-                guard !item.completed else { return total }
-                return total + (today.estimates[id] ?? item.estimateMinutes ?? 0)
-            }
-            return total + (today.missing.first { $0.id == id }?.estimateMinutes ?? 0)
-        }
-    }
 }

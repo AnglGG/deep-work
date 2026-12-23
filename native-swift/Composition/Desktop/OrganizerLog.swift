@@ -3,19 +3,13 @@ import Sessions
 import CalendarDomain
 import PlannerUI
 
-/// Past time noted from the planner (activity strip or a free slot). Work done becomes registered sessions — only
-/// over the minutes no session already covers — and time lost on an app becomes a Tomato event in Google Calendar,
-/// marked `deepwork-waste:` so it can be counted later and never taken for a work block.
+/// Past work noted from a free slot of the planner: registered sessions, only over the minutes no session already covers.
 extension DesktopOrganizer {
-    static let wasteMarker = "deepwork-waste:", wasteColor = "11"
+    /// Older events that noted time lost on an app: never taken for a work block.
+    static let wasteMarker = "deepwork-waste:"
 
     func connectLog() {
-        screen.planner.onLog = { [weak self] start, end, what, log in
-            switch log {
-            case .work: self?.logWork(what, start: start, end: end)
-            case .waste: self?.logWaste(what, start: start, end: end)
-            }
-        }
+        screen.planner.onLog = { [weak self] start, end, what in self?.logWork(what, start: start, end: end) }
     }
 
     /// The parts of `start`–`end` that no session worked, a minute or longer.
@@ -58,15 +52,5 @@ extension DesktopOrganizer {
             for receipt in receipts.reversed() { _ = try runtime.history.undo(receipt) }
             render()
         }
-    }
-
-    func logWaste(_ app: String, start: Date, end: Date) {
-        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: "Pérdida de tiempo · " + app,
-            start: CalendarDates.text(start), end: CalendarDates.text(min(end, now())))
-        fields.colorID = Self.wasteColor; fields.notes = Self.wasteMarker + app
-        do {
-            try runtime.calendar.create(fields, kind: "personal"); render()
-            offerUndo("Pérdida de tiempo apuntada en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
-        } catch { shell?.notify(error.localizedDescription) }
     }
 }

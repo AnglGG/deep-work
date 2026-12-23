@@ -2,30 +2,18 @@
   "name": "NativeApp",
   "owner": "integrator",
   "state": "composition and serial ordered effects",
-  "api": "apis/domain_to_domain",
-  "consumers": [
-    "DesktopComposition",
-    "verification"
-  ],
   "dependencies": [
     "Sessions",
     "Infrastructure",
     "Contracts",
-    "CalendarDomain",
-    "Progress"
+    "CalendarDomain"
   ],
   "frameworks": [
     "Foundation"
   ],
   "kind": "composition",
-  "impact": "all",
-  "extraSources": [],
   "tests": {
     "group": "swift-integration",
-    "harness": "native-swift/Composition/Application/tests",
-    "runner": "module",
-    "visual": false,
-    "dependencies": []
-  },
-  "sources": "**/*.swift"
+    "harness": "native-swift/Composition/Application/tests"
+  }
 }

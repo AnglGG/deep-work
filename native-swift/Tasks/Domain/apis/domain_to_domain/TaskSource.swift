@@ -22,11 +22,16 @@ public protocol TaskSource: AnyObject {
     /// The description kept outside the synced fields (Notion page body), read on demand when a task's card opens:
     /// one request per call. nil where the description already comes with each sync (Todoist) or there is none.
     func notes(_ origin: TaskOrigin, originID: String) async throws -> String?
+    /// Whether tasks of `origin` can carry a date (a Notion board without a date property cannot), and an estimate.
+    func keepsDates(_ origin: TaskOrigin) -> Bool
+    func keepsEstimates(_ origin: TaskOrigin) -> Bool
 }
 
 extension TaskSource {
     public var idempotentCreates: Bool { false }
     public func notes(_ origin: TaskOrigin, originID: String) async throws -> String? { nil }
+    public func keepsDates(_ origin: TaskOrigin) -> Bool { true }
+    public func keepsEstimates(_ origin: TaskOrigin) -> Bool { true }
 }
 
 public struct TaskPull {

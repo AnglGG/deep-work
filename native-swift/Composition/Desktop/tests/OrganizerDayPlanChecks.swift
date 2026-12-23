@@ -10,9 +10,6 @@ import TasksDomain
 /// clock is Saturday 14:00.
 @MainActor func organizerDayPlanChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try check("A task dropped on a free hour makes a one-hour block", OrganizerDrop.blockMinutes == 60)
-    try check("Durations typed in the prompt are read in minutes",
-        PlannerDurationPrompt.parse("50") == 50 && PlannerDurationPrompt.parse("1 h 30") == 90 && PlannerDurationPrompt.parse("1,5 h") == 90
-            && PlannerDurationPrompt.parse("2 días") == nil && PlannerDurationPrompt.parse("0") == nil)
     try reviewChecks(root.appendingPathComponent("review"), check)
     try sharedBlockChecks(root.appendingPathComponent("shared"), check)
 }
@@ -40,7 +37,6 @@ import TasksDomain
     let fallback = planner.previewDrop?(t6, fixture.at(16), nil)
     try check("The drop previews one hour whatever the task, «Planificar» on a later hour",
         draft?.end == fixture.at(17) && fallback?.end == fixture.at(17) && draft?.action == "Planificar")
-    try check("Repaso del día is never offered", !planner.offersDayReview && planner.state.dayReview == nil)
     try check("Deadlines are not tasks of the column nor of the day's capacity",
         !organizer.workTasks.contains { $0.id == d1 || $0.id == d2 } && organizer.workTasks.count == 5)
     let marks = organizer.deadlineMarks(DateInterval(start: fixture.today, duration: 5 * 86400))
@@ -56,13 +52,10 @@ import TasksDomain
         organizer.mode == .day && organizer.anchor == noon && fixture.app.shell.view.keyFirst(esc)
             && organizer.anchor == origin && organizer.mode == originalMode && !fixture.app.shell.view.keyFirst(esc))
 
-    try check("Deadline marks never take the risk colour", marks.allSatisfy { !$0.risk })
-
     // Diseño B: dropping a task makes its one-hour block at once, no dialog; its edge adjusts it and «Deshacer» takes it back.
     let practice = fixture.taskID("t1")
     planner.onDropTask(practice, fixture.at(19))
-    try check("Dropping makes a one-hour block at once, without asking", planner.durationPrompt == nil
-        && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice && CalendarDates.parse($0.end) == fixture.at(20) })
+    try check("Dropping makes a one-hour block at once, without asking", fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice && CalendarDates.parse($0.end) == fixture.at(20) })
     let dropped = root.appendingPathComponent("soltar-sin-dialogo.png")
     try snapshot(fixture.app.shell.view, dropped)
     planner.onDropTask(practice, fixture.at(9).addingTimeInterval(86400))
@@ -83,7 +76,7 @@ import TasksDomain
 
     planner.onDropTaskInBlock(call, block)
     try check("Dropping a task on a block adds it to the block's checklist at once, after the block's own task (no dialog, no minutes)",
-        planner.durationPrompt == nil && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 0), BlockTask(taskID: call, minutes: 0)])
+        organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 0), BlockTask(taskID: call, minutes: 0)])
     // «Trabajo con IA» does not name the task it was made for, so that task is a row like the others (matched by id).
     try check("The block shows its tasks inside it, by title, each once",
         planner.state.items.first { $0.id == block }?.subtitle == "Práctica 4 de Redes · Llamar al gestor"
@@ -92,7 +85,7 @@ import TasksDomain
     try check("Undo takes the task out of the block", organizer.state.blockTasks[block] == nil)
     planner.onDropTaskInBlock(call, block)
     planner.onDropTaskInBlock(call, block)
-    try check("A task already in the block is not added twice", planner.durationPrompt == nil && organizer.state.blockTasks[block]?.count == 2)
+    try check("A task already in the block is not added twice", organizer.state.blockTasks[block]?.count == 2)
 
     try check("The card lists the block's tasks, not closable before it starts", organizer.blockDetail(block).map {
         $0.blockTasks.map(\.id) == [practice, call] && $0.blockTasks.map(\.title) == ["Práctica 4 de Redes", "Llamar al gestor"] && !$0.closable } ?? false)
@@ -113,7 +106,6 @@ import TasksDomain
     let demo = fixture.taskID("t4"), budget = fixture.taskID("t2")
     planner.onDropTaskInBlock(demo, block)
     planner.onDropTaskInBlock(budget, block)
-    try check("A block takes every task dropped on it, without a «lleno» refusal", planner.durationPrompt == nil
-        && organizer.state.blockTasks[block]?.map(\.taskID) == [practice, call, demo, budget]
+    try check("A block takes every task dropped on it, without a «lleno» refusal", organizer.state.blockTasks[block]?.map(\.taskID) == [practice, call, demo, budget]
         && organizer.state.blockTasks[block]?.allSatisfy { $0.minutes == 0 } == true)
 }

@@ -33,12 +33,13 @@ extension PlannerGrid: NSTextFieldDelegate {
         let rect = draftRect(day: day, draft.start, draft.end)
         draftHint.inline = false; draftHint.isHidden = false
         // A draft too short for its hours under the title keeps the field centred in it, the hours at its right.
-        let field = PlannerText.titleLine + 2
+        let field = min(PlannerText.titleLine + 2, rect.height - 2)
+        draftField.font = field < PlannerText.titleLine ? PlannerText.narrowFont : PlannerText.titleFont
         if Self.shortDraft(rect) {
             let hours = PlannerText.width(draftHours(draft), PlannerText.subFont) + 9 + 8
-            draftField.frame = NSRect(x: rect.minX + 7, y: rect.midY - field / 2, width: max(1, rect.width - 14 - hours), height: field)
+            draftField.frame = NSRect(x: rect.minX + 14, y: rect.midY - field / 2, width: max(1, rect.width - 28 - hours), height: field)
         } else {
-            draftField.frame = NSRect(x: rect.minX + 7, y: rect.minY + 4, width: rect.width - 14, height: field)
+            draftField.frame = NSRect(x: rect.minX + 14, y: rect.minY + 7, width: rect.width - 28, height: field)
         }
         // The hint goes under the draft; above it when the item just below would be covered (a draft cut at a meeting).
         let size = draftHint.fittingSize, card = size.height - 8
@@ -60,35 +61,35 @@ extension PlannerGrid: NSTextFieldDelegate {
         }
         for (id, view) in itemViews { view.draft = drafts[id] }
     }
-    /// A dragged or double-clicked slot waits for its title; nothing is written yet. With `log` it notes past
-    /// time instead of planning a block: what was done (`.work`) or the time lost on an app (`.waste`).
-    func beginDraft(_ start: Date, _ end: Date, log: PlannerLog? = nil, title: String = "") {
-        draft = (start, end); draftLog = log; draftField.stringValue = title; draftField.font = PlannerText.titleFont
-        draftField.placeholderString = log == .work ? "¿Qué hiciste?" : log == .waste ? "¿En qué app?" : "Título"
+    /// A dragged or double-clicked slot waits for its title; nothing is written yet. `noting`: it notes
+    /// past work instead of planning a block.
+    func beginDraft(_ start: Date, _ end: Date, noting: Bool = false, title: String = "") {
+        draft = (start, end); draftNotes = noting; hoveredGap = nil; draftField.stringValue = title; draftField.font = PlannerText.titleFont
+        draftField.placeholderString = noting ? "¿Qué hiciste?" : "Título"
         draftField.setAccessibilityLabel("Título del bloque nuevo")
-        draftHint.text = log == nil ? PlannerDraftHint.create : PlannerDraftHint.note
-        layoutDraft(); needsDisplay = true; overlay.needsDisplay = true
+        draftHint.text = noting ? PlannerDraftHint.note : PlannerDraftHint.create
+        layoutDraft(); redraw()
         window?.makeFirstResponder(draftField)
     }
     func endDraft() {
-        draft = nil; draftLog = nil; draftBlock = nil; draftField.isHidden = true; draftHint.isHidden = true; needsDisplay = true; overlay.needsDisplay = true
+        draft = nil; draftNotes = false; draftBlock = nil; draftField.isHidden = true; draftHint.isHidden = true; redraw()
         syncBlockDrafts()
         if window?.firstResponder === draftField.currentEditor() { window?.makeFirstResponder(self) }
     }
     /// ↵ creates it with the typed title (empty: nothing); ⌘↵ opens the full editor with it.
     func commitDraft(more: Bool) {
         guard let draft else { return }
-        let title = draftField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), log = draftLog, block = draftBlock
+        let title = draftField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), noting = draftNotes, block = draftBlock
         endDraft()
         if let block { if !title.isEmpty { onCreateTaskInBlock(block, title, PlannerText.minutes(draft.start, draft.end)) }; return }
-        if let log { if !title.isEmpty { onLog(draft.start, draft.end, title, log) }; return }
+        if noting { if !title.isEmpty { onLog(draft.start, draft.end, title) }; return }
         if !title.isEmpty || more { onCreateBlock(draft.start, draft.end, title, more) }
     }
     /// The title typed so far (checks and renders).
     var draftTitle: String {
         get { draftField.stringValue }
         set {
-            draftField.stringValue = newValue; needsDisplay = true
+            draftField.stringValue = newValue
             draftField.currentEditor()?.selectedRange = NSRange(location: (newValue as NSString).length, length: 0)
         }
     }
@@ -110,7 +111,7 @@ extension PlannerGrid: NSTextFieldDelegate {
         guard nextEnd != current.end else { return }
         current.end = nextEnd
         draft = current
-        layoutDraft(); needsDisplay = true; overlay.needsDisplay = true
+        layoutDraft(); redraw()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -123,21 +124,20 @@ extension PlannerGrid: NSTextFieldDelegate {
     }
 
     /// Under this height a draft has no room for its hours under the title: they go at its right, the title centred.
-    static func shortDraft(_ rect: NSRect) -> Bool { rect.height < 5 + PlannerText.titleLine + 2 + PlannerText.subLine + 2 }
+    static func shortDraft(_ rect: NSRect) -> Bool { rect.height < 8 + PlannerText.titleLine + PlannerText.subLine + 2 }
     func draftHours(_ draft: (start: Date, end: Date)) -> String {
         PlannerText.clock(draft.start, state.calendar) + " – " + PlannerText.clock(draft.end, state.calendar)
     }
     func drawTitledDraft(_ rect: NSRect) {
-        let path = NSBezierPath(continuousRect: rect.insetBy(dx: 0.75, dy: 0.75), radius: 7.25); path.lineWidth = 1.5
-        Theme.activeBackground.setFill(); path.fill(); palette.active.setStroke(); path.stroke()
         guard let draft else { return }
+        drawSkyOutline(rect, from: draft.start)
         let text = draftHours(draft)
         if Self.shortDraft(rect) {
             let width = PlannerText.width(text, PlannerText.subFont)
-            PlannerText.draw(text, x: rect.maxX - 9 - width, top: rect.midY - PlannerText.subLine / 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
+            PlannerText.draw(text, x: rect.maxX - 16 - width, top: rect.midY - PlannerText.subLine / 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
             return
         }
-        PlannerText.draw(text, x: rect.minX + 9, top: rect.minY + 5 + PlannerText.titleLine + 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
+        PlannerText.draw(text, x: rect.minX + 16, top: rect.minY + 8 + PlannerText.titleLine, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
     }
     // MARK: a task inside an own block (never a Google event over it)
 
@@ -157,7 +157,7 @@ extension PlannerGrid: NSTextFieldDelegate {
         return minute.map { $0.start == freed ? freed : $0.end } ?? freed
     }
     /// The part of `from…to` a new block may take: it stops at the first item it would run into (own blocks, someone
-    /// else's Google events and blocks, routines; never an unplanned session, which only tells what happened), a
+    /// else's Google events and blocks; never an unplanned session, which only tells what happened), a
     /// finished block only up to its session's end (`occupiedEnd`). ⇧ skips this (`createAllowsOverlap`).
     func freeSpan(day: Int, from: Date, to: Date) -> (start: Date, end: Date) {
         var start = min(from, to), end = max(from, to)
@@ -196,13 +196,6 @@ extension PlannerGrid: NSTextFieldDelegate {
         draftField.setAccessibilityLabel("Nueva tarea en «\(block.item.title)»")
         draftHint.text = PlannerDraftHint.task
         layoutDraft()
-    }
-    /// The block's old place while it moves: dashed outline and its title at low contrast.
-    func drawGhost(_ frame: NSRect, title: String) {
-        let path = NSBezierPath(continuousRect: frame.insetBy(dx: 0.5, dy: 0.5), radius: 7.5)
-        path.setLineDash([4.5, 3], count: 2, phase: 0); palette.border.setStroke(); path.stroke()
-        let line = PlannerText.ellipsized(title, width: frame.width - 18, font: PlannerText.titleFont)
-        PlannerText.draw(line, x: frame.minX + 9, top: frame.minY + 6, height: PlannerText.titleLine, font: PlannerText.titleFont, color: palette.muted.withAlphaComponent(0.6))
     }
 }
 

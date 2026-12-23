@@ -2,6 +2,8 @@ import AppKit
 import TasksDomain
 import TasksUI
 import AppShell
+import CalendarDomain
+import DayDomain
 
 /// The notch's tabs fed by the organizer: today's tasks (complete writes to Todoist/Notion through the organizer).
 /// The task feed is rebuilt on the organizer's own renders.
@@ -90,6 +92,7 @@ import AppShell
             }
         }
         events.undo = { [weak self] in self?.runUndo() }
+        events.join = { [weak organizer] in organizer?.joinMeeting() }
         notch.events = events
         notch.tabsEnabled = true
         organizer.rendered = { [weak self] in self?.refreshTasks() }
@@ -165,6 +168,8 @@ import AppShell
         feed.switchTitle = organizer.runningBlock == nil ? nil
             : (organizer.openSession?.phase == "paused" ? "Reanudar y cambiar" : "Cambiar a esta tarea")
         feed.moreTasks = listed.more
+        feed.join = organizer.joining.first.map { $0.event.title.nilIfEmpty ?? "la reunión" }
+        feed.sky = Self.sky(organizer.runningBlock, now: date, calendar: calendar)
         keepAwake?.blockRunning(organizer.openSession != nil)
         if let keepAwake { feed.keepAwake = keepAwake.content }
         feed.canCreate = false // Diseño B: capturar es ⌥Espacio o ⌘K; el notch es un vistazo
@@ -192,6 +197,15 @@ import AppShell
 
     nonisolated static let palette: [NSColor] = [0x5ED6A0, 0x9B8CFF, 0xFFB340, 0x6AA8FF, 0xF3A6C6, 0x4FD1C5].map {
         NSColor(srgbRed: CGFloat($0 >> 16 & 0xFF) / 255, green: CGFloat($0 >> 8 & 0xFF) / 255, blue: CGFloat($0 & 0xFF) / 255, alpha: 1)
+    }
+    /// «El color es la hora» from the block's start to now, on black: it stops at the evening's violet, which still reads.
+    nonisolated static func sky(_ block: CalendarEvent?, now: Date, calendar: Calendar) -> [NSColor] {
+        guard let block, let start = CalendarDates.parse(block.start), start < now else { return [] }
+        let from = DayColor.hour(of: start, calendar: calendar), to = from + now.timeIntervalSince(start) / 3600
+        return (0..<7).map { step in
+            let color = DayColor.at(hour: min(21.3, from + (to - from) * Double(step) / 6))
+            return NSColor(srgbRed: CGFloat(color.red), green: CGFloat(color.green), blue: CGFloat(color.blue), alpha: 1)
+        }
     }
     /// A project's circle color: stable for its name (projects carry no color of their own).
     nonisolated static func tint(_ project: String?) -> NSColor? {

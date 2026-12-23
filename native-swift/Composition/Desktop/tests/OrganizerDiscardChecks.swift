@@ -31,6 +31,7 @@ import TasksDomain
     guard let running = fixture.runtime.sessions.snapshot().active else { try check("A task block session runs", false); return }
     try check("While it runs the task's time and the focus count it",
         (organizer.taskTimes(in: today).tasks[practice]?.seconds ?? 0) >= 1200 && organizer.taskTimes(in: today).focus > focusBefore)
+    fixture.runtime.settleNow() // its start is in the calendar before the discard, as it is a frame after the drop
     let events = fixture.service.events.map { "\($0.eventID)|\($0.title)|\($0.start)|\($0.end)|\($0.notes)" }
     let elapsed = fixture.runtime.sessions.snapshot().elapsedMs
 
@@ -130,8 +131,8 @@ import TasksDomain
     try shoot("hover-delete")
     let tall = view.state.height
     // The click itself goes through the button's own action path (a synthetic down/up pair no longer runs NSButton's
-    // tracking loop since the macOS 27 SDK; see clickLocally).
-    clickLocally(list.trash)
+    // tracking loop since the macOS 27 SDK).
+    list.trash.performClick(nil)
     spin { view.feed.undo != nil }
     fit()
     try shoot("deleted-undo")
@@ -142,7 +143,7 @@ import TasksDomain
     try check("…and the panel stays open on Tareas while it does", view.state.isOpen && view.state.shownTab == .tasks && !view.state.nudging)
     try check("…its «Deshacer» is the notch's undo pill and a click at it hits it",
         list.undoButton.pill && list.undoButton.prominent && list.undoButton.caption == "Deshacer" && hits(list.undoButton))
-    clickLocally(list.undoButton)
+    list.undoButton.performClick(nil)
     try check("«Deshacer» in the notch hides the notice at once", view.feed.undo == nil && list.undoButton.isHidden)
     spin { organizer.tasks.item(id: gone) != nil && view.feed.tasks.contains { $0.id == gone } }
     fit()

@@ -34,7 +34,7 @@ import TasksDomain
     planner.onDropTask(practice, fixture.at(14))
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
     try check("Dropping on the hour now makes a one-hour block from this minute without asking",
-        planner.durationPrompt == nil && created.map { CalendarDates.parse($0.start) == fixture.at(14) && CalendarDates.parse($0.end) == fixture.at(15) } == true)
+        created.map { CalendarDates.parse($0.start) == fixture.at(14) && CalendarDates.parse($0.end) == fixture.at(15) } == true)
     try check("…and starts its session with the task active", organizer.openSession.map { organizer.sessionBlock($0) == created?.eventID } == true
         && organizer.activeTask == practice && organizer.screen.column.context.activeID == practice
         && organizer.state.blockTasks[created?.eventID ?? ""] == [BlockTask(taskID: practice, minutes: 0)])
@@ -53,14 +53,12 @@ import TasksDomain
 
     // Later hours and blocks: as before, planning only.
     planner.onDropTask(demo, fixture.at(18))
-    try check("A later hour plans a block without asking and leaves the running task alone", planner.durationPrompt == nil
-        && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == demo } && organizer.activeTask == budget)
+    try check("A later hour plans a block without asking and leaves the running task alone", fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == demo } && organizer.activeTask == budget)
     organizer.createBlock(title: "Tarde", start: fixture.at(19), end: fixture.at(20), taskID: nil)
     let later = fixture.service.events.first { $0.title == "Tarde" }!.eventID
     organizer.render()
     planner.onDropTaskInBlock(demo, later)
-    try check("A later block takes the task without asking and leaves the running task alone", planner.durationPrompt == nil
-        && organizer.state.blockTasks[later]?.map(\.taskID) == [demo] && organizer.activeTask == budget)
+    try check("A later block takes the task without asking and leaves the running task alone", organizer.state.blockTasks[later]?.map(\.taskID) == [demo] && organizer.activeTask == budget)
     try runtime(fixture).finish()
     organizer.stop()
 }
@@ -92,7 +90,7 @@ import TasksDomain
     planner.onDropTaskInBlock(call, block)
     let session = organizer.openSession?.id ?? ""
     try check("Dropping on the block in progress asks nothing, starts its session and makes the task active",
-        planner.durationPrompt == nil && organizer.openSession.map { organizer.sessionBlock($0) == block } == true && organizer.activeTask == call
+        organizer.openSession.map { organizer.sessionBlock($0) == block } == true && organizer.activeTask == call
             && organizer.state.blockTasks[block]?.map(\.taskID) == [practice, call])
     set(14, 20)
     planner.onDropTaskInBlock(budget, block)
@@ -103,7 +101,7 @@ import TasksDomain
     set(14, 40); try runtime(fixture).resume()
     set(14, 50)
     planner.onDropTaskInBlock(call, block)
-    try check("Dropping a task already in the block makes it active again", organizer.activeTask == call && planner.durationPrompt == nil)
+    try check("Dropping a task already in the block makes it active again", organizer.activeTask == call)
     set(15, 0)
     let range = DateInterval(start: fixture.today, duration: 86400)
     let split = organizer.taskTimes(in: range)

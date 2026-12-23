@@ -6,8 +6,7 @@ import AppShell
 @MainActor func test_shouldReportReplayFailure_whenForegroundReturns(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let clock = Clock()
     let runtime = try NativeRuntime(directory: root, clock: clock, service: CalendarServiceFake())
-    let desktop = try DesktopApplication(runtime: runtime, clock: clock, engine: Engine(),
-        factories: ShellAdapterFactories(pulse: { Pulse() }))
+    let desktop = try composedApp(root, runtime, clock)
     try runtime.sessions.start(objective: "Foreground fixture")
     let file = root.appendingPathComponent("state.json")
     let backup = root.appendingPathComponent("acknowledged.json")

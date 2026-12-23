@@ -1,5 +1,6 @@
 import AppKit
 import CalendarDomain
+import DayDomain
 import TasksDomain
 import TasksUI
 import RoutinesDomain
@@ -43,15 +44,6 @@ extension DesktopOrganizer {
     }
     /// While the editor is open its keys never reach the planner (esc closes it, ⌘↵ saves).
     func connectKeys() {
-        // The toast floats above the planner's legend strip, never over its text.
-        shell?.view.toastClearance = { [weak self] in
-            guard let self, let host = self.shell?.view, self.screen.planner.isDescendant(of: host) else { return 0 }
-            // The legend can wrap after a resize. Use the same geometry that the host is about to draw.
-            self.screen.layoutSubtreeIfNeeded()
-            guard let legend = self.screen.planner.legendFrame else { return 0 }
-            let frame = host.convert(legend, from: self.screen.planner)
-            return host.isFlipped ? host.bounds.height - frame.minY : frame.maxY
-        }
         shell?.view.keyFirst = { [weak self] event in
             guard let self else { return false }
             if let editor = screen.blockEditor { return editor.handleKey(event) }
@@ -62,6 +54,7 @@ extension DesktopOrganizer {
                 quickCreateBlock(); return true
             }
             if let move = navigation(for: event) { move(); return true }
+            if event.type == .keyDown, event.keyCode == 53, picking != nil, !(screen.window?.firstResponder is NSTextView) { stopPicking(); return true }
             if screen.planner.handleKey(event) { return true }
             guard event.type == .keyDown, event.keyCode == 53, resultReturn != nil,
                   !(screen.window?.firstResponder is NSTextView), !(screen.window?.firstResponder is TaskRowView) else { return false }
@@ -84,7 +77,7 @@ extension DesktopOrganizer {
     func blockDetail(_ id: String) -> PlannerBlockDetail? {
         guard let event = event(id), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
         let kind = reading.kinds[event.eventID] ?? "deep", block = OrganizerPlan.isBlock(event, kind: kind)
-        let base = block ? (kind == "shallow" ? Theme.shallow : Theme.deep) : Theme.event
+        let base = block ? Self.sky(start, calendar) : Theme.event
         let repeats = event.recurrent ? (PlannerRepeat(rules: event.recurrence)?.describe(start, calendar) ?? "Se repite") : nil
         let guests = event.attendees.map { guest -> PlannerBlockDetail.Guest in
             let name = guest.name.isEmpty ? guest.email : guest.name
@@ -96,7 +89,6 @@ extension DesktopOrganizer {
         let summary = [yes > 0 ? "\(yes) sí" : nil, no > 0 ? "\(no) no" : nil, pending > 0 ? "\(pending) pendiente\(pending == 1 ? "" : "s")" : nil].compactMap { $0 }
         let named = event.calendarTitle.isEmpty ? runtime.calendar.calendars.first { $0.id == event.calendarID }?.title ?? "" : event.calendarTitle
         let source = named.isEmpty ? "Google" : "Google · " + named
-        // «Lo hecho»: what the planner attributed to this block (apps, distraction).
         let done = screen.planner.state.items.first { $0.id == id }
         var detail = PlannerBlockDetail(id: id, title: event.title.isEmpty ? "(Sin título)" : event.title,
             when: Self.whenText(start, end, allDay: event.allDay, calendar: calendar), repeats: repeats,
@@ -115,13 +107,16 @@ extension DesktopOrganizer {
         // Switching while paused resumes the session: the action says so, as the notch's does.
         if openSession?.phase == "paused" { detail.switchTitle = "Reanudar y cambiar" }
         detail.canRetryMove = detail.editable && done?.writeStatus == .failed && retryMoves[id]?.original == event
-        detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
-        detail.focusUses = done?.distractionUses ?? []
         detail.blockTasks = focusRows(id, blockTaskRows(id)); detail.closable = start <= now()
         // One list: the linked task is a row of it, not a card of its own as well.
         if detail.blockTasks.contains(where: { $0.id == detail.task?.id }) { detail.task = nil }
         detail.doneTasks = Self.doneTasks(event.notes).map { linkedTask($0.id) ?? .init(id: $0.id, title: $0.title, subtitle: "", logo: nil) }
         return detail
+    }
+    /// The block's own colour: the sky at its hour.
+    static func sky(_ date: Date, _ calendar: Calendar) -> NSColor {
+        let color = DayColor.at(date, calendar: calendar)
+        return NSColor(srgbRed: CGFloat(color.red), green: CGFloat(color.green), blue: CGFloat(color.blue), alpha: 1)
     }
     static func initials(_ name: String) -> String {
         name.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "@" }).prefix(2).map { String($0.prefix(1)).uppercased() }.joined()
@@ -499,17 +494,12 @@ extension DesktopOrganizer {
                 screen.planner.select(nil); render()
                 let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»", ended = running ? " · sesión terminada" : ""
                 guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar.\(ended)"); return }
-                // ⌘Z after ⌫ also takes the «eliminado» toast away: the block is back, its notice is done.
-                let undo: () throws -> Void = { [weak self] in
+                offerUndo("\(title) eliminado\(ended)") { [weak self] in
                     guard let self else { return }
-                    defer { screen.planner.hideToast(); render() }
+                    defer { render() }
                     try runtime.calendar.undo()
                     restore(runtime.calendar.restoredEventID ?? id)
                 }
-                screen.planner.showToast("\(title) eliminado\(ended)") { [weak self] in
-                    do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }
-                }
-                shell?.keepUndo(undo)
             } catch { shell?.notify(error.localizedDescription) }
         }
     }

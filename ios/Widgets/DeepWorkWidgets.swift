@@ -1,0 +1,126 @@
+import ActivityKit
+import AppIntents
+import PhoneCore
+import SwiftUI
+import WidgetKit
+
+@main
+struct DeepWorkWidgets: WidgetBundle {
+    var body: some Widget { NowWidget(); BlockLiveActivity(); CaptureControl() }
+}
+
+/// Opens the field from Control Centre, the lock screen or the action button.
+struct CaptureControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "local.angel.deepwork.apuntar") {
+            ControlWidgetButton(action: OpenCaptureIntent()) { Label("Apuntar", systemImage: "square.and.pencil") }
+        }.displayName("Apuntar").description("Abre Deep Work con el campo listo.")
+    }
+}
+
+// MARK: Now and next
+
+struct NowEntry: TimelineEntry {
+    var date: Date
+    var block: Block?, next: Block?, pending: Int
+    var now: Date { Place.now(date) }
+}
+struct NowProvider: TimelineProvider {
+    private func entry(_ agenda: Agenda, _ date: Date) -> NowEntry {
+        let now = Place.now(date), today = agenda.blocks(on: Day(now, Place.calendar), Place.calendar)
+        let block = agenda.running(at: now) ?? today.first { $0.start <= now && $0.end > now }
+        return NowEntry(date: date, block: block, next: today.first { $0.start >= max(now, block?.projectedEnd(at: now) ?? now) && $0.id != block?.id }, pending: agenda.pending(at: now).count)
+    }
+    func placeholder(in context: Context) -> NowEntry { entry(.sample(now: Place.now, Place.calendar), Date()) }
+    func getSnapshot(in context: Context, completion: @escaping (NowEntry) -> Void) { completion(entry((try? Place.store.read()) ?? Agenda(), Date())) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<NowEntry>) -> Void) {
+        let agenda = (try? Place.store.read()) ?? Agenda(), now = Place.now, day = Day(now, Place.calendar)
+        // One entry each time something starts or ends; the countdown and the bar move by themselves.
+        let edges = Set(agenda.blocks(on: day, Place.calendar).flatMap { [$0.start, $0.end] }).filter { $0 > now }.sorted()
+        completion(Timeline(entries: [entry(agenda, Date())] + edges.map { entry(agenda, Place.real($0)) }, policy: .after(Place.real(day.end(Place.calendar)))))
+    }
+}
+struct NowWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "local.angel.deepwork.ahora", provider: NowProvider()) { NowView(entry: $0).containerBackground(.black, for: .widget) }
+            .configurationDisplayName("Ahora").description("Lo de ahora y lo siguiente.").supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline]).contentMarginsDisabled()
+    }
+}
+struct NowView: View {
+    @Environment(\.widgetFamily) private var family
+    var entry: NowEntry
+    private var phase: Phase? { entry.block?.phase(at: entry.now) }
+
+    var body: some View {
+        switch family {
+        case .accessoryInline:
+            if let block = entry.block { Text("\(block.title), hasta las \(block.projectedEnd(at: entry.now).clock)") } else if let next = entry.next { Text("\(next.start.clock) \(next.title)") } else { Text("\(entry.pending) tareas") }
+        case .accessoryRectangular: rectangular
+        default: home.widgetURL(URL(string: "deepwork://hoy"))
+        }
+    }
+    @ViewBuilder private func time(_ block: Block, _ size: CGFloat, _ weight: Font.Weight = .light) -> some View {
+        Group {
+            if phase == .running { Text(timerInterval: entry.date...max(entry.date, Place.real(block.end)), countsDown: true) }
+            else if phase == .paused { Text("En pausa") }
+            else { Text("hasta \(block.end.clock)") }
+        }.font(.system(size: phase == .running ? size : size * 0.62, weight: weight).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+    }
+    private var rectangular: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let block = entry.block {
+                Text(block.title).font(.headline).lineLimit(1)
+                time(block, 22, .regular)
+                if let next = entry.next { Text("\(next.start.clock) \(next.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            } else if let next = entry.next {
+                Text(next.title).font(.headline).lineLimit(1); Text("a las \(next.start.clock)").font(.body)
+            } else { Text("Nada más hoy").font(.headline); Text("\(entry.pending) tareas").font(.body).foregroundStyle(.secondary) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private var home: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let block = entry.block {
+                HStack(spacing: 8) { card(block); if family == .systemMedium, phase == .running || phase == .paused { buttons } }
+            } else if let next = entry.next {
+                card(next)
+            } else {
+                Spacer()
+                Text("Nada más hoy").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.ink)
+                Text(entry.pending == 1 ? "1 tarea" : "\(entry.pending) tareas").font(.system(size: 14)).foregroundStyle(Color.second)
+                Spacer()
+            }
+            if let next = entry.next, entry.block != nil {
+                HStack(spacing: 6) {
+                    Text(next.title).foregroundStyle(next.isEvent ? Color.second : .hour(next.start.hour)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(next.start.clock).monospacedDigit().foregroundStyle(Color.second)
+                }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 6)
+            }
+        }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+    /// The same block as in the day: filled up to now, outline for the rest.
+    private func card(_ block: Block) -> some View {
+        let live = phase == .running || phase == .paused, shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let from = block.start.hour, to = from + block.projectedEnd(at: entry.now).timeIntervalSince(block.start) / 3600
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(block.title).font(.system(size: 16, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.75).foregroundStyle(block.isEvent ? Color.second : live ? .ink : .hour(from))
+            Spacer(minLength: 2)
+            if entry.block == nil { Text("a las \(block.start.clock)").font(.system(size: 20, weight: .light)) } else { time(block, 32).foregroundStyle(Color.ink) }
+            if live {
+                let state = BlockActivity.state(block)
+                Group {
+                    if phase == .running { ProgressView(timerInterval: min(state.start, state.end)...state.end, countsDown: false, label: {}, currentValueLabel: {}) }
+                    else { ProgressView(value: block.workedTime(at: entry.now), total: block.workedTime(at: entry.now) + block.remaining(at: entry.now)) }
+                }.tint(Color.hour(min(20, entry.now.hour))).padding(.top, 6)
+            }
+        }.foregroundStyle(Color.ink).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(block.isEvent ? Color.surface : live ? Color(hex: 0x161618) : .black, in: shape)
+            .overlay { if !block.isEvent { shape.strokeBorder(LinearGradient.sky(from, to), lineWidth: 2) } }
+    }
+    private var buttons: some View {
+        VStack(spacing: 8) {
+            Button(intent: PauseBlockIntent()) { Image(systemName: phase == .paused ? "play.fill" : "pause.fill").frame(maxWidth: .infinity, maxHeight: .infinity) }.background(Color(hex: 0x323235), in: .rect(cornerRadius: 16)).foregroundStyle(Color.ink).accessibilityLabel(phase == .paused ? "Seguir" : "Pausar")
+            Button(intent: FinishBlockIntent()) { Image(systemName: "stop.fill").frame(maxWidth: .infinity, maxHeight: .infinity) }.background(Color(hex: 0x323235), in: .rect(cornerRadius: 16)).foregroundStyle(Color.ink).accessibilityLabel("Terminar")
+        }.buttonStyle(.plain).frame(width: 56)
+    }
+}

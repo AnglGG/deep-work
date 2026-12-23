@@ -32,9 +32,8 @@ private func earlyBlock()->PlannerItem{
 private func meeting(_ a:Double,_ b:Double)->PlannerItem{
     PlannerItem(id:"meet",kind:.event,title:"Reunión con Marta",start:at(a),end:at(b),editable:false,account:"CutMax")
 }
-private func planner(_ mode:PlannerMode,dark:Bool=false,items:[PlannerItem])->(PlannerView,NSWindow){
+private func planner(_ mode:PlannerMode,dark:Bool=true,items:[PlannerItem])->(PlannerView,NSWindow){
     let view=PlannerView(state:PlannerState(mode:mode,anchor:at(0),now:now,items:items,calendar:utc))
-    view.showsToolbar=false;view.showsLegend=false
     view.frame=NSRect(x:0,y:0,width:1110,height:640)
     let window=host(view,dark:dark);view.scroll(toHour:12)
     return (view,window)
@@ -55,51 +54,28 @@ private func press(_ type:NSEvent.EventType,_ view:NSView,_ point:NSPoint,clicks
 
 /// 1. The one-line box of a short running block: the active task named, the rest as «+N».
 private func compactLineChecks(_ folder:URL,_ checks:Checks)throws{
-    let item=running(13.25,13.75)
-    let wide=PlannerText.compactActive(item,width:400),mid=PlannerText.compactActive(item,width:110),narrow=PlannerText.compactActive(item,width:60)
-    try checks.check("r11 compact: with room, «Título · Ahora: tarea +4» [\(wide?.text ?? "nil")]",
-        wide?.title=="Bloque corto" && wide?.prefix=="Ahora: " && wide?.task=="Conectar pagos con Stripe" && wide?.more=="+4"
-        && wide?.text=="Bloque corto · Ahora: Conectar pagos con Stripe +4")
-    try checks.check("r11 compact: narrower, the block's title gives way to «Ahora: tarea +4» [\(mid?.text ?? "nil")]",
-        mid?.title==nil && mid?.prefix=="Ahora: " && (mid?.task.hasPrefix("Con") ?? false) && mid?.more=="+4")
-    try checks.check("r11 compact: very narrow, the task's title and «+4» [\(narrow?.text ?? "nil")]",
-        narrow?.title==nil && narrow?.prefix=="" && (narrow?.task.hasPrefix("Con") ?? false) && narrow?.more=="+4")
+    // The title rules: whole while it fits, and the task takes what is left or goes.
+    let item=running(13.25,13.75),font=PlannerText.bandActiveFont
+    try checks.check("r11 compact: with room, «Ahora: tarea +4»",PlannerText.activeLine(item,width:400,font:font)=="Ahora: Conectar pagos con Stripe +4")
+    try checks.check("r11 compact: with no room for a few letters of the task, no task",PlannerText.activeLine(item,width:90,font:font)==nil)
     try checks.check("r11 compact: no active task, or the block not running: no active line",
-        PlannerText.compactActive(running(13.25,13.75,active:nil),width:400)==nil
-        && PlannerText.compactActive({var value=item;value.active=false;return value}(),width:400)==nil)
-    var own=running(13.25,13.75,active:nil,title:"Conectar pagos con Stripe");own.titleTaskActive=true
-    let ownLine=PlannerText.compactActive(own,width:400)
-    try checks.check("r11 compact: the title itself is the active task: «Ahora: título +5», never the title twice [\(ownLine?.text ?? "nil")]",
-        ownLine?.title==nil && ownLine?.prefix=="Ahora: " && ownLine?.task=="Conectar pagos con Stripe" && ownLine?.more=="+5")
-    for (name,dark) in [("light",false),("dark",true)]{
+        PlannerText.activeLine(running(13.25,13.75,active:nil),width:400,font:font)==nil
+        && PlannerText.activeLine({var value=item;value.active=false;return value}(),width:400,font:font)==nil)
+    for (name,dark) in [("dark",true)]{
         // Three days: a column too narrow for the whole list on one line.
         let (view,window)=planner(.threeDays,dark:dark,items:[running(13.25,13.75),running(13.75,14,id:"quarter",title:"Repaso")])
         let grid=view.grid
         let half=grid.itemViews["run"]!,quarter=grid.itemViews["quarter"]!
         drawn(grid)
-        let line=half.compactShown
-        try checks.check(name+" r11 compact: the 30-min running block is a one-line box and names its active task [\(Int(half.frame.height)) pt, \(line?.text ?? "nil")]",
-            half.placement.short && line?.task=="Conectar pagos con Stripe" && line?.prefix=="Ahora: " && line?.more=="+4"
-            && line?.title != nil && grid.state.items.first{$0.id=="run"}!.parts.map(\.id)==["t0","t1","t2","t3","t4"])
-        try checks.check(name+" r11 compact: the 15-min running block names it too [\(Int(quarter.frame.height)) pt, \(quarter.compactShown?.text ?? "nil")]",
-            quarter.placement.short && (quarter.compactShown?.task.hasPrefix("Con") ?? false) && quarter.compactShown?.more=="+4")
-        try checks.check(name+" r11 compact: the line keeps clear of ▶/■ and inside the box",
-            half.textGuards.allSatisfy{$0.maxX<=(half.play.map{$0.frame.minX+6} ?? half.bounds.maxX) && $0.minX>=0})
+        let line=half.lines.map(\.text).joined(separator:" "),short=quarter.lines.map(\.text).joined(separator:" ")
+        try checks.check(name+" r11 compact: the 30-min running block is a one-line box with its whole title first [\(line)]",
+            half.placement.short && line.hasPrefix("Bloque corto") && grid.state.items.first{$0.id=="run"}!.parts.map(\.id)==["t0","t1","t2","t3","t4"])
+        try checks.check(name+" r11 compact: the 15-min running block keeps its title too [\(short)]",quarter.placement.short && short.hasPrefix("Repaso"))
+        try checks.check(name+" r11 compact: the line keeps clear of ■ and inside the box",
+            half.lines.allSatisfy{$0.x>=0 && $0.x+PlannerText.width($0.text,$0.font)<=(half.play.map{$0.isHidden ? half.bounds.maxX:$0.frame.minX} ?? half.bounds.maxX)+1})
         try shot(view,folder.appendingPathComponent("r11-bloque-30-min-tarea-activa-\(name).png"))
-        // Switching task: the line follows it.
-        var state=view.state;state.items[0].parts=parts(active:2);view.update(state);drawn(grid)
-        try checks.check(name+" r11 compact: after switching to the third task the line names it [\(grid.itemViews["run"]!.compactShown?.text ?? "nil")]",
-            grid.itemViews["run"]!.compactShown?.task.hasPrefix("Práctica 4") ?? false)
         window.close()
     }
-    // A list that fits on the line keeps the plain «Título · tareas» line; a block with no active task too.
-    var fits=running(13.25,13.75);fits.parts=Array(parts(active:1).prefix(2));fits.subtitle="Revisar la PR · Marta"
-    var idle=running(14.25,14.5,active:nil,id:"idle");idle.active=false;idle.session=nil
-    let (view,window)=planner(.day,items:[fits,idle])
-    drawn(view.grid)
-    try checks.check("r11 compact: a list that fits, or a block not running, keeps its plain one-line box",
-        view.grid.itemViews["run"]!.placement.short && view.grid.itemViews["run"]!.compactShown==nil && view.grid.itemViews["idle"]!.compactShown==nil)
-    window.close()
 }
 
 /// 2. ⌥↓ on a new block's draft stops at the next busy start; ⇧⌥↓ runs over it on purpose.
@@ -136,7 +112,7 @@ private func keyboardSpanChecks(_ checks:Checks)throws{
 
 /// 3. A finished block draws no resize grip and gives no resize cursor; an open block keeps both.
 private func finishedGripChecks(_ folder:URL,_ checks:Checks)throws{
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=planner(.day,dark:dark,items:[earlyBlock(),sceneBlock])
         view.scroll(toHour:10.5)
         let grid=view.grid

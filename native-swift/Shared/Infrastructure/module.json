@@ -2,13 +2,6 @@
   "name": "Infrastructure",
   "owner": "integrator",
   "state": "single transactional persisted document",
-  "api": "apis/domain_to_domain",
-  "consumers": [
-    "CalendarAdapter",
-    "DesktopComposition",
-    "NativeApp",
-    "verification"
-  ],
   "dependencies": [
     "Sessions",
     "Contracts"
@@ -17,16 +10,8 @@
     "Foundation"
   ],
   "kind": "adapter",
-  "impact": "all",
-  "extraSources": [
-    "native/State/StateStore.swift"
-  ],
   "tests": {
     "group": "swift-infrastructure",
-    "harness": "native-swift/Shared/Infrastructure/tests",
-    "runner": "module",
-    "visual": false,
-    "dependencies": []
-  },
-  "sources": "**/*.swift"
+    "harness": "native-swift/Shared/Infrastructure/tests"
+  }
 }

@@ -7,7 +7,7 @@ import AppKit
 /// the list reorders; the scrolled checklist keeps a band for each fade and whole rows between them; and the panel's
 /// accessibility help lists its keys. Frames go to the run directory as notch-rows-*.png.
 func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .tasks; state.hover(true)
@@ -91,7 +91,7 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     press(" ", code: 49)
     try checks.expect("Space again while that change is on its way writes nothing", completed == ["a"])
     feed.tasks[0].done = true; view.feed = feed; resize()
-    try checks.expect("The feed showing it done does not release the press (round 6): only the answer does", tasks.pending == ["a"])
+    try checks.expect("The feed showing it done does not release the press: only the answer does", tasks.pending == ["a"])
     view.settle(taskID: "a", done: true); resize()
     try checks.expect("Confirmed done: it moves under «Hechas», the focus with it (another circle); its checkbox reads «Conectar pagos con Stripe, Budgy · Todoist», value 1",
         (window.firstResponder as? NotchCheck)?.taskID == "a" && window.firstResponder !== firstCircle

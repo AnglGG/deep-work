@@ -23,7 +23,7 @@ struct OrganizerReading {
 }
 
 /// Builds planner items from calendar events and the session ledger. Plan = Google blocks,
-/// real = sessions with iPhone time taken out (UsageAttribution), never derived from geometry.
+/// real = the sessions' worked time, never derived from geometry.
 enum OrganizerPlan {
     static let taskURL = "deepwork://task/"
 
@@ -44,8 +44,9 @@ enum OrganizerPlan {
     /// Own Deep Work blocks without a task link (created before the organizer) keep the calendar's own rule.
     static func isFocus(_ event: CalendarEvent) -> Bool {
         let text = [event.location, event.notes, event.url].joined(separator: " ")
-        return text.range(of: "meet\\.google\\.com|zoom\\.us|teams\\.", options: [.regularExpression, .caseInsensitive]) == nil
+        return calls[text, or: { text.range(of: "meet\\.google\\.com|zoom\\.us|teams\\.", options: [.regularExpression, .caseInsensitive]) != nil }] == false
     }
+    private static let calls = Remembered<String, Bool>(limit: 1024)
 
     /// `worked` are the ledger's effective segments (pauses and deleted segments left out); `start`–`end` is the
     /// whole span the planner draws.
@@ -154,6 +155,9 @@ enum OrganizerPlan {
             // Real time: what its sessions worked, pauses out.
             items[index].realMinutes = Int(own.flatMap(\.worked).reduce(0) { $0 + $1.duration } / 60)
             items[index].pauses = pauses(own.flatMap(\.worked))
+            items[index].manual = own.allSatisfy(\.manual)
+            // Still working past its hour: the block ends where the work is.
+            if items[index].active { items[index].end = max(items[index].end, min(now, last.end)) }
             // The pause under way, from where the work stopped until now.
             if own.contains(where: \.paused), let stopped = own.flatMap(\.worked).map(\.end).max(), now.timeIntervalSince(stopped) >= 60 {
                 items[index].pauses.append(DateInterval(start: stopped, end: now))
@@ -165,6 +169,11 @@ enum OrganizerPlan {
                 start: session.start, end: session.end, depth: session.kind == "shallow" ? .shallow : .deep,
                 session: DateInterval(start: session.start, end: session.end), realMinutes: Int(session.elapsed / 60),
                 taskID: session.taskID, source: task.map(OrganizerText.source)))
+        }
+        // A planned block a meeting landed on: marked, never moved on its own («Reajustar»).
+        let meetings = items.filter { $0.kind == .event }
+        for index in items.indices where items[index].kind == .block && items[index].editable && !items[index].active && items[index].session == nil && items[index].start > now {
+            items[index].clash = meetings.contains { $0.start < items[index].end && items[index].start < $0.end }
         }
         return items
     }
@@ -249,12 +258,12 @@ enum OrganizerText {
             if case let .setDue(due) = change { return .some(due) } else { return nil } }).first,
             changes.allSatisfy({ if case .setDue = $0 { true } else if case .setLabel(_, false) = $0 { true } else { false } }) {
             switch due?.date {
-            case nil: what = "A la bandeja"
+            case nil: what = "Sin fecha"
             case key(0): what = "Para hoy"
             case key(1): what = "Para mañana"
             default: what = "Fecha cambiada"
             }
-        } else if changes.allSatisfy({ if case .setLabel(_, false) = $0 { true } else { false } }) { what = "A la bandeja" }
+        } else if changes.allSatisfy({ if case .setLabel(_, false) = $0 { true } else { false } }) { what = "Sin fecha" }
         else { what = "Guardada" }
         return "\(what) en \(source)."
     }

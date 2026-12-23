@@ -1,0 +1,48 @@
+import PhoneCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// «Compartir → Deep Work»: the app's own field, with the page or the text already on it. The page is never loaded.
+final class ShareController: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        overrideUserInterfaceStyle = .dark; view.backgroundColor = .black
+        Task {
+            let host = UIHostingController(rootView: ShareView(piece: await piece(), agenda: (try? Place.store.read()) ?? Agenda()) { [weak self] in
+                self?.extensionContext?.completeRequest(returningItems: nil)
+            })
+            host.view.backgroundColor = .black; addChild(host); host.view.frame = view.bounds; host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(host.view); host.didMove(toParent: self)
+        }
+    }
+    private func piece() async -> SharedPiece {
+        guard let item = extensionContext?.inputItems.first as? NSExtensionItem else { return SharedPiece() }
+        func load(_ type: UTType) async -> NSSecureCoding? {
+            guard let provider = item.attachments?.first(where: { $0.hasItemConformingToTypeIdentifier(type.identifier) }) else { return nil }
+            return try? await provider.loadItem(forTypeIdentifier: type.identifier)
+        }
+        let page = await load(.url), words = await load(.plainText)
+        let url = page as? URL ?? (page as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+        // A text file arrives as its address, not as text: it stays out.
+        let text = words as? String ?? (words as? Data).flatMap { String(data: $0, encoding: .utf8) }
+        return SharedPiece(url: url, title: item.attributedTitle?.string ?? (text == nil ? item.attributedContentText?.string : nil), text: text)
+    }
+}
+
+private struct ShareView: View {
+    @State var piece: SharedPiece
+    let agenda: Agenda
+    let close: () -> Void
+    @State private var failed = false
+    @State private var refused = false
+    var body: some View {
+        CaptureView(agenda: agenda, now: Place.now, link: $piece.link, text: piece.text, cancel: close) { text in
+            Task { do { _ = try await Capturing.save(text, link: piece.link); close() } catch { failed = true } }
+        }
+        .preferredColorScheme(.dark).tint(.white)
+        // iOS cannot tell a text file from text before opening this.
+        .onAppear { refused = piece == SharedPiece() }
+        .alert("Aquí solo entran enlaces y texto", isPresented: $refused) { Button("Vale", action: close) }
+        .alert("No se ha podido guardar", isPresented: $failed) {} message: { Text("No se ha cerrado nada: prueba otra vez.") }
+    }
+}

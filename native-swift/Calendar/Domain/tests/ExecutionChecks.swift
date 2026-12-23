@@ -8,7 +8,7 @@ func executionChecks(_ checks: Checks) throws {
     let calendar = try controller(settings, service, sessions, clock)
     let original = event(minutes: 60); service.events = [original]; calendar.refresh()
     clock.now += 1800000
-    let plan = try calendar.preparedSession(original, fromSchedule: true)
+    let plan = try calendar.preparedSession(original)
     try checks.check("Starting late retains full planned duration", plan.minutes == 60)
     try sessionPreparation(for: sessions)!.startPrepared(plan)
     clock.now += 600000; try sessions.pause()
@@ -28,10 +28,11 @@ func executionChecks(_ checks: Checks) throws {
     try checks.rejects("Stale association cannot overwrite a newer link") { try calendar.associate(sessionID: id, with: original, expectedPlanKey: original.planKey) }
     try calendar.associate(sessionID: id, with: original, expectedPlanKey: nil)
     try checks.check("Association restores original effective time", calendar.plans().first?.elapsedMs == 600000)
-    let moved = try calendar.edit(original, title: original.title, start: CalendarDates.text(CalendarDates.parse(original.start)!.addingTimeInterval(86400)), end: CalendarDates.text(CalendarDates.parse(original.end)!.addingTimeInterval(86400)))
+    var next = original; next.start = CalendarDates.text(CalendarDates.parse(original.start)!.addingTimeInterval(86400)); next.end = CalendarDates.text(CalendarDates.parse(original.end)!.addingTimeInterval(86400))
+    let moved = try calendar.update(original, to: next)
     try checks.check("Rescheduling preserves today's original plan", calendar.plans().contains { $0.event == original } && service.events == [moved])
-    calendar.setRange(CalendarDates.parse(moved.start)!, week: false); calendar.refreshSchedule()
+    calendar.setRange(CalendarDates.parse(moved.start)!); calendar.refreshSchedule()
     try checks.check("Rescheduled plan also appears on its new day", calendar.plans().first?.event == moved)
-    calendar.setRange(CalendarDates.parse(original.start)!, week: false); calendar.refreshSchedule()
+    calendar.setRange(CalendarDates.parse(original.start)!); calendar.refreshSchedule()
     try checks.check("Visiting the new day never replaces the stored original", calendar.plans().first?.event == original)
 }

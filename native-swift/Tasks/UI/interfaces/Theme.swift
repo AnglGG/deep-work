@@ -7,5 +7,6 @@ typealias PointerCursor = MotionSystem.PointerCursor
 typealias ThemeIcon = MotionSystem.ThemeIcon
 typealias EditorTokens = MotionSystem.EditorTokens
 typealias EditorChip = MotionSystem.EditorChip
-typealias EditorSaveButton = MotionSystem.EditorSaveButton
+typealias SystemButton = MotionSystem.SystemButton
 typealias Motion = MotionSystem.Motion
+typealias SystemPopover = MotionSystem.SystemPopover

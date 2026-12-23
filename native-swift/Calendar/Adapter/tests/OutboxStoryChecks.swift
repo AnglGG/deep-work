@@ -1,0 +1,167 @@
+import Foundation
+import CalendarDomain
+@testable import CalendarAdapter
+
+/// SplitMix64: the same seed is the same story.
+struct OutboxDice: RandomNumberGenerator {
+    var state: UInt64
+    init(_ seed: Int) { state = UInt64(seed); state = next() ^ 0xD1B54A32D192ED03 }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+    mutating func roll(_ n: Int) -> Int { Int.random(in: 0..<n, using: &self) }
+    mutating func chance(_ percent: Int) -> Bool { roll(100) < percent }
+}
+private func need(_ ok: Bool, _ what: @autoclosure () -> String) throws { if !ok { throw NSError(domain: what(), code: 1) } }
+
+/// Google one write at a time: each waits at the gate until the story says how it ends, so a seed is always the same story.
+final class OutboxGate: GoogleTransport {
+    enum End { case fine, lost, answerLost, busy }
+    let google: SyncTokenGoogleDouble
+    private let turn = NSCondition()
+    private var waiting: URLRequest?, end: End?, closed = false
+    private(set) var passed = 0
+    init(_ google: SyncTokenGoogleDouble) { self.google = google }
+    var knocking: Bool { turn.lock(); defer { turn.unlock() }; return waiting != nil }
+    func open(_ end: End) { turn.lock(); self.end = end; turn.broadcast(); turn.unlock() }
+    /// The app died: what was at the gate got there or not, and nothing else leaves.
+    func close(arrived: Bool) { turn.lock(); let last = waiting; closed = true; turn.broadcast(); turn.unlock(); if arrived, let last { _ = try? google.send(last) } }
+    func send(_ request: URLRequest) throws -> GoogleResponse {
+        guard request.url?.host != "oauth2.googleapis.com", request.httpMethod != "GET" else {
+            turn.lock(); defer { turn.unlock() }; if closed { throw CalendarFailure.invalid("muerta") }; return try google.send(request)
+        }
+        turn.lock()
+        guard !closed else { turn.unlock(); throw CalendarFailure.invalid("muerta") }
+        waiting = request
+        while end == nil && !closed { turn.wait() }
+        let how = end; end = nil; waiting = nil; passed += 1; let dead = closed
+        turn.unlock()
+        if dead { throw CalendarFailure.invalid("muerta") }
+        switch how! {
+        case .fine: return try google.send(request)
+        case .lost: throw CalendarFailure.unavailable("sin red")
+        case .answerLost: _ = try google.send(request); throw CalendarFailure.unavailable("respuesta perdida")
+        case .busy: return GoogleResponse(status: 503, body: Data("{}".utf8), retryAfter: 0.001)
+        }
+    }
+}
+
+/// The calendar's own changes through its queue on disk, with the network, the answers and the app failing at any moment.
+final class OutboxStory {
+    var dice: OutboxDice, google = SyncTokenGoogleDouble(), gate: OutboxGate, backend: GoogleCalendarBackend, lives = 0, serial = 0, log: [String] = [], stats: [String: Int] = [:]
+    let root: URL, day: Date, calm: Bool
+    /// What the screen said last of each block: nil, removed.
+    var wanted: [String: CalendarEvent?] = [:], binned: [CalendarEvent] = []
+    /// Said to have failed, and touched in Google itself.
+    var refused: [String: String] = [:], elsewhere = Set<String>()
+    init(_ seed: Int, _ root: URL, calm: Bool) throws {
+        dice = OutboxDice(seed); self.calm = calm; self.root = root.appendingPathComponent("life"); try? FileManager.default.removeItem(at: self.root)
+        // An ordinary day, and the nights Spain changes the clock.
+        day = CalendarDates.parse(["2026-12-21T00:00:00+01:00", "2027-03-28T00:00:00+01:00", "2027-10-31T00:00:00+02:00"][seed % 3])!
+        for n in 0..<3 { google.rawByCal["cal"]!["ev\(n)"] = .init(id: "ev\(n)", json: ["id": "ev\(n)", "etag": "\"v\(n)\"", "status": "confirmed", "summary": "Bloque \(n)", "organizer": ["self": true], "start": ["dateTime": CalendarDates.text(day.addingTimeInterval(Double(9 + n) * 3600))], "end": ["dateTime": CalendarDates.text(day.addingTimeInterval(Double(10 + n) * 3600))]], revision: n, deleted: false, isMaster: false, seriesID: nil) }
+        google.globalRev = 3
+        gate = OutboxGate(google); backend = Self.life(gate, self.root.appendingPathComponent("0"), day)
+        try wake()
+        for event in shown() { wanted[event.eventID] = event }
+    }
+    static func life(_ gate: OutboxGate, _ folder: URL, _ day: Date) -> GoogleCalendarBackend {
+        let backend = GoogleCalendarBackend(session: GoogleSession(store: MemoryCredentials(), transport: gate), clock: Date.init, outboxDirectory: folder)
+        backend.loadsInBackground = true; backend.restore(from: GoogleCalendarCache(directory: folder)); backend.outbox.haste = 0.03
+        return backend
+    }
+    func note(_ what: String) { log.append(what) }
+    func shown() -> [CalendarEvent] { ((try? backend.read(start: day, end: day.addingTimeInterval(3 * 86400), calendarIDs: ["cal"])) ?? []).sorted { $0.eventID < $1.eventID } }
+    func spin(_ what: String, until done: () -> Bool) throws {
+        let limit = Date().addingTimeInterval(5)
+        while !done() { guard Date() < limit else { throw NSError(domain: "se queda esperando: \(what)\n\(log.suffix(12).joined(separator: "\n"))", code: 1) }; RunLoop.main.run(until: Date().addingTimeInterval(0.0005)) }
+    }
+    /// The queue at rest: empty, or with a request at the gate.
+    func rest() throws { try spin("la cola") { gate.knocking || backend.outbox.isEmpty }; RunLoop.main.run(until: Date().addingTimeInterval(0.001)) }
+    /// The change whose answer did not come is in the queue again, before its next try.
+    func waiting() throws { try spin("el reintento") { gate.knocking || backend.outbox.snapshotAll().contains { $0.attempts > 0 && $0.nextRetryAt != nil } } }
+    func wake() throws { _ = try? backend.calendars(); try spin("la lista") { (try? backend.calendars()) != nil }; _ = shown(); try spin("los días") { _ = shown(); return !backend.refreshing }; try rest() }
+    /// Killed, and opened again over what was on disk.
+    func die(arrived: Bool? = nil) throws {
+        backend.cache?.flush(); lives += 1
+        let old = root.appendingPathComponent("\(lives - 1)"), new = root.appendingPathComponent("\(lives)"), arrived = arrived ?? dice.chance(50)
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true); try FileManager.default.copyItem(at: old, to: new)
+        gate.close(arrived: arrived); note("muere, la petición \(arrived ? "llegó" : "no llegó")"); stats["muertes", default: 0] += 1
+        gate = OutboxGate(google); backend = Self.life(gate, new, day); try wake()
+    }
+    func answer(_ id: String, _ text: String) -> (Error?) -> Void { { [weak self, lives] error in if let error, self?.lives == lives { self?.refused[id] = "\(text): \(error)"; self?.note("no se pudo: \(text) \(error)") } } }
+    func step() throws {
+        serial += 1
+        let mine = shown().randomElement(using: &dice), start = day.addingTimeInterval(Double(dice.roll(120)) * 900)
+        switch dice.roll(12) {
+        case 0, 1:
+            var event = CalendarEvent(calendarID: "cal", title: "Nuevo \(serial)", start: CalendarDates.text(start), end: CalendarDates.text(start.addingTimeInterval(3600)))
+            event.url = "deepwork://block/\(serial)"
+            // «Deshacer» of having removed one: the same again.
+            if calm, dice.chance(40), let last = binned.popLast() { event.title = last.title; event.start = last.start; event.end = last.end; event.url = last.url }
+            var made = ""; let title = "crear \(event.title)"
+            let shown = try backend.createInBackground(event) { [weak self, lives] in if case .failure(let error) = $0, let self, self.lives == lives { answer(made, title)(error) } }!
+            made = shown.eventID; wanted[made] = shown; note("\(title) \(made.prefix(5)) \(event.start)")
+        case 2, 3, 4, 5:
+            guard let mine else { return }
+            var fields = mine; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(start.addingTimeInterval(3600)); if dice.chance(40) { fields.title = "Nombre \(serial)" }
+            note("cambiar \(mine.title) \(mine.eventID.prefix(5)) → \(fields.title) \(fields.start)"); wanted[mine.eventID] = fields
+            let told = answer(mine.eventID, "cambiar \(fields.title)")
+            backend.saveInBackground(fields, replacing: mine) { if case .failure(let error) = $0 { told(error) } }
+        case 6: guard let mine else { return }; note("quitar \(mine.title) \(mine.eventID.prefix(5))"); wanted[mine.eventID] = .some(nil); binned.append(mine); try backend.deleteInBackground(mine, completion: answer(mine.eventID, "quitar \(mine.title)"))
+        case 7, 8, 9:
+            guard gate.knocking else { return }
+            let end: OutboxGate.End = [.fine, .fine, .lost, .answerLost, .busy][dice.roll(5)], before = gate.passed
+            note("la red: \(end)"); gate.open(end); try spin("la respuesta") { gate.passed > before }; stats["\(end)", default: 0] += 1
+            // Ángel does something else before the queue tries again.
+            if end == .lost || end == .answerLost, dice.chance(60) { try waiting(); try step() }
+        case 10: if dice.chance(40) { try die() }
+        default:
+            guard !calm, let id = google.rawByCal["cal"]!.filter({ !$0.value.deleted }).keys.sorted().randomElement(using: &dice) else { return }
+            note("en Google: \(id.prefix(5)) → Google \(serial)"); elsewhere.insert(id); google.externalEdit(calID: "cal", eventID: id, summary: "Google \(serial)")
+            backend.syncNow(force: true); try spin("el repaso") { !backend.refreshing }
+        }
+        try rest()
+    }
+    func settle() throws {
+        while !backend.outbox.isEmpty { try rest(); if gate.knocking { let before = gate.passed; gate.open(.fine); try spin("la respuesta") { gate.passed > before } } }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.005)); backend.syncNow(force: true); try spin("el repaso") { !backend.refreshing }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+    }
+    func verify() throws {
+        let tale = log.suffix(20).joined(separator: "\n"), there = google.rawByCal["cal"]!.filter { !$0.value.deleted }
+        func text(_ id: String) -> String { there[id].map { "\($0.json["summary"] ?? "") \((($0.json["start"] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse)?.timeIntervalSince1970 ?? 0)" } ?? "nada" }
+        func text(_ event: CalendarEvent?) -> String { event.map { "\($0.title) \(CalendarDates.parse($0.start)!.timeIntervalSince1970)" } ?? "nada" }
+        let screen = Dictionary(shown().map { ($0.eventID, $0) }, uniquingKeysWith: { a, _ in a })
+        for id in Set(there.keys).union(screen.keys) { try need(text(id) == text(screen[id]), "la pantalla dice \(text(screen[id])) y Google \(text(id)) (\(id.prefix(5)))\n\(tale)") }
+        for (id, event) in wanted {
+            if elsewhere.contains(id) || !calm && refused[id] != nil { continue }
+            try need(refused[id] == nil, "solo, nada se rechaza: \(refused[id]!)\n\(tale)")
+            try need(text(id) == text(event), "quería \(text(event)) y Google tiene \(text(id)) (\(id.prefix(5)))\n\(tale)")
+        }
+        let titles = there.values.map { "\($0.json["summary"] ?? "")" }
+        try need(Set(titles).count == titles.count, "dos veces lo mismo: \(titles.sorted())\n\(tale)")
+        for id in there.keys { try need(wanted[id] != nil, "\(text(id)) no lo creó nadie\n\(tale)") }
+    }
+}
+
+func outboxStoryChecks(_ root: URL, _ checks: Checks) throws {
+    let environment = ProcessInfo.processInfo.environment, seeds = environment["SYNC_SEEDS"].flatMap(Int.init) ?? 40, from = environment["SYNC_FROM"].flatMap(Int.init) ?? 0
+    for calm in [true, false] {
+        var failures: [String] = [], stats: [String: Int] = [:]
+        for seed in from..<from + seeds {
+            do {
+                let story = try OutboxStory(seed, root.appendingPathComponent("outbox-stories"), calm: calm)
+                defer { story.gate.close(arrived: false) }
+                for _ in 0..<35 { try story.step() }
+                try story.settle(); try story.verify(); stats.merge(story.stats, uniquingKeysWith: +)
+            } catch { failures.append("semilla \(seed) \(calm ? "solo" : "con Google"): \((error as NSError).domain)") }
+            if failures.count > 3 { break }
+        }
+        if !failures.isEmpty { fputs(failures.map { String($0.prefix(2200)) }.joined(separator: "\n\n") + "\n", stderr) }
+        print("outbox stories", calm, stats)
+        try checks.check(calm ? "\(seeds) stories of blocks changed with Google, its answers and the app failing: Google ends as the screen said" : "\(seeds) stories with changes in Google itself too: what is not there is said, nothing twice", failures.isEmpty)
+    }
+}

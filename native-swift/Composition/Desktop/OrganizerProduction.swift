@@ -2,6 +2,7 @@ import AppKit
 import TasksDomain
 import TasksAdapter
 import CaptureUI
+import CaptureAdapter
 import PowerAdapter
 
 /// The organizer's real services and the process that lives with the app (⌥Space). Built only by
@@ -37,6 +38,8 @@ import PowerAdapter
             return RemindersSource.undetermined ? "Deep Work aún no tiene acceso: macOS lo preguntará al abrirla."
                 : "Sin acceso: actívalo en Ajustes del Sistema › Privacidad y seguridad › Recordatorios."
         }
+        services.frontPage = { FrontPage.reader() }
+        services.frontPermits = SystemFrontPermits()
         self.services = services
     }
 
@@ -118,7 +121,9 @@ import PowerAdapter
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in
             // The web, and Reminders' own links («Abrir en Recordatorios»).
-            guard ["https", "http", "x-apple-reminderkit"].contains(url.scheme?.lowercased() ?? "") else { return }
+            // A file is shown in the Finder, never run: a task's notes may come from somebody else.
+            if url.isFileURL { NSWorkspace.shared.activateFileViewerSelecting([url]); return }
+            guard ["https", "http", "message", "x-apple-reminderkit"].contains(url.scheme?.lowercased() ?? "") else { return }
             NSWorkspace.shared.open(url)
         }
         organizer.projectImageChooser = { done in

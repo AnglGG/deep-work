@@ -2,7 +2,6 @@ import AppKit
 
 // Presentation animation only. Session time is never driven by this animation.
 final class NotchTransition: NSAnimation {
-    // Same damped harmonic spring as native/Notch/notch.swift (0.46/0.8 and 0.5/0.6), without linking SwiftUI.
     static let spring = MotionSpring(response: 0.46, damping: 0.8)
     static let phaseSpring = MotionSpring(response: 0.5, damping: 0.6)
     let phaseChange: Bool

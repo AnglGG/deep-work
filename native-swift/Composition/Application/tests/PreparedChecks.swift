@@ -10,7 +10,7 @@ func preparedChecks(_ root: URL) throws {
     let end = CalendarDates.text(Date(timeIntervalSince1970: clock.now / 1000 + 3600))
     let plan = CalendarEvent(eventID: "plan", calendarID: "work", title: "Previsto", start: start, end: end)
     service.events = [plan]
-    app.calendar.refreshUpcoming()
+    app.calendar.refresh()
     try app.commands.configure(SessionConfiguration(minutes: 137, mode: "stopwatch", kind: "shallow"))
     let prepared = try app.calendar.preparedSession(plan)
     try app.commands.startPrepared(prepared)
@@ -20,14 +20,6 @@ func preparedChecks(_ root: URL) throws {
     try expect("Prepared start does not rewrite plan", service.events.contains(plan) && service.events.count == 2)
     clock.now += 65000; try app.commands.finish()
     try expect("Prepared close preserves original plan", service.events.contains(plan) && service.events.count == 2)
-    let entry = app.calendar.segments[0]
-    try app.calendar.editSegment(entry, title: "Editado", start: entry.event.start, end: entry.event.end)
-    var rejected = false
-    do { try app.calendar.editSegment(entry, title: "Obsoleto", start: entry.event.start, end: entry.event.end) }
-    catch { rejected = true }
-    try expect("Segment adapter rejects stale version", rejected)
-    try app.calendar.undo()
-    try expect("Calendar segment undo uses History receipt", app.sessions.records()[0].objective == "Previsto")
 }
 
 /// A block started from the planner (`rewritesPlan`) becomes what was worked: its first stretch rewrites the block,
@@ -39,8 +31,8 @@ func rewritePlanChecks(_ root: URL) throws {
     let begin = at(0)
     var plan = CalendarEvent(eventID: "block", calendarID: "work", title: "Bloque", start: begin, end: at(3600)); plan.colorID = "5"
     service.events = [plan]
-    app.calendar.refreshUpcoming()
-    try app.commands.startPrepared(try app.calendar.preparedSession(plan, fromSchedule: true, minutes: 60, rewritesPlan: true))
+    app.calendar.refresh()
+    try app.commands.startPrepared(try app.calendar.preparedSession(plan, minutes: 60, rewritesPlan: true))
     clock.now += 10 * 60000; try app.commands.pause()
     let block = service.events.first { $0.eventID == "block" }
     try expect("A pause ends the block in Google where the work stopped", service.events.count == 1
@@ -59,8 +51,8 @@ func rewritePlanChecks(_ root: URL) throws {
 
     var series = CalendarEvent(eventID: "series", calendarID: "work", title: "Cada día", start: at(0), end: at(3600)); series.recurrent = true
     service.events = [series]
-    app.calendar.refreshUpcoming()
-    try app.commands.startPrepared(try app.calendar.preparedSession(series, fromSchedule: true, minutes: 60, rewritesPlan: true))
+    app.calendar.refresh()
+    try app.commands.startPrepared(try app.calendar.preparedSession(series, minutes: 60, rewritesPlan: true))
     clock.now += 5 * 60000; try app.commands.finish()
     try expect("A repeating block is never rewritten: its stretch goes apart", service.events.contains(series) && service.events.count == 2)
 }

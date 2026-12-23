@@ -7,14 +7,11 @@ public final class CalendarController {
     let metadata: any SessionCalendarMetadata
     let deletions: any CalendarDeletionStorage
     let clock: () -> Date
-    let recording: (any CalendarWorkRecording)?
-    public let segmentEditing: (any CalendarSegmentEditing)?
     public internal(set) var settings: CalendarSettings
     public internal(set) var calendars: [CalendarOption] = []
-    public internal(set) var upcoming = CalendarQuery(), agenda = CalendarQuery(), schedule = CalendarQuery()
+    public internal(set) var schedule = CalendarQuery()
     public internal(set) var syncError = "", conflict: CalendarEditConflict?
     public internal(set) var range: CalendarRange
-    public internal(set) var week = false
     public var beforeSynchronization: () throws -> Void = {}
     public var onChange: (CalendarChange) -> Void = { _ in }
     /// A write sent in the background that Google refused or never answered; the item stays pending for the next pass.
@@ -25,9 +22,7 @@ public final class CalendarController {
     var inFlight: Set<String> = []
     /// Keys a pass skipped (an item or its deletion) because their write was in flight: their own answer asks for another pass.
     var resyncAfterFlight: Set<String> = []
-    var dismissed: Set<String> = [], detached: String?, lastPreparation: CalendarEvent?
-    var previousObjective = "", preparedKey: String?, preparedTitle = ""
-    var undoReceipt: CalendarUndo?, overlapUndo: CalendarUndo?, overlapExpiry: Date?
+    var undoReceipt: CalendarUndo?
     public var permission: CalendarPermission { service.permission }
     @inline(never) public var isSessionActive: Bool { reading.snapshot().active != nil }
     public var canUndo: Bool { undoReceipt != nil }
@@ -35,9 +30,9 @@ public final class CalendarController {
     public internal(set) var restoredEventID: String?
     public init(storage: any CalendarSettingsStorage, deletions: any CalendarDeletionStorage,
                 service: any CalendarService, reading: any SessionsReading, metadata: any SessionCalendarMetadata,
-                segmentEditing: (any CalendarSegmentEditing)? = nil, recording: (any CalendarWorkRecording)? = nil, clock: @escaping () -> Date = Date.init) throws {
+                clock: @escaping () -> Date = Date.init) throws {
         self.storage = storage; self.deletions = deletions; self.service = service
-        self.reading = reading; self.metadata = metadata; self.segmentEditing = segmentEditing; self.recording = recording; self.clock = clock
+        self.reading = reading; self.metadata = metadata; self.clock = clock
         let loaded=try storage.load()
         settings = CalendarSettings(loaded); range = CalendarDates.range(clock())
         if loaded["calendarVisibleIDs"] == nil, !settings.destination.isEmpty {
@@ -70,10 +65,6 @@ public final class CalendarController {
         var next = settings.overrides; next[overrideKey(event)] = kind
         try persist(SettingsPatch(["calendarOverrides": .object(next.mapValues(StoredValue.string))]))
     }
-    public func setRange(_ date: Date, week: Bool, wide: Bool = true) {
-        self.week = week && wide; range = CalendarDates.range(date, week: self.week)
-    }
-    public func shiftRange(_ count: Int) {
-        setRange(Calendar.current.date(byAdding: .day, value: count * (week ? 7 : 1), to: range.start)!, week: week)
-    }
+    /// The day whose events `schedule` keeps for edits and undo.
+    public func setRange(_ date: Date) { range = CalendarDates.range(date) }
 }

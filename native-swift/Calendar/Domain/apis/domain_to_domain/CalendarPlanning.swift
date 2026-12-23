@@ -63,13 +63,6 @@ extension CalendarController {
                 elapsedMs: elapsed[event.planKey] ?? 0, changedExternally: changed, isOpen: open.contains(event.planKey))
         }.sorted { $0.event.start < $1.event.start }
     }
-    public var priorityProgress: (completed: Int, total: Int) {
-        priorityProgress(in: plans())
-    }
-    public func priorityProgress(in plans: [CalendarPlan]) -> (completed: Int, total: Int) {
-        let priorities = plans.filter { $0.priority && !["personal", "hidden"].contains(workKind($0.event)) }
-        return (priorities.filter { $0.outcome == "complete" }.count, priorities.count)
-    }
 }
 func eventValue(_ value: CalendarValue) throws -> CalendarEvent {
     try JSONDecoder().decode(CalendarEvent.self, from: JSONEncoder().encode(value))

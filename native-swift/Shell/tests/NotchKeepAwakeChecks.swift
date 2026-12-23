@@ -4,7 +4,7 @@ import AppKit
 /// «Despierto», the notch's keep-awake tab: only with content from the host; switch, durations and the screen option
 /// answer through events; the cup fills while on; VoiceOver and Tab reach every control. Renders off and on.
 func notchKeepAwakeChecks(_ root: URL, _ checks: Checks) throws {
-    let running = ShellPresentation(phase: "running", clock: "42:10", objective: "Conectar pagos con Stripe", worked: "18 min", mode: "timer", today: "Hoy 2 h 10")
+    let running = ShellPresentation(phase: "running", clock: "42:10", objective: "Conectar pagos con Stripe", worked: "18 min", mode: "timer")
     var state = ShellNotchState(notchWidth: 180, notchHeight: 32, presentation: running)
     state.tabsEnabled = true
     let view = ShellNotchView(state: state) { _ in }

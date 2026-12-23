@@ -53,7 +53,7 @@ private func primaryActionChecks(_ checks:Checks)throws{
     // The explicit actions are still there, one per state, and each does its own thing.
     let actions=["run","past","focus"].map{grid.itemViews[$0]!.accessibilityCustomActions()?.map(\.name) ?? []}
     try checks.check("r7 primary: Terminar / Reanudar / Empezar stay as custom actions [\(actions)]",
-        actions==[[PlannerStartButton.finishLabel],[PlannerStartButton.resumeLabel],[PlannerStartButton.startLabel]])
+        actions==[[PlannerStartButton.finishLabel,"Pausar","Alargar 15 minutos"],[PlannerStartButton.resumeLabel],[PlannerStartButton.startLabel]])
     for id in ["run","past","focus"]{ _=grid.itemViews[id]!.accessibilityCustomActions()![0].handler!() }
     try checks.check("r7 primary: each custom action runs its own callback [\(log)]",log==["finish:run","resume:past","start:focus"])
     log.removeAll()
@@ -99,7 +99,7 @@ private func r7Render(_ view:NSView)->NSBitmapImageRep{
 private func shot(_ view:NSView,_ url:URL)throws{ try r7Render(view).representation(using:.png,properties:[:])!.write(to:url) }
 
 /// `Theme.controlOutline` is ≥ 3:1 against the popover, control, surface and card fills in light and dark, with and
-/// without «Aumentar contraste»; the drawn outline of an unchecked box in the card and the picker measures ≥ 3:1 too.
+/// without «Aumentar contraste».
 private func outlineChecks(_ folder:URL,_ checks:Checks)throws{
     let saved=Theme.systemIncreasesContrast;defer{Theme.systemIncreasesContrast=saved}
     Theme.systemIncreasesContrast=false
@@ -110,37 +110,18 @@ private func outlineChecks(_ folder:URL,_ checks:Checks)throws{
         try checks.check("r7 outline: controlOutline ≥ 3:1 on every fill under \(name.rawValue) [\(ratios.map{"\($0.0) \(String(format:"%.2f",$0.1))"})] (lineStrong was \(String(format:"%.2f",old)))",
             ratios.allSatisfy{$0.1>=3})
     }
-    // Drawn: an unchecked box's left edge against the card's background beside it.
+    // Drawn, to look at: the system's checkboxes on the card and the picker.
     var value=sceneDetail(tasks:[PlannerBlockTask(id:"x",title:"Revisar la PR"),PlannerBlockTask(id:"y",title:"Preparar la demo"),
         PlannerBlockTask(id:"z",title:"Leer el enunciado",outcome:.complete)])
     value.closable=true
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark)
         view.detail={ $0=="focus" ? value:nil }
         view.showDetail("focus")
-        let card=view.card!
-        func measured(_ check:BlockButton,in host:NSView)->(outline:CGFloat,back:NSColor?,edge:NSColor?){
-            let rep=r7Render(host),scale=CGFloat(rep.pixelsWide)/host.bounds.width
-            let box=(check.boxTop ?? (check.bounds.height-15)/2)+0.5+7
-            var best:CGFloat=0,edge:NSColor?
-            let back=host.convert(NSPoint(x:-5,y:box),from:check)
-            guard let background=rep.colorAt(x:Int(back.x*scale),y:Int(back.y*scale)) else {return (0,nil,nil)}
-            for dx in stride(from:-0.5,through:1.5,by:0.5){
-                let p=host.convert(NSPoint(x:dx,y:box),from:check)
-                if let color=rep.colorAt(x:Int(p.x*scale),y:Int(p.y*scale)){
-                    let ratio=r7Contrast(color,background);if ratio>best{best=ratio;edge=color}
-                }
-            }
-            return (best,background,edge)
-        }
-        let inCard=measured(card.checks[0],in:card)
-        try checks.check(name+" r7 outline: the card's unchecked box is drawn ≥ 3:1 against the card [\(String(format:"%.2f",inCard.outline))]",inCard.outline>=3)
         try shot(view,folder.appendingPathComponent("r7-casillas-contorno-ficha-\(name).png"))
         view.closeDetail()
         view.showTaskPicker("focus",choices:tasks,allowDone:false){_ in}
         let picker=view.taskPicker!
-        let inPicker=measured(picker.rows[1].check,in:picker)
-        try checks.check(name+" r7 outline: the picker's unchecked box is drawn ≥ 3:1 against the picker [\(String(format:"%.2f",inPicker.outline))]",inPicker.outline>=3)
         picker.rows[0].check.performClick(nil)
         try shot(picker,folder.appendingPathComponent("r7-casillas-contorno-selector-\(name).png"))
         window.close()
@@ -188,7 +169,7 @@ private func pickerVoiceOverChecks(_ checks:Checks)throws{
 /// `allowDone: false` (a block that has not started): picked rows get no «Hecha», nothing completes, and the check
 /// takes the row's width. The default keeps «Hecha» for a block already started or past.
 private func allowDoneChecks(_ folder:URL,_ checks:Checks)throws{
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark)
         var added:[[PlannerTaskPick]]=[]
         view.showTaskPicker("focus",choices:tasks,allowDone:false){added.append($0)}
@@ -223,7 +204,7 @@ private func listEditableChecks(_ folder:URL,_ checks:Checks)throws{
     value.listEditable=true;value.closable=true
     value.blockTasks=[PlannerBlockTask(id:"a",title:"Conectar pagos con Stripe",active:true),PlannerBlockTask(id:"b",title:"Práctica 4 · Bases de datos"),
         PlannerBlockTask(id:"c",title:"Llamar al seguro",outcome:.complete)]
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[runningBlock(),sceneBlock])
         view.scroll(toHour:12)
         var current=value

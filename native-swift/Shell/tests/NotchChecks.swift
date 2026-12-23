@@ -3,7 +3,7 @@ import AppKit
 
 func notchChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Notch presentation spring has exact endpoints and finite intermediate positions", NotchTransition.fraction(0) == 0 && NotchTransition.fraction(1) == 1 && NotchTransition.fraction(0.5).isFinite)
-    let running = ShellPresentation(phase: "running", clock: "125:00", objective: "Objetivo largo de prueba", worked: "12 min", mode: "timer", today: "Hoy 12 min")
+    let running = ShellPresentation(phase: "running", clock: "125:00", objective: "Objetivo largo de prueba", worked: "12 min", mode: "timer")
     var state = ShellNotchState(notchWidth: 180, notchHeight: 32, presentation: running)
     try checks.expect("Collapsed session notch keeps the task and progress wings symmetric around the physical notch",
         state.width == 180 + ShellNotchState.sessionWing * 2 && state.collapsedOffset == 0)
@@ -18,8 +18,8 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
     let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false; window.contentView = view
     for phase in ["running", "paused", "finished", "ready"] {
-        var presentation = ShellPresentation(phase: phase, clock: "49:18", objective: "Escribir el informe", worked: "10 min", mode: "timer", today: "Hoy")
-        if phase == "running" || phase == "paused" { presentation.progress = "10:42 de 60:00"; presentation.progressMinutes = "10 / 60 min" }
+        var presentation = ShellPresentation(phase: phase, clock: "49:18", objective: "Escribir el informe", worked: "10 min", mode: "timer")
+        if phase == "running" || phase == "paused" { presentation.progress = "10:42 de 60:00" }
         view.state.expanded = false; view.state.update(presentation)
         view.frame.size = NSSize(width: view.state.width, height: view.state.height)
         try snapshot(view, root.appendingPathComponent("notch-" + phase + "-collapsed.png"))
@@ -29,34 +29,23 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
             view.mouseEntered(with: enter)
             view.frame.size = NSSize(width: view.state.width, height: view.state.height)
             try snapshot(view, root.appendingPathComponent("notch-" + phase + "-expanded.png"))
-            try checks.expect("Notch " + phase + " offers Pausar, Descanso and a green «Terminar» (VoiceOver: «Terminar sesión»), no «15 min» without tabs",
-                (view.buttons["rest"] as? NotchButton)?.caption == "Descanso" && (view.buttons["finish"] as? NotchButton)?.caption == "Terminar"
+            try checks.expect("Notch " + phase + " offers Pausar and a green «Terminar» (VoiceOver: «Terminar sesión»), no «15 min» without tabs",
+                (view.buttons["finish"] as? NotchButton)?.caption == "Terminar"
                     && (view.buttons["finish"] as? NotchButton)?.accent == .systemGreen && view.buttons["finish"]!.accessibilityLabel() == "Terminar sesión"
-                    && view.buttons["rest"]!.isEnabled == (phase == "running") && !view.buttons["rest"]!.isHidden
                     && view.buttons["extend"]!.isHidden)
             view.buttons["toggle"]!.performClick(nil); view.buttons["finish"]!.performClick(nil)
-            if phase == "running" { view.buttons["rest"]!.performClick(nil) }
             try checks.expect("Notch " + phase + " routes real controls and local hover; no sound row remains",
                 view.state.isOpen && actions.contains(.toggle) && actions.contains(.finish)
                     && view.buttons["sound"] == nil && view.buttons["previous"] == nil && view.buttons["next"] == nil)
         }
     }
-    var resting = running; resting.progressMinutes = "10 / 60 min"; resting.rest = "quedan 3:12"
-    view.state.expanded = false
-    view.state.update(ShellPresentation(phase: "paused", clock: "49:18", objective: "Escribir el informe", worked: "10 min", mode: "timer", today: "Hoy"))
-    view.state.presentation.progress = "10:42 de 60:00"; view.state.presentation.progressMinutes = resting.progressMinutes; view.state.presentation.rest = resting.rest
-    view.frame.size = NSSize(width: view.state.width, height: view.state.height)
-    try snapshot(view, root.appendingPathComponent("notch-rest-collapsed.png"))
-    view.state.hover(true); view.frame.size = NSSize(width: view.state.width, height: view.state.height)
-    try snapshot(view, root.appendingPathComponent("notch-rest-expanded.png"))
-    view.state.hover(false)
     state.notchWidth = 0; state.expanded = false
     try checks.expect("No physical notch centers both session wings", state.collapsedOffset == 0 && state.width == ShellNotchState.sessionWing * 2)
     let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
     view.state.update(running); view.mouseDown(with: click)
     try checks.expect("Collapsed running notch does not steal the open-window action", !actions.contains(.show))
-    view.state.update(ShellPresentation(phase: "finished", clock: "0:00", objective: "", worked: "12 min", mode: "timer", today: "Hoy"))
+    view.state.update(ShellPresentation(phase: "finished", clock: "0:00", objective: "", worked: "12 min", mode: "timer"))
     view.mouseDown(with: click)
     try checks.expect("Completed notch click opens review through host intention", actions.contains(.show))
     state.enabled = false
@@ -68,8 +57,8 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
     try notchExpandChecks(root, checks)
     try notchRowActionChecks(root, checks)
     try notchSettleChecks(root, checks)
-    try notchRound5Checks(root, checks)
-    try notchRound6Checks(root, checks)
-    try notchRound7Checks(root, checks)
-    try notchRound8Checks(root, checks)
+    try notchRowsChecks(root, checks)
+    try notchPendingChecks(root, checks)
+    try notchQueuedChecks(root, checks)
+    try notchSwitchChecks(root, checks)
 }

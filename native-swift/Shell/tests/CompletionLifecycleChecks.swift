@@ -10,8 +10,8 @@ func completionLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     var reduced = true
     let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let surface = SystemNotchSurface(preferences: preferences, present: { _ in }, makeWindow: { panel }, reduceMotion: { reduced }, watchesScreenCapture: false) { _ in }
-    let host = try ShellHost(commands: owner, reading: owner, clock: clock, appearance: makeShellAppearanceStorage(directory: directory),
-        slots: ShellSlots(session: ShellContent(view: NSView()), history: ShellContent(view: NSView()), calendar: ShellContent(view: NSView()), sound: ShellContent(view: NSView())),
+    let host = try ShellHost(commands: owner, reading: owner, clock: clock,
+        content: ShellContent(view: NSView()),
         factories: ShellAdapterFactories(pulse: { pulse }, surfaces: { _ in [surface] }))
     host.start(); defer { host.stop() }
     for mode in ["timer", "stopwatch"] {
@@ -23,7 +23,7 @@ func completionLifecycleChecks(_ root: URL, _ checks: Checks) throws {
         try checks.expect("Confirmation keeps its finite eight-second window \(mode)", surface.view.state.shown)
         clock.now += 2; pulse.callback?()
         try checks.expect("Completed notch disappears without another action \(mode)", !surface.view.state.shown && panel.alphaValue == 0 && !panel.isVisible)
-        for _ in 0..<3 { host.update(ShellStatus(phase: "finished", clock: "", objective: "")); surface.view.state.hover(true); surface.view.geometryChanged() }
+        for _ in 0..<3 { host.refresh(); surface.view.state.hover(true); surface.view.geometryChanged() }
         try checks.expect("Refresh and hover cannot resurrect stale completion \(mode)", !surface.view.state.shown && owner.records() == saved)
         try owner.undoFinish(recordID: saved[0].id); host.refresh()
         try checks.expect("Undo restores paused notch without stale completion", surface.view.state.shown && surface.view.state.presentation.phase == "paused")
@@ -47,7 +47,7 @@ func completionLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Reenable never resurrects expired completion", !surface.view.state.shown)
     reduced = false; host.perform(.toggle); clock.now += 1000; host.perform(.finish)
     clock.now += 8001; host.pulse()
-    RunLoop.current.run(until: Date().addingTimeInterval(NotchTransition.spring.settlingDuration + 0.1))
+    if let live = surface.transition { finish(live) }
     try checks.expect("Normal motion also finishes hiding", !surface.view.state.shown && panel.alphaValue == 0 && !panel.isVisible)
     try checks.expect("Lifecycle fixture remains hidden and inactive", !NSApp.isActive && !panel.isVisible)
 }

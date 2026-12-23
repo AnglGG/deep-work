@@ -1,6 +1,7 @@
 import Foundation
 import NativeApp
 import AppShell
+import Contracts
 
 /// Same-user local control channel. All domain calls run on the main executor.
 @MainActor public final class LocalHistoryMailbox {
@@ -11,11 +12,13 @@ import AppShell
         let start: String?, end: String?
         // Focus control (T3): a new session's length and task, and the range of a session listing.
         var minutes: Int? = nil, task: String? = nil, from: String? = nil, to: String? = nil
+        /// `assistant_*` (integrations/mcp).
+        var assistant: AssistantRequest? = nil
     }
     struct Response: Encodable {
         let ok: Bool; let error: String?; let record: HistoryBridge.Snapshot?; var notch: NotchDiagnostics? = nil
         var focus: FocusStatus? = nil, sessions: [FocusSession]? = nil, tasks: [FocusTask]? = nil, warning: String? = nil
-        var sync: FocusSync? = nil
+        var sync: FocusSync? = nil, assistant: StoredValue? = nil
     }
     let directory: URL, bridge: HistoryBridge, runtime: NativeRuntime, token = UUID().uuidString + UUID().uuidString
     public var notchDiagnostics: () -> NotchDiagnostics? = { nil }

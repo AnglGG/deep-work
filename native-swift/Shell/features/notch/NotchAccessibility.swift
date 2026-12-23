@@ -87,10 +87,9 @@ extension ShellNotchView {
     static let keyboardHelp = "Teclado: ⌘⇧B, o ⌃⌥B desde cualquier app, abre el notch con el foco en sus controles. "
         + "Tab y ⇧Tab recorren los controles; Espacio o Retorno pulsa el elegido. En el círculo de una tarea, Espacio la "
         + "completa o la reabre y S cambia el bloque a ella; en Tareas, ⌫ la borra (se puede deshacer). Esc pliega el notch."
-    /// What the clock says, read aloud: «32:10 restantes», «32:10 restantes, en pausa», «5:00 de más», or the break.
+    /// What the clock says, read aloud: «32:10 restantes», «32:10 restantes, en pausa», «5:00 de más».
     var accessibleClock: String {
         let p = state.presentation
-        if let rest = p.rest { return "Descanso · " + rest }
         let counts = p.overtime ? "de más" : p.mode == "stopwatch" ? "transcurridos" : "restantes"
         return p.clock + " " + counts + (p.phase == "paused" ? ", en pausa" : "")
     }
@@ -148,7 +147,7 @@ extension ShellNotchView {
         }
         guard state.isOpen else { return [] }
         if state.tabsEnabled {
-            items += state.tabs.compactMap { visible(tabButtons[$0]) }
+            items += state.tabs.compactMap { visible(tabButtons[$0]) } + [visible(buttons["join"])].compactMap { $0 }
             if state.sessionActive && state.shownTab == .block {
                 items.append(text("status", blockStatus.text, blockStatusRect))
                 items += [visible(buttons["more"])].compactMap { $0 }
@@ -180,7 +179,7 @@ extension ShellNotchView {
             let top = blockTop
             items.append(text("clock", accessibleClock, NSRect(x: 22, y: top + 28, width: 78, height: 39)))
             items.append(text("title", state.presentation.objective, NSRect(x: 118, y: top + 4, width: bounds.width - 140, height: 19)))
-            items += ["toggle", "rest", "finish"].compactMap { visible(buttons[$0]) }
+            items += ["toggle", "finish"].compactMap { visible(buttons[$0]) }
         }
         return items
     }
@@ -197,9 +196,9 @@ extension ShellNotchView {
     /// The visible controls of the open notch in reading order, for Tab (`NotchKeyboard.chain`).
     var keyViews: [NSView] {
         guard state.isOpen else { return [] }
-        var views: [NSView?] = state.tabsEnabled ? state.tabs.map { tabButtons[$0] } : []
+        var views: [NSView?] = state.tabsEnabled ? state.tabs.map { tabButtons[$0] } + [buttons["join"]] : []
         if !state.tabsEnabled || state.shownTab == .block {
-            views += [buttons["more"], buttons["toggle"], buttons["extend"], buttons["rest"], buttons["finish"]]
+            views += [buttons["more"], buttons["toggle"], buttons["extend"], buttons["finish"]]
             views += blockChecks.map { $0 }
             views += [buttons["moreTasks"], buttons["blockUndo"]]
         } else if let keepAwakeView, !keepAwakeView.isHidden {

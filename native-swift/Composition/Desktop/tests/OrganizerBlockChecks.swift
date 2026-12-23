@@ -3,7 +3,7 @@ import AppKit
 import NativeApp
 import CalendarDomain
 import TasksDomain
-import CaptureDomain
+@testable import CaptureUI
 @testable import PlannerUI
 @testable import AppShell
 
@@ -120,14 +120,14 @@ import CaptureDomain
     // Delete with «Deshacer».
     planner.onDelete(copy.eventID)
     try check("⌫ deletes without asking and shows the «Deshacer» toast", !service.events.contains { $0.eventID == copy.eventID }
-        && planner.toast?.message == "«Repasar redes (tema 4)» eliminado")
-    planner.toast?.onUndo()
+        && shell.view.notice.stringValue == "«Repasar redes (tema 4)» eliminado" && !shell.view.toast.isHidden)
+    shell.view.undoButton.performClick(nil)
     try check("«Deshacer» brings the block back", service.events.contains { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) })
     let back = service.events.first { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) }!
     planner.onDelete(back.eventID)
-    shell.undoNotice()
+    shell.undoNotice(); shell.view.layoutSubtreeIfNeeded()
     try check("⌘Z also undoes the delete and takes its «eliminado» toast away", service.events.contains { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) }
-        && planner.toast == nil)
+        && shell.view.toast.isHidden)
 
     // Repeating: the scope dialog first.
     var weekly = fixture.event("Reunión CutMax", fixture.at(10), fixture.at(11))
@@ -164,8 +164,8 @@ import CaptureDomain
     try check("Confirming the ⌘N inline draft creates the block immediately", find("Desde ⌘N") != nil)
 
     // ⌘K «bloque ...» creates a Google Calendar block directly.
-    organizer.capture.text = "bloque Demo rápida 18:00-18:45"
-    organizer.capture.onCreateBlock(CaptureBlock(title: "Demo rápida", day: OrganizerFixture.day(fixture.today), time: "18:00", durationMinutes: 45, allDay: false))
+    organizer.capture.text = "Demo rápida 18:00-18:45"
+    organizer.capture.confirm()
     try check("⌘K bloque creates a Google Calendar block directly",
         find("Demo rápida").map { CalendarDates.parse($0.start) == fixture.at(18) && CalendarDates.parse($0.end) == fixture.at(18, 45) } ?? false)
 

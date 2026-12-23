@@ -1,14 +1,7 @@
 import Foundation
 
 extension CalendarController {
-    public func refresh() { refreshUpcoming(); refreshAgenda(); refreshSchedule() }
-    public func refreshUpcoming() {
-        upcoming = query(CalendarRange(start: clock(), end: clock().addingTimeInterval(2 * 86400)))
-    }
-    public func refreshAgenda() {
-        let today = CalendarDates.range(clock())
-        agenda = query(CalendarRange(start: today.start, end: Calendar.current.date(byAdding: .day, value: 2, to: today.start)!))
-    }
+    public func refresh() { refreshSchedule() }
     public func refreshSchedule() { schedule = query(range) }
     /// Triggers an immediate incremental delta sync and outbox drain on the underlying service.
     public func syncNow(force: Bool = false) { service.syncNow(force: force) }
@@ -46,10 +39,6 @@ extension CalendarController {
             completion(permission == .fullAccess)
         }
     }
-    public var syncText: String {
-        if !syncError.isEmpty { return syncError }
-        return queryText(schedule)
-    }
     public func queryText(_ query: CalendarQuery) -> String {
         switch query.status {
         case "off": return "Calendario desconectado"
@@ -61,14 +50,6 @@ extension CalendarController {
             let minutes = max(0, Int(clock().timeIntervalSince(query.updatedAt ?? clock()) / 60))
             return minutes == 0 ? "Actualizado hace un momento" : "Actualizado hace \(minutes) min"
         }
-    }
-    public func agendaDay(_ event: CalendarEvent) -> String {
-        guard let date = CalendarDates.parse(event.start) else { return "" }
-        if Calendar.current.isDate(date, inSameDayAs: clock()) { return "Hoy" }
-        return "Mañana"
-    }
-    public var agendaEvents: [CalendarEvent] {
-        agenda.events.filter { CalendarDates.valid($0) && !$0.isSegment && workKind($0) != "hidden" && (CalendarDates.parse($0.end) ?? .distantPast) > clock() }
     }
     func overrideKey(_ event: CalendarEvent) -> String {
         let id = [event.seriesID, event.externalID, event.eventID].first { !$0.isEmpty }

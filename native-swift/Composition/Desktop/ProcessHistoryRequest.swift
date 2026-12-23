@@ -30,6 +30,10 @@ extension LocalHistoryMailbox {
                 Task { @MainActor in self.writeResponse(await self.handleSyncRequest(request), to: destination) }
                 return
             }
+            if request.operation.hasPrefix("assistant_") {
+                Task { @MainActor in self.writeResponse(await self.handleAssistantRequest(request), to: destination) }
+                return
+            }
             writeResponse(handleHistoryRequest(request), to: destination)
         } catch {
             onDiagnostic(operation, (error as NSError).code)
@@ -38,8 +42,12 @@ extension LocalHistoryMailbox {
 
     func writeResponse(_ response: Response, to destination: URL) {
         do {
-            try JSONEncoder().encode(response).write(to: destination, options: .withoutOverwriting)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+            // Under its name only once whole: the client reads it as soon as it appears. A move never replaces a file.
+            let partial = destination.deletingPathExtension().appendingPathExtension("partial")
+            defer { try? FileManager.default.removeItem(at: partial) }
+            try JSONEncoder().encode(response).write(to: partial, options: .withoutOverwriting)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: partial.path)
+            try FileManager.default.moveItem(at: partial, to: destination)
         } catch {
             // A lost response may follow a committed edit; report without retrying the mutation.
             onDiagnostic("write_response", (error as NSError).code)

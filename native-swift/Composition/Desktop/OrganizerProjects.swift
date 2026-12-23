@@ -233,14 +233,14 @@ extension ProjectSettings {
 enum OrganizerSettingsTab: Equatable, CaseIterable { case calendars, general, projects }
 
 extension DesktopOrganizer {
-    /// The remembered filter, keeping only projects that still exist (empty: «Todos los proyectos»).
+    /// The remembered filter, keeping only projects that still exist (empty: every project).
     var projectFilter: Set<String> { Set(state.projectFilter).intersection(catalog.settings.list.map(\.name)) }
     /// «Budgy y Universidad» while the column is filtered; nil otherwise.
     var projectScope: String? { projectFilter.isEmpty ? nil : columnProjects().label }
 
     func columnProjects() -> TaskProjects {
-        TaskProjects(list: ProjectLogos.projects(catalog.settings), of: catalog.assignments(tasks.items),
-                     filter: projectFilter, grouped: state.groupByProject,
+        TaskProjects(list: ProjectLogos.projects(catalog.settings), of: tasks.projects(catalog),
+                     filter: projectFilter,
                      first: Set(catalog.settings.list.filter { $0.first == true }.map(\.name)))
     }
 
@@ -262,10 +262,6 @@ extension DesktopOrganizer {
         column.onFilterProjects = { [weak self] filter in
             guard let self else { return }
             state.projectFilter = filter.sorted(); saveState(); render()
-        }
-        column.onGroupByProject = { [weak self] grouped in
-            guard let self else { return }
-            state.groupByProject = grouped; saveState(); render()
         }
         column.onEditProjects = { [weak self] in
             guard let self else { return }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// How often a routine repeats. Weekdays are ISO numbers: 1 is Monday, 7 is Sunday.
-public enum RoutineRecurrence: Codable, Hashable {
+public enum RoutineRecurrence: Hashable {
     case daily
     case weekdays(Set<Int>)
     /// Every N days counted from the routine's first day.
@@ -21,41 +21,6 @@ public struct RoutineDraft: Hashable {
         self.title = title; self.recurrence = recurrence; self.startMinutes = startMinutes
         self.durationMinutes = durationMinutes; self.firstDay = firstDay
     }
-}
-
-/// A local recurring block with its checked days. Lives only in Deep Work.
-public struct Routine: Codable, Hashable, Identifiable {
-    public var id: String
-    public var title: String
-    public var recurrence: RoutineRecurrence
-    public var startMinutes: Int
-    public var durationMinutes: Int
-    public var firstDay: String
-    /// Local days ("yyyy-MM-dd") checked as done.
-    public var doneDays: Set<String>
-}
-
-/// One drawn instance of a routine.
-public struct RoutineOccurrence: Hashable {
-    public var routineID: String
-    public var title: String
-    public var day: String
-    public var start: Date
-    public var end: Date
-    public var done: Bool
-}
-
-/// The inverse of one change, applied by `RoutineStore.undo`.
-public enum RoutineUndo: Hashable {
-    case creation(routineID: String)
-    case check(routineID: String, day: String, wasDone: Bool)
-    case removal(Routine, index: Int)
-}
-
-public enum RoutineError: Error, Equatable {
-    case invalid(String)
-    case unknownRoutine
-    case notScheduled
 }
 
 /// Local day keys ("yyyy-MM-dd") in a given calendar, without locale-dependent formatters.

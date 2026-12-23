@@ -39,10 +39,4 @@ extension CalendarController {
     func writeMetadata(_ item: CalendarLedgerItem, fields: [String: CalendarValue]) throws {
         try metadata.updateCalendarMetadata(sessionID: item.record.id, segmentIndex: item.index, fields: CalendarSyncFields(fields))
     }
-    public func attachPlan(_ plan: PreparedCalendarStart, sessionID: String) throws {
-        var fields = metadata.calendarMetadata(sessionID: sessionID, segmentIndex: nil)?.values ?? [:]
-        fields["plannedEvent"] = try calendarValue(plan.plannedEvent)
-        fields["calendarEvent"] = .object(["separate": .string("true")]); fields["calendarPending"] = .bool(true)
-        try metadata.updateCalendarMetadata(sessionID: sessionID, segmentIndex: nil, fields: CalendarSyncFields(fields))
-    }
 }

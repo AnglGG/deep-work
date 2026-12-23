@@ -37,6 +37,8 @@ final class GoogleCalendarOutbox {
     private var ops: [GoogleOutboxOp] = []
     private var inFlight: GoogleOutboxOp?
     private var generationCounter = 0
+    /// The checks do not wait between tries.
+    var haste = 1.0
 
     init(directory: URL?) {
         self.file = directory.map { $0.appendingPathComponent("google-calendar-outbox.json") }
@@ -44,9 +46,14 @@ final class GoogleCalendarOutbox {
     }
 
     private func load() {
-        guard let file, let data = try? Data(contentsOf: file),
-              let decoded = try? JSONDecoder().decode([GoogleOutboxOp].self, from: data) else { return }
-        ops = decoded
+        guard let file, let data = try? Data(contentsOf: file) else { return }
+        guard let decoded = try? JSONDecoder().decode([GoogleOutboxOp].self, from: data) else {
+            // Unreadable: set aside, never replaced by the next change.
+            try? FileManager.default.moveItem(at: file, to: file.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json"))
+            return
+        }
+        // Any of them may have left before the app died: nothing here knows whether Google has it.
+        ops = decoded.map { var op = $0; op.attempts = max(1, op.attempts); return op }
         generationCounter = decoded.map(\.generation).max() ?? 0
     }
 
@@ -85,7 +92,9 @@ final class GoogleCalendarOutbox {
         lock.withLock {
             var op = raw
             if op.generation == 0 { generationCounter += 1; op.generation = generationCounter }
-            if let idx = ops.lastIndex(where: { $0.eventID == op.eventID && $0.kind != .saveSeries && $0.kind != .deleteSeries }) {
+            // Only over one that never left: Google may already have the other, with its answer lost, and folding this into it would change or remove
+            // something it does not know was made.
+            if let idx = ops.lastIndex(where: { $0.eventID == op.eventID && $0.kind != .saveSeries && $0.kind != .deleteSeries }), ops[idx].attempts == 0 {
                 let prev = ops[idx]
                 switch (prev.kind, op.kind) {
                 case (.create, .patch) where prev.calendarID == op.event.calendarID:
@@ -129,7 +138,12 @@ final class GoogleCalendarOutbox {
     func claimNext(now: Date) -> (op: GoogleOutboxOp?, nextWait: TimeInterval?) {
         lock.withLock {
             guard inFlight == nil, !ops.isEmpty else { return (nil, nil) }
-            if let readyIndex = ops.firstIndex(where: { $0.nextRetryAt.map { $0 <= now } ?? true }) {
+            // A change waits behind an earlier one of the same event.
+            var waiting = Set<String>()
+            if let readyIndex = ops.firstIndex(where: { op in
+                if op.nextRetryAt.map({ $0 <= now }) ?? true, !waiting.contains(op.eventID) { return true }
+                waiting.insert(op.eventID); return false
+            }) {
                 let op = ops.remove(at: readyIndex)
                 inFlight = op
                 return (op, nil)
@@ -139,8 +153,12 @@ final class GoogleCalendarOutbox {
         }
     }
 
-    func completeInFlight(_ opID: String) {
+    /// `tag`: the version Google gave it. The changes of the same event that wait behind come after it, also if the app dies now.
+    func completeInFlight(_ opID: String, tag: String? = nil) {
         lock.withLock {
+            if let tag, let done = inFlight, done.opID == opID {
+                for index in ops.indices where ops[index].eventID == done.eventID && ops[index].expectedEtag == done.expectedEtag { ops[index].expectedEtag = tag }
+            }
             if inFlight?.opID == opID { inFlight = nil }
             persistLocked()
         }
@@ -153,7 +171,7 @@ final class GoogleCalendarOutbox {
             op.attempts += 1
             let base = min(60.0, 0.25 * pow(2.0, Double(max(0, op.attempts - 1))))
             let factor = jitter ?? Double.random(in: 0.8...1.2)
-            let delay = max(retryAfter ?? 0, retryAfter != nil ? retryAfter! : base * factor)
+            let delay = retryAfter ?? base * factor * haste
             op.nextRetryAt = now.addingTimeInterval(delay)
             inFlight = nil
             ops.insert(op, at: 0)

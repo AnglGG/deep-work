@@ -24,7 +24,7 @@ import TasksDomain
         if let editor = field.currentEditor() as? NSTextView { editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length)) }
         else { field.stringValue = text }
     }
-    column.select(.all); settle()
+    settle()
     guard let window = column.window, let practice = row("t1"), let other = row("t2") else {
         try check("The organizer shows the tasks in a window", false); return
     }
@@ -35,9 +35,9 @@ import TasksDomain
     column.closeDetail(); settle()
 
     practice.beginEditing()
-    try check("The editor has the project, the flag and «Guardar», inside the row (no date, no bin)", practice.editor.map { e in
-        e.fields.count == 1 && e.buttons.allSatisfy { !$0.isHidden && $0.superview === practice && practice.bounds.contains($0.frame) } } == true)
-    type(practice.editor!.title, "Otro título"); practice.cancelEditing(); settle()
+    try check("The editor has the project, the date, the flag and «Guardar», inside the row", practice.editor.map { e in
+        e.date.title == "Hoy" && e.controls.allSatisfy { !$0.isHidden && $0.superview === practice && practice.bounds.contains($0.frame) } } == true)
+    type(practice.editor!.title, "Otro título"); practice.endEditing(); settle()
     try check("Esc closes it without writing", practice.editor == nil && fixture.source.items["t1"]?.title == "Práctica 4 de Redes")
 
     practice.beginEditing(); type(practice.editor!.title, "Práctica 4 de Redes · entrega")
@@ -47,7 +47,7 @@ import TasksDomain
               && spin { fixture.source.items["t1"]?.title == "Práctica 4 de Redes · entrega" })
 
     let priority = other.item.priority == 2 ? 3 : 2
-    other.beginEditing(); other.choosePriority(priority); _ = other.editor!.save.accessibilityPerformPress()
+    other.beginEditing(); other.editor!.choosePriority(priority); _ = other.editor!.save.accessibilityPerformPress()
     try check("The flag writes the priority through the organizer", spin { fixture.source.items["t2"]?.priority == priority })
 }
 

@@ -8,8 +8,7 @@ final class ActiveSessions: SessionsAPI {
     var active: SessionRecord?
     /// When the app last ticked (not persisted): a long gap in overtime means the Mac slept.
     var lastTickAt: Double?
-    private(set) var recordsRevision: UUID? = UUID()
-    var saved: [SessionRecord] { didSet { recordsRevision = UUID() } }
+    var saved: [SessionRecord]
 
     init(storage: SessionStorage, clock: SessionClock, identify: @escaping () -> String) throws {
         self.storage = storage
@@ -51,10 +50,6 @@ final class ActiveSessions: SessionsAPI {
             try scoped.saveConfiguration(value)
             configuration = value
         } else { try transaction { configuration = value } }
-    }
-    func setAudioPaused(_ paused: Bool) throws {
-        guard active != nil else { throw SessionFailure.invalidTransition }
-        try transaction { active?.audioPaused = paused }
     }
     func checkpoint() throws {
         try transaction {

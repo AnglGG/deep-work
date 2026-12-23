@@ -4,7 +4,7 @@ import AppKit
 /// «⚑ título · vence · origen» (+N when there are more; the help tag lists them all). Read-only: not a block,
 /// no hours, nothing to drag. A click reveals its task in the organizer.
 final class PlannerDeadlineFlags: NSView {
-    static let top: CGFloat = 6, height: CGFloat = 22, inset: CGFloat = 6, minimumTitle: CGFloat = 40
+    static let top: CGFloat = 6, height: CGFloat = 22, inset: CGFloat = 0, minimumTitle: CGFloat = 40
     static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold), font = NSFont.systemFont(ofSize: 12)
     static let flag = "⚑ "
     var deadlines: [PlannerDeadlineFlag] = [] { didSet { if deadlines != oldValue { refresh() } } }
@@ -42,11 +42,11 @@ final class PlannerDeadlineFlags: NSView {
         for (index, day) in columns.days.enumerated() {
             let due = deadlines.filter { $0.day == day }.sorted(by: Self.order)
             guard let first = due.first else { continue }
-            let room = columns.columnWidth - Self.inset * 2 - 16
+            let room = columns.itemSpan(index).width - Self.inset * 2 - 16
             let shown = Self.pieces(first, count: due.count, room: room)
             let width = PlannerText.width(Self.flag, Self.font) + PlannerText.width(shown.title, Self.titleFont)
                 + (shown.suffix.map { PlannerText.width($0, Self.font) } ?? 0) + (shown.more.map { PlannerText.width($0, Self.font) } ?? 0) + 16
-            let rect = NSRect(x: columns.columnX(index) + Self.inset, y: Self.top, width: min(width, columns.columnWidth - Self.inset * 2), height: Self.height)
+            let rect = NSRect(x: columns.columnX(index) + Self.inset, y: Self.top, width: min(width, columns.itemSpan(index).width - Self.inset * 2), height: Self.height)
             flags.append(Flag(rect: rect, first: first, all: due))
         }
         removeAllToolTips()
@@ -64,9 +64,6 @@ final class PlannerDeadlineFlags: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         return flags.contains { $0.rect.contains(local) } ? self : nil
-    }
-    override func resetCursorRects() {
-        for flag in flags where !flag.first.id.isEmpty { addCursorRect(flag.rect, cursor: .pointingHand) }
     }
     func menu(for flag: Flag) -> NSMenu {
         let menu = NSMenu()

@@ -1,0 +1,196 @@
+import Foundation
+@testable import SyncDomain
+
+@MainActor private struct Pair {
+    let world = World(), shelf = MemorySyncTransport(), disk = Disk(), phone: SyncClient, desk: SyncDesk
+    init() throws {
+        world.tasks["a"] = SyncTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24")); world.tasks["b"] = SyncTask(id: "b", title: "Leer")
+        world.blocks["x"] = SyncBlock(id: "x", title: "Redes", span: span(10, 11), tasks: [SyncBlockTask(id: "b", title: "Leer")])
+        world.blocks["y"] = SyncBlock(id: "y", title: "TFG", span: span(12, 13))
+        phone = try SyncClient(transport: shelf, queue: Disk(), photo: Disk(), now: { at(9) })
+        desk = try SyncDesk(transports: ["icloud": shelf], store: disk, host: world, now: { at(9) })
+    }
+    func round() async { await phone.sync(); await desk.sync(); await phone.sync(); await desk.sync() }
+}
+
+@MainActor func rulesChecks(_ checks: Checks) async throws {
+    // The Mac off.
+    var p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    let order = try p.phone.perform([.createTask(id: "n", title: "Llamar a Marta", due: nil)])
+    await p.phone.sync(); await p.phone.sync()
+    try checks.check("shown at once and kept while the Mac is off", p.phone.picture.tasks.contains { $0.id == "n" } && p.phone.pending.count == 1 && p.phone.outcome(of: order.id) == nil)
+    await p.desk.sync(); await p.phone.sync()
+    try checks.check("answered when the Mac comes back", p.world.tasks["n"]?.title == "Llamar a Marta" && p.phone.pending.isEmpty && p.phone.outcome(of: order.id) == .done)
+    try p.phone.undo(order.id); await p.round()
+    try checks.check("undo after the answer", p.world.tasks["n"] == nil && p.phone.picture == p.world.picture())
+
+    // Both change the same.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.tasks["a"]?.due = SyncDue(day: "2026-12-28")
+    try p.phone.perform([.setDue(task: "a", from: SyncDue(day: "2026-12-24"), to: SyncDue(day: "2026-12-25"))]); await p.round()
+    try checks.check("the Mac's date stays and the phone is told", p.world.tasks["a"]?.due?.day == "2026-12-28" && p.phone.notices.first?.conflict == true
+        && p.phone.notices.first?.reason == "En el Mac está para el 28 de diciembre")
+    try p.phone.retry(p.phone.notices[0].id); await p.round()
+    try checks.check("insisting puts the phone's", p.world.tasks["a"]?.due?.day == "2026-12-25" && p.phone.notices.isEmpty)
+    p.world.tasks["b"]?.done = true
+    try p.phone.perform([.completeTask(id: "b", done: true)]); await p.round()
+    try checks.check("done on both is no conflict", p.phone.notices.isEmpty)
+
+    // Editing what the Mac changed meanwhile.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.tasks["a"]?.title = "Pagar el agua"; p.world.blocks["x"]?.tasks.append(SyncBlockTask(id: "a", title: "Pagar"))
+    try p.phone.perform([.setTitle(task: "a", from: "Pagar", to: "Pagar la luz")])
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: [SyncBlockTask(id: "b", title: "Leer")]), to: SyncBlockText(title: "Estudiar", tasks: []))]); await p.round()
+    try checks.check("another name given on the Mac stays, and the phone is told", p.world.tasks["a"]?.title == "Pagar el agua" && p.phone.notices.map(\.reason) == ["En el Mac se llama «Pagar el agua»"])
+    try checks.check("a task put in the block on the Mac stays when the phone takes another out", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.map(\.id) == ["a"])
+    try p.phone.retry(p.phone.notices[0].id); await p.round()
+    try checks.check("insisting puts the phone's name", p.world.tasks["a"]?.title == "Pagar la luz" && p.phone.notices.isEmpty)
+
+    // Batches.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    var read = p.phone.picture.reading(span(0, 24), day: "2026-12-21")
+    let batch: [SyncOp] = [.changeBlock(id: "x", from: span(10, 11), to: span(15, 16)), .createBlock(id: "z", title: "Gimnasio", span: span(18, 19), tasks: []), .setDue(task: "b", from: nil, to: SyncDue(day: "2026-12-21"))]
+    let whole = try p.phone.perform(batch, reading: [read], title: "Organizar"); await p.round()
+    try checks.check("a batch goes in whole", p.phone.outcome(of: whole.id) == .done && p.world.blocks["z"] != nil && p.world.blocks["x"]?.span == span(15, 16))
+    try p.phone.undo(whole.id); await p.round()
+    try checks.check("one undo takes the batch back", p.world.blocks["z"] == nil && p.world.blocks["x"]?.span == span(10, 11) && p.world.tasks["b"]?.due == nil && p.phone.notices.isEmpty)
+    read = p.phone.picture.reading(span(0, 24), day: "2026-12-21")
+    p.world.blocks["y"]?.title = "Memoria del TFG"
+    let stale = try p.phone.perform(batch, reading: [read]); await p.round()
+    try checks.check("refused whole if the day changed, even in something else", p.phone.outcome(of: stale.id) == .conflict("El día ha cambiado desde que se leyó") && p.world.blocks["z"] == nil)
+    let before = p.world.picture()
+    p.world.refuses = { if case .setDue(_, nil, _) = $0 { .refused("Todoist no lo aceptó") } else { nil } }
+    let broken = try p.phone.perform(batch); await p.round()
+    try checks.check("refused half-way, what was made goes back", p.phone.outcome(of: broken.id) == .refused("Todoist no lo aceptó") && p.world.picture() == before)
+    p.world.refuses = { _ in nil }
+    var later = p.phone.picture; later.work = SyncWork(block: "x", title: "Redes", since: at(10), target: 3600); let running = later.reading(span(0, 24), day: "d")
+    later.work?.done = 500; later.blocks[0].worked = 500
+    try checks.check("time going by is not a change of the day; pausing is", later.reading(span(0, 24), day: "d") == running && { later.work?.since = nil; return later.reading(span(0, 24), day: "d") != running }())
+
+    // Something in the way does not stop the rest.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { if case .completeTask = $0 { .later("Todoist no responde") } else { nil } }
+    let held = try p.phone.perform([.completeTask(id: "a", done: true)])
+    try p.phone.perform([.setDue(task: "a", from: SyncDue(day: "2026-12-24"), to: nil)]); try p.phone.perform([.createTask(id: "n", title: "Otra", due: nil)]); await p.round()
+    try checks.check("an order that waits holds only what touches the same", p.world.tasks["n"] != nil && p.world.tasks["a"]?.due != nil && p.phone.waiting[held.id] == "Todoist no responde" && p.phone.pending.count == 2)
+    p.world.refuses = { _ in nil }; await p.round()
+    try checks.check("and goes in order when it can", p.world.tasks["a"]?.done == true && p.world.tasks["a"]?.due == nil && p.phone.pending.isEmpty)
+
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { if case .finishWork = $0 { .later("Espera") } else { nil } }
+    try p.phone.perform([.startWork(block: "x", at: at(8))])
+    let finish = try p.phone.perform([.finishWork(block: "x", title: "Redes", since: at(8), at: at(9))]); await p.round()
+    try p.phone.undo(finish.id); await p.round(); p.world.refuses = { _ in nil }; await p.round()
+    try checks.check("undoing an end that was waiting keeps the hour worked", p.world.blocks["x"]?.worked == 3600 && p.world.open?.block == "x" && p.phone.pending.isEmpty)
+
+    // Versions.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    let device = try p.phone.perform([.createTask(id: "m", title: "Antes", due: nil)]).device; await p.round()
+    let future = Data("{\"needs\":2,\"id\":\"f\",\"device\":\"\(device)\",\"number\":2,\"touches\":[\"a\"],\"title\":\"Futuro\",\"at\":1,\"ops\":[{\"paint\":{\"task\":\"a\"}}]}".utf8)
+    let unknown = Data("{\"needs\":1,\"id\":\"g\",\"device\":\"\(device)\",\"number\":3,\"touches\":[\"q\"],\"title\":\"Futuro\",\"at\":1,\"ops\":[{\"paint\":{\"task\":\"a\"}}]}".utf8)
+    try await p.shelf.send([SyncParcel(id: "f", data: future), SyncParcel(id: "g", data: unknown), SyncParcel(id: "h", data: SyncCoding.encode(SyncOrder(id: "h", device: device, number: 4, at: at(9), ops: [.createTask(id: "k", title: "Después", due: nil)])))])
+    await p.desk.sync()
+    try checks.check("an order of a newer app waits, said, without stopping the rest", p.desk.waiting == ["f": SyncDesk.updateText, "g": SyncDesk.updateText] && p.world.tasks["k"] != nil)
+    let desk2 = try SyncDesk(transports: ["icloud": p.shelf], store: p.disk, host: p.world, now: { at(9) }); await desk2.sync()
+    try checks.check("and is still there after restarting", desk2.waiting.count == 2 && desk2.inboxCount == 2)
+    try await p.shelf.send([SyncParcel(id: "roto", data: Data("{".utf8))]); await desk2.sync()
+    let photo = try SyncCoding.decode(SyncPhoto.self, try await p.shelf.photo()!)
+    try checks.check("a damaged order is answered, not ignored", photo.answers.contains { $0.order == "roto" && $0.outcome == .refused("La orden llegó dañada") })
+    let shown = p.phone.picture
+    var newer = photo; newer.needs = 2; newer.number += 5; newer.picture.tasks = []
+    try await p.shelf.publish(SyncCoding.encode(newer)); await p.phone.sync(); _ = try p.phone.perform([.createTask(id: "u", title: "Sigo", due: nil)])
+    try checks.check("a photo of a newer Mac keeps the last one and the queue", p.phone.needsUpdate && p.phone.picture.tasks.count == shown.tasks.count + 1 && p.phone.pending.count == 1)
+    var extra = try JSONSerialization.jsonObject(with: SyncCoding.encode(photo)) as! [String: Any]; extra["nuevo"] = ["x": 1]; extra["number"] = photo.number + 9
+    try await p.shelf.publish(JSONSerialization.data(withJSONObject: extra)); await p.phone.sync()
+    try checks.check("a field it does not know is no obstacle", !p.phone.needsUpdate && p.phone.problem == nil)
+    let now = p.phone.picture; var old = photo; old.picture.tasks = []; try await p.shelf.publish(SyncCoding.encode(old)); await p.phone.sync()
+    try checks.check("an old photo that arrives late changes nothing", p.phone.picture == now && now.tasks.count > 1)
+
+    let oldTask = Data("{\"id\":\"a\",\"title\":\"A\",\"project\":\"\",\"priority\":4,\"done\":false,\"later\":false}".utf8)
+    let oldDetail = Data("{\"project\":\"P\"}".utf8)
+    try checks.check("photos and orders from before links are still read", try SyncCoding.decode(SyncTask.self, oldTask) == SyncTask(id: "a", title: "A") && SyncCoding.decode(SyncTaskDetail.self, oldDetail) == SyncTaskDetail(project: "P"))
+    var linked = SyncPicture(days: span(0, 24)); linked.apply(.createTask(id: "l", title: "Leer", due: nil, detail: SyncTaskDetail(link: "https://a.es/b")), at: at(9))
+    try checks.check("a task's link shows on the phone before the Mac answers", linked.tasks.first?.link == "https://a.es/b")
+
+    // Refused late, and unreadable files.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    let block = try p.phone.perform([.createBlock(id: "w", title: "Cena", span: span(20, 21), tasks: [])]); await p.round()
+    p.world.blocks["w"] = nil; try p.desk.refuse(block.id, reason: "Google no lo aceptó"); await p.round(); await p.round()
+    try checks.check("refused after the answer: said once, with what it was", p.phone.notices.map(\.title) == ["Cena"] && p.phone.notices[0].order?.ops == block.ops)
+    try p.phone.dismiss(block.id); await p.round()
+    try checks.check("and not said again", p.phone.notices.isEmpty)
+    let bad = Disk(); bad.data = Data("x".utf8); let newQueue = Disk(); newQueue.data = Data("{\"version\":9}".utf8)
+    try checks.check("a queue or a log that cannot be read is never replaced", (try? SyncClient(transport: p.shelf, queue: bad, photo: Disk())) == nil && (try? SyncDesk(transports: [:], store: bad, host: p.world)) == nil
+        && (try? SyncClient(transport: p.shelf, queue: newQueue, photo: Disk())) == nil && bad.data == Data("x".utf8))
+    p.phone.onChange = {}
+    let wall = try SyncClient(transport: p.shelf, queue: { let d = Disk(); try d.save(SyncCoding.encode(SyncClient.Queue())); d.next = { .fails }; return d }(), photo: Disk())
+    try checks.check("not saved, not shown", (try? wall.perform([.createTask(id: "q", title: "X", due: nil)])) == nil && wall.picture.tasks.isEmpty)
+
+    // From the Mac itself, and refusals of a batch that come at the end or later.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    let two: [SyncOp] = [.createTask(id: "s1", title: "Una", due: nil, detail: SyncTaskDetail(project: "P", priority: 1)), .changeBlock(id: "x", from: span(10, 11), to: span(15, 16))]
+    let sent = try await p.desk.submit(two, id: "local-1"), repeated = try await p.desk.submit(two, id: "local-1")
+    try checks.check("an order of the Mac itself, once however many times it is asked", sent.outcome == .done && repeated.outcome == .done && p.world.performed["local-1/0"] == 1 && p.world.tasks["s1"]?.priority == 1)
+    let restarted = try SyncDesk(transports: ["icloud": p.shelf], store: p.disk, host: p.world, now: { at(9) }), after = try await restarted.submit(two, id: "local-1")
+    try checks.check("also after restarting", after.outcome == .done && p.world.performed["local-1/0"] == 1)
+    var told = [String](); restarted.onLate = { id, why in told.append(id + ": " + why) }
+    p.world.blocks["x"]?.span = span(10, 11); try restarted.refuse("local-1", reason: "Google no lo aceptó"); await restarted.sync()
+    try checks.check("refused late, the rest of the batch goes back too", p.world.tasks["s1"] == nil && told == ["local-1: Google no lo aceptó"])
+    p.world.ends = { $0 == "local-2" ? .refused("Google no lo aceptó") : .done }
+    let ended = try await restarted.submit(two.map { op in if case let .createTask(_, title, due, detail) = op { .createTask(id: "s2", title: title, due: due, detail: detail) } else { op } }, id: "local-2")
+    try checks.check("refused at the end, nothing stays", ended.outcome?.reason?.contains("Google no lo aceptó") == true && p.world.tasks["s2"] == nil && p.world.blocks["x"]?.span == span(10, 11))
+    p.world.ends = { _ in .done }
+    _ = try await restarted.submit([.createTask(id: "s3", title: "Tres", due: nil)], id: "local-3"); p.world.tasks["s3"]?.title = "Tres, con más"
+    let undone = try await restarted.submit([.deleteTask(id: "s3", title: "Tres", due: nil)], id: "local-3u", undoes: "local-3")
+    try checks.check("undoing does not take away what was changed later", undone.outcome == .conflict("«Tres, con más» ha cambiado después") && p.world.tasks["s3"] != nil)
+
+    // A block that became a task, refused, and its task asked for again.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    let turned = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil)], id: "turned"), swapped = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil), .removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "swapped")
+    try checks.check("the task a block turns into is not made beside it", turned.outcome == .done && swapped.outcome == .done && p.world.created["t-y"] == 1 && p.world.blocks["y"] == nil && p.world.performed["turned/0"] == nil)
+
+    // Two ways in.
+    p = try Pair(); let local = MemorySyncTransport(), claude = try SyncClient(transport: local, queue: Disk(), photo: Disk(), now: { at(9) })
+    let both = try SyncDesk(transports: ["icloud": p.shelf, "local": local], store: Disk(), host: p.world, now: { at(9) })
+    p.shelf.fault = { .lost }
+    try claude.perform([.createBlock(id: "cl", title: "Plan", span: span(16, 17), tasks: [])]); await claude.sync(); await both.sync(); await claude.sync()
+    try checks.check("iCloud down does not stop Claude", claude.pending.isEmpty && p.world.blocks["cl"] != nil && both.problem != nil)
+    p.shelf.fault = { .none }; await both.sync(); await p.phone.sync()
+    try checks.check("and the phone catches up without a new change", p.phone.picture.blocks.contains { $0.id == "cl" })
+
+    // Past midnight, over the photo of the evening before.
+    var hour = at(22); let photos = Disk(), queued = Disk()
+    p = try Pair(); p.world.clock = hour; let night = try SyncDesk(transports: ["icloud": p.shelf], store: Disk(), host: p.world, now: { hour })
+    var early = try SyncClient(transport: p.shelf, queue: queued, photo: photos, now: { hour }); await night.sync(); await early.sync()
+    hour = at(32); p.world.clock = hour
+    let tomorrow = span(34, 35)
+    try early.perform([.changeBlock(id: "x", from: span(10, 11), to: tomorrow)]); try early.perform([.startWork(block: "x", at: hour)])
+    // The Mac publishes the new day before it reads the order.
+    let ahead = p.shelf.parcels; await night.sync(); await early.sync()
+    try checks.check("yesterday's block moved to today stays on screen, started, though the Mac's new day comes first", ahead.isEmpty && early.picture.blocks.first { $0.id == "x" }?.span == tomorrow && early.picture.blocks.first { $0.id == "x" }?.title == "Redes"
+        && early.picture.work?.block == "x" && early.picture.blocks.count == 1)
+    early = try SyncClient(transport: p.shelf, queue: queued, photo: photos, now: { hour })
+    try checks.check("also after closing the app", early.picture.blocks.map(\.id) == ["x"] && early.picture.work?.block == "x")
+    await night.sync(); await early.sync()
+    try checks.check("and once the Mac has it, what the Mac says", early.pending.isEmpty && early.picture == p.world.picture() && early.picture.blocks.map(\.id) == ["x"])
+
+    // Two stretches with the Mac asleep: its photo comes with the first one ended and the second one not even started.
+    var slept = SyncPicture(days: span(0, 24), blocks: [SyncBlock(id: "x", title: "X", span: span(10, 12), worked: 1800, workedUntil: at(10.5), finished: true)])
+    slept.apply(.finishWork(block: "x", title: "X", since: at(11), at: at(11.5)), at: at(12))
+    var idle = SyncPicture(days: span(0, 24), blocks: [SyncBlock(id: "x", title: "X", span: span(10, 12))], work: SyncWork(block: "x", title: "X", since: nil, done: 600, target: 7200))
+    idle.apply(.finishWork(block: "x", title: "X", since: at(11), at: at(11.5)), at: at(12))
+    var twice = slept; twice.apply(.finishWork(block: "x", title: "X", since: at(11), at: at(11.5)), at: at(12))
+    try checks.check("hours the Mac has not recorded yet are on screen, and the same ones ended twice count once", slept.blocks[0].worked == 3600 && idle.blocks[0].worked == 2400 && twice.blocks[0].worked == 3600)
+
+    // Gestures.
+    let picture = SyncPicture(days: span(0, 24), tasks: [SyncTask(id: "a", title: "A"), SyncTask(id: "late", title: "L", due: SyncDue(day: "2026-12-20")), SyncTask(id: "p1", title: "P", due: SyncDue(day: "2026-12-22"), priority: 1), SyncTask(id: "p4", title: "Q", due: SyncDue(day: "2026-12-22"))],
+        blocks: [SyncBlock(id: "x", title: "X", span: span(10, 11), tasks: [SyncBlockTask(id: "a", title: "A")]), SyncBlock(id: "y", title: "Y", span: span(22, 23))], work: SyncWork(block: "x", title: "X", since: at(10), target: 3600))
+    try checks.check("the list: overdue, by day, by priority; what is in a block ahead is not there", picture.list(now: at(9)).map(\.id) == ["late", "p1", "p4"] && picture.list(now: at(12)).map(\.id) == ["late", "p1", "p4", "a"])
+    let moved = SyncGesture.arrange([("x", at(11), at(12))], overflow: ["y"], in: picture, today: "2026-12-21")
+    if moved.count == 3, case .changeBlock("x", span(10, 11), span(11, 12)) = moved[0], case .removeBlock("y", "Y", _, _) = moved[1], case .createTask(_, "Y", SyncDue(day: "2026-12-21"), nil) = moved[2] { try checks.check("a push is one order and what does not fit goes to the list for today", true) }
+    else { try checks.check("a push is one order and what does not fit goes to the list for today", false) }
+    try checks.check("ending gives back what is undone, for today", SyncGesture.finish(picture.work!, at: at(10.5), in: picture, today: "2026-12-21") == [.finishWork(block: "x", title: "X", since: at(10), at: at(10.5)), .setDue(task: "a", from: nil, to: SyncDue(day: "2026-12-21"))])
+    try checks.check("two changes of one value are one", SyncOrder(device: "d", number: 1, at: at(9), ops: [.setDue(task: "a", from: nil, to: SyncDue(day: "1")), .setDue(task: "a", from: SyncDue(day: "1"), to: SyncDue(day: "2"))]).ops == [.setDue(task: "a", from: nil, to: SyncDue(day: "2"))])
+    var stretched = picture; stretched.apply(.changeBlock(id: "x", from: span(10, 11), to: span(10, 11.25)), at: at(10))
+    try checks.check("+15 min moves the countdown", stretched.work?.remaining(at: at(10.5)) == 45 * 60 && picture.work?.remaining(at: at(10.5)) == 30 * 60)
+}

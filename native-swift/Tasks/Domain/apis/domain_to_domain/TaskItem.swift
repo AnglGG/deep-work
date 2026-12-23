@@ -29,6 +29,9 @@ public enum TaskLabels {
     public static let waiting = "esperando"
 }
 
+/// The `place` of a reminder created to come back every year (birthdays), and the `repeats` it is read back with.
+public enum TaskRepeat { public static let yearly = "yearly" }
+
 public struct TaskItem: Codable, Hashable, Identifiable {
     /// Local Deep Work id, stable across syncs and restarts.
     public var id: String
@@ -59,10 +62,15 @@ public struct TaskItem: Codable, Hashable, Identifiable {
     /// The day the task must be done by ("yyyy-MM-dd"), separate from `due` (the planned day): Todoist `deadline`.
     /// Read-only here: nothing in Deep Work writes or moves it.
     public var deadline: String?
+    /// How the origin repeats it: `TaskRepeat.yearly` for a yearly reminder, any other text otherwise (Todoist «every day»);
+    /// nil when it does not repeat. Read-only, except a yearly reminder made through `TaskChange.create(…place:)`.
+    public var repeats: String?
     /// The task's description as plain text: Todoist `description`, read with every sync. Notion keeps it in the page body,
-    /// read only when its card opens (`TaskSource.notes`), so a Notion task carries nil here. Read-only: nothing writes it.
+    /// read only when its card opens (`TaskSource.notes`), so a Notion task carries nil here. Written only when the task is created, with its link.
     /// Optional, so caches written before it existed still decode.
     public var notes: String?
+    /// The link saved with the task when its origin does not read it back with each sync (Notion).
+    public var keptLink: String?
 
     public init(id: String = "", origin: TaskOrigin, originID: String, title: String, project: String = "", priority: Int = 4,
                 labels: [String] = [], due: TaskDue? = nil, estimateMinutes: Int? = nil, parentID: String? = nil,

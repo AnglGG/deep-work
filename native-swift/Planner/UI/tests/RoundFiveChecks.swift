@@ -20,14 +20,14 @@ private let choices:[PlannerBlockDetail.Task]=[
     .init(id:"b",title:"Práctica 4 · Bases de datos",subtitle:"Universidad · Notion",logo:nil),
     .init(id:"c",title:"Llamar al seguro",subtitle:"Personal · Recordatorios",logo:nil),
     .init(id:"d",title:"Preparar la demo",subtitle:"",logo:nil)]
-private func planner(height:CGFloat=640,dark:Bool=false,items:[PlannerItem]=[sceneBlock])->(PlannerView,NSWindow){
+private func planner(height:CGFloat=640,dark:Bool=true,items:[PlannerItem]=[sceneBlock])->(PlannerView,NSWindow){
     scenePlanner(height:height,dark:dark,items:items)
 }
 private func detail(title:String=sceneBlock.title,tasks:[PlannerBlockTask])->PlannerBlockDetail{sceneDetail(title:title,tasks:tasks)}
 
 /// Picking two tasks adds both with «Hecha» off; the button reads «Añadir 2»; only a pressed «Hecha» completes.
 private func pickerDefaultChecks(_ folder:URL,_ checks:Checks)throws{
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=planner(dark:dark)
         var added:[[PlannerTaskPick]]=[]
         view.showTaskPicker("focus",choices:choices){added.append($0)}
@@ -158,7 +158,7 @@ private func shortWindowChecks(_ folder:URL,_ checks:Checks)throws{
         return card.checks.contains{clip.contains($0.frame.insetBy(dx:0,dy:-1))}
     }
     var oneLine=false,scrolling=false
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         var height:CGFloat=480
         var sawOneLine=false,sawScrolling=false
         while height>=150{

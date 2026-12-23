@@ -10,128 +10,171 @@ func context(_ now: String = "2026-11-08T09:00:00Z", zone: String = "Europe/Madr
     CaptureContext(now: instant(now), calendar: calendar(zone), projects: projects, defaultDestination: todoist)
 }
 
-/// One line per result, so the table reads like the behaviour.
+/// One line per result, so the table reads like the behaviour: «block|title|day|time|minutes», «task|title|day|minutes|project».
 func describe(_ parse: CaptureParse) -> String {
     switch parse.intent {
-    case .none: return "none|" + (parse.problem ?? "-")
-    case let .search(text): return "search|" + text
-    case let .createBlock(block): return ["block", block.title, block.day ?? "-", block.time ?? "-", "\(block.durationMinutes)", block.allDay ? "allDay" : "timed"].joined(separator: "|")
+    case .none: "none"
+    case let .search(text): "search|" + text
+    case let .createBlock(block): ["block", block.title, block.day, block.time, "\(block.durationMinutes)"].joined(separator: "|")
+    case let .createBirthday(birthday): ["birthday", birthday.title, birthday.day].joined(separator: "|")
     case let .createTask(task):
-        return ["task", task.title, task.destination.id, task.day ?? "-", task.time ?? "-", task.durationMinutes.map(String.init) ?? "-",
-                task.project?.name ?? "-"].joined(separator: "|")
-    case let .createRoutine(draft):
-        let recurrence: String
-        switch draft.recurrence {
-        case .daily: recurrence = "daily"
-        case let .weekdays(days): recurrence = "w" + days.sorted().map(String.init).joined(separator: ",")
-        case let .everyDays(n): recurrence = "every\(n)"
-        }
-        return ["routine", draft.title, recurrence, String(format: "%02d:%02d", draft.startMinutes / 60, draft.startMinutes % 60),
-                String(draft.durationMinutes), draft.firstDay].joined(separator: "|")
+        ["task", task.title, task.day ?? "-", task.durationMinutes.map(String.init) ?? "-", task.project?.name ?? "-"].joined(separator: "|")
     }
 }
 
 func parserChecks(_ checks: Checks) throws {
+    func table(_ name: String, _ context: CaptureContext, _ rows: [(String, String)]) throws {
+        let failures = rows.compactMap { input, expected -> String? in
+            let actual = describe(CaptureParser.parse(input, context: context))
+            return actual == expected ? nil : "«\(input)» → \(actual) (expected \(expected))"
+        }
+        if !failures.isEmpty { fputs(failures.joined(separator: "\n") + "\n", stderr) }
+        try checks.check("\(name) (\(rows.count) phrases)", failures.isEmpty)
+    }
     // Sunday 8 November 2026, 10:00 in Madrid.
-    let table: [(String, String)] = [
-        ("llamar a Ana mañana a las 17:30", "task|llamar a Ana|todoist|2026-11-09|17:30|-|-"),
-        ("Revisar contrato hoy 30 min #budgy", "task|Revisar contrato|notion-budgy|2026-11-08|-|30|Budgy"),
-        ("preparar examen el viernes 2h", "task|preparar examen|todoist|2026-11-13|-|120|-"),
-        ("entregar práctica 12/11", "task|entregar práctica|todoist|2026-11-12|-|-|-"),
-        ("renovar DNI 5/1", "task|renovar DNI|todoist|2027-01-05|-|-|-"),
-        ("pagar alquiler 1/12/2027", "task|pagar alquiler|todoist|2027-12-01|-|-|-"),
-        ("pagar 31/02", "task|pagar 31/02|todoist|-|-|-|-"),
-        ("examen el 3 de diciembre a las 9:15", "task|examen|todoist|2026-12-03|09:15|-|-"),
-        ("escribir informe 1 h 30 #Deep-Work", "task|escribir informe|todoist|-|-|90|Deep Work"),
-        ("escribir informe 1h30", "task|escribir informe|todoist|-|-|90|-"),
-        ("leer 1 hora y media", "task|leer|todoist|-|-|90|-"),
-        ("leer 1,5 h", "task|leer|todoist|-|-|90|-"),
-        ("repasar durante media hora", "task|repasar|todoist|-|-|30|-"),
-        ("llamar a las 5 de la tarde", "task|llamar|todoist|2026-11-08|17:00|-|-"),
-        ("llamar a las 5 y media", "task|llamar|todoist|2026-11-09|05:30|-|-"),
-        ("café a las 8:00", "task|café|todoist|2026-11-09|08:00|-|-"),
-        ("café a las 10:00", "task|café|todoist|2026-11-08|10:00|-|-"),
-        ("cerrar caja a medianoche", "task|cerrar caja|todoist|2026-11-09|00:00|-|-"),
-        ("cerrar caja el viernes a medianoche", "task|cerrar caja|todoist|2026-11-14|00:00|-|-"),
-        ("backup a las 12 de la noche", "task|backup|todoist|2026-11-09|00:00|-|-"),
-        ("comer a mediodía", "task|comer|todoist|2026-11-08|12:00|-|-"),
-        ("reunión a las 25:00", "task|reunión a las 25:00|todoist|-|-|-|-"),
-        ("comprar 2 cosas", "task|comprar 2 cosas|todoist|-|-|-|-"),
-        ("leer 2 hojas", "task|leer 2 hojas|todoist|-|-|-|-"),
-        ("el domingo limpiar", "task|limpiar|todoist|2026-11-15|-|-|-"),
-        ("este domingo limpiar", "task|limpiar|todoist|2026-11-08|-|-|-"),
-        ("pasado mañana dentista", "task|dentista|todoist|2026-11-10|-|-|-"),
-        ("comprar pan para mañana", "task|comprar pan|todoist|2026-11-09|-|-|-"),
-        ("reunión por la mañana", "task|reunión por la mañana|todoist|-|-|-|-"),
-        ("llamar mañana por la mañana", "task|llamar por la mañana|todoist|2026-11-09|-|-|-"),
-        ("como con Ana el jueves", "task|como con Ana|todoist|2026-11-12|-|-|-"),
-        ("revisar por qué falla el build", "task|revisar por qué falla el build|todoist|-|-|-|-"),
-        ("plan #bud", "task|plan #bud|todoist|-|-|-|-"),
-        ("plan #univ", "task|plan|notion|-|-|-|Universidad"),
-        ("proyecto #xyz mañana", "task|proyecto #xyz|todoist|2026-11-09|-|-|-"),
-        ("gimnasio cada día 8:00", "routine|gimnasio|daily|08:00|30|2026-11-08"),
-        ("leer lunes y miércoles 21:00 30 min", "routine|leer|w1,3|21:00|30|2026-11-08"),
-        ("regar plantas cada 3 días a las 19:00 10 min", "routine|regar plantas|every3|19:00|10|2026-11-08"),
-        ("regar plantas cada dos días 19:00", "routine|regar plantas|every2|19:00|30|2026-11-08"),
-        ("correr los sábados 9:00 1 h", "routine|correr|w6|09:00|60|2026-11-08"),
-        ("estudiar entre semana a las 18:00", "routine|estudiar|w1,2,3,4,5|18:00|30|2026-11-08"),
-        ("leer el viernes y el sábado 22:00", "routine|leer|w5,6|22:00|30|2026-11-08"),
-        ("yoga cada día desde mañana 7:30 #budgy", "routine|yoga|daily|07:30|30|2026-11-09"),
-        ("meditar cada día", "none|Falta la hora de la rutina, por ejemplo 8:00"),
-        ("cada día 8:00", "none|Falta el nombre de la rutina"),
-        ("mañana 30 min", "none|Falta el título de la tarea"),
-        ("cuánto dediqué a CutMax", "task|cuánto dediqué a CutMax|todoist|-|-|-|-"),
-        ("/budgy", "search|budgy"),
-        ("buscar factura", "search|factura"),
-        ("", "none|-"),
-        ("   ", "none|-"),
-    ]
     let base = context()
-    var failures: [String] = []
-    for (input, expected) in table {
-        let actual = describe(CaptureParser.parse(input, context: base))
-        if actual != expected { failures.append("«\(input)» → \(actual) (expected \(expected))") }
-    }
-    if !failures.isEmpty { fputs(failures.joined(separator: "\n") + "\n", stderr) }
-    try checks.check("phrase table (\(table.count) phrases)", failures.isEmpty)
-
-    // Time zones and midnight: 23:30 UTC is already Monday 00:30 in Madrid and Sunday 18:30 in New York.
-    let zones: [(String, String, String)] = [
-        ("Europe/Madrid", "hoy x", "task|x|todoist|2026-11-09|-|-|-"),
-        ("Europe/Madrid", "mañana x", "task|x|todoist|2026-11-10|-|-|-"),
-        ("Europe/Madrid", "x a las 0:15", "task|x|todoist|2026-11-10|00:15|-|-"),
-        ("Europe/Madrid", "x a las 0:45", "task|x|todoist|2026-11-09|00:45|-|-"),
-        ("Europe/Madrid", "x a medianoche", "task|x|todoist|2026-11-10|00:00|-|-"),
-        ("Europe/Madrid", "x el lunes", "task|x|todoist|2026-11-16|-|-|-"),
-        ("America/New_York", "hoy x", "task|x|todoist|2026-11-08|-|-|-"),
-        ("America/New_York", "x a las 20:00", "task|x|todoist|2026-11-08|20:00|-|-"),
-        ("UTC", "x a las 23:45", "task|x|todoist|2026-11-08|23:45|-|-"),
-        ("UTC", "x a las 23:00", "task|x|todoist|2026-11-09|23:00|-|-"),
-        ("Europe/Madrid", "gimnasio cada día 8:00", "routine|gimnasio|daily|08:00|30|2026-11-09"),
+    try table("no date or hour: a task", base, [
+        ("comprar 2 cosas", "task|comprar 2 cosas|-|-|-"),
+        ("leer 2 hojas", "task|leer 2 hojas|-|-|-"),
+        ("escribir informe 1 h 30 #Deep-Work", "task|escribir informe|-|90|Deep Work"),
+        ("escribir informe 1h30", "task|escribir informe|-|90|-"),
+        ("leer 1 hora y media", "task|leer|-|90|-"),
+        ("leer 1,5 h", "task|leer|-|90|-"),
+        ("repasar durante media hora", "task|repasar|-|30|-"),
+        ("plan #univ", "task|plan|-|-|Universidad"),
+        ("plan #bud", "task|plan #bud|-|-|-"),
+        ("buscar piso", "task|buscar piso|-|-|-"),
+        ("/budgy", "search|budgy"), ("", "none"), ("   ", "none"), ("mañana 30 min", "none"),
+    ])
+    try table("with a day: a task with its date", base, [
+        ("Enviar la factura el viernes", "task|Enviar la factura|2026-11-13|-|-"),
+        ("comprar pan mañana", "task|comprar pan|2026-11-09|-|-"),
+        ("comprar pan para mañana", "task|comprar pan|2026-11-09|-|-"),
+        ("Revisar contrato hoy 30 min #budgy", "task|Revisar contrato|2026-11-08|30|Budgy"),
+        ("preparar examen el viernes 2h", "task|preparar examen|2026-11-13|120|-"),
+        ("preparar examen el viernes 2 h", "task|preparar examen|2026-11-13|120|-"),
+        ("pasado mañana dentista", "task|dentista|2026-11-10|-|-"),
+        ("como con Ana el jueves", "task|como con Ana|2026-11-12|-|-"),
+        ("el domingo limpiar", "task|limpiar|2026-11-15|-|-"),
+        ("este domingo limpiar", "task|limpiar|2026-11-08|-|-"),
+        ("llamar al banco el lunes que viene", "task|llamar al banco|2026-11-09|-|-"),
+        ("llamar al banco el viernes de la semana que viene", "task|llamar al banco|2026-11-13|-|-"),
+        ("llamar al banco el domingo de la semana que viene", "task|llamar al banco|2026-11-15|-|-"),
+        ("revisar la caldera dentro de 3 días", "task|revisar la caldera|2026-11-11|-|-"),
+        ("revisar la caldera dentro de dos semanas", "task|revisar la caldera|2026-11-22|-|-"),
+        ("entregar práctica 12/11", "task|entregar práctica|2026-11-12|-|-"),
+        ("renovar DNI 5/1", "task|renovar DNI|2027-01-05|-|-"),
+        ("pagar alquiler 1/12/2027", "task|pagar alquiler|2027-12-01|-|-"),
+        ("renovar el seguro el 14 de marzo", "task|renovar el seguro|2027-03-14|-|-"),
+        ("pagar el IBI el día 15", "task|pagar el IBI|2026-11-15|-|-"),
+        ("pagar el IBI el día 5", "task|pagar el IBI|2026-12-05|-|-"),
+        ("cena de empresa el viernes 13", "task|cena de empresa|2026-11-13|-|-"),
+        ("cena de empresa el viernes 25 de diciembre", "task|cena de empresa|2026-12-25|-|-"),
+        ("cena de empresa viernes 25/12", "task|cena de empresa|2026-12-25|-|-"),
+        ("mirar vuelos el 29 de febrero", "task|mirar vuelos|2028-02-29|-|-"),
+        ("proyecto #xyz mañana", "task|proyecto #xyz|2026-11-09|-|-"),
+        ("llamar mañana por la mañana", "task|llamar por la mañana|2026-11-09|-|-"),
+    ])
+    try table("with an hour: a block", base, [
+        ("Llamar a Marta mañana a las 10", "block|Llamar a Marta|2026-11-09|10:00|60"),
+        ("llamar a Ana mañana a las 17:30", "block|llamar a Ana|2026-11-09|17:30|60"),
+        ("mañana a las 5 dentista", "block|dentista|2026-11-09|17:00|60"),
+        ("dentista a las 4 de la tarde", "block|dentista|2026-11-08|16:00|60"),
+        ("dentista el viernes a las 4 de la tarde 30 min", "block|dentista|2026-11-13|16:00|30"),
+        ("reunión de 30 min a las 5", "block|reunión|2026-11-08|17:00|30"),
+        ("examen el 3 de diciembre a las 9:15", "block|examen|2026-12-03|09:15|60"),
+        ("llamar a las 5 y media", "block|llamar|2026-11-08|17:30|60"),
+        ("llamar a las cinco menos cuarto", "block|llamar|2026-11-08|16:45|60"),
+        ("llamar a las 5 y 10", "block|llamar|2026-11-08|17:10|60"),
+        ("tren a las 05:40", "block|tren|2026-11-09|05:40|60"),
+        ("tren a las 5:40", "block|tren|2026-11-08|17:40|60"),
+        ("tren mañana a las 6 de la mañana", "block|tren|2026-11-09|06:00|60"),
+        ("vuelo a las 3 de la madrugada", "block|vuelo|2026-11-09|03:00|60"),
+        ("cena a las 9 de la noche", "block|cena|2026-11-08|21:00|60"),
+        ("clase a las 17h", "block|clase|2026-11-08|17:00|60"),
+        ("clase a las 17 horas", "block|clase|2026-11-08|17:00|60"),
+        ("clase a las 5pm", "block|clase|2026-11-08|17:00|60"),
+        ("comida a la 1", "block|comida|2026-11-08|13:00|60"),
+        ("gimnasio mañana por la tarde a las 8", "block|gimnasio|2026-11-09|20:00|60"),
+        ("café a las 8:00", "block|café|2026-11-09|08:00|60"),
+        ("café a las 10:00", "block|café|2026-11-08|10:00|60"),
+        ("café mañana 17:30", "block|café|2026-11-09|17:30|60"),
+        ("Standup 10:00-10:30", "block|Standup|2026-11-08|10:00|30"),
+        ("estudiar mañana de las 4 a las 6", "block|estudiar|2026-11-09|16:00|120"),
+        ("comida mañana de las 11 a la 1", "block|comida|2026-11-09|11:00|120"),
+        ("fiesta de las 22 a las 2", "block|fiesta|2026-11-08|22:00|240"),
+        ("comer a mediodía", "block|comer|2026-11-08|12:00|60"),
+        ("cerrar caja a medianoche", "block|cerrar caja|2026-11-09|00:00|60"),
+        ("cerrar caja el viernes a medianoche", "block|cerrar caja|2026-11-14|00:00|60"),
+        ("backup a las 12 de la noche", "block|backup|2026-11-09|00:00|60"),
+        ("cena de cumpleaños de Marta el sábado a las 21:00", "block|cena de cumpleaños de Marta|2026-11-14|21:00|60"),
+    ])
+    try table("birthdays: once a year", base, [
+        ("Cumpleaños de Luis el 14 de marzo", "birthday|Cumpleaños de Luis|2027-03-14"),
+        ("cumpleaños de Luis el 14 de marzo de 1995", "birthday|cumpleaños de Luis|2027-03-14"),
+        ("el cumple de Ana es el 3 de mayo", "birthday|el cumple de Ana|2027-05-03"),
+        ("Cumpleaños de Marta mañana", "birthday|Cumpleaños de Marta|2026-11-09"),
+        ("Marta cumple 30 años el 20 de noviembre", "birthday|Marta cumple 30 años|2026-11-20"),
+        ("cumpleaños de Luis", "task|cumpleaños de Luis|-|-|-"),
+        ("comprar el regalo del cumpleaños de Marta el viernes", "task|comprar el regalo del cumpleaños de Marta|2026-11-13|-|-"),
+    ])
+    // What looks like a date and is not, or is not clear, stays exactly as it was written.
+    let asWritten = [
+        "la reunión del lunes", "resumen del 14 de marzo", "leer las noticias de hoy", "plan de mañana", "reunión por la mañana", "correr esta mañana",
+        "llamar a Domingo", "entradas para Viernes Santo", "ver Martes 13", "acta del viernes pasado", "repasar el examen el viernes pasado",
+        "ir a la calle 2 de mayo", "comprar 1/2 kilo de harina", "soporte 24/7", "corregir la parte 2/3", "pagar 31/02", "pagar el 31 de febrero",
+        "archivar fotos el 3 de mayo de 2020", "ver «Mañana nunca muere»", "leer \"El lunes empieza todo\"", "cambiar la reunión del lunes al viernes",
+        "revisar por qué falla el build", "cuánto dediqué a CutMax", "leer 1984",
+        "invitar a las 5 personas", "escribir a las 3 empresas", "reunión a las 25:00", "exportar el vídeo 9:16", "leer Juan 3:16", "mapa a escala 1:50",
+        "llamar en 10 min", "ver las 24 horas de Le Mans", "subir el vídeo de 10 min", "entregar antes del viernes",
+        "quedar el lunes o el martes", "llamar el viernes o mañana", "cita a las 5 o a las 6", "cena el viernes 14",
+        "gimnasio cada día 8:00", "leer lunes y miércoles 21:00", "correr los sábados 9:00", "pagar el alquiler cada mes",
     ]
-    for (zone, input, expected) in zones {
-        let actual = describe(CaptureParser.parse(input, context: context("2026-11-08T23:30:00Z", zone: zone)))
-        try checks.check("\(zone): «\(input)» → \(actual)", actual == expected)
-    }
-    // New year: «5/1» on 31 December is next year; «31/12» is today.
-    try checks.check("date without year rolls to next year only when past",
-        describe(CaptureParser.parse("x 5/1", context: context("2026-12-31T10:00:00Z"))) == "task|x|todoist|2027-01-05|-|-|-"
-        && describe(CaptureParser.parse("x 31/12", context: context("2026-12-31T10:00:00Z"))) == "task|x|todoist|2026-12-31|-|-|-")
+    try table("not a date, or not clear: as written", base, asWritten.map { ($0, "task|\($0)|-|-|-") })
+    try checks.check("an unclear text lights nothing up and says why", ["cena el viernes 14": "El 14 no cae en viernes", "llamar el viernes o mañana": "Hay más de una fecha",
+        "cita a las 5 o a las 6": "Hay más de una hora", "gimnasio cada día 8:00": "Las repeticiones no se guardan"].allSatisfy { text, reason in
+            let parse = CaptureParser.parse(text, context: base)
+            return parse.understood.isEmpty && parse.notice?.hasPrefix(reason) == true
+        })
 
-    // Details for the chips, in reading order; routines drop the project and mark the assumed duration.
-    let detailed = CaptureParser.parse("#budgy llamar a Ana mañana a las 17:30 30 min", context: base)
-    try checks.check("details follow the text order", detailed.details == [.project(projects[0]), .day("2026-11-09"), .time("17:30"), .duration(30, assumed: false)])
-    let routine = CaptureParser.parse("gimnasio cada día 8:00 #budgy", context: base)
-    try checks.check("routine details", routine.details == [.recurrence(.daily), .time("08:00"), .duration(30, assumed: true)])
-    let unknown = CaptureParser.parse("plan #bud", context: base)
-    try checks.check("ambiguous project is reported", unknown.details == [.unknownProject("bud")])
+    // Midnight and time zones: 23:30 UTC is already Monday 00:30 in Madrid and Sunday 18:30 in New York.
+    func late(_ zone: String) -> CaptureContext { context("2026-11-08T23:30:00Z", zone: zone) }
+    try table("after midnight in Madrid", late("Europe/Madrid"), [
+        ("hoy x", "task|x|2026-11-09|-|-"), ("mañana x", "task|x|2026-11-10|-|-"), ("x el lunes", "task|x|2026-11-16|-|-"),
+        ("x a las 0:15", "block|x|2026-11-10|00:15|60"), ("x a las 0:45", "block|x|2026-11-09|00:45|60"), ("x a medianoche", "block|x|2026-11-10|00:00|60"),
+    ])
+    try table("the same instant in New York", late("America/New_York"), [("hoy x", "task|x|2026-11-08|-|-"), ("x a las 20:00", "block|x|2026-11-08|20:00|60")])
+    try table("before midnight", late("UTC"), [("x a las 23:45", "block|x|2026-11-08|23:45|60"), ("x a las 23:00", "block|x|2026-11-09|23:00|60")])
+    try table("new year's eve", context("2026-12-31T10:00:00Z"), [
+        ("x 5/1", "task|x|2027-01-05|-|-"), ("x 31/12", "task|x|2026-12-31|-|-"), ("x mañana", "task|x|2027-01-01|-|-"),
+        ("x el día 1", "task|x|2027-01-01|-|-"), ("x a medianoche", "block|x|2027-01-01|00:00|60"), ("x el 30 de diciembre", "task|x|2027-12-30|-|-"),
+        ("cumpleaños de Eva el 31 de diciembre", "birthday|cumpleaños de Eva|2026-12-31"),
+    ])
+    // The night of 28 March 2027 has 23 hours in Madrid and that of 31 October has 25: days still count as days.
+    try table("clocks go forward", context("2027-03-27T22:30:00Z"), [
+        ("x mañana", "task|x|2027-03-28|-|-"), ("x pasado mañana a las 9", "block|x|2027-03-29|09:00|60"), ("x dentro de 2 días", "task|x|2027-03-29|-|-"),
+    ])
+    try table("clocks go back", context("2027-10-30T22:30:00Z"), [("x mañana", "task|x|2027-11-01|-|-"), ("x hoy", "task|x|2027-10-31|-|-")])
+
+    // The field lights up exactly what was read, whatever way the accents were typed.
+    func lit(_ text: String) -> [String] { CaptureParser.parse(text, context: base).understood.map { (text as NSString).substring(with: $0) } }
+    try checks.check("ranges of what was understood", lit("  Llamar a Marta mañana a las 10 30 min #budgy") == ["mañana", "a las 10", "30 min", "#budgy"]
+        && lit("leer man\u{0303}ana el libro") == ["man\u{0303}ana"] && lit("🎁 cumpleaños de José el 14 de marzo") == ["el 14 de marzo"]
+        && lit("Enviar la factura el viernes") == ["el viernes"] && lit("comprar pan").isEmpty)
+
+    // An origin that keeps no dates or durations: they stay in the title, and it is said before saving.
+    let bare = CaptureProject(name: "CutMax", destination: CaptureDestination(id: "n", label: "Notion CutMax", keepsDates: false, keepsDurations: false))
+    func onBare(_ text: String) -> CaptureParse { CaptureParser.parse(text, context: base, project: bare) }
+    try checks.check("what an origin cannot keep stays written", describe(onBare("logo el viernes 30 min")) == "task|logo el viernes 30 min|-|-|CutMax"
+        && onBare("logo el viernes").notice == "Notion CutMax no guarda fechas: se queda en el título" && onBare("logo el viernes").understood.isEmpty
+        && describe(onBare("logo el viernes a las 10")) == "block|logo|2026-11-13|10:00|60")
+    var closed = base; closed.birthdays = false
+    try checks.check("without Reminders a birthday is a task with its date, and says so", describe(CaptureParser.parse("cumpleaños de Luis el 14 de marzo", context: closed))
+        == "task|cumpleaños de Luis|2027-03-14|-|-" && CaptureParser.parse("cumpleaños de Luis el 14 de marzo", context: closed).notice != nil)
+
     let twice = [CaptureProject(name: "Budgy", destination: todoist), CaptureProject(name: "Budgy", destination: budgyNotion)]
-    try checks.check("same project name in two sources is ambiguous in either order",
-        [twice, twice.reversed()].allSatisfy { CaptureParser.project("budgy", $0) == nil })
-    let timed = CaptureParser.parse("café a las 8:00", context: base)
-    try checks.check("resolved day leads the chips", timed.details == [.day("2026-11-09"), .time("08:00")])
-    try checks.check("decomposed accents are read like composed ones",
-        describe(CaptureParser.parse("leer man\u{0303}ana", context: base)) == "task|leer|todoist|2026-11-09|-|-|-")
+    try checks.check("same project name in two sources is ambiguous in either order", [twice, twice.reversed()].allSatisfy { CaptureParser.project("budgy", $0) == nil })
+    try checks.check("a typed # wins over the chosen project", CaptureParser.parse("x #budgy", context: base, project: bare).project?.name == "Budgy")
 }
 
 func searchChecks(_ checks: Checks) throws {
@@ -152,23 +195,6 @@ func searchChecks(_ checks: Checks) throws {
     }
     let median = times.sorted()[2]
     try checks.check("5000 rows: median search \(Int(median * 1000)) ms under 16 ms", median < 0.016)
-
-    // Block creation syntax («bloque ...»): explicit prefix never collides with tasks or routines.
-    let bCal = Calendar(identifier: .gregorian)
-    let bNow = bCal.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 9, minute: 0))!
-    let bCtx = CaptureContext(now: bNow, calendar: bCal, projects: [], defaultDestination: CaptureDestination(id: "todoist", label: "Todoist"))
-    let b1 = CaptureParser.parse("bloque Revisar PR mañana 10:00 1h30", context: bCtx)
-    try checks.check("bloque parses title, day, time and duration",
-        b1.intent == .createBlock(CaptureBlock(title: "Revisar PR", day: "2026-11-17", time: "10:00", durationMinutes: 90, allDay: false)))
-    let b2 = CaptureParser.parse("bloque Standup 10:00-10:30", context: bCtx)
-    try checks.check("bloque parses explicit start-end range",
-        b2.intent == .createBlock(CaptureBlock(title: "Standup", day: "2026-11-16", time: "10:00", durationMinutes: 30, allDay: false)))
-    let b3 = CaptureParser.parse("bloque Conferencia mañana todo el día", context: bCtx)
-    try checks.check("bloque parses all-day block",
-        b3.intent == .createBlock(CaptureBlock(title: "Conferencia", day: "2026-11-17", time: nil, durationMinutes: 1440, allDay: true)))
-    let b4 = CaptureParser.parse("bloque Deep work", context: bCtx)
-    try checks.check("bloque without time defaults to 60 min",
-        b4.intent == .createBlock(CaptureBlock(title: "Deep work", day: nil, time: nil, durationMinutes: 60, allDay: false)))
 
     // «#» being typed: suggestions for the picker; a tag without spaces names a project with them.
     let combo = projects + [CaptureProject(name: "CutMax + Budky", destination: budgyNotion, place: "Ambos")]

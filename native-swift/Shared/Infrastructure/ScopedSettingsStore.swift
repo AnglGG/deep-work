@@ -8,15 +8,24 @@ enum SettingKeys {
 final class ScopedSettingsStore: CalendarSettingsStorage, SoundSettingsStorage, AppearanceSettingsStorage, ProgressSettingsStorage {
     let document: CompatibleDocument
     let keys: Set<String>
+    /// The last ones read, as the document has them (only touched while it is locked).
+    private var read: [String: (object: Any, value: StoredValue)] = [:]
     init(_ document: CompatibleDocument, keys: Set<String>) {
         self.document = document
         self.keys = keys
     }
     func load() throws -> [String: StoredValue] {
         try document.read { envelope in
-            let settings = envelope["settings"] as? [String: Any] ?? [:]
-            let data = try JSONSerialization.data(withJSONObject: settings.filter { keys.contains($0.key) })
-            return try JSONDecoder().decode([String: StoredValue].self, from: data)
+            let settings = (envelope["settings"] as? [String: Any] ?? [:]).filter { keys.contains($0.key) }
+            // Read after every change of any of them: only the ones that did change are decoded again.
+            var next: [String: (object: Any, value: StoredValue)] = [:]
+            for (key, object) in settings {
+                if let known = read[key], SessionJSON.same(known.object, object) { next[key] = known; continue }
+                let data = try JSONSerialization.data(withJSONObject: [object])
+                next[key] = (object, try JSONDecoder().decode([StoredValue].self, from: data)[0])
+            }
+            read = next
+            return next.mapValues(\.value)
         }
     }
     func apply(_ patch: SettingsPatch) throws {

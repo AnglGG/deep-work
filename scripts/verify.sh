@@ -1,5 +1,3 @@
 #!/bin/zsh
-set -euo pipefail
-project_dir="${0:A:h:h}"
-# The manifest keeps dependent scripts and their report assertions together.
-exec python3 "$project_dir/verification/runner.py" "$@"
+# Los grupos que nombres (sin nombres: todos). Uso: zsh scripts/verify.sh swift-tasks-ui · --list
+exec python3 "${0:A:h}/verify.py" "$@"

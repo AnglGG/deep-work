@@ -2,34 +2,26 @@
   "name": "DesktopComposition",
   "owner": "integrator",
   "state": "native app surfaces, local same-user control mailbox and ordered domain connections",
-  "api": "apis/domain_to_domain",
-  "consumers": [
-    "verification"
-  ],
   "dependencies": [
     "NativeApp",
     "Sessions",
     "Contracts",
-    "SessionUI",
-    "HistoryUI",
-    "Progress",
     "CalendarDomain",
     "CalendarUI",
-    "SoundDomain",
-    "SoundUI",
     "AppShell",
     "Infrastructure",
-    "SoundAdapter",
     "CalendarAdapter",
     "TasksDomain",
     "TasksUI",
     "PlannerUI",
+    "DayDomain",
+    "SyncDomain",
+    "SyncAdapter",
     "RoutinesDomain",
-    "ActivityDomain",
     "CaptureDomain",
     "CaptureUI",
+    "CaptureAdapter",
     "TasksAdapter",
-    "ActivityAdapter",
     "MotionSystem",
     "PowerAdapter",
     "PowerUI"
@@ -39,14 +31,8 @@
     "AppKit"
   ],
   "kind": "composition",
-  "impact": "local",
-  "extraSources": [],
   "tests": {
     "group": "swift-desktop",
-    "harness": "native-swift/Composition/Desktop/tests",
-    "runner": "module",
-    "visual": true,
-    "dependencies": []
-  },
-  "sources": "**/*.swift"
+    "harness": "native-swift/Composition/Desktop/tests"
+  }
 }

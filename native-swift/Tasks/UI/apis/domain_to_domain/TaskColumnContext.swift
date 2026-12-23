@@ -1,0 +1,53 @@
+import Foundation
+
+/// What the composition knows beyond the tasks: the block being worked on, those that hold tasks and the day's list.
+public struct TaskColumnContext: Equatable {
+    /// The task of the block in progress.
+    public var activeID: String?
+    /// The pending tasks of the block in progress, in its order: «En curso» on top of the list.
+    public var running: [String] = []
+    /// The block in progress as «En curso» names it: «bloque de 14:00 a 15:00».
+    public var runningLabel: String?
+    /// Tasks waiting in a block that has not ended: they leave the list until then.
+    public var planned: Set<String> = []
+    /// Own blocks not ended yet (today and tomorrow), in time order: «Añadir a un bloque ▸» on a row.
+    public var blocks: [TaskBlockOption] = []
+    /// «Que no se te olvide», at the end of the list (`TaskMemo.upcoming`).
+    public var memos: [TaskMemo] = []
+    /// The day's list from outside (Gestor): its parked tasks join the list and those not loaded show dimmed.
+    public var today: TaskToday?
+    /// A block's session is open: a row's ▶ makes that task the block's active one («Cambiar a esta tarea») instead of
+    /// starting another session.
+    public var switching: Bool
+    public init(activeID: String? = nil, today: TaskToday? = nil, switching: Bool = false) {
+        self.activeID = activeID; self.today = today; self.switching = switching
+    }
+
+    /// What there is to do today, in the list's order, for the notch: without the tasks of later days nor the parked ones.
+    public func agenda(_ items: [TaskItem], today: Date, calendar: Calendar, first: (TaskItem) -> Bool) -> [TaskItem] {
+        let key = TaskText.dayKey(today, calendar)
+        return TaskListing(items: items, today: today, calendar: calendar, context: self, parkedOpen: false, first: first).sections
+            .flatMap { section in section.items.filter { section.kind != .pending || $0.due.map { $0.date <= key } ?? true } }
+    }
+}
+
+/// The tasks Gestor chose for today, read-only for the column.
+public struct TaskToday: Equatable {
+    public var carriedFrom: String?
+    /// Task ids in priority order: loaded tasks' ids and the placeholders' ids.
+    public var order: [String]
+    /// Tasks of the list that are not loaded: drawn dimmed with their title, never dragged, completed or edited.
+    public var missing: [TaskItem]
+    /// The list's own estimate per task id.
+    public var estimates: [String: Int]
+    public init(order: [String] = [], missing: [TaskItem] = [], estimates: [String: Int] = [:]) {
+        self.order = order; self.missing = missing; self.estimates = estimates
+    }
+}
+
+/// A block a task can join from its row's menu: «Hoy 16:00 · Escribir memoria».
+public struct TaskBlockOption: Equatable {
+    public var id: String
+    public var label: String
+    public init(id: String, label: String) { self.id = id; self.label = label }
+}

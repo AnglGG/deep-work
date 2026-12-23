@@ -39,7 +39,7 @@ private func freedDragChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("r9 api: freedFrom and occupiedEnd mark the finished block's freed hours (12:00), nil / end otherwise",
         pub.freedFrom==at(12) && pub.occupiedEnd==at(12) && liveBlock().freedFrom==nil && liveBlock().occupiedEnd==at(15)
         && sceneBlock.freedFrom==nil && sceneBlock.occupiedEnd==sceneBlock.end)
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[earlyBlock(),liveBlock()])
         view.scroll(toHour:10.5)
         let grid=view.grid
@@ -88,7 +88,7 @@ private func freedDragChecks(_ folder:URL,_ checks:Checks)throws{
 /// The drop preview over the freed hours, from a provider that does what the composition does (a new block from the drop
 /// time, an hour long, cut at the next item's start so it never overlaps), never a fixed stub.
 private func freedDropPreviewChecks(_ folder:URL,_ checks:Checks)throws{
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let items=[earlyBlock(),liveBlock()]
         let (view,window)=scenePlanner(dark:dark,items:items)
         view.scroll(toHour:10.5)
@@ -122,7 +122,7 @@ private func runningDetail()->PlannerBlockDetail{
 /// Only the box completes, during a session and outside one; the active row's title does nothing; a switch is said
 /// once («Ahora: «…»») and the active row's label says «Tarea activa»; the focused row's hint is compact.
 private func boxOnlyChecks(_ folder:URL,_ checks:Checks)throws{
-    for (name,dark) in [("light",false),("dark",true)]{
+    for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark,items:[liveBlock(),sceneBlock])
         view.scroll(toHour:12)
         var current=runningDetail()

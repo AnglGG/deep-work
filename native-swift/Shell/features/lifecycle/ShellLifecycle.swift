@@ -5,13 +5,12 @@ extension ShellHost {
         guard !running else { return }
         running = true
         surfaces = factories.surfaces { [weak self] in self?.perform($0) }
-        for surface in surfaces { (surface as? any ShellSoundSurface)?.updateSound(soundPresentation) }
         refresh()
         reconcilePulse()
     }
     func reconcilePulse() {
         guard running else { return }
-        let needed = reading.snapshot().active?.deadline != nil || reading.snapshot().active?.phase == "running" || audioNeedsPulse || noticeDeadline != nil || completionDeadline != nil || restUntil != nil || slots.session.needsPulse()
+        let needed = reading.snapshot().active?.deadline != nil || reading.snapshot().active?.phase == "running" || noticeDeadline != nil || completionDeadline != nil
         if needed && pulseSource == nil {
             let source = factories.pulse(); pulseSource = source
             source.start { [weak self] in self?.pulse() }
@@ -27,18 +26,13 @@ extension ShellHost {
         do {
             if reading.snapshot().active?.phase == "running" || reading.snapshot().active?.deadline != nil {
                 try commands.tick()
-                if checkpointOnPulse && clock.now - lastCheckpoint >= 15000 {
-                    try commands.checkpoint(); lastCheckpoint = clock.now
-                }
             }
-            slots.session.pulse()
-            if audioNeedsPulse { pollSound() }
             if let deadline = noticeDeadline, clock.now >= deadline { notify("") }
             let interval: Double = windowVisible && applicationActive ? 1000 : 15000
             let render = renderingAllowed && clock.now - lastRender >= interval
             refresh(render: render)
             if render {
-                content(destination).tick(); lastRender = clock.now
+                content.tick(); lastRender = clock.now
             }
         } catch { failed(error) }
     }
@@ -53,7 +47,6 @@ extension ShellHost {
     }
     func persistPause() -> Bool {
         do {
-            try forceSoundPause()
             if let lifecycleSuspension { try lifecycleSuspension() }
             else {
                 if reading.snapshot().active?.phase == "running" { try commands.pause() }
@@ -63,9 +56,9 @@ extension ShellHost {
         } catch { failed(error); return false }
     }
     public func foreground() {
-        applicationActive = true; pulse(); content(destination).refresh(); onForeground()
+        applicationActive = true; pulse(); content.refresh(); onForeground()
     }
-    public func reopen() { onShow(); content(destination).refresh(); refresh() }
+    public func reopen() { onShow(); content.refresh(); refresh() }
 }
 
 public final class ShellTimerPulse: ShellPulseSource {

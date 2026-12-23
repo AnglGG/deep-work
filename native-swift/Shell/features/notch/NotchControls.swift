@@ -4,7 +4,6 @@ extension ShellNotchView {
     func buildControls() {
         for (key, symbol, label, action) in [
             ("toggle", "pause.fill", "Pausar", ShellAction.toggle),
-            ("rest", "cup.and.saucer.fill", "Descanso", .rest),
             ("extend", "plus", "Añadir 15 minutos", .toggle),
             ("finish", "checkmark", "Terminar sesión", .finish)] {
             let button = NotchButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: nil, action: nil)
@@ -33,12 +32,17 @@ extension ShellNotchView {
         let undo = NotchButton.undo(label: "Deshacer", tip: "Deshacer")
         let undoHandler = NotchHandler { [weak self] in self?.foldNotice() }
         handlers.append(undoHandler); undo.target = undoHandler; undo.action = #selector(NotchHandler.clicked)
+        let join = NotchButton(image: NSImage(systemSymbolName: "video.fill", accessibilityDescription: "Unirse")!, target: nil, action: nil)
+        join.pill = true; join.prominent = true; join.isBordered = false; join.isHidden = true
+        let joinHandler = NotchHandler { [weak self] in self?.events.join() }
+        handlers.append(joinHandler); join.target = joinHandler; join.action = #selector(NotchHandler.clicked)
+        buttons["join"] = join; addSubview(join)
         undo.isHidden = true; buttons["noticeUndo"] = undo; addSubview(undo)
     }
     static let undoFold = "Deshacer"
     func layoutControls() {
         let open = state.shown && state.isOpen && (!state.tabsEnabled || state.shownTab == .block)
-        let row = ["toggle", "rest", "finish"]
+        let row = ["toggle", "finish"]
         if state.tabsEnabled { layoutBlockControls(open: open) } else {
             let rowLeft = (bounds.width - CGFloat(row.count * 74 - 2)) / 2
             for (index, key) in row.enumerated() {
@@ -48,10 +52,6 @@ extension ShellNotchView {
             buttons["more"]?.isHidden = true; buttons["extend"]?.isHidden = true
             blockChecks.forEach { $0.isHidden = true }
         }
-        // A break starts from a running session; while on it, «Seguir» ends it.
-        buttons["rest"]?.isEnabled = state.presentation.phase == "running"
-        buttons["rest"]?.setAccessibilityLabel("Descanso de \(ShellHost.restMinutes) minutos")
-        buttons["rest"]?.toolTip = "Pausa \(ShellHost.restMinutes) min con cuenta atrás"
         buttons["toggle"]?.image = NSImage(systemSymbolName: state.presentation.phase == "running" ? "pause.fill" : "play.fill", accessibilityDescription: "Pausar o continuar")
         buttons["toggle"]?.setAccessibilityLabel(state.presentation.phase == "running" ? "Pausar" : state.tabsEnabled ? "Reanudar" : "Continuar")
         if !state.tabsEnabled { (buttons["toggle"] as? NotchButton)?.caption = state.presentation.phase == "running" ? "Pausar" : "Seguir" }

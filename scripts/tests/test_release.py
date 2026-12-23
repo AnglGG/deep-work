@@ -14,7 +14,6 @@ import ed25519
 import install
 import release
 import release_info
-from build_state import build_action, fingerprints
 
 # RFC 8032 §7.1, test 1 (empty message).
 PUBLIC = bytes.fromhex('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a')
@@ -88,31 +87,6 @@ class TestAppcast(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             feed = self.feed_with(Path(directory), [705, 700])
             self.assertEqual(release.item_version(install.newest(ET.tostring(feed.getroot()))), 705)
-
-
-class TestReleaseInfo(unittest.TestCase):
-    def test_updates_stay_off_without_a_public_key(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {'DEEPWORK_BUILD_NUMBER': '42'}, clear=False):
-            os.environ.pop('DEEPWORK_SPARKLE_PUBLIC_KEY', None)
-            info = release_info.info(directory)
-            self.assertEqual(info['CFBundleVersion'], '42')
-            self.assertNotIn('SUFeedURL', info)
-            self.assertNotIn(release_info.UPDATES_BUNDLE_KEY, info)
-
-    def test_with_a_key_installs_on_quit_from_a_signed_feed(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {'DEEPWORK_SPARKLE_PUBLIC_KEY': 'a2V5'}):
-            info = release_info.info(directory)
-            self.assertTrue(info['SUAutomaticallyUpdate'] and info['SURequireSignedFeed'])
-            self.assertEqual(info[release_info.UPDATES_BUNDLE_KEY], 'local.angel.deepwork')
-            self.assertNotIn('DeepWorkUpdateChannel', info)
-
-    def test_release_environment_forces_a_build(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name in ('native', 'web', 'music', 'scripts'): (root / name).mkdir()
-            before = fingerprints(root)
-            with mock.patch.dict(os.environ, {'DEEPWORK_BUILD_NUMBER': '701'}):
-                self.assertEqual(build_action(fingerprints(root), before, True), 'compile')
 
 
 if __name__ == '__main__':

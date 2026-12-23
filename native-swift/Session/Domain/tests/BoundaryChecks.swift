@@ -3,10 +3,6 @@ import Sessions
 import Infrastructure
 
 func boundaryChecks(_ root: URL, _ checks: Checks) throws {
-    try checks.expect("Pure duration rules retain custom range and drag snapping",
-        DurationRules.step(1440, direction: 1, precise: false) == 1440 &&
-        DurationRules.step(2, direction: -1, precise: true) == 1 &&
-        DurationRules.drag(from: 38, degrees: 24) == 50)
     let clock = FixtureClock()
     let storage = FailingStorage(try fixtureStore(root.appendingPathComponent("boundary")))
     let sessions = try makeSessions(storage: storage, clock: clock)

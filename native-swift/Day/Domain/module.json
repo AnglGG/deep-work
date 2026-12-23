@@ -1,0 +1,28 @@
+{
+  "name": "DayDomain",
+  "owner": "day",
+  "state": "none: the day's colour by hour, how blocks push each other and the free gaps; shared with the iPhone app",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "PlannerUI",
+    "DesktopComposition",
+    "TasksUI",
+    "CaptureUI",
+    "verification"
+  ],
+  "dependencies": [],
+  "frameworks": [
+    "Foundation"
+  ],
+  "extraSources": [],
+  "kind": "rules",
+  "impact": "local",
+  "tests": {
+    "group": "swift-day-domain",
+    "harness": "native-swift/Day/Domain/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}

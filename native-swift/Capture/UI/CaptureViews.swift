@@ -5,7 +5,7 @@ final class CaptureRowView: NSView {
     static let height: CGFloat = 34
     var line: CaptureLine { didSet { updateAccessibility(); needsDisplay = true } }
     var selected = false { didSet { setAccessibilitySelected(selected); needsDisplay = true } }
-    var style = CaptureStyle(dark: false) { didSet { needsDisplay = true } }
+    var style = CaptureStyle() { didSet { needsDisplay = true } }
     let press: () -> Void
 
     init(line: CaptureLine, press: @escaping () -> Void) {
@@ -48,41 +48,24 @@ final class CaptureRowView: NSView {
     }
 }
 
-/// What the parser recognised, as text chips on one line.
-final class CaptureChipsView: NSView {
-    static let height: CGFloat = 36
-    var chips: [String] = [] { didSet { setAccessibilityLabel("Detectado: " + chips.joined(separator: ", ")); needsDisplay = true } }
-    var style = CaptureStyle(dark: false) { didSet { needsDisplay = true } }
+/// Where the text will go: the place in the colour of what was understood, the rest quieter.
+final class CaptureOutcomeView: NSView {
+    var outcome = CaptureOutcome() { didSet { setAccessibilityLabel([outcome.place, outcome.detail].filter { !$0.isEmpty }.joined(separator: ", ")); needsDisplay = true } }
+    var style = CaptureStyle() { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        setAccessibilityElement(true); setAccessibilityRole(.staticText)
-    }
+    override init(frame: NSRect) { super.init(frame: frame); setAccessibilityElement(true); setAccessibilityRole(.staticText) }
     required init?(coder: NSCoder) { fatalError() }
-
-    /// Chip frames that fit; the last ones are dropped rather than overlapping (they stay in the VoiceOver label).
-    var chipFrames: [NSRect] {
-        var x: CGFloat = 16, frames: [NSRect] = []
-        for chip in chips {
-            let width = CaptureStyle.width(chip, CaptureStyle.chipFont) + 18
-            if x + width > bounds.width - 16 { break }
-            frames.append(NSRect(x: x, y: 6, width: width, height: 24)); x += width + 6
-        }
-        return frames
-    }
-
     override func draw(_ dirtyRect: NSRect) {
-        for (chip, frame) in zip(chips, chipFrames) {
-            style.soft.setFill(); NSBezierPath(continuousRect: frame, radius: 6).fill()
-            style.draw(chip, in: frame.insetBy(dx: 9, dy: 4), font: CaptureStyle.chipFont, color: style.foreground)
-        }
+        let font = CaptureStyle.outcomeFont, width = min(bounds.width, CaptureStyle.width(outcome.place, font))
+        style.draw(outcome.place, in: NSRect(x: 0, y: 0, width: width, height: bounds.height), font: font, color: style.tint(outcome.tint))
+        let x = width == 0 ? 0 : width + 10
+        style.draw(outcome.detail, in: NSRect(x: x, y: 0, width: max(0, bounds.width - x), height: bounds.height), font: NSFont.systemFont(ofSize: 15), color: style.muted)
     }
 }
 
 final class CaptureLabel: NSView {
     var text: String { didSet { setAccessibilityLabel(text); needsDisplay = true } }
-    var style = CaptureStyle(dark: false) { didSet { needsDisplay = true } }
+    var style = CaptureStyle() { didSet { needsDisplay = true } }
     let font: NSFont
     init(_ text: String, font: NSFont) {
         self.text = text; self.font = font; super.init(frame: .zero)

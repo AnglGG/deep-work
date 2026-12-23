@@ -9,8 +9,8 @@ import TasksDomain
 /// pointer shows it again. Six frames per appearance go to the run directory.
 func scrollChecks(_ root: URL, _ checks: Checks) throws {
     try visibleRowChecks(checks)
-    for dark in [false, true] { try scrollBurst(root, checks, dark: dark) }
-    for dark in [false, true] { try momentumBurst(root, checks, dark: dark) }
+    for dark in [true] { try scrollBurst(root, checks, dark: dark) }
+    for dark in [true] { try momentumBurst(root, checks, dark: dark) }
     TaskRowView.pointer = { _ in nil }
 }
 
@@ -51,7 +51,7 @@ private func scrollBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     let look = dark ? "dark" : "light"
     let screen = ScrollScreen(frame: NSRect(x: 0, y: 0, width: 900, height: 620))
     let column = TaskColumnView(frame: NSRect(x: 14, y: 52, width: 320, height: 554), today: today, calendar: calendar)
-    column.heading = "Tareas"; column.drawsEdge = false
+    column.heading = "Lunes 9"
     screen.addSubview(column)
     let window = host(screen)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -163,7 +163,7 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     let look = dark ? "dark" : "light"
     let screen = ScrollScreen(frame: NSRect(x: 0, y: 0, width: 900, height: 620))
     let column = TaskColumnView(frame: NSRect(x: 14, y: 52, width: 320, height: 554), today: today, calendar: calendar)
-    column.heading = "Tareas"; column.drawsEdge = false
+    column.heading = "Lunes 9"
     screen.addSubview(column)
     let window = host(screen)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

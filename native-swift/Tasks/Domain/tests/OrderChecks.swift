@@ -1,0 +1,39 @@
+import Foundation
+import TasksDomain
+
+func orderChecks(_ checks: Checks) throws {
+    func task(_ id: String, _ date: String? = nil, _ time: String? = nil, priority: Int = 4, done: Bool = false, deadline: String? = nil, repeats: String? = nil) -> TaskItem {
+        var item = TaskItem(id: id, origin: .todoist, originID: id, title: id, priority: priority, due: date.map { TaskDue(date: $0, time: time) }, completed: done, version: "1")
+        item.deadline = deadline; item.repeats = repeats
+        return item
+    }
+    // Sunday 8 November 2026.
+    let day = Harness.date("2026-11-08T10:00:00Z"), calendar = Harness.calendar
+    let mixed = [task("none1", priority: 1), task("next", "2026-11-10"), task("today9", "2026-11-08", "09:00"), task("late", "2026-11-05"),
+                 task("todayP2", "2026-11-08", priority: 2), task("none"), task("today8", "2026-11-08", "08:00")]
+    try checks.check("By day, overdue first and undated last; same day by priority, then hour",
+        TaskOrder.byDay(mixed).map(\.id) == ["late", "todayP2", "today8", "today9", "next", "none1", "none"])
+
+    func suggestion(_ items: [TaskItem], _ out: Set<String> = []) -> String? {
+        TaskSuggestion.first(in: items, today: day, calendar: calendar, excluding: out).map { $0.id + ": " + $0.reason }
+    }
+    let reasons = [("2026-10-04", "era para el 4 de octubre"), ("2026-11-06", "era para el viernes"), ("2026-11-07", "era para ayer"), ("2026-11-08", "vence hoy"),
+                   ("2026-11-09", "vence mañana"), ("2026-11-12", "vence el jueves"), ("2026-11-15", "vence el 15 de noviembre")]
+    try checks.check("The suggestion says why in words", reasons.allSatisfy { suggestion([task("a", $0.0)]) == "a: Lo primero, " + $0.1 })
+    try checks.check("One suggestion: nearest day, then priority; never one already in a block, done, undated or beyond a week",
+        suggestion(mixed) == "late: Lo primero, era para el jueves" && suggestion(mixed, ["late"]) == "todayP2: Lo primero, vence hoy"
+        && suggestion([task("far", "2026-11-16"), task("none"), task("done", "2026-11-08", done: true), task("cumple", "2026-11-08", repeats: TaskRepeat.yearly)]) == nil)
+
+    let memos = TaskMemo.upcoming([
+        task("cumple", "2025-11-11", repeats: TaskRepeat.yearly), task("far", "2025-12-30", repeats: TaskRepeat.yearly), task("plain", "2026-11-09"),
+        task("limit", "2026-11-09", deadline: "2026-11-12"), task("same", "2026-11-12", deadline: "2026-11-12"), task("gone", deadline: "2026-11-07"),
+        task("practice", "2026-11-10"), task("closed", done: true, deadline: "2026-11-09"),
+    ], deliveries: ["practice"], today: day, calendar: calendar)
+    try checks.check("«Que no se te olvide»: near birthdays, deliveries and deadlines, by day",
+        memos.map(\.id) == ["gone", "practice", "cumple", "limit"] && memos.map(\.daysLeft) == [-1, 2, 3, 4] && memos[2].day == "2026-11-11")
+    let spring = Harness.date("2027-03-27T22:30:00Z")
+    try checks.check("New year, leap years and clock changes count whole days",
+        TaskRepeat.next("2024-02-29", from: day, calendar: calendar) == "2028-02-29" && TaskRepeat.next("2025-01-02", from: Harness.date("2026-12-31T10:00:00Z"), calendar: calendar) == "2027-01-02"
+        && TaskSuggestion.first(in: [task("a", "2027-03-28")], today: spring, calendar: madrid)?.reason == "Lo primero, vence mañana")
+}
+private let madrid: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Madrid")!; return c }()

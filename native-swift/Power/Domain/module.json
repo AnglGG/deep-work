@@ -2,25 +2,13 @@
   "name": "PowerDomain",
   "owner": "power",
   "state": "Keep-awake modes (awake, display off, lid closed) and the battery/charger/thermal policy that limits them",
-  "api": "apis/domain_to_domain",
-  "sources": "**/*.swift",
-  "consumers": [
-    "PowerAdapter",
-    "PowerUI",
-    "verification"
-  ],
   "dependencies": [],
   "frameworks": [
     "Foundation"
   ],
-  "extraSources": [],
   "kind": "rules",
-  "impact": "local",
   "tests": {
     "group": "swift-power-domain",
-    "harness": "native-swift/Power/Domain/tests",
-    "runner": "module",
-    "visual": false,
-    "dependencies": []
+    "harness": "native-swift/Power/Domain/tests"
   }
 }

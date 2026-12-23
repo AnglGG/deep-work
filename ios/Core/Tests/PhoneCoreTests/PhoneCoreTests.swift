@@ -1,0 +1,313 @@
+import XCTest
+import DayDomain
+@testable import PhoneCore
+
+final class PhoneCoreTests: XCTestCase {
+    var calendar = Calendar(identifier: .gregorian)
+    var today = Day(year: 2026, month: 12, day: 21)
+    override func setUp() { calendar.timeZone = TimeZone(identifier: "Europe/Madrid")!; calendar.locale = Locale(identifier: "es_ES") }
+    func at(_ h: Double, _ plus: Int = 0) -> Date { today.adding(plus, calendar).at(minutes: Int((h * 60).rounded()), calendar) }
+    var now: Date { at(11.7) }
+    var sample: Agenda { .sample(now: now, calendar) }
+    func hours(_ a: Agenda, _ id: String) -> [Double]? { a.block(id).map { [DayColor.hour(of: $0.start, calendar: calendar), DayColor.hour(of: $0.end, calendar: calendar)] } }
+    func read(_ text: String) -> Understanding { CaptureParserReader().read(text, now: now, calendar: calendar, projects: ["CutMax"]) }
+
+    // MARK: Order
+
+    /// The order and the rule are `TasksDomain`'s, with their own checks: here, that the phone feeds them well.
+    func testListOrderAndFirstThing() {
+        XCTAssertEqual(sample.pending(at: now).map(\.id), ["f", "b", "a", "c", "d", "i", "g", "h", "e"])
+        var a = sample
+        XCTAssertEqual(a.first(now: now, calendar)?.why, "Lo primero, era para el viernes")
+        a.place("f", in: DateInterval(start: at(13), end: at(14)))
+        XCTAssertEqual(a.first(now: now, calendar)?.task.id, "b", "never one that is already in a block")
+    }
+    func testTaskInABlockLeavesTheListAndComesBackIfNotDone() {
+        var a = sample
+        a.place("b", in: DateInterval(start: at(13), end: at(14)))
+        XCTAssertFalse(a.pending(at: now).contains { $0.id == "b" })
+        XCTAssertTrue(a.pending(at: at(14)).contains { $0.id == "b" }, "its hour passed without doing it")
+    }
+    func testNotices() {
+        XCTAssertEqual(sample.notices(on: today, now: now, calendar).map(\.detail), ["23:59", "en 3 días", "para hoy"])
+        XCTAssertEqual(sample.notices(on: today.adding(3, calendar), now: now, calendar).map(\.detail), ["", ""])
+    }
+
+    // MARK: Gaps
+
+    func testPlacingWalksTheGaps() {
+        var a = sample, after = now, starts: [Double] = []
+        for id in ["f", "b", "a", "c", "d", "i"] {
+            guard let slot = DayGaps.place(in: a.gaps(on: today, now: now, calendar), after: after) else { break }
+            a.place(id, in: slot); after = slot.end; starts.append(DayColor.hour(of: slot.start, calendar: calendar))
+        }
+        XCTAssertEqual(starts, [13, 15, 17, 18, 20.5, 22.75])
+        XCTAssertTrue(a.gaps(on: today, now: now, calendar).isEmpty)
+        XCTAssertTrue(a.gaps(on: today.adding(-1, calendar), now: now, calendar).isEmpty)
+        XCTAssertEqual(DayColumns.assign(a.slots(on: today, now: now, calendar)).values.map(\.of).max(), 1)
+    }
+    func testFutureDayStartsAtNine() {
+        XCTAssertEqual(Agenda().gaps(on: today.adding(1, calendar), now: now, calendar), [DateInterval(start: at(9, 1), end: at(0, 2))])
+    }
+
+    // MARK: Moving
+
+    func testMovePushesAndUndoRestores() {
+        let before = sample; var a = before
+        XCTAssertEqual(a.move("redes", to: at(16.75), now: now, calendar), 1)
+        XCTAssertEqual(hours(a, "redes"), [16.75, 18.25]); XCTAssertEqual(hours(a, "gestor"), [18.25, 18.75]); XCTAssertEqual(hours(a, "futbol"), [19, 20.5])
+        let undo = AgendaUndo(before: before, after: a)
+        a.tasks.insert(TaskEntry(id: "siri", title: "Dicho entre medias"), at: 0)
+        undo.apply(to: &a)
+        XCTAssertEqual(a.blocks, before.blocks)
+        XCTAssertEqual(a.tasks.map(\.id), ["siri"] + before.tasks.map(\.id), "undo keeps what was written meanwhile")
+    }
+    /// Found by the stories: the app closed when a block started late pushed an earlier one of the file out of the day.
+    func testStartingLateWithTheDayFullDoesNotCrash() {
+        var a = Agenda(blocks: [Block(id: "b", title: "B", start: at(23), end: at(23.75)), Block(id: "a", title: "A", start: at(20), end: at(21.5))])
+        a.start("a", now: at(22.25), calendar)
+        XCTAssertEqual(a.running(at: at(22.25))?.id, "a"); XCTAssertEqual(a.pending(at: at(22.25)).map(\.title), ["B"])
+        XCTAssertEqual(hours(a, "a"), [22.25, 23.75])
+    }
+    /// Found by the stories: «+15 min» during a meeting the block went over ended it where the meeting began.
+    func testStretchingOverAMeetingKeepsWhatWasWorked() {
+        var a = Agenda(blocks: [Block(id: "x", title: "X", start: at(9), end: at(10.5), work: Work(start: at(9))), Block(id: "r", title: "R", start: at(10), end: at(11), isEvent: true)])
+        a.resize("x", to: at(10.75), now: at(10.25), calendar)
+        XCTAssertEqual(hours(a, "x"), [9, 10.75]); XCTAssertEqual(a.running(at: at(10.25))?.id, "x"); XCTAssertEqual(a.block("x")!.workedTime(at: at(10.25)), 4500)
+    }
+    /// A name given to a block is not lost because another one pushed it out, nor when all its tasks were already done.
+    func testABlockPushedOutKeepsItsName() {
+        func push(_ title: String, _ tasks: [TaskEntry]) -> [String] {
+            var a = Agenda(tasks: tasks, blocks: [Block(id: "x", title: "X", start: at(20), end: at(22)), Block(id: "y", title: title, start: at(22), end: at(23.5), tasks: tasks.map(\.id))])
+            a.move("x", to: at(21.5), now: now, calendar); XCTAssertNil(a.block("y")); return a.pending(at: now).map(\.title).sorted()
+        }
+        let open = TaskEntry(id: "o", title: "Página", project: "CutMax"), done = TaskEntry(id: "d", title: "Webhook", project: "CutMax", done: true)
+        XCTAssertEqual(push("Conectar pagos", [open]), ["Conectar pagos", "Página"])
+        XCTAssertEqual(push("Conectar pagos", [done]), ["Conectar pagos"])
+        XCTAssertEqual(push("Página", [open]), ["Página"], "named after its task, it is the task")
+        XCTAssertEqual(push("CutMax", [open, done]), ["Página"]); XCTAssertEqual(push("Bloque de trabajo", [open]), ["Página"])
+        var a = Agenda(tasks: [open], blocks: [Block(id: "y", title: "Conectar pagos", start: at(22), end: at(23), tasks: ["o"])])
+        a.sendToList("y", due: nil); XCTAssertEqual(a.tasks.map(\.title), ["Página"], "sent by hand, its tasks are what goes to the list")
+    }
+    /// The notice of an old change stays on screen while other things are touched.
+    func testUndoingAnEndDoesNotLeaveTwoRunning() {
+        var a = sample
+        let before = a; a.finish(now: now, calendar); let undo = AgendaUndo(before: before, after: a)
+        a.start("redes", now: now, calendar); undo.apply(to: &a)
+        XCTAssertEqual(a.blocks.filter { $0.work != nil && $0.work!.end == nil }.map(\.id), ["redes"])
+        XCTAssertEqual(a.block("pagos")?.phase(at: now), .done, "what it had worked stays")
+    }
+    func testUndoingAMoveToTheListDoesNotRepeatIt() {
+        var a = sample
+        let before = a; a.sendToList("redes", due: today); let undo = AgendaUndo(before: before, after: a)
+        a.setPriority("t-redes", 1); undo.apply(to: &a)
+        XCTAssertEqual(a.task("t-redes")?.priority, 1); XCTAssertNil(a.block("redes"), "it is not in the day and in the list at once")
+    }
+    func testOverflowGoesToTheListForToday() {
+        let before = sample; var a = before
+        XCTAssertNotNil(a.move("redes", to: at(22), now: now, calendar))
+        XCTAssertNil(a.block("tfg"))
+        XCTAssertEqual(a.pending(at: now).first { $0.title == "Memoria del TFG" }?.due, today)
+        AgendaUndo(before: before, after: a).apply(to: &a)
+        XCTAssertEqual(a, before)
+    }
+    func testNeverBeforeNowNorOverWorked() {
+        var a = sample
+        a.move("gestor", to: at(8), now: now, calendar)
+        XCTAssertEqual(hours(a, "gestor"), [13, 13.5])
+        XCTAssertNil(a.move("bd", to: at(16), now: now, calendar)); XCTAssertNil(a.move("comer", to: at(16), now: now, calendar))
+        XCTAssertNil(a.move("pagos", to: at(16), now: now, calendar))
+    }
+    func testStretchRunningStopsAtMeeting() {
+        var a = sample
+        a.resize("pagos", to: at(16), now: now, calendar); XCTAssertEqual(hours(a, "pagos"), [10, 14])
+        a.resize("pagos", to: at(10.5), now: now, calendar); XCTAssertEqual(a.block("pagos")!.end, now.addingTimeInterval(300))
+    }
+
+    // MARK: Measuring
+
+    func testPhases() {
+        let a = sample
+        XCTAssertEqual(["bd", "daily", "pagos", "redes"].map { a.block($0)!.phase(at: now) }, [.done, .event, .running, .planned])
+        XCTAssertEqual(a.block("redes")!.phase(at: at(16)), .due); XCTAssertEqual(a.block("redes")!.phase(at: at(17)), .missed)
+        XCTAssertEqual(a.block("pagos")!.phase(at: at(13)), .done, "it closes by itself at its end")
+    }
+    func testPauseFreezesAndPushesTheEnd() {
+        var a = sample
+        a.pause(now: at(12), calendar)
+        XCTAssertEqual(a.block("pagos")!.phase(at: at(12.5)), .paused)
+        XCTAssertEqual(a.block("pagos")!.remaining(at: at(12.5)), 3600)
+        a.resume(now: at(12.5), calendar)
+        XCTAssertEqual(hours(a, "pagos"), [10, 13.5]); XCTAssertEqual(a.block("pagos")!.remaining(at: at(12.5)), 3600)
+        XCTAssertEqual(a.block("pagos")!.workedTime(at: at(13)), 2.5 * 3600)
+        a.finish(now: at(13), calendar)
+        XCTAssertEqual(a.block("pagos")!.workedTime(at: at(20)), 2.5 * 3600)
+        XCTAssertEqual(a.block("pagos")!.worked(at: at(20)).count, 2)
+    }
+    func testPausedOvernightEndsWhenPaused() {
+        var a = sample
+        a.pause(now: at(12), calendar); a.settle(now: at(9, 1), calendar)
+        XCTAssertEqual(hours(a, "pagos"), [10, 12]); XCTAssertNil(a.running(at: at(9, 1)))
+    }
+    func testFinishSendsWhatIsLeftToToday() {
+        var a = sample
+        XCTAssertEqual(a.finish(now: now, calendar)?.workedTime(at: now), 1.7 * 3600)
+        XCTAssertEqual(a.pending(at: now).filter { $0.id.hasPrefix("k") }.map(\.due), [today, today])
+        a.place("b", in: DateInterval(start: at(13), end: at(14)))
+        let id = a.blocks.last!.id
+        a.start(id, now: at(13), calendar); a.finish(now: at(13.5), calendar)
+        XCTAssertEqual(a.task("b")?.done, true, "a block of one task finishes the task")
+    }
+    func testStartingEndsTheOther() {
+        var a = sample
+        a.start("redes", now: now, calendar)
+        XCTAssertEqual(a.block("pagos")!.phase(at: now), .done); XCTAssertEqual(a.running(at: now)?.id, "redes")
+        XCTAssertEqual(hours(a, "redes"), [11.7, 13.2])
+    }
+    func testStartNextToAMeetingStillRuns() {
+        var a = Agenda(blocks: [Block(id: "x", title: "X", start: at(16), end: at(17)), Block(id: "r", title: "R", start: at(12), end: at(13), isEvent: true)])
+        a.start("x", now: at(12), calendar)
+        XCTAssertEqual(a.block("x")!.phase(at: at(12)), .running); XCTAssertEqual(a.block("x")!.remaining(at: at(12)), 3600)
+    }
+    func testDidIt() {
+        var a = Agenda(tasks: [TaskEntry(id: "t", title: "T")], blocks: [Block(id: "x", title: "T", start: at(9), end: at(10), tasks: ["t"])])
+        a.didIt("x")
+        XCTAssertEqual(a.block("x")!.phase(at: now), .done); XCTAssertTrue(a.pending(at: now).isEmpty)
+    }
+
+    // MARK: Capture
+
+    /// The parser has its own checks: here, only that each thing goes to its place.
+    func testReading() {
+        XCTAssertEqual(read("comprar pan").target, .list(nil)); XCTAssertEqual(read("comprar pan").title, "Comprar pan")
+        XCTAssertEqual(read("Enviar la factura el viernes").target, .list(today.adding(4, calendar)))
+        XCTAssertEqual(read("dentista a las 5").target, .calendar(today, minutes: 17 * 60, duration: 60))
+        XCTAssertEqual(read("Cumpleaños de Luis el 14 de marzo").target, .remember(Day(year: 2027, month: 3, day: 14)))
+        XCTAssertEqual(read("Correos #cutmax").project, "CutMax"); XCTAssertEqual(read("   ").target, .nothing)
+        let text = "Llamar a Marta mañana a las 10"
+        XCTAssertEqual(read(text).title, "Llamar a Marta"); XCTAssertEqual(read(text).parts.map { (text as NSString).substring(with: $0) }.joined(separator: " "), "mañana a las 10")
+        XCTAssertNotNil(read("yoga cada martes a las 9:00").notice, "what it cannot keep, it says")
+    }
+    func testPreviewIsWhatSavingDoes() {
+        XCTAssertEqual(sample.preview(read("Enviar la factura el viernes"), now: now, calendar).title, "A la lista, para el viernes")
+        let busy = sample.preview(read("Dentista a las 19:30"), now: now, calendar)
+        XCTAssertEqual(busy.detail, "20:30 – 21:30. A las 19:30 no cabe"); XCTAssertEqual(busy.tint, .hour(20.5))
+        XCTAssertEqual(sample.preview(read("Dentista a las 17:00"), now: now, calendar).detail, "17:00 – 18:00. Llamar al gestor pasa a las 18:00")
+        var a = sample
+        a.capture(read("Cumpleaños de Luis el 14 de marzo"), now: now, calendar)
+        XCTAssertEqual(a.reminders.last?.person, "Luis"); XCTAssertEqual(a.reminders.last?.yearly, true)
+    }
+    func testAlreadyWritten() {
+        XCTAssertEqual(sample.similar(to: "factura de la LUZ", now: now), ["Mirar la factura de la luz"])
+        XCTAssertEqual(sample.similar(to: "luz", now: now), [])
+    }
+
+    // MARK: Links
+
+    func testSharedLink() {
+        func link(_ s: String, _ title: String? = "Página") -> SharedLink? { SharedLink(URL(string: s)!, title: title) }
+        XCTAssertEqual(link("https://ana:clave@example.com/a?b=1&token=x#c")?.url.absoluteString, "https://example.com/a?b=1#c")
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.c", "message:%3Cid@example.com%3E", "https:", "deepwork://apuntar"] { XCTAssertNil(link(bad), bad) }
+        XCTAssertEqual(link("https://example.com/a", " \n ")?.title, "example.com"); XCTAssertEqual(link("https://example.com/a", "https://example.com/a")?.title, "example.com")
+        XCTAssertEqual(link("https://example.com", "Una\n  página")?.title, "Una página")
+    }
+    func testSharedText() {
+        func piece(_ text: String) -> [String?] { let p = SharedPiece(text: text); return [p.link?.url.absoluteString, p.link?.title, p.text] }
+        XCTAssertEqual(piece("Mira esto: https://example.com/a?b=1"), ["https://example.com/a?b=1", "Mira esto", ""])
+        XCTAssertEqual(piece("https://example.com/a\nUna receta (de Ana)"), ["https://example.com/a", "Una receta (de Ana)", ""])
+        XCTAssertEqual(piece("https://ana:clave@example.com/a"), ["https://example.com/a", "example.com", ""])
+        XCTAssertEqual(piece("Comprar pan\n mañana  a las 10"), [nil, nil, "Comprar pan mañana a las 10"], "one line: return saves")
+        for text in ["file:///etc/passwd", "escribe a ana@example.com"] { XCTAssertEqual(piece(text), [nil, nil, text]) }
+        let page = URL(string: "https://example.com/a")!
+        XCTAssertEqual(SharedPiece(url: page, title: "Página", text: "otra https://example.com/b").link, SharedLink(page, title: "Página"))
+        XCTAssertEqual(SharedPiece(url: page, text: "Mira https://example.com/a").link?.title, "Mira")
+        XCTAssertEqual(SharedPiece(url: URL(string: "file:///a.txt")!, text: "hola").text, "hola"); XCTAssertEqual(SharedPiece(), SharedPiece(text: " "))
+    }
+    func testCapturingALink() {
+        let page = SharedLink(URL(string: "https://example.com/a")!, title: "Reunión del lunes a las 10")
+        func write(_ text: String) -> (Agenda, CapturePreview) {
+            var a = Agenda()
+            let card = a.capture(CaptureParserReader().read(text, link: page, now: now, calendar: calendar, projects: []), now: now, calendar)
+            return (a, card)
+        }
+        XCTAssertEqual(write("").0.tasks.map(\.title), ["Reunión del lunes a las 10"]); XCTAssertNil(write("").0.tasks[0].due, "the page's title is not read for dates")
+        XCTAssertEqual(write("mañana").0.tasks.map(\.due), [today.adding(1, calendar)]); XCTAssertEqual(write("mañana").0.tasks[0].title, page?.title)
+        XCTAssertEqual(write("Leer esto el viernes").0.tasks[0].title, "Leer esto")
+        for text in ["", "mañana", "Leer esto el viernes", "Leer mañana a las 10", "Cumpleaños de Luis el 14 de marzo"] { XCTAssertEqual(write(text).0.tasks.map(\.link), [page?.url], text) }
+        let timed = write("mañana a las 10").0
+        XCTAssertEqual(timed.blocks.map(\.tasks), [timed.tasks.map(\.id)]); XCTAssertEqual(timed.blocks[0].start, at(10, 1))
+        XCTAssertEqual(CaptureParserReader().read("mañana", link: page, now: now, calendar: calendar, projects: []).parts, [NSRange(location: 0, length: 6)])
+    }
+    func testJoinFromFiveMinutesBefore() {
+        let daily = sample.block("daily")!
+        XCTAssertEqual([9.4, 9.42, 9.6, 9.99, 10].map { daily.call(at: at($0)) != nil }, [false, true, true, true, false])
+        XCTAssertNil(sample.block("comer")!.call(at: at(14.5)))
+    }
+
+    // MARK: Notifications
+
+    func testNoticePlan() {
+        let plan = NoticePlan.make(sample, now: at(8), calendar)
+        XCTAssertEqual(plan.prefix(2).map(\.id), ["practica-2026-12-21", "vence-b"]); XCTAssertEqual(plan.first?.minutes, 540)
+        let gift = plan.first { $0.offer != nil }
+        XCTAssertEqual(gift?.title, "Marta cumple en 3 días"); XCTAssertEqual(gift?.offer?.title, "Comprar el regalo de Marta")
+        var a = sample; a.tasks.append(gift!.offer!)
+        XCTAssertNil(NoticePlan.make(a, now: at(8), calendar).first { $0.offer?.id == gift!.offer!.id }, "it does not ask twice")
+        let many = Agenda(tasks: (0..<100).map { TaskEntry(title: "\($0)", due: today.adding($0 + 1, calendar)) })
+        XCTAssertEqual(NoticePlan.make(many, now: now, calendar).count, 60)
+    }
+    func testLeapBirthday() {
+        let r = Reminder(title: "Cumpleaños de Ana", day: Day(year: 2024, month: 2, day: 29), yearly: true)
+        XCTAssertEqual(r.next(from: today, calendar), Day(year: 2027, month: 2, day: 28))
+        XCTAssertEqual(r.next(from: Day(year: 2028, month: 1, day: 1), calendar), Day(year: 2028, month: 2, day: 29))
+    }
+
+    // MARK: Store
+
+    func testFileStore() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), url = folder.appendingPathComponent("agenda.json")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let seed = sample, store = FileAgendaStore(url: url) { seed }
+        XCTAssertEqual(try store.read().blocks, seed.blocks); XCTAssertEqual(try store.read().tasks, seed.tasks)
+        _ = try store.update { $0.removeTask("b") }
+        XCTAssertNil(try FileAgendaStore(url: url).read().task("b"))
+        struct Fail: Error {}
+        XCTAssertThrowsError(try store.update { $0.tasks = []; throw Fail() })
+        XCTAssertFalse(try store.read().tasks.isEmpty)
+        // Two stores on the same file, as the app and Siri.
+        let other = FileAgendaStore(url: url), count = try store.read().tasks.count
+        DispatchQueue.concurrentPerform(iterations: 40) { i in _ = try? (i % 2 == 0 ? store : other).update { $0.tasks.append(TaskEntry(title: "\(i)")) } }
+        XCTAssertEqual(try store.read().tasks.count, count + 40)
+        // Unreadable: set aside, not lost.
+        try Data("{".utf8).write(to: url)
+        XCTAssertTrue(try store.read().tasks.isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") })
+    }
+
+    // MARK: Drawing
+
+    func testLevelNeverCutsText() {
+        let lines: [(top: Double, height: Double)] = [(10, 22), (32, 18), (59, 24), (93, 24), (127, 24)]
+        for level in stride(from: 0.0, through: 183, by: 0.5) {
+            for spare in [0.0, 14] {
+                let moved = LevelText.offsets(level: level, lines: lines, spare: spare)
+                for (line, d) in zip(lines, moved) {
+                    let top = line.top + d
+                    XCTAssertFalse(level > top + 0.01 && level < top + line.height - 0.01, "level \(level) cuts \(line)")
+                }
+            }
+        }
+    }
+    func testColumns() {
+        let c = DayColumns.assign([DaySlot(id: "a", start: at(9), end: at(11)), DaySlot(id: "b", start: at(10), end: at(12)), DaySlot(id: "c", start: at(12), end: at(13))])
+        XCTAssertEqual(c["a"], .init(column: 0, of: 2)); XCTAssertEqual(c["b"], .init(column: 1, of: 2)); XCTAssertEqual(c["c"], .init(column: 0, of: 1))
+    }
+    func testTexts() {
+        XCTAssertEqual([-10, -3, -1, 0, 1, 3, 14].map { Spanish.due(today.adding($0, calendar), today: today, calendar) }, ["del 11 dic", "del viernes", "de ayer", "hoy", "mañana", "jueves", "4 ene"])
+        XCTAssertEqual(Spanish.duration(4500), "1 h 15"); XCTAssertEqual(Spanish.duration(1800), "30 min")
+    }
+}
+
+extension Agenda {
+    mutating func place(_ id: String, in slot: DateInterval) { _ = save(BlockPlan(start: slot.start, length: slot.duration, tasks: [id]), now: slot.start, { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Madrid")!; return c }()) }
+}

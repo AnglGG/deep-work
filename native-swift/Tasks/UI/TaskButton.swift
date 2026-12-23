@@ -1,0 +1,82 @@
+import AppKit
+
+/// The column's buttons, all the system's (`NSButton` with SF Symbols); a kind says which one.
+final class TaskButton: NSButton {
+    /// `checkbox`: Reminders' circle. `switchTask`: ▶'s place while a block runs, ⇄, so it never reads as a second start.
+    /// `date`: a row's date, or a small calendar without one. `open`: a row's link. `add` and `menu`: the column's foot.
+    enum Kind { case checkbox(done: Bool, small: Bool), play, switchTask, more, date, text, start(switching: Bool), link, icon(ThemeIcon), open, add, menu }
+    var kind: Kind { didSet { configure() } }
+    /// Replaces the kind's own colour (a date's urgency, the ink over a coloured row).
+    var tint: NSColor? { didSet { if tint != oldValue { configure() } } }
+    /// `date` and `open`: the pointer or the focus is on their row. At rest they are only their words: a bezel, even an invisible
+    /// one, costs the system some tens of KB, and there is one in each row.
+    var lively = false { didSet { if lively != oldValue { configure() } } }
+    let style: TaskStyle
+    var handler: () -> Void
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+
+    init(_ kind: Kind, title: String = "", label: String, style: TaskStyle, action: @escaping () -> Void) {
+        self.kind = kind; self.style = style; handler = action
+        super.init(frame: .zero)
+        target = self; self.action = #selector(invoke)
+        self.title = title; setAccessibilityLabel(label); configure()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func invoke() { handler() }
+    override var title: String { didSet { if title != oldValue { configure() } } }
+    var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
+
+    /// A date sits on its task's line, 2 pt under the middle of its 24 pt; the bezel stays where it is.
+    override class var cellClass: AnyClass? { get { DateCell.self } set {} }
+    private final class DateCell: NSButtonCell {
+        override func drawTitle(_ title: NSAttributedString, withFrame frame: NSRect, in view: NSView) -> NSRect {
+            var frame = frame
+            if case .date? = (view as? TaskButton)?.kind { frame.origin.y += view.isFlipped ? 2 : -2 }
+            return super.drawTitle(title, withFrame: frame, in: view)
+        }
+    }
+
+    private func configure() {
+        func symbol(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular, colors: [NSColor]? = nil) {
+            var how = NSImage.SymbolConfiguration(pointSize: size, weight: weight)
+            if let colors { how = how.applying(.init(paletteColors: colors)) }
+            image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(how)
+            imagePosition = title.isEmpty ? .imageOnly : .imageLeading; imageHugsTitle = true
+        }
+        /// Only words or a symbol until the pointer comes, as a row's actions in the system's lists.
+        func quiet(_ size: NSControl.ControlSize) {
+            isBordered = true; bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; controlSize = size
+            font = .systemFont(ofSize: NSFont.systemFontSize(for: size)); contentTintColor = tint ?? style.muted
+        }
+        func push(_ size: NSControl.ControlSize) { isBordered = true; bezelStyle = .push; controlSize = size; font = .systemFont(ofSize: NSFont.systemFontSize(for: size)) }
+        setButtonType(.momentaryPushIn)
+        // A button that opens a menu opens it on the press, as the system's: press, slide to the choice and let go is one gesture.
+        switch kind { case .date, .more, .menu: sendAction(on: .leftMouseDown); default: sendAction(on: .leftMouseUp) }
+        switch kind {
+        case let .checkbox(done, small):
+            isBordered = false; setButtonType(.momentaryChange)
+            let ink = tint ?? style.foreground
+            symbol(done ? "checkmark.circle.fill" : "circle", small ? 15 : 19, .light, colors: done ? [tint == nil ? style.onForeground : style.background, ink] : [tint ?? style.control])
+            setAccessibilityRole(.checkBox); setAccessibilityValue(done ? 1 : 0)
+        case .play: isBordered = false; symbol("play.circle.fill", 19, colors: [style.onForeground, style.foreground])
+        case .switchTask: isBordered = false; symbol("arrow.left.arrow.right.circle.fill", 19, colors: [style.foreground, style.soft])
+        case .more: isBordered = false; symbol("ellipsis.circle.fill", 19, colors: [style.foreground, style.soft])
+        case .date:
+            quiet(.regular); isBordered = lively; alignment = .right; setAccessibilityRole(.popUpButton)
+            if title.isEmpty { symbol("calendar", 13) } else { imagePosition = .noImage; if tint != nil, tint != style.muted { font = .systemFont(ofSize: 13, weight: .semibold) } }
+        case .text: push(.regular)
+        case let .start(switching): push(.large); tintProminence = .primary; symbol(switching ? "arrow.left.arrow.right" : "play.fill", 11, .semibold)
+        case .link: quiet(.small)
+        case .open: quiet(.small); isBordered = lively
+        case let .icon(icon): quiet(.regular); borderShape = .circle; image = icon.image(size: 14, weight: .medium); imagePosition = .imageOnly
+        case .add:
+            quiet(.large); symbol("plus", 17, .regular); alignment = .left; font = .systemFont(ofSize: 15)
+            // The plus under the rows' circles, the words under their titles.
+            if let plus = image {
+                let wide = NSImage(size: NSSize(width: plus.size.width + 11, height: plus.size.height), flipped: false) { _ in plus.draw(in: NSRect(origin: .zero, size: plus.size)); return true }
+                wide.isTemplate = true; image = wide
+            }
+        case .menu: quiet(.large); symbol("chevron.down", 10, .bold); imagePosition = .imageTrailing; font = .systemFont(ofSize: 15); setAccessibilityRole(.popUpButton)
+        }
+    }
+}

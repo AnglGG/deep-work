@@ -1,0 +1,111 @@
+import DayDomain
+import PhoneCore
+import SwiftUI
+
+/// One field for everything. What it understands lights up, and the card says where it will go.
+struct CaptureView: View {
+    let agenda: Agenda, now: Date
+    @Binding var link: SharedLink?
+    @State var text = ""
+    @State private var leaving = false
+    let cancel: () -> Void, save: (String) -> Void
+    /// Where what is half written waits, in case the app is closed meanwhile.
+    var draft: UserDefaults?
+    private static let key = "borrador"
+    @ScaledMetric(relativeTo: .title2) private var size: CGFloat = 22
+
+    var body: some View {
+        let what = Capturing.reader.read(text, link: link, now: now, calendar: Place.calendar, projects: agenda.projects), card = agenda.preview(what, now: now, Place.calendar)
+        let already = what.title.isEmpty ? [] : agenda.similar(to: what.title, link: link?.url, now: now)
+        NavigationStack {
+            Form {
+                Section {
+                    CaptureField(text: $text, parts: what.parts, color: UIColor(tint(card)), size: min(size, 40)) { keep() }
+                        .overlay(alignment: .topLeading) { if text.isEmpty { Text("Apunta lo que sea").font(.system(size: min(size, 40), weight: .semibold)).foregroundStyle(.tertiary).allowsHitTesting(false).accessibilityHidden(true) } }
+                    if let link { chip(link) }
+                }
+                if text.isEmpty && link == nil {
+                    Section("Por ejemplo") {
+                        ForEach(["Llamar a Marta mañana a las 10", "Enviar la factura el viernes", "Cumpleaños de Luis el 14 de marzo"], id: \.self) { example in Button(example) { text = example }.foregroundStyle(.secondary).accessibilityHint("Escribe este ejemplo") }
+                    }
+                } else {
+                    Section {
+                        Label { VStack(alignment: .leading, spacing: 2) { Text(card.title); Text(card.detail).font(.subheadline).foregroundStyle(.secondary) } } icon: { Image(systemName: symbol(card)).foregroundStyle(tint(card)) }
+                            .contentTransition(.opacity).animation(Move.quick, value: card.tint).accessibilityElement(children: .combine).accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("destino")
+                    } footer: { if !already.isEmpty { Text("Ya lo tenías: \(already.joined(separator: ", "))") } }
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { if text.isEmpty { cancel() } else { leaving = true } }.confirmationDialog("¿Descartar lo escrito?", isPresented: $leaving) { discard }.accessibilityIdentifier("cancelar") }
+                ToolbarItem(placement: .confirmationAction) { Button("Guardar", systemImage: "checkmark") { keep() }.disabled(what.target == .nothing).accessibilityIdentifier("guardar") }
+            }
+        }
+        .dismissalConfirmationDialog("¿Descartar lo escrito?", shouldPresent: !text.isEmpty) { discard }
+        .presentationDetents([.medium, .large])
+        .onAppear { if text.isEmpty, let waiting = draft?.string(forKey: Self.key) { text = waiting } }
+        .onChange(of: text) { draft?.set(text.isEmpty ? nil : text, forKey: Self.key) }
+    }
+    private var discard: some View { Button("Descartar", role: .destructive) { draft?.removeObject(forKey: Self.key); cancel() } }
+    private func keep() { draft?.removeObject(forKey: Self.key); save(text) }
+    private func chip(_ page: SharedLink) -> some View {
+        HStack {
+            Label(page.title, systemImage: "link").font(.subheadline).lineLimit(1)
+            Spacer()
+            Button("Quitar el enlace", systemImage: "xmark.circle.fill") { withAnimation(Move.quick) { link = nil } }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityIdentifier("quitar-enlace")
+        }.accessibilityElement(children: .contain).accessibilityLabel("Enlace, \(page.title)")
+    }
+    private func symbol(_ card: CapturePreview) -> String {
+        switch card.tint { case .empty, .list: "checklist"; case .dated: "calendar"; case .remember: "bell"; case .hour: "calendar.day.timeline.left" }
+    }
+    /// At night the hour is too dark for a word on black.
+    private func tint(_ card: CapturePreview) -> Color {
+        switch card.tint { case .empty, .list: .secondary; case .dated, .remember: .orange; case .hour(let h): .hour(max(8, min(20, h))) }
+    }
+}
+
+/// A native text view, first responder before its first frame, that colours words without touching the cursor.
+struct CaptureField: UIViewRepresentable {
+    @Binding var text: String
+    var parts: [NSRange], color: UIColor, size: CGFloat
+    var send: () -> Void
+
+    final class Field: UITextView {
+        override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { becomeFirstResponder() } }
+    }
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: CaptureField
+        init(_ parent: CaptureField) { self.parent = parent }
+        func textViewDidChange(_ view: UITextView) { parent.text = view.text }
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            if text == "\n" { parent.send(); return false }; return true
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> Field {
+        let view = Field(usingTextLayoutManager: true)
+        view.backgroundColor = .clear; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0; view.isScrollEnabled = false
+        view.tintColor = .white; view.returnKeyType = .done; view.keyboardAppearance = .dark; view.autocapitalizationType = .sentences; view.delegate = context.coordinator
+        view.accessibilityLabel = "Apunta lo que sea"; view.accessibilityIdentifier = "campo"
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+    func updateUIView(_ view: Field, context: Context) {
+        context.coordinator.parent = self
+        let line = NSMutableParagraphStyle(); line.minimumLineHeight = size * 1.25; line.maximumLineHeight = size * 1.25
+        let base: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: UIColor.label, .paragraphStyle: line]
+        view.typingAttributes = base
+        // Dictation and accents in progress are the keyboard's: do not touch them.
+        guard view.markedTextRange == nil else { return }
+        if view.text != text { view.text = text; view.selectedRange = NSRange(location: (text as NSString).length, length: 0) }
+        let all = NSRange(location: 0, length: view.textStorage.length)
+        view.textStorage.beginEditing()
+        view.textStorage.setAttributes(base, range: all)
+        for part in parts where NSMaxRange(part) <= all.length { view.textStorage.addAttribute(.foregroundColor, value: color, range: part) }
+        view.textStorage.endEditing()
+        view.invalidateIntrinsicContentSize()
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Field, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite else { return nil }
+        return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+    }
+}

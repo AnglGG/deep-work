@@ -1,0 +1,226 @@
+import DayDomain
+import PhoneCore
+import SwiftUI
+
+/// One block. Done is filled, planned is an outline, running fills from the top.
+struct BlockView: View {
+    @Environment(DayModel.self) private var model
+    @Environment(\.openURL) private var open
+    var block: Block
+    var height: CGFloat, scale: CGFloat, hour: CGFloat
+    var scroll: ScrollHandle
+    /// What the finger is doing: moving, or stretching the lower edge.
+    @State private var stretching = false
+    @State private var wanted: Date?
+
+    private var now: Date { model.now }
+    private var phase: Phase { block.phase(at: now) }
+    private var live: Bool { phase == .running || phase == .paused }
+    private var held: Bool { model.held == block.id }
+    private var from: Double { block.start.hour }
+    private var end: Date { block.projectedEnd(at: now) }
+    private var to: Double { from + end.timeIntervalSince(block.start) / 3600 }
+    /// Height in the prototype's points: what fits does not depend on the text size.
+    private var room: CGFloat { height / scale }
+    private var tight: Bool { room < 34 }
+    private var big: Bool { live && room > 96 }
+    /// With very large text the countdown goes under the title instead of beside it.
+    private var stacked: Bool { big && scale > 1.4 }
+    private var steps: [TaskEntry] {
+        guard live || phase == .done, room > 150, block.tasks.count > 1 else { return [] }
+        return Array(block.tasks.compactMap { model.agenda.task($0) }.prefix(Int((room - 59 - 8) / 34)))
+    }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: tight ? 10 : 16, style: .continuous) }
+
+    var body: some View {
+        let worked: [(top: CGFloat, bottom: CGFloat)] = block.worked(at: now).map { part in
+            (part.start.timeIntervalSince(block.start) / 3600 * hour, phase == .done && part.end >= block.end ? height : min(height, part.end.timeIntervalSince(block.start) / 3600 * hour))
+        }
+        let level = phase == .done ? 0 : worked.last?.bottom ?? 0
+        let lift = offsets(level)
+        ZStack(alignment: .topLeading) {
+            // The outline is the sky with the block's own ground over it: two flat layers. Stroking a gradient keeps a picture of each block, 1 MB.
+            let ground = block.isEvent ? Color.surface : live ? Color(hex: 0x161618) : .black, inner = RoundedRectangle(cornerRadius: (tight ? 10 : 16) - 2, style: .continuous)
+            if held || live { shape.fill(ground).shadow(color: held ? .hour(from).opacity(0.55) : .hour(now.hour).opacity(phase == .paused ? 0.2 : 0.5), radius: held ? 23 : 20, y: held ? 0 : 10) }
+            if block.isEvent || phase == .done { shape.fill(ground) }
+            else if phase == .missed { shape.fill(Color(hex: 0x48484C)); inner.fill(ground).padding(2) }
+            else { LinearGradient.sky(from, to).clipShape(shape); inner.fill(ground).padding(2) }
+            if worked.count == 1, worked[0].top <= 0, worked[0].bottom >= height { LinearGradient.sky(from, to).clipShape(shape) }
+            else if !worked.isEmpty { LinearGradient.sky(from, to).mask(alignment: .top) { fills(worked) }.clipShape(shape) }
+            // A level crossing the block: the same text twice, over it in its ink and below it in light. Otherwise once, with nothing to cut.
+            if worked.isEmpty { words(lift, inside: false) }
+            else if worked.count == 1, worked[0].top <= 0, worked[0].bottom >= height { words(lift, inside: true) }
+            else {
+                // The countdown moves every second: under masks it would redraw the whole block with it.
+                words(lift, inside: false, clock: crossing(level)).mask { ZStack(alignment: .top) { Rectangle(); fills(worked).blendMode(.destinationOut) }.compositingGroup() }
+                words(lift, inside: true, clock: crossing(level)).mask(alignment: .top) { fills(worked) }
+                if big && !stacked && !crossing(level) { corner.foregroundStyle(level > 28 * scale ? .over(from + 0.2) : Color.ink).accessibilityHidden(true) }
+            }
+        }
+        .frame(height: height).clipShape(Unclipped())
+        .contentShape(.rect.inset(by: height < 44 ? (height - 44) / 2 : 0))
+        .onTapGesture { if [.planned, .due, .running, .paused, .missed].contains(phase) { Haptic.pick(light: true); model.edit(block) } }
+        .gesture(hold)
+        .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isButton).accessibilityActions { actions }.accessibilityIdentifier("bloque-\(block.id)")
+        .overlay(alignment: .topLeading) { controls(lift) }
+        .scaleEffect(held ? 1.025 : 1).animation(Move.smooth, value: held)
+    }
+
+    private func fills(_ parts: [(top: CGFloat, bottom: CGFloat)]) -> some View {
+        ZStack(alignment: .top) {
+            Color.clear
+            ForEach(parts.indices, id: \.self) { i in
+                // A pause is a clean cut, always visible.
+                Rectangle().frame(height: max(0, parts[i].bottom - parts[i].top - (i > 0 ? 2 : 0))).offset(y: parts[i].top + (i > 0 ? 2 : 0))
+            }
+        }
+    }
+    /// Title, project and steps step aside so the level never cuts them.
+    private func offsets(_ level: CGFloat) -> [CGFloat] {
+        let lines = [(top: 10.0, height: 22.0), (32, 18)] + steps.indices.map { (59 + 34 * Double($0) + 5, 24) }
+        guard live, !tight else { return lines.map { _ in 0 } }
+        return LevelText.offsets(level: level / scale, lines: lines, spare: min(14, room - 58 - 34 * CGFloat(steps.count))).map { $0 * scale }
+    }
+
+    /// The level is going through the countdown: only then both inks are needed.
+    private func crossing(_ level: CGFloat) -> Bool { level > 12 * scale && level < 46 * scale }
+    private var corner: some View { countdown(34).frame(height: 40 * scale).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 14).padding(.top, 8 * scale) }
+    private func words(_ lift: [CGFloat], inside: Bool, clock: Bool = true) -> some View {
+        let ink: Color = inside ? .over(from + 0.2) : block.isEvent || phase == .missed ? .second : .ink
+        let title: Color = inside ? ink : block.isEvent || phase == .missed ? .second : live ? .ink : Color(DayColor.title(hour: from + 0.1))
+        return ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(block.title).font(.system(size: 16 * scale, weight: .semibold)).foregroundStyle(title).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if !big { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.padding(.trailing, action != nil ? actionWidth : small ? 98 : 0) }
+                }.frame(height: 22 * scale).padding(.trailing, big && !stacked ? 118 * scale : 0).offset(y: lift[0])
+                if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
+                else if !about.isEmpty && room >= 48 { Text(about).font(.system(size: 13 * scale)).lineLimit(1).frame(height: 18 * scale).padding(.trailing, small ? 98 : 0).offset(y: lift[1]) }
+            }.padding(.horizontal, 14).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale)
+            if big && !stacked && clock { corner }
+            ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
+                HStack(spacing: 11) {
+                    Check(on: step.done, ring: ink, fill: ink).font(.system(size: 19 * scale))
+                    Text(step.title).font(.system(size: 15 * scale)).lineLimit(1)
+                }.frame(height: 34 * scale).padding(.leading, 14).padding(.trailing, i == steps.count - 1 || room - 59 - 34 * CGFloat(i + 1) < 50 ? 124 : 14).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2])
+            }
+        }.foregroundStyle(ink).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).accessibilityHidden(true)
+    }
+    private func countdown(_ size: CGFloat) -> some View {
+        Group {
+            if phase == .paused { Text(Self.clock(block.remaining(at: now))) }
+            else { Text(timerInterval: Place.real(min(now, block.end))...Place.real(block.end), countsDown: true) }
+        }.font(.system(size: size * scale, weight: .light).monospacedDigit()).tracking(-0.04 * size * scale).multilineTextAlignment(.trailing).lineLimit(1)
+    }
+    static func clock(_ seconds: TimeInterval) -> String {
+        let s = Int(seconds.rounded()), h = s / 3600
+        return h > 0 ? String(format: "%d:%02d:%02d", h, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+    /// An hour, the usual length: the buttons go beside the text, not under it.
+    private var small: Bool { live && !big && room > 40 }
+    /// While it runs, until when; else its project, or what is in it.
+    private var about: String {
+        let own = model.agenda.subtitle(of: block)
+        switch phase {
+        case .running: return [block.tasks.count > 1 && steps.isEmpty ? own : block.project, "hasta las \(block.end.clock)"].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .paused: return "En pausa"
+        default: return steps.isEmpty ? own : block.project
+        }
+    }
+    private var detail: String {
+        if held { return "\(block.start.clock) – \(block.end.clock)" }
+        if live { return Self.clock(block.remaining(at: now)) }
+        return phase == .done ? Spanish.duration(block.workedTime(at: now)) : block.start.clock
+    }
+
+    // MARK: Buttons
+
+    /// What an unmeasured block offers on the spot.
+    private var action: (String, () -> Void)? {
+        if let call = block.call(at: now) { return ("Unirse", { open(call) }) }
+        return held ? nil : phase == .due || model.next == block.id ? ("Empezar", { model.start(block.id) }) : phase == .missed ? ("Lo hice", { model.didIt(block.id) }) : nil
+    }
+    private var actionWidth: CGFloat { (phase == .missed ? 72 : 84) * scale }
+    @ViewBuilder private func controls(_ lift: [CGFloat]) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear.allowsHitTesting(false)
+            if let action {
+                Button(action: action.1) { Text(action.0).font(.system(size: 13 * scale, weight: .semibold)) }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(block.isEvent ? .green : phase == .missed ? .gray : .hour(max(8, min(20, from)))).contentShape(.rect.inset(by: -11))
+                    .frame(maxWidth: .infinity, minHeight: 22 * scale, maxHeight: 22 * scale, alignment: .trailing)
+                    .padding(.trailing, 10).padding(.top, tight ? max(0, (height - 22 * scale) / 2) : 10 * scale).accessibilityLabel("\(action.0), \(block.title)").accessibilityIdentifier("accion-\(block.id)")
+            }
+            ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
+                Button { model.step(step) } label: { Color.clear.frame(maxWidth: .infinity).frame(height: 34 * scale).contentShape(.rect.inset(by: min(0, (34 * scale - 44) / 2))) }
+                    .padding(.trailing, 124).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2])
+                    .accessibilityLabel((step.done ? "Desmarcar " : "Completar ") + step.title).accessibilityAddTraits(step.done ? .isSelected : []).accessibilityIdentifier("paso-\(step.id)")
+            }
+            if big || small {
+                HStack(spacing: 8) {
+                    Button(phase == .paused ? "Seguir" : "Pausar", systemImage: phase == .paused ? "play.fill" : "pause.fill") { model.togglePause() }.contentTransition(.symbolEffect(.replace)).accessibilityIdentifier("pausar")
+                    Button("Terminar", systemImage: "stop.fill") { model.finish() }.accessibilityIdentifier("terminar")
+                }.labelStyle(.iconOnly).font(.system(size: 17, weight: .semibold)).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(small ? .small : .large)
+                    .padding(.trailing, 10).padding(.bottom, small ? 0 : 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: small ? .trailing : .bottomTrailing)
+            }
+        }.frame(height: height)
+    }
+
+    // MARK: Finger
+
+    private var hold: HoldAndDrag {
+        HoldAndDrag(scroll: scroll, enabled: !block.isEvent && phase != .done) { point in
+            stretching = live || point.y > height - min(22, height * 0.4); wanted = nil
+            model.hold(block.id)
+        } moved: { distance in
+            guard let base = model.saved.block(block.id), model.held == block.id, abs(distance) >= 4 || wanted != nil else { return }
+            let quarters = (distance / hour * 4).rounded() * 900
+            if stretching {
+                wanted = base.projectedEnd(at: now).addingTimeInterval(quarters); model.drag(block.id, end: wanted)
+            } else {
+                let day = Day(base.start, model.calendar)
+                wanted = max(day.start(model.calendar), base.start.addingTimeInterval(quarters)); model.drag(block.id, start: wanted)
+            }
+        } ended: { cancelled in
+            if cancelled { model.cancelHold(); return }
+            let fits = model.draft?.block(block.id)
+            // The last place that fitted, not where the finger ended.
+            if stretching { model.drop(block.id, end: wanted == nil ? nil : fits?.end) } else { model.drop(block.id, start: wanted == nil ? nil : fits?.start) }
+        }
+    }
+
+    // MARK: VoiceOver
+
+    private var spoken: String {
+        let hours = "de \(block.start.clock) a \(end.clock)"
+        let state = switch phase {
+        case .event: "cita"
+        case .planned: "previsto"
+        case .due: "es su hora, sin empezar"
+        case .running: "en marcha, quedan \(Spanish.spokenDuration(block.remaining(at: now)))"
+        case .paused: "en pausa, quedan \(Spanish.spokenDuration(block.remaining(at: now)))"
+        case .done: "hecho, \(Spanish.spokenDuration(block.workedTime(at: now)))"
+        case .missed: "sin medir"
+        }
+        return [block.title, block.project, hours, state].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+    @ViewBuilder private var actions: some View {
+        if [.planned, .due, .missed].contains(phase) {
+            Button("Empezar ahora") { model.start(block.id) }
+            Button("Mover 15 minutos más tarde") { model.move(block.id, start: block.start.addingTimeInterval(900)) }
+            Button("Mover 15 minutos antes") { model.move(block.id, start: block.start.addingTimeInterval(-900)) }
+            Button("Mover una hora más tarde") { model.move(block.id, start: block.start.addingTimeInterval(3600)) }
+            Button("Mover una hora antes") { model.move(block.id, start: block.start.addingTimeInterval(-3600)) }
+            Button("Alargar 15 minutos") { model.extend(block) }
+            Button("Acortar 15 minutos") { model.move(block.id, end: block.end.addingTimeInterval(-900)) }
+            Button("Devolver a la lista") { model.toList(block) }
+        }
+        if live {
+            Button("Alargar 15 minutos") { model.extend(block) }
+            Button(phase == .paused ? "Seguir" : "Pausar") { model.togglePause() }
+            Button("Terminar") { model.finish() }
+        }
+    }
+}
+/// Lets the glow out while keeping one place to clip.
+private struct Unclipped: Shape { func path(in r: CGRect) -> Path { Path(r.insetBy(dx: -80, dy: -80)) } }

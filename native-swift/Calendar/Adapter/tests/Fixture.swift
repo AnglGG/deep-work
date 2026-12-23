@@ -1,3 +1,4 @@
+import Infrastructure
 import Foundation
 import CalendarAdapter
 import CalendarDomain
@@ -26,4 +27,11 @@ final class Backend:CalendarBackend{
         if let expected{events.removeAll{$0.occurrenceKey==expected.occurrenceKey}};events.append(value);return value
     }
     func delete(_ value:CalendarEvent)throws{events.removeAll{$0.occurrenceKey==value.occurrenceKey}}
+}
+
+func makeCalendarController(directory: URL, service: any CalendarService, reading: any SessionsReading,
+                            metadata: any SessionCalendarMetadata, clock: @escaping () -> Date = Date.init) throws -> CalendarController {
+    let document = CompatibleDocument.open(directory: directory)
+    return try CalendarController(storage: document.calendarSettings(), deletions: document.calendarDeletions(),
+        service: service, reading: reading, metadata: metadata, clock: clock)
 }

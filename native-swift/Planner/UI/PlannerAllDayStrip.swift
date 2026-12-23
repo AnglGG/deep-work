@@ -4,7 +4,7 @@ import AppKit
 /// Stays hidden (`height = 0`) when there are no all-day items in the visible days, preserving the exact layout
 /// of days without all-day events. Clicking an item opens its `PlannerBlockCard`.
 final class PlannerAllDayStrip: NSView {
-    static let top: CGFloat = 5, rowHeight: CGFloat = 22, rowGap: CGFloat = 3, inset: CGFloat = 6
+    static let top: CGFloat = 5, rowHeight: CGFloat = 22, rowGap: CGFloat = 3, inset: CGFloat = 0
     static let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
     var items: [PlannerItem] = [] { didSet { if items != oldValue { refresh() } } }
     var columns: PlannerGeometry? { didSet { refresh() } }
@@ -42,7 +42,7 @@ final class PlannerAllDayStrip: NSView {
             let dayItems = items.filter { $0.start < next && $0.end > day }
             maxRows = max(maxRows, min(dayItems.count, 3))
             let x = columns.columnX(index) + Self.inset
-            let width = max(20, columns.columnWidth - Self.inset * 2)
+            let width = max(20, columns.itemSpan(index).width - Self.inset * 2)
             for (row, item) in dayItems.prefix(3).enumerated() {
                 let y = Self.top + CGFloat(row) * (Self.rowHeight + Self.rowGap)
                 pills.append(Pill(rect: NSRect(x: x, y: y, width: width, height: Self.rowHeight), item: item))
@@ -63,24 +63,17 @@ final class PlannerAllDayStrip: NSView {
         let local = convert(point, from: superview)
         return pills.contains { $0.rect.contains(local) } ? self : nil
     }
-    override func resetCursorRects() {
-        for pill in pills { addCursorRect(pill.rect, cursor: .pointingHand) }
-    }
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let pill = pills.first(where: { $0.rect.contains(point) }) { onOpen(pill.item.id) }
     }
     override func draw(_ dirtyRect: NSRect) {
         guard !pills.isEmpty else { return }
-        palette.background.setFill(); bounds.fill()
-        for pill in pills {
+                for pill in pills {
             let path = NSBezierPath(continuousRect: pill.rect.insetBy(dx: 0.5, dy: 0.5), radius: 6)
             palette.soft.setFill(); path.fill()
-            (pill.item.color ?? palette.outline(pill.item.depth)).setStroke()
-            path.lineWidth = 1.25; path.stroke()
             let title = PlannerText.compactTitle(pill.item.title, width: max(1, pill.rect.width - 14), font: Self.font)
-            PlannerText.draw(title, x: pill.rect.minX + 7, top: pill.rect.minY, height: pill.rect.height, font: Self.font, color: palette.foreground)
+            PlannerText.draw(title, x: pill.rect.minX + 7, top: pill.rect.minY, height: pill.rect.height, font: Self.font, color: pill.item.kind == .event ? palette.muted : palette.foreground)
         }
-        palette.separator.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 }

@@ -1,3 +1,4 @@
+#if UPDATES
 import AppKit
 import Sparkle
 
@@ -113,3 +114,4 @@ enum UpdateGate {
         return true
     }
 }
+#endif

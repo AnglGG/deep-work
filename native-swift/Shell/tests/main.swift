@@ -17,14 +17,10 @@ do {
     if CommandLine.arguments.contains("--restore") { try restore(root) }
     else {
         try completionLifecycleChecks(root, checks)
-        try legacySpringChecks(checks)
         try formattingChecks(checks)
-        try totalsBenchmark(checks)
         try hostChecks(root, checks)
         try menuLifecycleChecks(root, checks)
         try systemActionsChecks(root, checks)
-        try visualChecks(root, checks)
-        try footerChecks(root, checks)
         try systemNotchMotionChecks(root, checks)
         try systemNotchSpaceRecoveryChecks(checks)
         try systemNotchScreenCaptureChecks(checks)
@@ -40,7 +36,6 @@ let visible = max(visibleMaximum, app.windows.filter(\.isVisible).count)
 let passed = failure == nil && !becameActive && !app.isActive && visible == 0
 let report: [String: Any] = ["passed": passed, "checks": checks.values, "error": failure ?? "",
     "verification": ["becameActive": becameActive || app.isActive], "windowCountVisible": visible,
-    "nativeAudio": ["outputMuted": true, "backend": "no audio engine constructed"],
     "adapters": ["systemStatus": "compiled, not instantiated", "systemNotch": "instantiated with hidden presenter; production animation and local hover"],
     "backend": "AppKit hidden fixtures with real Sessions and compatible document"]
 if !CommandLine.arguments.contains("--restore") {

@@ -6,22 +6,17 @@ public struct ShellPresentation: Equatable {
     public let objective: String
     public let worked: String
     public let mode: String
-    public let today: String
-    /// Worked of planned («10:42 de 60:00», or «10:42» in stopwatch mode) and its folded form («10 / 60 min»).
-    public var progress = "", progressMinutes = ""
+    /// Worked of planned («10:42 de 60:00», or «10:42» in stopwatch mode).
+    public var progress = ""
     /// The planned length («60 min»); empty in stopwatch mode.
     public var planned = ""
-    /// Deep-work minutes today (Ritmo's «Foco hoy»); nil when not counted.
-    public var deepMinutes: Int?
     /// Worked over planned (0…1); nil in stopwatch mode, where nothing is planned.
     public var fraction: Double?
-    /// While on a break: «quedan 3:12», then «fin del descanso» until the session continues.
-    public var rest: String?
     /// A timer past its target still counting: the clock reads «+3:12».
     public var overtime = false
-    public init(phase: String, clock: String, objective: String, worked: String, mode: String, today: String) {
+    public init(phase: String, clock: String, objective: String, worked: String, mode: String) {
         self.phase = phase; self.clock = clock; self.objective = objective
-        self.worked = worked; self.mode = mode; self.today = today
+        self.worked = worked; self.mode = mode
     }
 }
 enum ShellFormatting {
@@ -30,29 +25,12 @@ enum ShellFormatting {
         if stopwatch && seconds >= 3600 { return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60) }
         return stopwatch ? String(format: "%d:%02d", seconds / 60, seconds % 60) : String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
-    static func miniClock(_ ms: Double) -> String {
-        let seconds = max(0, Int(ceil(ms / 1000)))
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
-    }
     static func worked(_ ms: Double) -> String {
         let minutes = max(0, Int(ms / 60000))
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60) h" + (minutes % 60 > 0 ? String(format: " %02d", minutes % 60) : "")
     }
-    static func totals(_ records: [ShellRecord], active: ShellSnapshot, now: Double, visit: () -> Void = {}) -> (Int, Int) {
-        let calendar = Calendar.current, date = Date(timeIntervalSince1970: now / 1000)
-        let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        let plain = Date.ISO8601FormatStyle()
-        let values = records + (active.active.map { [$0] } ?? [])
-        var total = 0.0, deep = 0.0
-        for record in values {
-            visit()
-            guard let start = (try? iso.parse(record.startedAt)) ?? (try? plain.parse(record.startedAt)),
-                  calendar.isDate(start, inSameDayAs: date) else { continue }
-            let time = record.id == active.active?.id ? active.elapsedMs : record.elapsedMs
-            total += time
-            if record.kind == "deep" { deep += time }
-        }
-        return (Int(deep / 60000), Int(total / 60000))
-    }
+}
+public protocol ShellNotchPreferences: AnyObject {
+    var notchEnabled: Bool { get set }
 }

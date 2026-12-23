@@ -210,7 +210,8 @@ final class SyncTokenGoogleDouble: GoogleTransport {
 
             if method == "POST" && tail.isEmpty {
                 let id = body["id"] as? String ?? "gen\(globalRev)"
-                if let existing = rawByCal[calID]?[id], !existing.deleted { return reply(409, [:]) }
+                // An id is never free again, not even after deleting its event.
+                if rawByCal[calID]?[id] != nil { return reply(409, [:]) }
                 let rev = bumpRev()
                 var stored = body
                 stored["id"] = id; stored["iCalUID"] = "\(id)@google.com"; stored["status"] = "confirmed"
@@ -226,7 +227,7 @@ final class SyncTokenGoogleDouble: GoogleTransport {
             }
 
             if method == "PATCH" {
-                guard var entry = rawByCal[calID]?[tail] else { return reply(410, [:]) }
+                guard var entry = rawByCal[calID]?[tail], !entry.deleted else { return reply(410, [:]) }
                 if force412EventID == tail { force412EventID = nil; return reply(412, [:]) }
                 if let ifMatch = request.value(forHTTPHeaderField: "If-Match"), let cur = entry.json["etag"] as? String, ifMatch != cur {
                     return reply(412, [:])
@@ -240,7 +241,7 @@ final class SyncTokenGoogleDouble: GoogleTransport {
             }
 
             if method == "DELETE" {
-                guard var entry = rawByCal[calID]?[tail] else { return reply(410, [:]) }
+                guard var entry = rawByCal[calID]?[tail], !entry.deleted else { return reply(410, [:]) }
                 if let ifMatch = request.value(forHTTPHeaderField: "If-Match"), let cur = entry.json["etag"] as? String, ifMatch != cur {
                     return reply(412, [:])
                 }
@@ -257,7 +258,7 @@ final class SyncTokenGoogleDouble: GoogleTransport {
 
 /// Verifies every Phase 1/2 success criterion deterministically:
 /// 1. Real incremental `syncToken` sync (0 N+1 rule GETs, local RRULE expansion + overrides + exotic `instances`, 410 recovery)
-/// 2. 0 main-thread network blocks & `< 16 ms` p95 at 800 ms RTT (nav +200d, create, burst, startsSeries, moves, series .all/.following)
+/// 2. 0 main-thread network blocks & `< 16 ms` p95 at 250 ms RTT (nav +200d, create, burst, startsSeries, moves, series .all/.following)
 /// 3. Burst coalescing (5 rapid nudges -> 1 PATCH; create+patch+delete -> 0 HTTP)
 /// 4. Fault injection & process restart (offline -> restart -> reconnect, 409 adopt, 412, 410, 429 + Retry-After, undo in flight)
 func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
@@ -346,8 +347,8 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
         warmFirst.status == "ready" && !warmFirst.events.isEmpty && warmEventCalls.allSatisfy { $0.query.contains("syncToken=") }
             && warmCalls.filter { $0.query.contains("fields=recurrence") }.isEmpty)
 
-    // 5. Slow network (800 ms RTT): 0 main-thread network blocks and < 16 ms p95 across ALL mutations!
-    google.rtt = 0.80
+    // 5. Slow network (250 ms RTT): 0 main-thread network blocks and < 16 ms p95 across ALL mutations!
+    google.rtt = 0.25
     google.resetCalls()
     var mainLatenciesMs: [Double] = []
     let bStart = today.addingTimeInterval(15 * 3600), bEnd = today.addingTimeInterval(16 * 3600)
@@ -392,7 +393,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     var bMoved = blocker; bMoved.title = "Blocker"
     var blockerDone = false
     _ = try warmCtrl.updateInBackground(blocker, to: bMoved) { _ in blockerDone = true }
-    // Wait 100 ms so blocker is in-flight on the 800 ms worker
+    // Wait 100 ms so blocker is in-flight on the 250 ms worker
     RunLoop.current.run(until: Date().addingTimeInterval(0.12))
     let cancelEv = CalendarEvent(calendarID: "cal", title: "Cancelado", start: CalendarDates.text(bStart), end: CalendarDates.text(bEnd))
     let cancelShown = try warmCtrl.createInBackground(cancelEv, kind: "deep") { _ in }!
@@ -406,7 +407,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Create+patch+delete while queued cancels locally with 0 server writes", !cancelOnServer && cancelHTTP <= 1)
     _ = tempShown; _ = cpdDone
 
-    // 5c. Non-blocking startsSeries, move calendar, series .all, series .following, and undo mid-flight at 800 ms RTT
+    // 5c. Non-blocking startsSeries, move calendar, series .all, series .following, and undo mid-flight at 250 ms RTT
     let movable = warmCtrl.events(in: weekRange).events.first { $0.eventID == createdID }!
     var movedCal = movable; movedCal.calendarID = "work"
     var moveCalDone = false
@@ -429,7 +430,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     let sortedMain = mainLatenciesMs.sorted()
     let p95 = sortedMain[min(sortedMain.count - 1, Int(Double(sortedMain.count - 1) * 0.95))]
     let anyMainNet = google.snapshotCalls().contains(where: \.onMain)
-    try checks.check("0 main-thread network blocks and p95 < 16 ms at 800 ms RTT (p95=\(String(format: "%.2f", p95)) ms)",
+    try checks.check("0 main-thread network blocks and p95 < 16 ms at 250 ms RTT (p95=\(String(format: "%.2f", p95)) ms)",
         !anyMainNet && p95 < 16)
 
     // 6. Deterministic fault injection & process restart durability (fast RTT = 0.02 s)

@@ -10,7 +10,7 @@ func systemNotchSpaceRecoveryChecks(_ checks: Checks) throws {
             panels.append(panel); return panel
         }, reduceMotion: { true }, watchesScreenCapture: false) { _ in }
     defer { surface.stop() }
-    let running = ShellPresentation(phase: "running", clock: "25:00", objective: "Test", worked: "0 min", mode: "timer", today: "")
+    let running = ShellPresentation(phase: "running", clock: "25:00", objective: "Test", worked: "0 min", mode: "timer")
     surface.update(running)
     let view = surface.view
     surface.spaceRecoveryNeeded = { _ in true }
@@ -23,7 +23,7 @@ func systemNotchSpaceRecoveryChecks(_ checks: Checks) throws {
     surface.spaceRecoveryNeeded = { _ in true }; surface.update(running); surface.update(running)
     try checks.expect("A later mismatch after recovery can be repaired", panels.count == 3 && presented.last === panels.last)
     surface.spaceRecoveryNeeded = { _ in false }
-    let paused = ShellPresentation(phase: "paused", clock: "24:00", objective: "Test", worked: "1 min", mode: "timer", today: "")
+    let paused = ShellPresentation(phase: "paused", clock: "24:00", objective: "Test", worked: "1 min", mode: "timer")
     surface.update(paused); surface.spaceRecoveryNeeded = { _ in true }
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
@@ -35,7 +35,7 @@ func systemNotchScreenCaptureChecks(_ checks: Checks) throws {
     let surface = SystemNotchSurface(preferences: NotchPreferencesFixture(), present: { _ in }, makeWindow: { panel }, reduceMotion: { true }) { _ in }
     defer { surface.stop() }
     surface.setScreenCapture(false)
-    surface.update(ShellPresentation(phase: "running", clock: "25:00", objective: "Test", worked: "0 min", mode: "timer", today: ""))
+    surface.update(ShellPresentation(phase: "running", clock: "25:00", objective: "Test", worked: "0 min", mode: "timer"))
     try checks.expect("A running session shows the notch", surface.view.state.shown && panel.alphaValue == 1)
     surface.setScreenCapture(true)
     try checks.expect("Screen recording hides the notch so the stop button stays reachable", !surface.view.state.shown && panel.alphaValue == 0)
@@ -47,7 +47,7 @@ func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
     let panel = NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     let surface = SystemNotchSurface(preferences:NotchPreferencesFixture(),present:{ _ in presented += 1 },makeWindow:{ panel },reduceMotion:{ reduced },watchesScreenCapture:false) { _ in }
     defer { surface.stop() }
-    let running = ShellPresentation(phase:"running",clock:"25:00",objective:String(repeating:"Long objective ",count:20),worked:"12 min",mode:"timer",today:"")
+    let running = ShellPresentation(phase:"running",clock:"25:00",objective:String(repeating:"Long objective ",count:20),worked:"12 min",mode:"timer")
     surface.update(running); reduced = false; surface.update(running)
     try checks.expect("Notch can join other applications in full-screen Spaces", panel.collectionBehavior.contains(.canJoinAllApplications) && panel.collectionBehavior.contains(.fullScreenAuxiliary))
     try checks.expect("Overlay stays available across desktops without becoming a primary window", panel.collectionBehavior.contains(.canJoinAllSpaces) && !panel.collectionBehavior.contains(.primary) && !panel.collectionBehavior.contains(.fullScreenPrimary))
@@ -67,21 +67,21 @@ func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
         samples.append(["elapsedMs":(ProcessInfo.processInfo.systemUptime-entered)*1000,"layoutMs":(ProcessInfo.processInfo.systemUptime-before)*1000,"height":panel.frame.height])
         try checks.expect("Same notch destination never restarts a live animation", (surface.transition === first || (!first.isAnimating && surface.transition == nil)))
     }
-    RunLoop.current.run(until:Date().addingTimeInterval(max(0, first.duration - 0.24) + 0.05))
+    finish(first)
     try checks.expect("Actual surface hover settles with original spring", !first.isAnimating && abs(panel.frame.height-view.state.height)<0.5)
     view.mouseExited(with:event(.mouseExited)); let closing = surface.transition
     view.mouseEntered(with:event(.mouseEntered))
-    RunLoop.current.run(until:Date().addingTimeInterval(NotchTransition.spring.settlingDuration + 0.05))
+    if let live = surface.transition { finish(live) }
     try checks.expect("Immediate close-reopen cancels stale closing animation", closing?.isAnimating != true && view.state.isOpen && abs(panel.frame.height-view.state.height)<0.5)
     for _ in 0..<5 {
         view.mouseExited(with:event(.mouseExited)); RunLoop.current.run(until:Date().addingTimeInterval(0.03))
         view.mouseEntered(with:event(.mouseEntered)); RunLoop.current.run(until:Date().addingTimeInterval(0.03))
     }
-    RunLoop.current.run(until:Date().addingTimeInterval(NotchTransition.spring.settlingDuration + 0.05))
+    if let live = surface.transition { finish(live) }
     try checks.expect("Rapid retargeting leaves one final open state without animation queue", surface.transition?.isAnimating != true && view.state.isOpen && abs(panel.frame.height-view.state.height)<0.5)
     reduced = true; surface.update(running); view.mouseExited(with:event(.mouseExited))
     try checks.expect("Reduce Motion closes synchronously without a live transition", surface.transition == nil && panel.frame.height == view.state.notchHeight)
-    surface.update(ShellPresentation(phase:"paused",clock:"24:00",objective:"Paused",worked:"1 min",mode:"timer",today:""))
+    surface.update(ShellPresentation(phase:"paused",clock:"24:00",objective:"Paused",worked:"1 min",mode:"timer"))
     view.mouseEntered(with:event(.mouseEntered))
     try checks.expect("Paused hover retains geometry and real session state", view.state.isOpen && view.state.presentation.phase == "paused" && surface.transition == nil)
     try snapshot(view,root.appendingPathComponent("notch-reduced-paused.png"))

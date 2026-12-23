@@ -8,6 +8,7 @@ import AppShell
     public var historyMailbox: LocalHistoryMailbox?
     /// Processes that live with the app (production only): started after the app, stopped when it quits.
     public var onLaunch: () -> Void = {}
+    public var onRemote: ([String: Any]) -> Void = { _ in }
     public var onTerminate: () -> Void = {}
     public init(application: DesktopApplication, presentationAllowed: Bool = false, defaults: UserDefaults? = nil) {
         self.application = application
@@ -25,6 +26,7 @@ import AppShell
     }
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { window.shouldTerminate() }
+    public func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) { onRemote(userInfo) }
     public func applicationWillTerminate(_ notification: Notification) { onTerminate(); historyMailbox?.stop() }
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         window.reopen(); return true

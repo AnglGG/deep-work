@@ -29,7 +29,7 @@ import CalendarDomain
     let reading = fixture.organizer.read(DateInterval(start: fixture.today, duration: 86400))
     let item = OrganizerPlan.items(reading, now: fixture.at(10)).first { $0.kind == .session }
     try check("An active session counts only its worked segments",
-        item.map { $0.realMinutes == 40 && $0.iPhoneMinutes == 0 } ?? false)
+        item.map { $0.realMinutes == 40 } ?? false)
     // Paused at 10:00 and still paused at 10:30: the drawn session stops where the work stopped.
     try fixture.runtime.commands.pause(); setClock(fixture.at(10, 30))
     let paused = OrganizerPlan.items(fixture.organizer.read(DateInterval(start: fixture.today, duration: 86400)), now: fixture.at(10, 30))
@@ -51,5 +51,5 @@ import CalendarDomain
     let declared = OrganizerPlan.items(manual.organizer.read(DateInterval(start: manual.today, duration: 86400)), now: manual.at(12))
         .first { $0.kind == .session }
     try check("Registered work keeps its declared minutes",
-        declared.map { $0.realMinutes == 45 && $0.iPhone.isEmpty && $0.iPhoneMinutes == 0 && $0.distraction.isEmpty } ?? false)
+        declared.map { $0.realMinutes == 45 } ?? false)
 }

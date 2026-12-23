@@ -1,4 +1,6 @@
 import Foundation
+import CaptureAdapter
+import CaptureDomain
 import TasksDomain
 import TasksAdapter
 
@@ -26,6 +28,11 @@ public struct OrganizerServices {
     public var createIn: OrganizerDestination?
     /// Every place new tasks can go (Ajustes › «Las tareas nuevas van a»); `createIn` is one of them.
     public var destinations: [OrganizerDestination] = []
+    /// Notes the app in front when the capture opens and returns how to read its page, file or message; nil: nothing to
+    /// read. nil in fixtures.
+    public var frontPage: @MainActor () -> (@Sendable () async -> CaptureLink?)? = { nil }
+    /// The permissions `frontPage` needs, for Ajustes; nil in fixtures.
+    public var frontPermits: (any FrontPermitting)?
     /// Reminders' access in words for Ajustes when it is not granted; nil when it is (or in fixtures).
     public var remindersStatus: () -> String? = { nil }
     /// Notion workspaces of `organizer.json` (one token field each in Ajustes); empty when Notion is not configured.

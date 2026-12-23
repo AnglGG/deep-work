@@ -1,0 +1,277 @@
+import AppKit
+import TasksDomain
+@testable import TasksUI
+
+let projectList = ["Budgy", "CutMax", "Personal", "Universidad"].map { TaskProject(name: $0) }
+let projectOf = ["invoice": "CutMax", "mail": "CutMax", "practice": "Universidad", "essay": "Universidad", "slides": "Universidad", "meeting": "Budgy",
+                 "roadmap": "Budgy", "quote": "Budgy", "gestor": "Personal", "gym": "Personal", "gift": "Personal", "rust": "Personal"]
+
+final class Recorder {
+    var completed: [String] = [], edits: [(String, [TaskChange])] = [], starts: [String] = [], kept: [String] = []
+    func attach(_ column: TaskColumnView) {
+        column.onComplete = { self.completed.append($0) }
+        column.onEdit = { self.edits.append(($0, $1)) }
+        column.onStart = { self.starts.append($0) }
+        column.onKeepMine = { self.kept.append($0) }
+    }
+}
+
+/// Sets a field's text the way typing does: through its field editor when it is being edited.
+func type(_ field: NSTextField, _ text: String) {
+    if let editor = field.currentEditor() as? NSTextView { editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length)) }
+    else { field.stringValue = text }
+}
+func command(_ field: NSTextField, _ selector: Selector) {
+    // Whichever field of the row holds the field editor, as with a real key press.
+    (field.window?.firstResponder as? NSTextView)?.doCommand(by: selector)
+}
+func key(_ view: NSView, _ code: UInt16, _ characters: String) {
+    let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
+                                 context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+    view.keyDown(with: event)
+}
+func hover(_ view: NSView, _ inside: Bool) {
+    let event = NSEvent.enterExitEvent(with: inside ? .mouseEntered : .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                       windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+    inside ? view.mouseEntered(with: event) : view.mouseExited(with: event)
+}
+func doubleClick(_ view: NSView) {
+    let point = view.convert(NSPoint(x: view.bounds.midX, y: 12), to: nil)
+    let event = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
+                                   context: nil, eventNumber: 0, clickCount: 2, pressure: 1)!
+    view.mouseDown(with: event)
+}
+
+
+func settle() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+
+func columnChecks(_ checks: Checks) throws {
+    let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 900), today: today, calendar: calendar), recorder = Recorder()
+    recorder.attach(column)
+    var context = TaskColumnContext(activeID: "meeting")
+    context.blocks = [TaskBlockOption(id: "b1", label: "Hoy 16:00 · Estudiar")]
+    context.memos = [TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3)]
+    column.projects = TaskProjects(list: projectList, of: projectOf)
+    column.update(items: dayItems(), today: today, states: dayStates, context: context)
+    let window = host(column), essay = column.rows["essay"]!, gift = column.rows["gift"]!
+
+    try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
+        && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
+    essay.checkbox.performClick(nil); column.rows["mail"]!.checkbox.performClick(nil)
+    try checks.check("The circle completes; on a done task it reopens", recorder.completed == ["essay"] && recorder.edits.map(\.1) == [[.uncomplete]])
+    essay.childBoxes[1].performClick(nil); essay.childBoxes[0].performClick(nil)
+    try checks.check("So do the subtasks', inside the row", recorder.completed.last == "sources" && recorder.edits.last?.0 == "outline" && essay.childBoxes.count == 3)
+    column.rows["roadmap"]!.keepButton?.performClick(nil)
+    try checks.check("A conflict offers «Quedarme con esta»", recorder.kept == ["roadmap"] && column.rows["gestor"]!.keepButton == nil)
+
+    var linked = dayItems(), links: [String] = []
+    linked[linked.firstIndex { $0.id == "later" }!].notes = "Mirar talla\nhttps://tienda.es/bufanda"
+    column.onOpenLink = { links.append($0) }
+    column.update(items: linked, today: today, states: dayStates, context: context); column.layoutSubtreeIfNeeded()
+    let withLink = column.rows["later"]!, open = withLink.openButton
+    open?.performClick(nil); key(withLink, 31, "o")
+    try checks.check("«Abrir» shows only on a task with a link, and by click or O", links == ["later", "later"] && open?.toolTip == "tienda.es" && column.rows.values.filter { $0.openButton != nil }.count == 1)
+    hover(withLink, true); column.layoutSubtreeIfNeeded()
+    try checks.check("…never under ▶ and «⋯»", open!.frame.maxX <= withLink.moreButton.frame.minX && open!.frame.minX >= TaskRowView.textX)
+    hover(withLink, false); column.update(items: dayItems(), today: today, states: dayStates, context: context)
+    try checks.check("An idle row keeps no hover buttons", gift.subviews.filter { !$0.isHidden }.count == 1 && gift.subviews.count == 2)
+    hover(gift, true); column.layoutSubtreeIfNeeded()
+    try checks.check("Hover shows ▶, «⋯» and where to put a date, side by side inside the row", !gift.playButton.isHidden && !gift.moreButton.isHidden && !gift.dateButton.isHidden
+        && gift.moreButton.frame.maxX <= gift.playButton.frame.minX && !gift.dateButton.frame.intersects(gift.playButton.frame)
+        && [gift.playButton, gift.moreButton, gift.dateButton].allSatisfy { gift.bounds.contains($0.frame) })
+    gift.playButton.performClick(nil)
+    try checks.check("▶ starts the task", recorder.starts == ["gift"])
+    TaskRowView.pointer = { _ in NSPoint(x: -500, y: -500) }
+    gift.updateTrackingAreas()
+    try checks.check("A row that moved away from a still pointer drops its hover", !gift.hovered && gift.playButton.isHidden)
+    TaskRowView.pointer = { _ in nil }
+
+    // Dates, from the row's own menu.
+    func pick(_ title: String, _ row: TaskRowView) { (row.dateItems().first { $0.title.hasPrefix(title) } as! TaskMenuAction).runAction() }
+    recorder.edits = []
+    pick("Mañana", gift); pick("Quitar fecha", essay)
+    try checks.check("Choosing a day writes it; «Quitar» takes it off (\(recorder.edits))", recorder.edits.map(\.1) == [[.setDue(TaskDue(date: "2026-11-10"))], [.setDue(nil)]])
+    let menu = gift.rowMenu()
+    try checks.check("The row's menu has the date and the blocks as submenus", menu.items.first { $0.title == "Fecha" }?.submenu?.items.first?.title.hasPrefix("Hoy") == true
+        && menu.items.first { $0.title == "Añadir a un bloque" }?.submenu?.items.map(\.title) == ["Hoy 16:00 · Estudiar"])
+    column.keepsDates = { $0 != budgy }
+    try checks.check("A board without dates says so and VoiceOver is not offered them", column.rows["roadmap"]!.dateItems().count == 1
+        && column.rows["roadmap"]!.accessibilityCustomActions()?.contains { $0.name.hasPrefix("Fecha") } == false && gift.accessibilityCustomActions()?.contains { $0.name == "Fecha: Lunes" } == true)
+
+    // Keyboard.
+    window.makeFirstResponder(essay); key(essay, 49, " "); key(essay, 125, "")
+    try checks.check("Space completes; ↓ goes to the next row", recorder.completed.last == "essay" && window.firstResponder === column.rows["roadmap"])
+    recorder.edits = []; window.makeFirstResponder(gift)
+    key(gift, 0, "a"); key(gift, 51, "\u{7f}")
+    try checks.check("A sends it to «Algún día», ⌫ deletes it", recorder.edits.map(\.1) == [[.setLabel(TaskLabels.someday, add: true)], [.delete]])
+    var captures = 0; column.onNewTask = { captures += 1 }
+    key(gift, 45, "n"); column.newTask.performClick(nil)
+    try checks.check("N and «Nueva tarea» open the one field", captures == 2)
+    try checks.check("A drag carries the task's id and title", gift.pasteboardItem().string(forType: TasksUI.dragType) == "gift" && gift.pasteboardItem().string(forType: .string) == gift.item.title)
+
+    // «Que no se te olvide».
+    var opened: [String] = []; column.onOpen = { opened.append($0) }; recorder.edits = []
+    let memo = column.memoRows[0]
+    _ = memo.accessibilityPerformPress(); key(memo, 51, "\u{7f}")
+    try checks.check("Memos close the list: they open in their origin and can be deleted", memo.when == "en 3 días" && opened == ["cumple"] && recorder.edits.map(\.1) == [[.delete]]
+        && column.rows.values.allSatisfy { $0.frame.maxY < memo.frame.minY })
+
+    // The project filter, at the foot.
+    var filters: [Set<String>] = [], adding = false; column.onFilterProjects = { filters.append($0) }
+    func filter(_ title: String) { let item = column.filterMenu(adding: { adding }).items.first { $0.title == title } as! TaskMenuAction; item.runAction() }
+    filter("Budgy"); adding = true; filter("Universidad"); adding = false
+    try checks.check("The filter keeps one project; ⌘ adds another", filters == [["Budgy"], ["Budgy", "Universidad"]] && column.filterButton.title == "Budgy y Universidad"
+        && Set(column.listing.sections.flatMap(ids)).isSubset(of: ["meeting", "roadmap", "practice", "essay", "slides", "quote"]))
+    try checks.check("A located task shows even if the filter hides it, until Esc", column.reveal("gift") && column.listing.sections.first?.title == "Fuera del filtro · Esc para volver"
+        && window.firstResponder === column.rows["gift"])
+    column.clearResult(); filter("Todo")
+    try checks.check("«Todo» shows every project again", column.projects.filter.isEmpty && column.filterButton.title == "Todo" && column.rows["gift"] != nil)
+    column.parkedToggle.handler()
+    try checks.check("«Más adelante» unfolds in place", column.rows["quote"] != nil && column.parkedToggle.accessibilityLabel() == "Más adelante · 2, desplegado")
+
+    column.layoutSubtreeIfNeeded()
+    let ordered = column.orderedRows, shown = descendants(column).compactMap { $0 as? TaskButton }.filter { !$0.isHidden }
+    try checks.check("Rows never overlap nor leave the column", zip(ordered, ordered.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY } && ordered.allSatisfy { column.document.bounds.contains($0.frame) })
+    let small = shown.filter { $0.frame.width < 24 || $0.frame.height < 24 }.map { "\($0.accessibilityLabel() ?? "") \($0.frame)" }
+    try checks.check("Every control has a VoiceOver label and at least 24 px \(small)", shown.allSatisfy { !($0.accessibilityLabel() ?? "").isEmpty && $0.frame.width >= 24 && $0.frame.height >= 24 })
+
+    var connected = 0; column.onConnect = { connected += 1 }
+    column.emptyHint = "Conecta Todoist o Notion para ver tus tareas"; column.emptyAction.performClick(nil)
+    try checks.check("Nothing connected: the hint and «Abrir Ajustes» instead of rows", column.rows.isEmpty && column.memoRows.isEmpty && column.document.empty == column.emptyHint
+        && !column.emptyAction.isHidden && connected == 1 && column.newTask.isHidden)
+    column.emptyHint = nil; column.captureHint = "⌥Espacio para apuntar"; column.update(items: [], today: today)
+    try checks.check("An empty list says how to add a task", column.document.empty == "Nada pendiente" && column.document.emptyDetail == "⌥Espacio para apuntar" && column.emptyAction.isHidden)
+    try checks.check("Hidden fixture never activates the app", !window.isVisible && !NSApp.isActive)
+}
+
+/// «¿Qué haces a las 13:00?».
+func fillingChecks(_ checks: Checks) throws {
+    let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 900), today: today, calendar: calendar), recorder = Recorder()
+    recorder.attach(column)
+    var picked: [String] = [], cancelled = 0; column.onPick = { picked.append($0) }; column.onCancelFilling = { cancelled += 1 }
+    column.update(items: dayItems(), today: today)
+    let window = host(column)
+    column.filling = calendar.date(bySettingHour: 13, minute: 0, second: 0, of: today)
+    let first = column.orderedRows[0]
+    try checks.check("The heading asks, and one suggestion goes first with its reason", (column.accessibilityChildren()?.first as? NSAccessibilityElement)?.accessibilityLabel() == "¿Qué haces a las 13:00?"
+        && first.item.id == "invoice" && first.metaText == "Lo primero, era para el viernes" && first.look.highlight?.hour == 13 && column.orderedIDs.filter { $0 == "invoice" }.count == 1
+        && column.orderedRows.dropFirst().allSatisfy { $0.look.highlight == nil })
+    _ = first.accessibilityCustomActions()?.first { $0.name == "Poner en el hueco" }?.handler?()
+    let gift = column.rows["gift"]!
+    window.makeFirstResponder(gift); key(gift, 36, "\r")
+    try checks.check("A click or ↵ chooses the task and opens nothing", picked == ["invoice", "gift"] && gift.editor == nil && column.detail == nil && !gift.showsPlay)
+    first.checkbox.performClick(nil)
+    try checks.check("The suggestion can be marked done from there", recorder.completed == ["invoice"])
+    column.update(items: dayItems().filter { $0.id != "invoice" }, today: today)
+    try checks.check("Then the next one is suggested", column.orderedRows.first?.metaText == "Lo primero, era para ayer")
+    column.update(items: dayItems().filter { $0.due == nil }, today: today)
+    try checks.check("With no near date there is no suggestion", column.listing.sections.first?.title == "Sin fecha")
+    key(column.rows["gift"]!, 53, "\u{1b}")
+    column.filling = nil
+    try checks.check("Esc leaves the gap and the list is itself again", cancelled == 1 && column.rows["gift"]?.look.filling == false)
+}
+
+func editorChecks(_ checks: Checks) throws {
+    let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 900), today: today, calendar: calendar), recorder = Recorder()
+    recorder.attach(column)
+    column.update(items: dayItems(), today: today)
+    let window = host(column), essay = column.rows["essay"]!, other = column.rows["gift"]!
+    func enter() { command(essay.editor!.title, #selector(NSResponder.insertNewline(_:))) }
+    func written() -> [[TaskChange]] { defer { recorder.edits = [] }; return recorder.edits.map(\.1) }
+
+    doubleClick(essay)
+    guard let editor = essay.editor else { throw NSError(domain: "Double click opens the editor", code: 1) }
+    try checks.check("Double click edits in place: title, project, date and priority inside the card, the title focused", editor.title.stringValue == essay.item.title && editor.date.title == "Hoy"
+        && editor.priority.title == "P1" && !editor.project.isEnabled && window.firstResponder === editor.title.currentEditor()
+        && editor.controls.allSatisfy { essay.bounds.contains($0.frame) } && editor.project.frame.maxX <= editor.date.frame.minX && essay.checkbox.isHidden)
+    type(editor.title, "Escribir el ensayo"); editor.choosePriority(2)
+    editor.dateItems().first { $0.title == "Viernes" }?.action()
+    try checks.check("Nothing is written before «Guardar»", recorder.edits.isEmpty && editor.date.title == "Viernes" && editor.priority.title == "P2")
+    enter()
+    try checks.check("Intro writes one change per field, the date with its hour", written() == [[.setTitle("Escribir el ensayo"), .setDue(TaskDue(date: "2026-11-13", time: "09:30")), .setPriority(2)]]
+        && essay.editor == nil && window.firstResponder === essay)
+
+    essay.beginEditing(); type(essay.editor!.title, "Otro"); command(essay.editor!.title, #selector(NSResponder.cancelOperation(_:)))
+    essay.beginEditing(); enter()
+    try checks.check("Esc cancels, and Intro without changes writes nothing", essay.editor == nil && written().isEmpty)
+    essay.beginEditing(); type(essay.editor!.title, "  "); enter()
+    try checks.check("An empty title stays in the editor and says why", essay.editor?.error == "El título no puede quedar vacío" && written().isEmpty)
+    var refreshed = dayItems(); refreshed[refreshed.firstIndex { $0.id == "essay" }!].due = TaskDue(date: "2026-11-20")
+    column.update(items: refreshed, today: today)
+    type(essay.editor!.title, "Ensayo revisado"); enter()
+    try checks.check("A refresh while editing is not reverted: only the edited field is written", written() == [[.setTitle("Ensayo revisado")]])
+    essay.beginEditing(); type(essay.editor!.title, "Ensayo al salir")
+    window.makeFirstResponder(essay.editor!.date); settle()
+    try checks.check("Moving between its controls keeps it open", essay.editor != nil && recorder.edits.isEmpty)
+    window.makeFirstResponder(other); settle()
+    try checks.check("Leaving it saves and does not pull focus back", essay.editor == nil && written() == [[.setTitle("Ensayo al salir")]] && window.firstResponder === other)
+    column.keepsDates = { _ in false }; essay.beginEditing()
+    try checks.check("Where dates cannot be kept the chip says so", essay.editor?.date.isEnabled == false && essay.editor?.date.toolTip?.contains("no guarda fechas") == true)
+    essay.endEditing()
+}
+
+func tokenChecks(_ checks: Checks) throws {
+    for name in [NSAppearance.Name.aqua, .darkAqua] {
+        var weak: [String] = []
+        NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+            let style = TaskStyle()
+            for (text, color) in ["ink": style.foreground, "muted": style.muted, "overdue": style.overdue, "today": style.dueToday, "danger": style.danger, "active": style.active] {
+                for back in [style.background, style.soft, Theme.canvas] where TaskStyle.contrast(color, back) < 4.5 { weak.append(text) }
+            }
+            if TaskStyle.contrast(style.control, style.background) < 3 { weak.append("circle") }
+            if TaskStyle.contrast(style.onForeground, style.foreground) < 4.5 { weak.append("▶") }
+            for hour in stride(from: 8.0, through: 24, by: 0.5) where TaskStyle.contrast(style.inkOnHour(hour), style.hour(hour)) < 4.5 { weak.append("hour \(hour)") }
+        }
+        try checks.check("\(name.rawValue): text ≥ 4.5:1, circles ≥ 3:1, at any hour (\(weak))", weak.isEmpty)
+    }
+    let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let sources = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }
+        .filter { $0.pathExtension == "swift" && !$0.path.contains("/tests/") && $0.lastPathComponent != "TaskStyle.swift" }
+    let literal = try sources.filter { try String(contentsOf: $0, encoding: .utf8).range(of: #"NSColor\(|srgbRed|\.systemRed"#, options: .regularExpression) != nil }
+    try checks.check("Colours come only from TaskStyle (\(literal.map(\.lastPathComponent)))", sources.count >= 4 && literal.isEmpty)
+}
+
+func performanceChecks(_ checks: Checks) throws {
+    let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 360, height: 800), today: today, calendar: calendar), window = host(column), day = paddedDay(3)
+    column.update(items: day, today: today, states: dayStates); column.layoutSubtreeIfNeeded()
+    var states = dayStates; states["essay-1"] = .pending
+    let start = Date()
+    column.update(items: day, today: today, states: states); column.layoutSubtreeIfNeeded(); column.display()
+    let elapsed = Date().timeIntervalSince(start) * 1000
+    try checks.check("A refreshed day (\(day.count) tasks) lays out and draws under 16 ms (\(String(format: "%.1f", elapsed)))", elapsed < 16)
+    _ = window
+}
+
+/// The column as the organizer shows it (320 px, on its canvas), dark as the app is.
+func visualChecks(_ root: URL, _ checks: Checks) throws {
+    func render(_ name: String, width: CGFloat = 320, _ prepare: (TaskColumnView) -> Void = { _ in }) throws {
+        let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: width, height: 820), today: today, calendar: calendar)
+        column.surface = Theme.canvas; column.heading = "Lunes 9"; column.subheading = "noviembre"
+        column.projects = TaskProjects(list: projectList, of: projectOf)
+        var context = TaskColumnContext()
+        context.memos = [TaskMemo(id: "c", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3), TaskMemo(id: "s", title: "Renovar el seguro del coche", day: "2026-12-04", daysLeft: 25)]
+        column.update(items: dayItems(), today: today, context: context)
+        let window = host(column); window.appearance = NSAppearance(named: .darkAqua)
+        prepare(column)
+        try snapshot(column, root.appendingPathComponent("tasks-\(name).png"))
+        try checks.check("\(name): titles take two lines at most and end before the date", column.rows.values.allSatisfy { $0.titleLines.count <= 2 && $0.textX(before: $0.dateButton) })
+    }
+    try render("dark"); try render("dark-280", width: 280)
+    try render("dark-end") { $0.position = 9999 }
+    try render("dark-hover") { hover($0.rows["roadmap"]!, true); $0.window?.makeFirstResponder($0.rows["gestor"]!); settle() }
+    try render("dark-link") { column in
+        var items = dayItems()
+        for index in items.indices where ["invoice", "essay", "gestor", "slides"].contains(items[index].id) { items[index].notes = "https://github.com/a" }
+        column.update(items: items, today: today); hover(column.rows["essay"]!, true); settle()
+    }
+    try render("dark-states") { column in
+        var busy = TaskColumnContext(activeID: "meeting"); busy.running = ["meeting", "gestor"]; busy.runningLabel = "bloque de 10:00 a 11:00"
+        column.update(items: dayItems(), today: today, states: dayStates, context: busy)
+    }
+    try render("dark-filling") { $0.filling = calendar.date(bySettingHour: 13, minute: 0, second: 0, of: today) }
+    try render("dark-edit") { $0.rows["practice"]!.beginEditing() }
+}
+
+private extension TaskRowView {
+    func textX(before button: NSView) -> Bool { button.isHidden || Self.textX + textWidth <= button.frame.minX + 6 }
+}

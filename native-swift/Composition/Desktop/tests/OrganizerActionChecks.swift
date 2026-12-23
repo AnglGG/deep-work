@@ -7,7 +7,6 @@ import TasksDomain
 @testable import TasksUI
 @testable import PlannerUI
 @testable import AppShell
-@testable import SessionUI
 
 /// Tasks and planner actions end to end through the engine, the calendar runtime and the session commands.
 @MainActor func organizerActionChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -17,18 +16,8 @@ import TasksDomain
     let column = organizer.screen.column, planner = organizer.screen.planner
     let practice = fixture.taskID("t1"), budget = fixture.taskID("t2"), call = fixture.taskID("t3")
 
-    // The notch's sound row keeps working in the organizer: «Sonido» plays and pauses, volume applies.
-    let app = fixture.app
-    try app.route(.sound)
-    try check("«Sonido» in the notch plays in the organizer", app.sound.snapshot.playback.playing)
-    try app.route(.volume(40))
-    try check("The notch's volume applies in the organizer", Int(app.sound.snapshot.volume) == 40)
-    try app.route(.sound)
-    try check("«Sonido» again pauses", !app.sound.snapshot.playback.playing)
-
     // Drop a task on the calendar → a one-hour Google block linked to the task at once, with undo.
     planner.onDropTask(practice, fixture.at(15))
-    try check("Dropping a task asks nothing (diseño B: direct manipulation)", planner.durationPrompt == nil)
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
     try check("Dropping creates a one-hour Google block linked to it", created.map {
         $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
@@ -39,7 +28,7 @@ import TasksDomain
     try check("Undo removes the block it created", !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice })
 
     // Move a task block to another day → the block moves and the task's day follows in its origin.
-    planner.onDropTask(practice, fixture.at(9)); planner.confirmDuration()
+    planner.onDropTask(practice, fixture.at(9))
     let block = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }!
     let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: fixture.at(10))!
     planner.onChangeBlock(block.eventID, tomorrow, tomorrow.addingTimeInterval(5400))
@@ -54,14 +43,13 @@ import TasksDomain
 
     // ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión) → a one-hour block from now, started
     // with the task active: the same path as dropping it on the hour now.
-    column.onStart(call, nil)
+    column.onStart(call)
     let started = fixture.runtime.sessions.snapshot().active
     try check("▶ on a task makes its one-hour block from now and starts it", started.map {
         $0.objective == "Llamar al gestor" && $0.targetMs == 60 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
     } ?? false && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == call })
     try check("The started block has the task as its active one", organizer.activeTask == call
         && organizer.runningBlock.map { organizer.state.blockTasks[$0.eventID]?.map(\.taskID) == [call] } == true)
-    try check("One screen: starting never leaves the organizer for a session panel", shell.destination == .calendar)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
 
     // ▶ on a block → its prepared session with the block's duration and type; the notch takes it from there.
@@ -73,7 +61,7 @@ import TasksDomain
     let fromBlock = fixture.runtime.sessions.snapshot().active
     try check("▶ on a block starts its session with the block's duration and type", fromBlock.map {
         $0.targetMs == 45 * 60000 && $0.kind == "shallow" && $0.calendarSync?.values["plannedEvent"] != nil
-    } ?? false && shell.destination == .calendar)
+    } ?? false)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     // ▶ on a block already under way → the session lasts until the block's end, not its whole length.
     let clockNow = Date(timeIntervalSince1970: fixture.clock.now / 1000)
@@ -133,11 +121,10 @@ import TasksDomain
     try check("Undo reverts the completion in the origin", fixture.source.items["t2"]?.completed == false
         && fixture.source.writes.last?.change == .uncomplete)
 
-    // «+ Añadir tarea» and the row actions: create in the default origin, move to today, delete — each with undo.
-    try check("The column offers «+ Añadir tarea» towards the default origin", column.createIn == "Todoist" && !column.addRow.isHidden)
-    column.onCreate("Comprar regalo", nil)
-    spin { fixture.source.items.values.contains { $0.title == "Comprar regalo" } && organizer.tasks.items.contains { $0.title == "Comprar regalo" } }
-    try check("Intro in «+ Añadir tarea» creates the task in the origin without a day, with undo",
+    // A new task and the row actions: create in the default origin, move to today, delete — each with undo.
+    organizer.createFromColumn(title: "Comprar regalo", due: nil)
+    spin { fixture.source.items.values.contains { $0.title == "Comprar regalo" } && organizer.tasks.items.contains { $0.title == "Comprar regalo" } && shell.view.notice.stringValue == "Creada en Todoist." }
+    try check("A new task is created in the origin without a day, with undo",
         fixture.source.items.values.contains { $0.title == "Comprar regalo" && $0.due == nil }
         && shell.undoAction != nil && shell.view.notice.stringValue == "Creada en Todoist.")
     let gift = organizer.tasks.items.first { $0.title == "Comprar regalo" }!
@@ -146,6 +133,40 @@ import TasksDomain
     spin { fixture.source.items[gift.originID]?.due?.date == OrganizerFixture.day(fixture.today, 0) && shell.view.notice.stringValue == "Para hoy en Todoist." }
     try check("«Para hoy» writes the day and says so", fixture.source.items[gift.originID]?.due?.date == OrganizerFixture.day(fixture.today, 0)
         && shell.view.notice.stringValue == "Para hoy en Todoist.")
+    shell.undoNotice()
+    try check("Undoing it takes the date off again", spin { fixture.source.items[gift.originID].map { $0.due == nil } == true })
+    spin { organizer.tasks.item(id: gift.id)?.due == nil }
+    // A date taken off comes back as it was, its hour included; one the origin refuses never leaves.
+    column.onEdit(call, [.setDue(nil)])
+    spin { fixture.source.items["t3"]?.due == nil && shell.undoAction != nil && organizer.tasks.item(id: call)?.due == nil }
+    shell.undoNotice()
+    try check("Undoing «Quitar fecha» brings back the day and its hour", spin { fixture.source.items["t3"]?.due == TaskDue(date: OrganizerFixture.day(fixture.today), time: "17:30") })
+    fixture.source.rejected = ["t3"]
+    column.onEdit(call, [.setDue(TaskDue(date: OrganizerFixture.day(fixture.today, 1)))])
+    spin { column.states[call] != nil }
+    try check("A refused date stays as it was and its row says so", column.states[call] == .failed("No se guardó en Todoist.")
+        && organizer.tasks.item(id: call)?.due?.time == "17:30")
+    fixture.source.rejected = []
+    try check("Refused, its «Deshacer» is taken back: there is nothing to undo", shell.undoAction == nil && shell.view.notice.stringValue.isEmpty)
+    // ⌘Z before the origin answers undoes this gesture, not the one before.
+    column.onEdit(gift.id, [.setTitle("Comprar regalo de Ana")])
+    shell.undoNotice()
+    try check("⌘Z at once undoes it", spin { fixture.source.items[gift.originID]?.title == "Comprar regalo" && organizer.tasks.units.last?.status == .undone }
+        && organizer.tasks.item(id: gift.id)?.title == "Comprar regalo")
+    // Without connection the day chosen shows at once and stays, its row saying it is still to be saved; then it goes out.
+    let sunday = TaskDue(date: OrganizerFixture.day(fixture.today, 2))
+    fixture.source.offline = ["t3"]
+    column.onEdit(call, [.setDue(sunday)])
+    RunLoop.main.run(until: Date())
+    try check("A new date shows before its origin answers", organizer.tasks.item(id: call)?.due == sunday && fixture.source.items["t3"]?.due != sunday)
+    spin { column.states[call] == .pending }
+    try check("Offline it stays, «Pendiente de guardar»", column.states[call] == .pending && organizer.tasks.item(id: call)?.due == sunday)
+    fixture.source.offline = []
+    Task { await organizer.refresh() }
+    try check("Back online it is written and nothing is pending", spin { fixture.source.items["t3"]?.due == sunday && column.states[call] != .pending }
+        && organizer.tasks.item(id: call)?.due == sunday)
+    column.onEdit(call, [.setDue(TaskDue(date: OrganizerFixture.day(fixture.today), time: "17:30"))])
+    spin { fixture.source.items["t3"]?.due?.time == "17:30" }
     column.onEdit(gift.id, [.delete])
     spin { fixture.source.items[gift.originID] == nil && shell.view.notice.stringValue == "Eliminada en Todoist." }
     try check("«Eliminar» deletes it in the origin with undo", fixture.source.items[gift.originID] == nil
@@ -175,7 +196,6 @@ import TasksDomain
     spin { fixture.source.items["t4"]?.title == "Preparar demo final" }
     try check("«Quedarme con esta» writes Deep Work's value through the engine", fixture.source.items["t4"]?.title == "Preparar demo final")
 
-    try check("Routines are not drawn in the day (nothing to toggle)", !planner.state.items.contains { $0.kind == .routine })
 
     // Refresh on window focus (and every interval while running).
     let pulls = fixture.source.pulls

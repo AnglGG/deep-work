@@ -1,7 +1,6 @@
 import AppKit
 import Sessions
 import CalendarDomain
-import SoundDomain
 import AppShell
 
 final class Clock: SessionClock { var now = 1792843200000.0 }
@@ -9,7 +8,7 @@ final class CalendarServiceFake: CalendarService {
     var permission = CalendarPermission.fullAccess
     var onChange: (CalendarChange) -> Void = { _ in }
     var events: [CalendarEvent] = [], fails = false, requests = 0
-    var rejectedCreates: Set<String> = []
+    var rejectedCreates: Set<String> = [], rejectedMoves: Set<String> = []
     func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { requests += 1; if permission == .unknown { permission = .fullAccess }; completion(permission) }
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     /// A read still on its way, as the first one after launch.
@@ -52,7 +51,7 @@ final class CalendarServiceFake: CalendarService {
             return
         }
         if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
-        let delay = writeDelay, failing = fails
+        let delay = writeDelay, failing = fails || rejectedMoves.contains(expected.title)
         DispatchQueue.global().async {
             Thread.sleep(forTimeInterval: delay)
             DispatchQueue.main.async { [self] in
@@ -77,29 +76,6 @@ final class CalendarServiceFake: CalendarService {
         series.append((occurrence.eventID, scope, false)); return try save(fields, replacing: occurrence)
     }
     func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws { series.append((occurrence.eventID, scope, true)); try delete(occurrence) }
-}
-@MainActor final class Engine: SoundEngine {
-    var snapshot = SoundPlayback()
-    var tracks = [SoundTrack(id: "one", title: "Una pista")]
-    var onChange: (() -> Void)?
-    var fails = false
-    var sent: [SoundEngineCommand] = []
-    var confirmed: () -> Bool = { true }
-    func send(_ command: SoundEngineCommand) throws {
-        if fails { throw NSError(domain: "Fixture de sonido no disponible", code: 1) }
-        sent.append(command)
-        switch command {
-        case .play:
-            guard confirmed() else { throw NSError(domain: "Unconfirmed session before sound", code: 1) }
-            snapshot.playing = true
-        case .pause, .stop: snapshot.playing = false
-        case .connect(let url): snapshot.sourceURL = url; snapshot.connected = true
-        case .loadLocal(_, let id): snapshot.trackID = id; snapshot.connected = true
-        default: break
-        }
-        onChange?()
-    }
-    func importFiles(_ urls: [URL]) throws -> SoundImportResult { SoundImportResult(imported: [], rejected: []) }
 }
 final class Pulse: ShellPulseSource {
     var action: (() -> Void)?, starts = 0

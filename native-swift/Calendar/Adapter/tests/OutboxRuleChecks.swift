@@ -1,0 +1,56 @@
+import Foundation
+import CalendarDomain
+@testable import CalendarAdapter
+
+/// What the stories found, one by one.
+func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
+    final class Table {
+        let story: OutboxStory, start: Date; var failed: [String] = []
+        init(_ root: URL) throws { story = try OutboxStory(0, root.appendingPathComponent("outbox-rules"), calm: true); start = story.day.addingTimeInterval(18 * 3600); story.backend.outbox.haste = 0.6 }
+        func note(_ error: Error?) { if let error { failed.append("\(error)") } }
+        func create(_ title: String) throws -> CalendarEvent {
+            var event = CalendarEvent(calendarID: "cal", title: title, start: CalendarDates.text(start), end: CalendarDates.text(start.addingTimeInterval(3600))); event.url = "deepwork://block/" + title
+            let shown = try story.backend.createInBackground(event) { [self] in if case .failure(let error) = $0 { note(error) } }!
+            try story.rest(); return shown
+        }
+        func move(_ event: CalendarEvent, _ hour: Double) throws {
+            var fields = event; fields.start = CalendarDates.text(story.day.addingTimeInterval(hour * 3600)); fields.end = CalendarDates.text(story.day.addingTimeInterval(hour * 3600 + 3600))
+            story.backend.saveInBackground(fields, replacing: event) { [self] in if case .failure(let error) = $0 { note(error) } }; try story.rest()
+        }
+        func remove(_ event: CalendarEvent) throws { try story.backend.deleteInBackground(event) { [self] in note($0) }; try story.rest() }
+        func net(_ end: OutboxGate.End) throws {
+            let before = story.gate.passed; story.gate.open(end); try story.spin("la respuesta") { story.gate.passed > before }
+            // Lost, the next thing comes before the queue tries again: with a real network, seconds or minutes.
+            if end == .answerLost { try story.waiting() } else { try story.rest() }
+        }
+        func onScreen(_ title: String) -> CalendarEvent? { story.shown().first { $0.title == title } }
+        /// The hours Google has of what goes by that name.
+        func there(_ title: String) throws -> [Double] {
+            try story.settle()
+            return story.google.rawByCal["cal"]!.values.filter { !$0.deleted && $0.json["summary"] as? String == title }.compactMap { (($0.json["start"] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse) }.map { $0.timeIntervalSince(story.day) / 3600 }.sorted()
+        }
+        deinit { story.gate.close(arrived: false) }
+    }
+    var t = try Table(root)
+    var block = try t.create("Gimnasio"); try t.net(.answerLost); try t.move(block, 20)
+    try checks.check("Moved after the answer to its creation was lost: Google has the new hour", try t.there("Gimnasio") == [20] && t.failed.isEmpty)
+    t = try Table(root); block = try t.create("Gimnasio"); try t.net(.answerLost); try t.remove(block)
+    try checks.check("Removed after the answer to its creation was lost: it does not stay in Google", try t.there("Gimnasio").isEmpty && t.onScreen("Gimnasio") == nil)
+    t = try Table(root); try t.move(t.onScreen("Bloque 1")!, 21); try t.net(.answerLost)
+    try checks.check("A change whose answer was lost is not somebody else's: no false conflict", try t.there("Bloque 1") == [21] && t.failed.isEmpty)
+    t = try Table(root); try t.remove(t.onScreen("Bloque 1")!); try t.net(.answerLost)
+    try checks.check("A removal whose answer was lost is done, and the block does not come back", try t.there("Bloque 1").isEmpty && t.failed.isEmpty && t.onScreen("Bloque 1") == nil)
+    t = try Table(root); try t.move(t.onScreen("Bloque 0")!, 21); try t.move(t.onScreen("Bloque 1")!, 22); try t.remove(t.onScreen("Bloque 1")!)
+    try checks.check("Moved and removed before Google answers: it does not come back to the screen", try t.there("Bloque 1").isEmpty && t.onScreen("Bloque 1") == nil)
+    t = try Table(root); block = try t.create("Gimnasio"); try t.net(.fine); try t.remove(block); try t.net(.fine); _ = try t.create("Gimnasio")
+    try checks.check("Removed and brought back: Google has it, with an id of its own", try t.there("Gimnasio") == [18] && t.failed.isEmpty)
+    t = try Table(root); try t.move(t.onScreen("Bloque 1")!, 21); try t.move(t.onScreen("Bloque 1")!, 22); try t.story.die(); t.failed = []; try t.net(.fine); try t.remove(t.onScreen("Bloque 1")!)
+    try checks.check("After opening the app again, a change behind another of its own is no conflict", try t.there("Bloque 1").isEmpty && t.failed.isEmpty)
+    t = try Table(root); block = t.onScreen("Bloque 1")!; try t.move(block, 21); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.story.die(arrived: false)
+    try checks.check("Nor does it write over what changed in Google while the app was closed", try t.there("Otro nombre") == [10])
+    t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.remove(t.onScreen("Bloque 1")!); try t.net(.fine)
+    try checks.check("Google refuses to remove what changed there: it is on screen again, with its new name", try t.there("Otro nombre") == [10] && t.failed.count == 1 && t.onScreen("Otro nombre") != nil)
+    let folder = root.appendingPathComponent("outbox-damaged"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("[{".utf8).write(to: folder.appendingPathComponent("google-calendar-outbox.json")); _ = GoogleCalendarOutbox(directory: folder)
+    try checks.check("A queue that cannot be read is set aside, not lost", try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") })
+}

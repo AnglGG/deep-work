@@ -30,6 +30,7 @@ final class FakeSource: TaskSource {
     var ignoreEstimates = false
     /// Todoist semantics by default; false models Notion, where a second create with the same id is a second copy.
     var idempotentCreates = true
+    var doubtsCreates = false
 
     func handles(_ origin: TaskOrigin) -> Bool { origin == .todoist }
 
@@ -60,7 +61,7 @@ final class FakeSource: TaskSource {
         var result: String? = nil
         if let done = appliedOps[write.operationID], idempotentCreates || write.originID != nil {
             result = done
-        } else if case let .create(title, due, _, parent, _) = write.change {
+        } else if case let .create(title, due, _, parent, _, _) = write.change {
             let id = "r\(remote.count + deleted.count + 1)"
             remote[id] = TaskItem(origin: .todoist, originID: id, title: title, due: due, parentOriginID: write.parentOriginID ?? parent, version: "")
             touch(id); appliedOps[write.operationID] = id; result = id
@@ -88,7 +89,12 @@ final class FakeSource: TaskSource {
             touch(id); appliedOps[write.operationID] = id
             log.append("\(id):\(write.change)")
         }
-        if !lostResponses.isEmpty { throw lostResponses.removeFirst() }
+        if !lostResponses.isEmpty {
+            let error = lostResponses.removeFirst()
+            // Notion only leaves a create in doubt: a page that is there is read again.
+            if doubtsCreates, write.originID == nil, case .network = error { throw TaskSourceError.uncertain("500") }
+            throw error
+        }
         return result
     }
 
