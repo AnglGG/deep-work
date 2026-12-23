@@ -28,7 +28,7 @@ struct TasksScreen: View {
     private func row(_ task: TaskEntry, underToday: Bool = false) -> some View {
         let gone = leaving.contains(task.id)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button { finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large) }.buttonStyle(.borderless)
+            Button { finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
                 .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
             Button { model.openTask(task.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
