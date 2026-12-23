@@ -101,7 +101,8 @@ import RoutinesDomain
     capture.confirm()
     try check("⌘K creates in the project's origin and saves its priority through the engine", spin {
         source.items.values.contains { $0.title == "Comprar cables" && $0.priority == 1 } })
-    spin { !shell.view.undoButton.isHidden }
+    // Its own notice: the one of the task just before may still be up.
+    spin { shell.view.notice.stringValue.contains("CutMax") && !shell.view.undoButton.isHidden }
     shell.undoNotice()
     try check("One undo removes the task created with its priority", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
     // A project's tasks live in a Todoist project: «#» writes there, not in the default list.
