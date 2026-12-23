@@ -88,7 +88,7 @@ public final class PlannerView: NSView {
     let deadlines = PlannerDeadlineFlags()
     /// All-day Google events/blocks pinned above the grid (height = 0 when empty).
     let allDayStrip = PlannerAllDayStrip()
-    let scroll = NSScrollView()
+    let scroll = SystemScrollView()
     let grid: PlannerGrid
     lazy var firstBlock = SystemButton { [weak self] in self?.onFirstBlock() }
     public override var isFlipped: Bool { true }
@@ -100,6 +100,7 @@ public final class PlannerView: NSView {
         for view in [header, scroll, deadlines, allDayStrip, firstBlock] as [NSView] { addSubview(view) }
         scroll.documentView = grid; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
+        scroll.onRoom = { [weak self] in self?.needsLayout = true }
         connect()
         setAccessibilityRole(.group); setAccessibilityLabel("Calendario")
         apply(state, scrollToNow: true)
@@ -228,7 +229,7 @@ public final class PlannerView: NSView {
         let hour = grid.geometry.hour(y: position + PlannerGeometry.topPadding)
         scroll.frame = NSRect(x: 0, y: y, width: bounds.width, height: viewport)
         grid.hourHeight = PlannerGeometry.hourHeight(viewport: viewport)
-        grid.frame = NSRect(x: 0, y: 0, width: bounds.width, height: grid.geometry.height)
+        grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: grid.geometry.height)
         // A taller or lower window keeps showing the same hours.
         if viewport != openedHeight { openedHeight = viewport; if untouched { scrollToOpening() } else { scroll(toHour: hour) } }
         header.columns = grid.geometry; deadlines.columns = grid.geometry; allDayStrip.columns = grid.geometry
