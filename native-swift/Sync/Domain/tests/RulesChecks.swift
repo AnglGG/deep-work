@@ -6,7 +6,7 @@ import Foundation
     init() throws {
         world.tasks["a"] = SyncTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24")); world.tasks["b"] = SyncTask(id: "b", title: "Leer")
         world.blocks["x"] = SyncBlock(id: "x", title: "Redes", span: span(10, 11), tasks: [SyncBlockTask(id: "b", title: "Leer")])
-        world.blocks["y"] = SyncBlock(id: "y", title: "TFG", span: span(12, 13))
+        world.blocks["y"] = SyncBlock(id: "y", title: "Arte", span: span(12, 13))
         phone = try SyncClient(transport: shelf, queue: Disk(), photo: Disk(), now: { at(9) })
         desk = try SyncDesk(transports: ["icloud": shelf], store: disk, host: world, now: { at(9) })
     }
@@ -40,7 +40,7 @@ import Foundation
     for alone in [true, false] {
         p = try Pair(); await p.desk.sync(); await p.phone.sync()
         p.world.blocks["x"]?.span = span(11, 12); p.world.blocks["y"]?.span = span(13, 14); if alone { p.world.asides = ["x": span(10, 11), "y": span(12, 13)] }
-        let moves = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(15, 16))]), leaves = try p.phone.perform([.removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])]); await p.round()
+        let moves = try p.phone.perform([.changeBlock(id: "x", from: span(10, 11), to: span(15, 16))]), leaves = try p.phone.perform([.removeBlock(id: "y", title: "Arte", span: span(12, 13), tasks: [])]); await p.round()
         try checks.check(alone ? "a block the Mac moved by itself goes where the phone says" : "one moved on purpose stays, and it is said", alone
             ? p.world.blocks["x"]?.span == span(15, 16) && p.world.blocks["y"] == nil && p.phone.notices.isEmpty
             : p.phone.outcome(of: moves.id) == .conflict("En el Mac está a otra hora") && p.phone.outcome(of: leaves.id) == .conflict("En el Mac está a otra hora") && p.world.blocks["x"]?.span == span(11, 12))
@@ -305,12 +305,12 @@ import Foundation
 
     // A block that became a task, refused, and its task asked for again.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
-    let turned = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil)], id: "turned"), swapped = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil), .removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "swapped")
+    let turned = try await p.desk.submit([.createTask(id: "t-y", title: "Arte", due: nil)], id: "turned"), swapped = try await p.desk.submit([.createTask(id: "t-y", title: "TFG", due: nil), .removeBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "swapped")
     try checks.check("the task a block turns into is not made beside it", turned.outcome == .done && swapped.outcome == .done && p.world.created["t-y"] == 1 && p.world.blocks["y"] == nil && p.world.performed["turned/0"] == nil)
 
-    let insisted = try await p.desk.submit([.createBlock(id: "y", title: "TFG", span: span(12, 13), tasks: [])], id: "insisted")
+    let insisted = try await p.desk.submit([.createBlock(id: "y", title: "Arte", span: span(12, 13), tasks: [])], id: "insisted")
     try checks.check("nor is the block made beside the task it turned into, when it is asked for again", insisted.outcome == .refused("«TFG» ya está en la lista") && p.world.blocks["y"] == nil && p.world.tasks["t-y"] != nil)
-    let returned = try await p.desk.submit([.createBlock(id: "y", title: "TFG", span: span(12, 13), tasks: []), .deleteTask(id: "t-y", title: "TFG", due: nil)], id: "returned")
+    let returned = try await p.desk.submit([.createBlock(id: "y", title: "Arte", span: span(12, 13), tasks: []), .deleteTask(id: "t-y", title: "TFG", due: nil)], id: "returned")
     try checks.check("and undoing the change brings the block back and takes the task away", returned.outcome == .done && p.world.blocks["y"] != nil && p.world.tasks["t-y"] == nil)
 
     // Two ways in.
