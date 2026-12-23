@@ -17,6 +17,7 @@ import time
 PROJECT = Path(__file__).resolve().parents[1]
 PASSED = Path.home() / 'Library/Caches/deep-work-recorridos'
 SIMULATOR = 'Turno 17e'  # The one of the queue (`turno.py`).
+APP = 'local.angel.deepwork.ios'
 # The first opens a real page of the web in Safari; the second is for `ios/upgrade.sh`, over an older app, and here would only be left out.
 SKIPPED = ['FlowTests/testShareAPage', 'FlowTests/testOpensOverTheOlderApp']
 NOT_USED = ('ios/README.md', 'ios/device.sh')
@@ -74,8 +75,18 @@ def once(project, tools, work, folder=PASSED, again=False):
     return True
 
 
+def clean(udid, run=subprocess.run):
+    """The app as never installed: iOS remembers that it may give notices, and then the flow that says no is left out. The simulator stays on."""
+    # Deleting it is not enough, and both need it on: `-b` starts it only if it is off.
+    for step in (['bootstatus', udid, '-b'], ['uninstall', udid, APP], ['privacy', udid, 'reset', 'all', APP]):
+        done = run(['xcrun', 'simctl', *step], capture_output=True, text=True)
+        if done.returncode: print(f'Recorridos: no se pudo empezar limpio (simctl {step[0]}): {done.stderr.strip()}'); return False
+    return True
+
+
 def flows(udid):
     """Compiles and passes them. How many passed, or 0 if any did not."""
+    if not clean(udid): return 0
     build, result = ['zsh', 'ios/build.sh', '-quiet'], 'build/ui.xcresult'
     subprocess.run(['rm', '-rf', result], cwd=PROJECT, check=True)
     code = subprocess.run([*build, '-resultBundlePath', result, *('-skip-testing:DeepWorkUITests/' + name for name in SKIPPED), 'test'], cwd=PROJECT,
