@@ -60,7 +60,9 @@ extension DesktopOrganizer {
     /// Google kept `original`, so the block that was bringing it back was not made: what was put in that one is of the first. Harmless to repeat.
     func keep(_ original: String, insteadOf copy: String) {
         let mine = state.held.filter { $0.value.event == original && $0.value.refused != true }
-        guard !mine.isEmpty || state.blockTasks[copy] != nil else { return }
+        // Once for each copy: the refusal is looked at in every render until it is read, and by then the list may be another change's.
+        guard state.held[copy]?.refused != true, !mine.isEmpty || state.blockTasks[copy] != nil else { return }
+        state.held[copy] = HeldList(event: copy, before: nil, day: nil, after: nil, at: now(), refused: true)
         mine.keys.forEach { state.held[$0]!.refused = true }
         state.blockTasks[original] = state.blockTasks.removeValue(forKey: copy) ?? (mine.values.contains { $0.before != nil } ? [] : nil)
         if let day = state.blockDays.removeValue(forKey: copy) { state.blockDays[original] = day }
