@@ -674,13 +674,14 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     organizer.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }
     organizer.edit(task(2).id, [.setDue(TaskDue(date: day(3)))]); organizer.complete(task(3).id); organizer.createFromColumn(title: "Suelta", due: TaskDue(date: day(0)))
     var noted = CaptureTask(title: "Apuntada", destination: CaptureDestination(id: "todoist", label: "Todoist")); noted.priority = 1; organizer.createTask(noted)
+    organizer.createTaskInBlock("block1", title: "Dentro", minutes: 25)
     _ = organizer.due(task(4), TaskDue(date: day(1))); _ = organizer.due(task(4), TaskDue(date: day(2)))
     let died = try story.moment(), kept = try Data(contentsOf: file())
     try story.revive(died); let shown = story.organizer.tasks.items.map(\.title)
     spin(timeout: 10) { quiet() }
     func whole() -> Bool {
         there("Otro nombre").count == 1 && there("Tarea 2").first?.due?.date == day(3) && there("Tarea 3").first?.completed == true && there("Suelta").count == 1
-            && there("Apuntada").map(\.priority) == [1] && there("Tarea 4").first?.due?.date == day(2)
+            && there("Dentro").count == 1 && story.organizer.state.blockTasks["block1"]?.map { story.organizer.tasks.item(id: $0.taskID)?.title } == ["Dentro"] && there("Apuntada").map(\.priority) == [1] && there("Tarea 4").first?.due?.date == day(2)
     }
     try check("kept: dead in the instant of the last gesture, all of them are there when it opens, and get to Todoist once (\(story.todoist.items.values.map { "\($0.title) \($0.due?.date ?? "-") \($0.completed) \($0.priority)" }.sorted()))",
               quiet() && whole() && ["Otro nombre", "Suelta", "Apuntada"].allSatisfy(shown.contains))
@@ -703,6 +704,11 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     story.app.shell.undoLast(); let last = try story.moment(); story.todoist.edit("t1") { $0?.title = "Otro nombre" }
     try story.revive(last); spin(timeout: 10) { quiet() }; spin(timeout: 0.2) { false }
     try check("kept: …also what had got there, which is taken back", quiet() && there("Tarea 1").count == 1 && there("Otro nombre").isEmpty)
+
+    // The tasks could not be read: what he has just written down is still there.
+    try begin("unread"); story.organizer.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }; story.organizer.createTask(noted)
+    let torn = try story.moment(); try Data("{".utf8).write(to: torn.appendingPathComponent("Organizer/tasks.json")); try story.revive(torn); spin(timeout: 10) { quiet() }
+    try check("kept: with the tasks' own file damaged, a task just written down gets to Todoist all the same", there("Apuntada").map(\.priority) == [1] && story.organizer.tasks.items.count == 6)
 
     // A damaged one is set aside and the app opens all the same.
     story.close(); try Data("{".utf8).write(to: file()); try story.open(); let folder = try FileManager.default.contentsOfDirectory(atPath: file().deletingLastPathComponent().path)

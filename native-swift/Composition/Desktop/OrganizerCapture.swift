@@ -180,7 +180,7 @@ extension DesktopOrganizer {
     /// The length and the priority follow in their own engine units, after the create; with no connection they wait behind it. All of it is on disk when
     /// this returns.
     func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?, place: String? = nil,
-                    priority: Int? = nil, link: String? = nil) -> Task<(OrganizerWriteResult, [OrganizerUndoStep], String), Never> {
+                    priority: Int? = nil, link: String? = nil) -> NewTask {
         let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil, place: place, link: link))
         let made = TaskWriteUnit(title: title, writes: [create]), source = OrganizerText.source(origin: origin)
         var changes: [TaskChange] = []
@@ -188,19 +188,20 @@ extension DesktopOrganizer {
         if let priority, (1...3).contains(priority) { changes.append(.setPriority(priority)) }
         let rest = changes.map { TaskWriteUnit(title: title, writes: [TaskWrite($0, taskID: create.taskID)], dependsOn: [made.id]) }
         tasks.keep([made] + rest)
-        return Task {
-            var (result, steps) = await confirm(made, source: source)
+        return NewTask(id: create.taskID, sent: Task {
+            var (result, steps) = await confirm(made, source: source), left = rest.map(\.id)
             // Refused: what was going behind it does not go.
-            defer { tasks.forget(rest.map(\.id)) }
+            defer { tasks.forget(left) }
             guard Self.reached(result) else { return (result, steps, create.taskID) }
             for unit in rest {
+                left.removeAll { $0 == unit.id }
                 let (next, more) = await confirm(unit, source: source)
                 steps += more
                 if result == .applied || !Self.reached(next) { result = next }
                 guard Self.reached(next) else { break }
             }
             return (result, steps, create.taskID)
-        }
+        })
     }
 
     /// Undoes engine units, newest first. The oldest made the task: with it gone, what a later one could not take back (a

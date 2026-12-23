@@ -117,15 +117,23 @@ import TasksUI
     /// The app was closed in between: the changes go on from here, in the order they were made. One taken back before the engine had it never was.
     private func takeUp() {
         guard let data = try? Data(contentsOf: keptURL) else { return }
-        guard loadError == nil, let left = try? JSONDecoder().decode(Kept.self, from: data) else {
-            try? FileManager.default.moveItem(at: keptURL, to: keptURL.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json")); return
+        let read = try? JSONDecoder().decode(Kept.self, from: data)
+        if loadError != nil || read == nil {
+            try? FileManager.default.copyItem(at: keptURL, to: keptURL.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json"))
+        }
+        guard var left = read else { try? FileManager.default.removeItem(at: keptURL); return }
+        // The tasks themselves could not be read: read again they are others, and only what makes a new one still says what it is about.
+        if loadError != nil {
+            let made = Set(left.units.flatMap(\.writes).compactMap { write -> String? in if case .create = write.change { write.taskID } else { nil } })
+            left.units.removeAll { !$0.writes.allSatisfy { made.contains($0.taskID) } }
         }
         kept = left
         let known = Set(engine.store.units.map(\.id)), new = left.units.filter { !known.contains($0.id) && !left.undos.contains($0.id) }
         if !new.isEmpty { engine.record(new) }
+        // Of what may have left, its origin has to be asked: with the first reading, the last one first.
+        owed = left.undos.filter { known.contains($0) && engine.withdraw(unitID: $0) == nil }
         guard engine.persistError == nil else { return }
-        // Of what may have left, its origin has to be asked: with the first reading.
-        kept = Kept(undos: left.undos.filter { known.contains($0) && engine.withdraw(unitID: $0) == nil }); owed = kept.undos
+        kept = Kept(undos: owed)
         saveKept()
     }
     private var owed: [String] = []
@@ -229,7 +237,7 @@ import TasksUI
         onChange()
         // Before sending anything: taken back while the app was closing.
         let back = owed; owed = []
-        for unit in back { _ = await undo(unitID: unit) }
+        for unit in back.reversed() { _ = await undo(unitID: unit) }
         if units.contains(where: \.status.isPending) { await run { engine in await engine.resume() } }
     }
 
