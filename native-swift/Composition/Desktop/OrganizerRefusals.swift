@@ -1,0 +1,106 @@
+import CalendarDomain
+import Foundation
+import PlannerUI
+import SyncDomain
+
+/// The list of a block that a change alters or takes away, as it was: it never goes to Google, that may still say no after the app has been closed.
+struct HeldList: Codable, Equatable {
+    var event: String, before: [BlockTask]?, day: String?, after: [BlockTask]?, at: Date
+    /// Google said no: the list has gone back, and a block that was to go is still there.
+    var refused: Bool?
+}
+
+/// What was refused with nobody waiting for the answer any more: Google's «no» after the app was closed and opened again, and the late one of an
+/// order of the Mac itself (Claude's). It stays on disk until Ángel has read it here. An iPhone's goes to the iPhone, that says it.
+extension DesktopOrganizer {
+    /// `old`: the notice there was the last time, that has been read by now and can go.
+    func tellRefusals(over old: String = "") {
+        for refusal in runtime.calendar.refusals {
+            if refusal.change == .remove, refusal.steps.contains("") { comeBack(refusal.event) }
+            if refusal.steps != [""] { sendBack(refusal) }
+        }
+        guard !tellingRefusal, let shell, shell.windowVisible, shell.applicationActive else { return }
+        let late = sync?.desk.unheard, refusal = late == nil ? runtime.calendar.refusals.first(where: { $0.steps == [""] }) : nil
+        guard let text = late.map({ Self.words(order: $0.order, title: $0.title, reason: $0.reason) }) ?? refusal.map({ Self.words($0, when: sinceText) }) else { return }
+        tellingRefusal = true
+        let free = shell.notice.isEmpty || shell.notice == text || shell.notice == old && !shell.offers
+        if free, let refusal, retry(refusal) != nil {
+            shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.askAgain(refusal) }
+        } else if free { shell.notify(text, expiresAfter: refusalSeconds + 2) }
+        let shown = shell.notice
+        DispatchQueue.main.asyncAfter(deadline: .now() + refusalSeconds) { [weak self] in
+            guard let self, let shell = self.shell else { return }
+            tellingRefusal = false
+            // Read: it was in front of Ángel all this time. Otherwise it is said again when he is back.
+            if free, shell.notice == text, shell.windowVisible, shell.applicationActive {
+                if let late { sync?.desk.heard(late.order) } else if let refusal { runtime.calendar.keepRefusal(refusal.id, for: []) }
+                shell.notify("")
+            }
+            tellRefusals(over: shown)
+        }
+    }
+
+    /// Its order goes back whole and is told as any late refusal (`SyncDesk.refuse`); one nobody remembers is told here as a gesture of his.
+    private func sendBack(_ refusal: CalendarRefusal) {
+        guard stateLoaded, tasks.refreshedAt != nil else { return }
+        let asked = refusal.steps.filter { !$0.isEmpty }, desk = try? orders().desk
+        // The newest first: each finds the list as it left it.
+        for step in asked.reversed() { putListBack(step) }
+        let unknown = asked.filter { step in (try? desk?.refuse(CalendarAsker.order(step), reason: refusal.reason, back: step.hasSuffix("/back"))) != true }
+        runtime.calendar.keepRefusal(refusal.id, for: unknown.isEmpty && !refusal.steps.contains("") ? [] : [""])
+        if let sync { Task { await sync.desk.sync() } }
+    }
+    /// A block Ángel took away and Google kept: with the tasks it had, as when Google says no with the app open.
+    private func comeBack(_ event: CalendarEvent) {
+        guard let held = state.held[event.eventID], held.refused != true, let start = CalendarDates.parse(event.start),
+              read(visibleRange(mode: .day, anchor: start)).events.contains(where: { $0.eventID == event.eventID }) else { return }
+        putListBack(event.eventID)
+    }
+    /// Before `event`'s list changes to `after` along with something Google has to accept. Whoever changes it saves the state.
+    func hold(_ key: String, _ event: String, after: [BlockTask]?) {
+        state.held = state.held.filter { $0.value.at > now().addingTimeInterval(-30 * 86400) }
+        state.held[key] = HeldList(event: event, before: state.blockTasks[event], day: state.blockDays[event], after: after, at: now())
+    }
+    /// Google did not accept it: the list goes back too, unless somebody has changed it since.
+    func putListBack(_ key: String) {
+        guard let held = state.held[key], held.refused != true else { return }
+        state.held[key]!.refused = true
+        let there = state.blockTasks[held.event] ?? []
+        if there.map(\.taskID) == (held.after ?? []).map(\.taskID) {
+            // One done meanwhile is still done.
+            state.blockTasks[held.event] = held.before.map { list in list.map { task in there.first { $0.taskID == task.taskID } ?? task } }
+            state.blockDays[held.event] = held.day
+        }
+        saveState(); renderSoon()
+    }
+
+    private static func moved(_ refusal: CalendarRefusal) -> Bool {
+        // The hours a session gave its block were worked, not asked for.
+        guard refusal.change == .change, !refusal.event.isSegment, let before = refusal.before else { return false }
+        return !same(before.start, refusal.event.start) || !same(before.end, refusal.event.end)
+    }
+    static func words(_ refusal: CalendarRefusal, when: (Date) -> String) -> String {
+        let verb = switch refusal.change { case .create: "creó"; case .change: moved(refusal) ? "movió" : "cambió"; case .remove: "quitó" }
+        let title = refusal.before?.title ?? refusal.event.title, hour = CalendarDates.parse(refusal.event.start).map { " (" + when($0) + ")" } ?? ""
+        return "Google no \(verb) «\(title)»\(hour): \(refusal.reason)"
+    }
+    static func words(order: String, title: String, reason: String) -> String {
+        "\(order.contains("-u") ? "No se ha podido deshacer" : "No se ha guardado") «\(title.isEmpty ? "Sin título" : title)»: \(reason)" + (reason.hasSuffix(".") ? "" : ".")
+    }
+    /// The hours he asked for, while the block is still at the ones it had: moved since, here or in Google, the last ones stand.
+    private func retry(_ refusal: CalendarRefusal) -> PlannerRearrangement? {
+        guard Self.moved(refusal), let before = refusal.before, !before.recurrent, let day = CalendarDates.parse(before.start),
+              let start = CalendarDates.parse(refusal.event.start), let end = CalendarDates.parse(refusal.event.end) else { return nil }
+        // Its day may not have been looked at since the app opened.
+        let there = read(visibleRange(mode: .day, anchor: day))
+        guard !there.stale, there.worked[before.eventID] == nil, let block = there.events.first(where: { $0.eventID == before.eventID && $0.ownedEditable }),
+              Self.same(block.start, before.start), Self.same(block.end, before.end) else { return nil }
+        return PlannerRearrangement(block: .init(id: before.eventID, start: start, end: end))
+    }
+    /// «Reintentar»: looked at again, for the notice may have been there a while.
+    private func askAgain(_ refusal: CalendarRefusal) {
+        runtime.calendar.keepRefusal(refusal.id, for: [])
+        if let move = retry(refusal) { rearrange(move) }
+        else { shell?.notify("«\(refusal.before?.title ?? refusal.event.title)» ha cambiado después: se queda como está.", expiresAfter: 8) }
+    }
+}

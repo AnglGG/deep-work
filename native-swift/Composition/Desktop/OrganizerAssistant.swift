@@ -1057,13 +1057,13 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     /// the app was closed in between and nothing here remembers it.
     func refusedLate(_ order: String, _ reason: String) {
         if let receipt = receipts.first(where: { $0.order == order }) {
-            guard !receipt.undone else { return }
+            guard !receipt.undone else { organizer.sync?.desk.heard(order); return }
             receipt.withdraw(); organizer.shell?.dropUndo(receipt.token)
             if organizer.liveUndo?.token == receipt.token { organizer.liveUndo = nil }
         }
         guard let title = organizer.sync?.desk.title(order) else { return }
-        let name = title.isEmpty ? "Sin título" : title
-        organizer.shell?.notify("\(order.contains("-u") ? "No se ha podido deshacer" : "No se ha guardado") «\(name)»: \(reason).")
+        // Kept until he has read it (`tellRefusals`): with another one being read, it waits its turn.
+        if !organizer.tellingRefusal { organizer.shell?.notify(DesktopOrganizer.words(order: order, title: title, reason: reason)) }
         organizer.render()
     }
 }

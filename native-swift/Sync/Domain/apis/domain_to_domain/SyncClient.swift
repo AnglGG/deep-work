@@ -22,7 +22,7 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
         /// The last orders that went through, so «Deshacer» works after their answer.
         var recent: [SyncOrder] = []
         var notices: [SyncNotice] = []
-        /// Late refusals already shown, while the photo repeats them.
+        /// Late refusals already shown, with what they said, while the photo repeats them.
         var seen: [String] = []
         /// Blocks of a day that is over in the last photo, while a change to them is on its way: yesterday's moved to today would vanish until the Mac had it.
         /// As the Mac last showed them, with the session of one of them.
@@ -167,7 +167,7 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
         var next = queue
         for order in queue.pending { guard let answer = answers[order.id] else { continue }
             next.pending.removeAll { $0.id == order.id }; next.settled.append(order.id)
-            if answer.late { next.seen.append(order.id) }
+            if answer.late { next.seen.append(Self.said(answer)) }
             if let reason = answer.outcome.reason { next.notices.append(notice(answer, reason, order)) }
             else { next.recent = (next.recent + [order]).suffix(50) }
         }
@@ -175,11 +175,14 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
         for answer in mine {
             // Answered before and its record is there again (a late repeat): away with it once more.
             guard answer.late else { if !next.settled.contains(answer.order) { next.settled.append(answer.order) }; continue }
-            guard !next.seen.contains(answer.order), let reason = answer.outcome.reason else { continue }
-            let order = next.recent.first { $0.id == answer.order }
-            next.recent.removeAll { $0.id == answer.order }; next.seen.append(answer.order); next.notices.append(notice(answer, reason, order))
+            // The order alone: written before it kept what was said.
+            guard !next.seen.contains(answer.order), !next.seen.contains(Self.said(answer)), let reason = answer.outcome.reason else { continue }
+            // Said again when there is more to say: something of it could not go back.
+            let order = next.recent.first { $0.id == answer.order } ?? next.notices.first { $0.id == answer.order }?.order
+            next.recent.removeAll { $0.id == answer.order }; next.notices.removeAll { $0.id == answer.order }
+            next.seen.append(Self.said(answer)); next.notices.append(notice(answer, reason, order))
         }
-        next.seen.removeAll { id in !new.answers.contains { $0.late && $0.order == id } }
+        next.seen.removeAll { said in !new.answers.contains { $0.late && ($0.order == said || Self.said($0) == said) } }
         next.kept = Self.part(carried(new), of: next.pending)
         try queueStore.save(SyncCoding.encode(next))
         queue = next
@@ -208,6 +211,7 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
         kept.blocks.removeAll { there.contains($0.id) || $0.span.end > photo.picture.days.start }
         return kept
     }
+    private static func said(_ answer: SyncAnswer) -> String { answer.order + "\n" + (answer.outcome.reason ?? "") }
     private func notice(_ answer: SyncAnswer, _ reason: String, _ order: SyncOrder?) -> SyncNotice {
         var conflict = false
         if case .conflict = answer.outcome { conflict = true }

@@ -29,6 +29,8 @@ struct OrganizerState: Codable, Equatable {
     var tasksDone: [String: Date] = [:]
     /// Block (event id) holding tasks → its local day, for the day log.
     var blockDays: [String: String] = [:]
+    /// Lists of blocks changed or taken away while Google has not said yes, by the step that did it, or the event id if it was Ángel.
+    var held: [String: HeldList] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -40,6 +42,7 @@ struct OrganizerState: Codable, Equatable {
         focusSwitches = (try? values.decodeIfPresent([String: [FocusSwitch]].self, forKey: .focusSwitches)) ?? [:]
         tasksDone = (try? values.decodeIfPresent([String: Date].self, forKey: .tasksDone)) ?? [:]
         blockDays = (try? values.decodeIfPresent([String: String].self, forKey: .blockDays)) ?? [:]
+        held = (try? values.decodeIfPresent([String: HeldList].self, forKey: .held)) ?? [:]
     }
 }
 
@@ -83,6 +86,8 @@ struct OrganizerState: Codable, Equatable {
     /// The event in the editor as it was when it opened; and as it was when he was told that it had changed, with what he was told.
     var editing: (seen: CalendarEvent, now: CalendarEvent?, told: [String])?
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
+    /// A refusal kept until he has read it has the turn on the notice (`tellRefusals`), and how long reading it takes.
+    var tellingRefusal = false, refusalSeconds: TimeInterval = 10
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
     /// needs signing in again (Reconectar).
     var googleCache: [CalendarEvent] = []
@@ -480,6 +485,7 @@ struct OrganizerState: Codable, Equatable {
         rendered()
         followOvertime()
         followMeetings()
+        tellRefusals()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read.

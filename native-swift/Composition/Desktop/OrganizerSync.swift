@@ -67,7 +67,7 @@ extension DesktopOrganizer {
     private var pending = false, timer: Timer?, stopped = false
     /// Google's answers still to come, by order.
     @MainActor private final class Answer { var error: Error?, came = false, given = false }
-    private var answers: [String: [Answer]] = [:], refusals: [String: String] = [:]
+    private var answers: [String: [Answer]] = [:], refusals: [String: (reason: String, back: Bool)] = [:]
     /// What a task made by an order could not keep, by order.
     private var lacking: [String: String] = [:]
     func lacks(_ order: String) -> String? { lacking.removeValue(forKey: order) }
@@ -514,12 +514,12 @@ extension DesktopOrganizer {
             let queued = try write({ [weak self] error in
                 answer.error = error; answer.came = true
                 guard let self, answer.given else { return }
-                if let error { refusals[order] = refusals[order] ?? Self.words(error) }
+                if let error { refusals[order] = (refusals[order]?.reason ?? Self.words(error), refusals[order]?.back ?? true && step.id.hasSuffix("/back")) }
                 // Taken back only once Google has said everything: a change still on its way could land on top.
                 guard !onItsWay(order) else { return }
                 answers[order] = nil
-                guard let reason = refusals.removeValue(forKey: order) else { return }
-                try? desk.refuse(order, reason: reason)
+                guard let refusal = refusals.removeValue(forKey: order) else { return }
+                try? desk.refuse(order, reason: refusal.reason, back: refusal.back)
                 // This pass outlives the answer: what it looks at stays until it ends.
                 Task { [organizer] in await self.desk.sync(); withExtendedLifetime(organizer) {} }
             })
@@ -570,6 +570,8 @@ extension DesktopOrganizer {
     }
 
     private func create(_ id: String, _ title: String, _ span: SyncSpan, _ list: [SyncBlockTask], _ step: SyncStep) -> SyncResult {
+        // Google refused to take that very block away: it is there, seen from here or not, and there would be two.
+        if let undone = step.undoes, organizer.state.held[undone]?.refused == true { return .done }
         if let off = calendarOff { return off }
         // The app died after creating it and before writing it down.
         if let made = event(id, near: span.start) { remember { $0.names[made.eventID] = .init(id: id, start: span.start) }; return .done }
@@ -591,10 +593,10 @@ extension DesktopOrganizer {
             organizer.render()
         }
         return google(step) { answered in
-            guard let shown = try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
+            guard let shown = try CalendarAsker.$step.withValue(step.id, operation: { try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
                 if error != nil, let made { self?.drop(made) }
                 answered(error); self?.organizer.render()
-            }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
+            }) }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
             note(shown); return true
         }
     }
@@ -638,10 +640,10 @@ extension DesktopOrganizer {
         if reading.worked[event.eventID] != nil { return organizer.replanSessions(from: event, to: fields) == nil ? .refused("Este bloque no se puede mover") : .done }
         var replanned: (() -> Void)?
         return google(step) { answered in
-            let queued = try runtime.calendar.updateInBackground(event, to: fields, done: { error in
+            let queued = try CalendarAsker.$step.withValue(step.id) { try runtime.calendar.updateInBackground(event, to: fields, done: { error in
                 if error != nil { replanned?(); noted(day) }
                 answered(error)
-            })
+            }) }
             if !queued { try runtime.calendar.update(event, to: fields, scope: .this) }
             replanned = organizer.replanSessions(from: event, to: fields)
             remember { $0.names[event.eventID]?.start = to.start }
@@ -669,11 +671,12 @@ extension DesktopOrganizer {
         guard fields != event else { note(); return .done }
         guard !worked else { return .refused("Ya guarda tiempo trabajado: su nombre se cambia en el Historial del Mac") }
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
+        organizer.hold(step.id, key, after: list.isEmpty ? nil : list)
         return google(step) { answered in
-            let queued = try runtime.calendar.updateInBackground(event, to: fields, done: { error in
-                if error != nil { keep(old, day) }
+            let queued = try CalendarAsker.$step.withValue(step.id) { try runtime.calendar.updateInBackground(event, to: fields, done: { [organizer] error in
+                if error != nil { organizer.putListBack(step.id) }
                 answered(error)
-            })
+            }) }
             if !queued { try runtime.calendar.update(event, to: fields, scope: .this) }
             note()
             return queued
@@ -686,17 +689,13 @@ extension DesktopOrganizer {
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: span.start)), runtime = organizer.runtime
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
         guard reading.worked[event.eventID] == nil else { return .refused("Ya guarda tiempo trabajado: quítalo desde el Historial del Mac") }
-        let tasks = organizer.state.blockTasks[event.eventID], day = organizer.state.blockDays[event.eventID]
-        remember { $0.kept[id] = .init(event: event, tasks: tasks, at: now) }
-        let restore = { [weak self] in
-            guard let self else { return }
-            organizer.state.blockTasks[event.eventID] = tasks; organizer.state.blockDays[event.eventID] = day; organizer.saveState()
-        }
+        remember { $0.kept[id] = .init(event: event, tasks: organizer.state.blockTasks[event.eventID], at: now) }
+        organizer.hold(step.id, event.eventID, after: nil)
         let result = google(step) { answered in
-            let queued = try runtime.calendar.removeInBackground(event, done: { error in
-                if error != nil { restore() }
+            let queued = try CalendarAsker.$step.withValue(step.id) { try runtime.calendar.removeInBackground(event, done: { [organizer] error in
+                if error != nil { organizer.putListBack(step.id) }
                 answered(error)
-            })
+            }) }
             if !queued { try runtime.calendar.remove(event, scope: .this) }
             organizer.googleCache.removeAll { $0.eventID == event.eventID }
             organizer.state.blockTasks[event.eventID] = nil; organizer.state.blockDays[event.eventID] = nil; organizer.saveState()

@@ -24,6 +24,10 @@ struct GoogleOutboxOp: Codable, Equatable {
     var attempts: Int = 0
     var nextRetryAt: Date?
     var createdAt: Date
+    /// The steps it answers for (`CalendarAsker`), "" for Ángel's own gesture; folded changes keep them all.
+    var steps: [String]?
+    /// Google said no to it and nobody has been told yet: kept beside the queue, never sent again.
+    var refused: String?
     /// He agreed to write to its guests. nil: queued by a version that did not ask, and goes out as it did.
     var tells: Bool?
     /// Where the whole series started when this change of it was about to leave for the first time: tried again, it aims at the same hours.
@@ -40,6 +44,7 @@ final class GoogleCalendarOutbox {
     private let lock = NSLock()
     private var ops: [GoogleOutboxOp] = []
     private var inFlight: GoogleOutboxOp?
+    private var refused: [GoogleOutboxOp] = []
     private var generationCounter = 0
     /// The checks do not wait between tries.
     var haste = 1.0
@@ -57,13 +62,14 @@ final class GoogleCalendarOutbox {
             return
         }
         // Any of them may have left before the app died: nothing here knows whether Google has it.
-        ops = decoded.map { var op = $0; op.attempts = max(1, op.attempts); return op }
+        refused = decoded.filter { $0.refused != nil }
+        ops = decoded.filter { $0.refused == nil }.map { var op = $0; op.attempts = max(1, op.attempts); return op }
         generationCounter = decoded.map(\.generation).max() ?? 0
     }
 
     private func persistLocked() {
         guard let file else { return }
-        let all = (inFlight.map { [$0] } ?? []) + ops
+        let all = refused + (inFlight.map { [$0] } ?? []) + ops
         if all.isEmpty {
             try? FileManager.default.removeItem(at: file)
             return
@@ -99,13 +105,13 @@ final class GoogleCalendarOutbox {
             // Only over one that never left: Google may already have the other, with its answer lost, and folding this into it would change or remove
             // something it does not know was made.
             if let idx = ops.lastIndex(where: { $0.eventID == op.eventID && $0.kind != .saveSeries && $0.kind != .deleteSeries }), ops[idx].attempts == 0 {
-                let prev = ops[idx]
+                let prev = ops[idx], both = (prev.steps ?? []) + (op.steps ?? []).filter { prev.steps?.contains($0) != true }
                 switch (prev.kind, op.kind) {
                 case (.create, .patch) where prev.calendarID == op.event.calendarID:
                     var merged = prev
                     merged.event = op.event
                     if merged.tells == false { merged.tells = op.tells }
-                    merged.generation = op.generation
+                    merged.generation = op.generation; merged.steps = both
                     ops[idx] = merged
                     persistLocked()
                     return .coalesced(merged, replacedOpID: prev.opID)
@@ -117,12 +123,13 @@ final class GoogleCalendarOutbox {
                     var merged = prev
                     merged.event = op.event
                     if merged.tells == false { merged.tells = op.tells }
-                    merged.generation = op.generation
+                    merged.generation = op.generation; merged.steps = both
                     ops[idx] = merged
                     persistLocked()
                     return .coalesced(merged, replacedOpID: prev.opID)
                 case (.patch, .delete):
                     var replacement = op
+                    replacement.steps = both
                     replacement.expected = prev.expected ?? op.expected
                     replacement.expectedEtag = prev.expectedEtag ?? op.expectedEtag
                     ops[idx] = replacement
@@ -182,6 +189,32 @@ final class GoogleCalendarOutbox {
         }
     }
 
+    /// Out of the queue and kept as refused in the same write to disk: closing the app now cannot lose either.
+    func refuseInFlight(_ opID: String, reason: String) {
+        lock.withLock {
+            guard var op = inFlight, op.opID == opID else { return }
+            op.refused = reason; refused.append(op); inFlight = nil
+            persistLocked()
+        }
+    }
+    /// The refused ones nobody has been told of. One of an order with more changes on their way waits for them: it is taken back whole.
+    var untold: [GoogleOutboxOp] {
+        lock.withLock {
+            let waiting = Set(((inFlight.map { [$0] } ?? []) + ops).flatMap { $0.steps ?? [] }.map(CalendarAsker.order)).subtracting([""])
+            return refused.filter { waiting.isDisjoint(with: ($0.steps ?? []).map(CalendarAsker.order)) }
+        }
+    }
+    /// All of them, told or waiting to be.
+    var allRefused: [GoogleOutboxOp] { lock.withLock { refused } }
+    /// Who is still to be told of a refusal; nobody: forgotten.
+    func keepRefusal(_ opID: String, for steps: [String]) {
+        lock.withLock {
+            guard let index = refused.firstIndex(where: { $0.opID == opID }) else { return }
+            if steps.isEmpty { refused.remove(at: index) } else { refused[index].steps = steps }
+            persistLocked()
+        }
+    }
+
     /// Re-queues the in-flight operation for retry (offline, 429, 5xx) with exponential backoff + jitter.
     func requeueInFlight(_ opID: String, retryAfter: TimeInterval?, now: Date, jitter: Double? = nil) -> GoogleOutboxOp? {
         lock.withLock {
@@ -198,6 +231,7 @@ final class GoogleCalendarOutbox {
         }
     }
 
+    /// What waits to be sent; a refusal not told yet stays.
     func clear() {
         lock.withLock {
             ops.removeAll(); inFlight = nil

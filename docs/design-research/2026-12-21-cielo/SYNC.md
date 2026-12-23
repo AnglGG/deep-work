@@ -85,7 +85,11 @@ let r = try await sync.desk.submit(cambios, id: idDelPlan, reading: [leido], tit
 4. **Los dos cambian lo mismo:** gana lo que ya hay en el Mac y el cliente recibe un aviso para insistir. Se compara con el valor que vio (`from`), nunca con
    relojes. Completar no choca nunca. El tiempo trabajado se acepta siempre, aunque el bloque ya no exista.
 5. **Orden:** por el número de cada cliente. Si una orden espera, esperan las que tocan lo mismo; las demás siguen.
-6. **Versiones:** `needs` dice la versión mínima para leer. Una orden más nueva espera en el Mac («Actualiza Deep Work en el Mac»); una foto más nueva
+6. **Un «no» de Google se dice siempre**, también si llega después de cerrar y reabrir el Mac: queda en disco, junto a la cola, hasta que se dice en el
+   aparato que lo pidió, una vez. Primero se vuelve a leer ese calendario entero (sin red, espera): un bloque que Google no quitó no se crea otra vez, y
+   vuelve con sus tareas. Luego la orden entera vuelve atrás (pasadas 24 h su contenido ya no se guarda: vuelve solo lo rechazado); el iPhone recibe su aviso (`late`), y lo de Claude (`unheard`) y lo del propio Mac salen
+   en el aviso de la ventana hasta que Ángel los lee (`OrganizerRefusals`). Con Google caducado no hay rechazo: el cambio espera a que Ángel vuelva a entrar.
+7. **Versiones:** `needs` dice la versión mínima para leer. Una orden más nueva espera en el Mac («Actualiza Deep Work en el Mac»); una foto más nueva
    deja la anterior en pantalla.
 
 ## En el Mac
@@ -112,7 +116,6 @@ let r = try await sync.desk.submit(cambios, id: idDelPlan, reading: [leido], tit
 - Con el Mac apagado nada llega a Google ni a Todoist hasta que se encienda. El móvil lo guarda y lo enseña.
 - La foto cubre 14 días. Más allá se puede crear, mover y deshacer igual, pero el móvil no lo ve al confirmarse.
 - Deshacer «Terminar» de una sesión que estaba en pausa la deja en marcha, no en pausa.
-- Un cambio que Google rechaza **después de reabrir** la app del Mac ya no tiene a quién avisar: se ve lo que hay en Google, sin aviso.
 - Los clientes no se ven entre sí hasta que pasan por el Mac.
 
 ## Comprobarlo

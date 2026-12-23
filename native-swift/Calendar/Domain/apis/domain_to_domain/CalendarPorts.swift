@@ -14,6 +14,25 @@ public enum CalendarFailure: Error, LocalizedError {
         }
     }
 }
+/// Who asks for the write being made: a step («order/0», «order/0/back») of an order from another device or from Claude, or "", Ángel in the
+/// window. It goes to disk with the change, so a refusal finds who asked for it also after the app has been closed.
+public enum CalendarAsker {
+    @TaskLocal public static var step = ""
+    public static func order(_ step: String) -> String { String(step.prefix { $0 != "/" }) }
+}
+/// A change Google refused when whoever asked for it was no longer waiting (the app had been closed). Kept until it is told.
+public struct CalendarRefusal: Equatable, Sendable {
+    public enum Change: Sendable { case create, change, remove }
+    public let id: String, change: Change
+    /// As it was asked for, and as it was before.
+    public let event: CalendarEvent, before: CalendarEvent?
+    public let reason: String
+    /// Whom to tell, as `CalendarAsker` said.
+    public let steps: [String]
+    public init(id: String, change: Change, event: CalendarEvent, before: CalendarEvent?, reason: String, steps: [String]) {
+        self.id = id; self.change = change; self.event = event; self.before = before; self.reason = reason; self.steps = steps
+    }
+}
 /// What keeps this Mac's calendars from being named: macOS does not answer (for a while), or it gives none (until he does something).
 /// `withheld`: it gives none either, but they are known to be of another account, so nothing of Google's is in doubt.
 public enum CalendarGap: Sendable { case silent, unavailable, withheld }
@@ -61,6 +80,11 @@ public protocol CalendarService: AnyObject {
     /// Series delete off the main thread (`.following` or `.all`). False: use synchronous `deleteSeries`.
     func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
                                   completion: @escaping (Error?) -> Void) throws -> Bool
+    /// Refused changes nobody has been told of, also from before the app was last closed. Only once their calendar has been read again: until then
+    /// what Google kept may be missing here.
+    var refusals: [CalendarRefusal] { get }
+    /// Who is still to be told of one; nobody: it is forgotten.
+    func keepRefusal(_ id: String, for steps: [String])
     /// What would be refused now of a series with a change still on its way (`fields` nil: it is deleted), to say it before asking anything.
     func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope>
     /// Requests an immediate incremental delta sync and outbox drain.
@@ -95,6 +119,8 @@ extension CalendarService {
                                        completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool { false }
     public func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
                                          completion: @escaping (Error?) -> Void) throws -> Bool { false }
+    public var refusals: [CalendarRefusal] { [] }
+    public func keepRefusal(_ id: String, for steps: [String]) {}
     public func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { [] }
     public func syncNow(force: Bool) {}
     public func setForeground(_ foreground: Bool) {}
