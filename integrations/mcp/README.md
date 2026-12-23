@@ -18,7 +18,7 @@ Habla por stdin/stdout con la IA y, por cada herramienta, deja una petición en 
 | `completar` | Marca hechas una o varias tareas, o las reabre | Sí |
 | `bloque_en_marcha` | Empezar, pausar, seguir, terminar | Sí |
 | `buscar` | Tareas, bloques, eventos y sesiones trabajadas | No |
-| `deshacer` | Quita entero el último cambio hecho desde aquí; otra vez, el anterior | Sí |
+| `deshacer` | Quita entero el cambio que se le diga con `cambio`, el valor que recibió ese hilo al hacerlo. Sin él no deshace nada | Sí |
 
 No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apuntado sí retira la tarea que se creó.
 
@@ -31,14 +31,15 @@ No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apunt
 - `revision` cambia con cualquier cambio del día (también al pasar la medianoche), no con el reloj. Si no coincide al preparar o al aplicar, se rechaza.
 - Si algo falla a mitad, se devuelve lo ya escrito. Si Google tarda más de 10 s, se dice que está pendiente; si lo rechaza después, vuelve todo atrás y la app avisa.
 - Un solo «Deshacer» en la app (dos minutos en pantalla) y el mismo desde `deshacer`. Si Ángel cambió después algo del plan, no se toca nada.
+- Varios hilos escriben a la vez, y Ángel también: nunca se deshace «lo último». Cada cambio devuelve un `cambio`, que solo tiene el hilo que lo hizo, y `deshacer` lo exige y dice el nombre de lo que quita. Empezar, pausar y seguir no dan `cambio`. Se recuerdan los 20 últimos entre todos los hilos, hasta que se cierra Deep Work; repetir `apuntar` no devuelve el suyo.
 - El mismo plan dos veces se aplica una. Lo mismo apuntado dos veces en diez minutos se escribe una y se dice a qué hora ya estaba, también si Deep Work se cerró entre medias; `otra_igual` escribe dos. Dos hilos a la vez esperan su turno.
 - Los planes y los «Deshacer» viven en memoria: cerrar la app los olvida (no lo ya apuntado).
 
 ## Seguridad
 
 - Títulos y notas vuelven dentro de JSON y las descripciones dicen que son datos. Es una ayuda, no una barrera: un título ajeno (una invitación) puede intentar
-  dar órdenes. El límite real es lo que las herramientas no permiten: ni borrar, ni tocar reuniones, ni invitar, ni abrir enlaces, y todo se deshace.
-- Las notas solo salen en `buscar` (300 caracteres). Nunca salen invitados ni enlaces.
+  dar órdenes. El límite real es lo que las herramientas no permiten: ni borrar, ni tocar reuniones, ni invitar, ni abrir enlaces. Lo que escriben se puede deshacer, salvo completar una que se repite; empezar, pausar y seguir, con lo contrario.
+- Las notas solo salen en `buscar` (300 caracteres). Nunca salen invitados; un enlace, solo si está escrito en las notas.
 - El canal protege de otras cuentas del Mac, no de otros procesos de la misma cuenta.
 - Lo que devuelve una herramienta va al proveedor de la IA que la llamó.
 
@@ -69,7 +70,9 @@ Fuera de T3, el mismo `command`: `claude mcp add --scope user deep-work -- "RUTA
 | Está abierta y nadie recoge la petición | Se retira, para que no se escriba más tarde, y dice que no se ha cambiado nada |
 | La recoge y no contesta en 60 s | Dice que puede estar hecho y que no lo repita: que mire el día. También pasa si quien no responde es Todoist |
 | Google, Todoist o Notion fallan | Guardado en el Mac y «pendiente»: Deep Work sigue con ello. Si al final lo rechazan, lo dice en la app; lo que Google rechaza después de cerrarla y abrirla, todavía no. Si Notion no contesta a una tarea nueva, a los dos o tres minutos mira si la tiene; no la manda dos veces |
-| La lista no puede guardar la duración o la prioridad | La tarea se queda, con su bloque, y «falta» dice qué no se guardó. Si estaba sin red y se sabe más tarde, no lo dice |
+| La lista no puede guardar la duración o la prioridad | La tarea se queda, con su bloque, y «falta» dice qué no se guardó. Si se sabe más tarde, al volver la red, lo dice la app |
+| Se deshace un «hecha» de una tarea que se repite | No vuelve: ya ha pasado a su siguiente fecha. `deshacer` lo dice y devuelve las demás |
+| Se completa dos veces seguidas una que se repite | En diez minutos, se hace una y se dice a qué hora ya se completó. Con `otra_igual`, también la fecha siguiente |
 | El agente lo manda dos veces | En diez minutos, se escribe una y se dice a qué hora ya estaba, también si Deep Work se cerró entre medias. Si se quitó, se vuelve a escribir |
 
 ## Piezas
