@@ -458,6 +458,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 57.5); let untouched = !atIt(); organizer.shell?.undoLast(); let undoing = atIt()
     planner.scopeDialog?.answer(.alertSecondButtonReturn)
     try check("sync: so is taking it back, also cancelled", moved && untouched && undoing && google("Visita").first.flatMap { CalendarDates.parse($0.end) } == hour(59.5) && service.told.count == 1)
+    stand(at: 57.55); let still = !atIt(); organizer.recolorBlock(visit.eventID, "5")
+    try check("sync: and giving it another colour", still && atIt() && google("Visita").first?.colorID == "5" && service.told.count == 1)
     // And his end of before on the iPhone, that comes now, does not stop it.
     try again.perform([.finishWork(block: seen.id, title: "Visita", since: hour(57), at: hour(57.1))]); stand(at: 57.6); pass(); pass()
     try check("sync: and an end of before on the iPhone does not stop it (\(here()) s)", organizer.openSession?.phase == "running" && abs(here() - 2160) <= 4 && again.pending.isEmpty)

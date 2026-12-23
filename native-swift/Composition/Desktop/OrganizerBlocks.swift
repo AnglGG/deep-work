@@ -503,6 +503,7 @@ extension DesktopOrganizer {
     }
     func recolorBlock(_ id: String, _ colorID: String) {
         guard !refusesWorked(id), let event = event(id), event.colorID != colorID else { return }
+        if runningBlock?.eventID == id { stillHere() }
         var fields = event; fields.colorID = colorID
         withScope(event, verb: "Guardar", to: fields) { [weak self] scope, event, fields in
             guard let self else { return }
