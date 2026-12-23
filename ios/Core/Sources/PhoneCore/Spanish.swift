@@ -52,16 +52,17 @@ public enum Spanish {
 public enum ReturnKey {
     /// `ended`: what return closes, whole wherever the cursor was. `rest`: what stays in the field.
     public static func read(_ old: String, _ new: String) -> (ended: String?, rest: String) {
-        let bare = new.replacingOccurrences(of: "\n", with: "")
         guard new.contains("\n") else { return (nil, new) }
-        if new.filter({ $0 == "\n" }).count == 1 {
-            if bare == old { return (old, "") }
+        let parts = new.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 2 {
+            // It takes the place of the cursor, or of what was selected: all of it counts.
+            if old.hasPrefix(parts[0]), old.hasSuffix(parts[1]), parts[0].count + parts[1].count <= old.count { return (old, "") }
             // Typing fast, the first letters of the next one may come with it.
-            if new.hasPrefix(old + "\n"), new.count - old.count <= 4 { return (old, String(new.dropFirst(old.count + 1))) }
-            // The last word was corrected at the same time.
-            if new.hasSuffix("\n"), !old.isEmpty, abs(bare.count - old.count) <= 4 { return (bare, "") }
+            if parts[0] == old, parts[1].count < 4 { return (old, parts[1]) }
+            // At the end, however much came with it (a word corrected, a slow phone): return always counts.
+            if parts[1].isEmpty { return (parts[0], "") }
         }
-        // Pasted: one task, that waits for return.
+        // Several lines pasted: one task, that waits for return.
         return (nil, new.split(separator: "\n").joined(separator: " "))
     }
 }

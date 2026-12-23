@@ -31,7 +31,9 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(read("Llamar", "Llamar\nC"), ["Llamar", "C"], "The next one already begun")
         XCTAssertEqual(read("Llamar al bamco", "Llamar al banco\n"), ["Llamar al banco", ""], "Corrected with it")
         XCTAssertEqual(read("", "Pan\nLeche\n"), [nil, "Pan Leche"], "Pasted")
-        XCTAssertEqual(read("", "Comprar pan\n"), [nil, "Comprar pan"], "Pasted with its line's end: it waits")
+        XCTAssertEqual(read("", "Comprar pan\n"), ["Comprar pan", ""], "All at once, on a slow phone")
+        XCTAssertEqual(read("Pagar luz", "Pagar \n"), ["Pagar luz", ""], "With a word selected")
+        XCTAssertEqual(read("Pagar luz", "\n"), ["Pagar luz", ""], "With all of it selected")
         XCTAssertEqual(read("Lla", "Llam"), [nil, "Llam"])
     }
 
