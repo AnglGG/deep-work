@@ -1314,7 +1314,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     private func has(_ json: [String: Any], _ change: [String: Any]) -> Bool {
         func parts(_ rules: Any?) -> Set<Set<String>> { Set((rules as? [String] ?? []).map { Set($0.split(whereSeparator: { ";:".contains($0) }).map(String.init)) }) }
         func people(_ list: Any?) -> Set<String> { Set((list as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool != true }.compactMap { ($0["email"] as? String)?.lowercased() }) }
-        func popups(_ value: Any?) -> Set<Int> { Set(((value as? [String: Any])?["overrides"] as? [[String: Any]] ?? []).filter { $0["method"] as? String == "popup" }.compactMap { $0["minutes"] as? Int }) }
+        func popup(_ value: Any?) -> Int? { ((value as? [String: Any])?["overrides"] as? [[String: Any]] ?? []).first { $0["method"] as? String == "popup" }?["minutes"] as? Int }
         func link(_ value: Any?) -> String { ((value as? [String: Any])?["private"] as? [String: Any])?["deepworkURL"] as? String ?? "" }
         return change.allSatisfy { key, asked in
             let there = json[key]
@@ -1324,7 +1324,8 @@ final class GoogleCalendarBackend: CalendarBackend {
                 return date(asked) == date(there) && (asked["date"] is String) == (there["date"] is String)
             case "recurrence": return parts(asked) == parts(there)
             case "attendees": return people(asked) == people(there)
-            case "reminders": return popups(asked).isEmpty ? popups(there).isEmpty : popups(asked).isSubset(of: popups(there))
+            // The calendar's own reminders are not in the list, and they do sound. Of several, the first is the one the app shows.
+            case "reminders": return (there as? [String: Any])?["useDefault"] as? Bool != true && popup(asked) == popup(there)
             // Asked for a Meet, or for none.
             case "conferenceData": return (asked is NSNull) == (there == nil || there is NSNull)
             case "extendedProperties": return link(asked) == link(there)

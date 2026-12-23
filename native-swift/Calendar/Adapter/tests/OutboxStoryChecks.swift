@@ -429,6 +429,14 @@ func seriesWholeChecks(_ root: URL, _ checks: Checks) throws {
     try meet.rest(); let tried = meet.gate.passed; meet.gate.open(.busy); try meet.spin("la respuesta") { meet.gate.passed > tried }
     try meet.settle()
     try checks.check("A Meet that did not get there is asked for again", meet.google.rawByCal["cal"]!["ser"]!.json["conferenceData"] != nil)
+    // «Sin aviso» over the calendar's own reminders, that are in no list.
+    let (quiet, ring, _) = try story("series-quiet")
+    quiet.google.rawByCal["cal"]!["ser"]!.json["reminders"] = ["useDefault": true]
+    var loud = ring[1], none = ring[1]; loud.reminderMinutes = 10; none.reminderMinutes = nil
+    _ = try quiet.backend.saveSeriesInBackground(none, occurrence: loud, scope: .all) { _ in }
+    try quiet.rest(); let knocked = quiet.gate.passed; quiet.gate.open(.busy); try quiet.spin("la respuesta") { quiet.gate.passed > knocked }
+    try quiet.settle()
+    try checks.check("«Sin aviso» that did not get there is asked for again", (quiet.google.rawByCal["cal"]!["ser"]!.json["reminders"] as? [String: Any])?["useDefault"] as? Bool == false)
     // From a day with a title of its own: what is not sent does not count.
     let (own, week, began) = try story("series-own")
     var renamed = week[1]; renamed.title = "Solo hoy"
