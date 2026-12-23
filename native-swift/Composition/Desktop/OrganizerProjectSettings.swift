@@ -336,25 +336,33 @@ final class SettingsLinkButton: SpokenButton {
 }
 
 /// The Ajustes popover: «Calendarios» (what shows and where sessions are written), «General» (connections and the
-/// day) and «Proyectos». The popover takes its size when it opens, so the panel is as large as the larger tab.
+/// day) and «Proyectos»; «Por resolver» only when Google and the sessions do not agree. The popover takes its size when it opens, so the panel is as large as the larger tab.
 final class OrganizerSettingsPanel: NSView {
     let calendars: NSView
     let general: OrganizerSettingsView
     /// General scrolls when its content (Notion's result unfolded) is taller than the room the popover gives it.
     let generalScroll = NSScrollView()
     let projects: ProjectSettingsView
+    let conflicts: CalendarConflictsView?
     let picker = NSSegmentedControl(labels: ["Calendarios", "General", "Proyectos"], trackingMode: .selectOne, target: nil, action: nil)
     static let barHeight: CGFloat = 44
     private(set) var tab: OrganizerSettingsTab
-    private var tabs: [(OrganizerSettingsTab, NSView)] { [(.calendars, calendars), (.general, generalScroll), (.projects, projects)] }
+    private var tabs: [(OrganizerSettingsTab, NSView)] { [(.calendars, calendars), (.general, generalScroll), (.projects, projects)] + (conflicts.map { [(.conflicts, $0)] } ?? []) }
 
-    init(calendars: NSView, general: OrganizerSettingsView, projects: ProjectSettingsView, tab: OrganizerSettingsTab) {
-        self.calendars = calendars; self.general = general; self.projects = projects; self.tab = tab
+    init(calendars: NSView, general: OrganizerSettingsView, projects: ProjectSettingsView, conflicts: CalendarConflictsView? = nil, tab: OrganizerSettingsTab) {
+        self.calendars = calendars; self.general = general; self.projects = projects; self.conflicts = conflicts; self.tab = tab
         super.init(frame: NSRect(x: 0, y: 0, width: max(general.frame.width, projects.frame.width),
                                  height: Self.barHeight + max(general.frame.height, projects.frame.height)))
         generalScroll.drawsBackground = false; generalScroll.hasVerticalScroller = true; generalScroll.autohidesScrollers = true
         generalScroll.borderType = .noBorder; generalScroll.documentView = general
         for view in [calendars, generalScroll, projects, picker] as [NSView] { addSubview(view) }
+        if let conflicts {
+            addSubview(conflicts); picker.segmentCount = 4
+            let name: (Int) -> Void = { [weak self] count in
+                self?.picker.setLabel(count > 0 ? "Por resolver · \(count)" : "Por resolver", forSegment: 3); self?.needsLayout = true
+            }
+            conflicts.onCount = name; name(conflicts.conflicts.count)
+        }
         picker.controlSize = .large; picker.segmentDistribution = .fillEqually
         picker.target = self; picker.action = #selector(picked); picker.setAccessibilityLabel("Ajustes")
         show(tab)
@@ -375,7 +383,7 @@ final class OrganizerSettingsPanel: NSView {
         let size = picker.fittingSize
         picker.frame = NSRect(x: (bounds.width - size.width) / 2, y: (Self.barHeight - size.height) / 2, width: size.width, height: size.height)
         let body = NSRect(x: 0, y: Self.barHeight, width: bounds.width, height: bounds.height - Self.barHeight)
-        calendars.frame = body; projects.frame = body
+        calendars.frame = body; projects.frame = body; conflicts?.frame = body
         generalScroll.frame = NSRect(x: (bounds.width - general.frame.width) / 2, y: Self.barHeight, width: general.frame.width, height: body.height)
         // The document keeps its own height (it grows with Notion's result); never shorter than the room.
         general.frame = NSRect(x: 0, y: 0, width: general.frame.width, height: max(general.frame.height, body.height))
@@ -392,7 +400,8 @@ extension DesktopOrganizer {
     /// The settings popover content: it opens on «Calendarios», on «Proyectos» from «Editar proyectos…» and on
     /// «General» from the empty column's «Abrir Ajustes».
     func settingsPanel(calendar: NSView) -> OrganizerSettingsPanel {
-        let panel = OrganizerSettingsPanel(calendars: calendar, general: settingsView(), projects: projectSettingsView(), tab: settingsTab)
+        let panel = OrganizerSettingsPanel(calendars: calendar, general: settingsView(), projects: projectSettingsView(),
+                                           conflicts: conflictsView(), tab: settingsTab)
         settingsTab = .calendars
         return panel
     }

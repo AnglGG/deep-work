@@ -80,6 +80,7 @@ public final class ShellNotchView: NSView {
         if old.tasks != feed.tasks || old.moreTasks != feed.moreTasks || old.canCreate != feed.canCreate {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
+        if old.nothing != feed.nothing { tasksView?.nothing = feed.nothing }
         if old.undo != feed.undo { tasksView?.undoNotice = feed.undo }
         if old.keepAwake != feed.keepAwake {
             if let content = feed.keepAwake { keepAwakeView?.content = content }
