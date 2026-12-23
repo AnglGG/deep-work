@@ -133,7 +133,7 @@ struct HoursView: View {
                 // The first one says what a gap is; the rest are the same black, and answer to the same touch.
                 // A long gap says it where it starts, or it would be off screen.
                 Color.clear.overlay(alignment: gap.duration > 7200 ? .topLeading : .leading) {
-                    if gap == all.first { Text("\(Spanish.duration(gap.duration)) libre").font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
+                    if gap == all.first { Text("\(Spanish.duration(gap.duration)) libre").contentTransition(.identity).font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
                 }
                     .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
             } primaryAction: { model.openPlan(at: gap.start) }
