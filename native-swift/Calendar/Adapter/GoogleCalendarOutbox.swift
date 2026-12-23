@@ -24,6 +24,8 @@ struct GoogleOutboxOp: Codable, Equatable {
     var attempts: Int = 0
     var nextRetryAt: Date?
     var createdAt: Date
+    /// He agreed to write to its guests. nil: queued by a version that did not ask, and goes out as it did.
+    var tells: Bool?
 }
 
 /// Thread-safe, crash-durable persistent outbox with coalescing rules:
@@ -100,6 +102,7 @@ final class GoogleCalendarOutbox {
                 case (.create, .patch) where prev.calendarID == op.event.calendarID:
                     var merged = prev
                     merged.event = op.event
+                    if merged.tells == false { merged.tells = op.tells }
                     merged.generation = op.generation
                     ops[idx] = merged
                     persistLocked()
@@ -111,6 +114,7 @@ final class GoogleCalendarOutbox {
                 case (.patch, .patch):
                     var merged = prev
                     merged.event = op.event
+                    if merged.tells == false { merged.tells = op.tells }
                     merged.generation = op.generation
                     ops[idx] = merged
                     persistLocked()
