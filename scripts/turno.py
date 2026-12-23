@@ -30,7 +30,7 @@ FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
 # so there are never two, whoever starts them.
 LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock')
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
-SIMULATOR = 'iPhone 17e'
+SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
 PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
 ALONE = ('bench.py', 'xctrace')
 # They speak of simulators and of bench.py without starting them.
@@ -132,7 +132,8 @@ def grant(own, before, room):
                 for file in held: file.close()
                 return None
             held.append(more)
-        os.utime(first.fileno())
+        # Said in the lock itself, for those who look at how many more fit.
+        first.truncate(0); first.write('simulador' if own['phone'] else ''); first.flush(); os.utime(first.fileno())
         return held
     # One that runs alone closes the other lanes only once it is the next: behind others, it would leave them empty all that time.
     if own['phone'] or own['alone'] or any(place == 0 if each['alone'] else not each['phone'] for place, each in enumerate(before)): return None
@@ -144,6 +145,8 @@ def grant(own, before, room):
         elif free or name == LANES[0]: file.close()
         else: free = file
     if not free: return None
+    # Beside a simulator only one: with two the processor was left at 6 % and the simulator did not even start its tests.
+    if len(running) > 1 and LANES[0] in running and (FOLDER / LANES[0]).read_text(errors='ignore') == 'simulador': free.close(); return None
     entered = max((os.stat(FOLDER / name).st_mtime for name in running), default=0)
     if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
         os.utime(free.fileno())
@@ -152,7 +155,9 @@ def grant(own, before, room):
 
 
 def quiet_phone():
-    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then."""
+    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then. With a folder of its own (the
+    checks) this queue is not the real one: it does not know who is using it."""
+    if FOLDER != Path(tempfile.gettempdir()): return
     try:
         if not any(ticket['phone'] for ticket in queue()) and read('pgrep', '-x', 'launchd_sim'): read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
     except (OSError, subprocess.SubprocessError): pass
