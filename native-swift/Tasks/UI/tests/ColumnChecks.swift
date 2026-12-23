@@ -67,7 +67,7 @@ func columnChecks(_ checks: Checks) throws {
     column.update(items: dayItems(), today: calendar.date(byAdding: .day, value: 1, to: today)!, states: dayStates, context: context)
     try checks.check("Midnight: the task with the keyboard goes to «Atrasado» and keeps it", window.firstResponder === bare && column.rows["gestor"] === bare
         && column.listing.sections.contains { $0.title == "Atrasado" && ids($0).contains("gestor") } && bare.shownDate == "de ayer"
-        && column.rows["practice"]?.shownDate == "del domingo")
+        && column.rows["practice"]?.dateButton.title == "del domingo")
     window.makeFirstResponder(nil); column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
     let headings = read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }, titles = column.listing.sections.filter { $0.kind != .parked }.compactMap(\.title)
