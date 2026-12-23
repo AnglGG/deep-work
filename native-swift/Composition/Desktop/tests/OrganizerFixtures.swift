@@ -45,8 +45,10 @@ final class TaskSourceFake: TaskSource {
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if gone { throw TaskSourceError.network("offline") }; return items[originID] }
     /// No write gets there, not even a create, though it can be read; `gone`: nothing at all, no network.
     var down = false, gone = false
+    /// While down, nothing even leaves this Mac.
+    var unsent = false
     func apply(_ write: TaskSourceWrite) async throws -> String? {
-        if down || gone { throw TaskSourceError.network("offline") }
+        if down || gone { throw unsent ? TaskSourceError.unsent("offline") : TaskSourceError.network("offline") }
         writes.append(write)
         if let doubt, case .create = write.change {
             if doubt == .kept { let id = try make(write); lock.withLock { answered[write.operationID] = id } }

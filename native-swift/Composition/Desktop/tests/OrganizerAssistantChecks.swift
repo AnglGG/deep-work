@@ -19,6 +19,8 @@ import TasksDomain
     try noteChecks(root.appendingPathComponent("note"), check)
     try workChecks(root.appendingPathComponent("work"), check)
     try regretChecks(root.appendingPathComponent("regret"), check)
+    try regretManyChecks(root.appendingPathComponent("many"), check)
+    try threadChecks(root.appendingPathComponent("threads"), check)
     try alreadyDoneChecks(root.appendingPathComponent("already"), check)
     try dateElsewhereChecks(root.appendingPathComponent("date"), check)
     try doubtChecks(root.appendingPathComponent("doubt"), check)
@@ -34,6 +36,9 @@ extension StoredValue {
 
 @MainActor private struct Door {
     let fixture: OrganizerFixture, mailbox: LocalHistoryMailbox
+    /// The «cambio» of each answer, as its thread keeps them: `assistant_undo` alone takes back the last one.
+    final class Kept { var changes: [String] = [] }
+    let kept = Kept()
     var organizer: DesktopOrganizer { fixture.organizer }
     init(_ root: URL, prepare: (OrganizerFixture) -> Void = { _ in }) throws {
         fixture = try OrganizerFixture(root)
@@ -46,8 +51,10 @@ extension StoredValue {
     }
     /// One request as a file, the way the MCP server sends it.
     func ask(_ operation: String, _ fields: [String: Any] = [:]) throws -> (value: StoredValue?, error: String?) {
-        let answer = try send(operation, fields)
-        return try receive(answer)
+        guard operation == "assistant_undo", fields["cambio"] == nil, let last = kept.changes.last else { return try receive(try send(operation, fields)) }
+        let answer = try receive(try send(operation, ["cambio": last]))
+        if answer.error == nil || answer.error == "ya_deshecho" { kept.changes.removeLast() }
+        return answer
     }
     func send(_ operation: String, _ fields: [String: Any] = [:]) throws -> URL {
         let id = UUID().uuidString, file = mailbox.directory.appendingPathComponent(id + ".request")
@@ -61,6 +68,7 @@ extension StoredValue {
         var body: StoredValue?
         spin { body = (try? Data(contentsOf: response)).flatMap { try? JSONDecoder().decode(StoredValue.self, from: $0) }; return body != nil }
         try? FileManager.default.removeItem(at: response)
+        if let change = body?["assistant"]?["cambio"]?.text, !kept.changes.contains(change) { kept.changes.append(change) }
         return (body?["assistant"], body?["error"]?.text)
     }
     func revision(_ day: String = "hoy") throws -> String { try ask("assistant_day", ["dia": day]).value?["revision"]?.text ?? "" }
@@ -141,7 +149,7 @@ extension StoredValue {
     let undone = try door.ask("assistant_undo")
     try check("One undo puts the whole day and the date back", undone.error == nil && door.hours == before && door.fixture.source.items["t2"]?.due?.date == OrganizerFixture.day(door.fixture.today, -3))
     try check("…and a plan already undone is not applied again by mistake", try door.apply(shown.value).error == "plan_deshecho")
-    try check("Nothing else to undo is said", try door.ask("assistant_undo").error == "nada_que_deshacer")
+    try check("Nothing else to undo is said", try door.ask("assistant_undo").error == "falta_cambio")
 
     // The button of the app is the same undo.
     let second = try door.plan([["accion": "mover", "bloque": id(door, "Memoria"), "inicio": "15:00"]])
@@ -149,7 +157,7 @@ extension StoredValue {
     try check("Moving a block earlier leaves the others where they were", door.hours.contains("15:00–16:00 Memoria") && door.hours.contains("17:00–17:30 Correo"))
     door.organizer.shell?.undoNotice()
     spin { door.hours == before }
-    try check("The app's «Deshacer» undoes it, and the channel then has nothing left", try door.hours == before && door.ask("assistant_undo").error == "nada_que_deshacer")
+    try check("The app's «Deshacer» undoes it, and the channel then has nothing left", try door.hours == before && door.ask("assistant_undo").error == "ya_deshecho")
 
     let far = try door.plan([["accion": "mover", "bloque": id(door, "Correo"), "dia": "mañana", "inicio": "10:00"], ["accion": "crear", "tareas": [demo], "dia": "mañana", "inicio": "10:00"]])
     try check("Two blocks for the same hour do not overlap: the second goes after and it is said",
@@ -231,7 +239,7 @@ extension StoredValue {
     let failed = try door.apply(try door.plan(changes).value)
     try check("When one block is refused half way, everything already written goes back",
         failed.error == "plan_no_aplicado" && door.hours == before && door.fixture.source.items["t2"]?.due?.date == OrganizerFixture.day(door.fixture.today, -3) && door.organizer.state.blockTasks == links)
-    try check("…and there is nothing to undo", try door.ask("assistant_undo").error == "nada_que_deshacer")
+    try check("…and there is nothing to undo", try door.ask("assistant_undo").error == "falta_cambio")
     door.fixture.service.rejectedCreates = []
     door.fixture.source.rejected = ["t2"]
     let refused = try door.apply(try door.plan(changes).value)
@@ -423,6 +431,47 @@ extension StoredValue {
     }
 }
 
+/// Two at once with no network, and one of them (or both) regretted: only what is still wanted leaves, and nothing goes there and back.
+@MainActor private func regretManyChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    for one in [true, false] {
+        let door = try Door(root.appendingPathComponent("\(one)"), prepare: afternoon), source = door.fixture.source
+        defer { door.mailbox.stop() }
+        let first = door.fixture.taskID("t1"), second = door.fixture.taskID("t2")
+        source.down = true
+        let done = try door.ask("assistant_complete", ["tareas": [first, second]])
+        let back = try door.ask("assistant_complete", ["tareas": one ? [second] : [first, second], "hecha": false])
+        source.down = false
+        door.settle(); spin(timeout: 1) { false }; door.settle()
+        let sent = source.writes.filter { $0.change == .complete || $0.change == .uncomplete }.compactMap(\.originID)
+        try check("Two completed with no network and \(one ? "one" : "both") taken back (\(done.error ?? "ok"), \(back.error ?? "ok"), \(sent))", done.value?["pendiente"]?.text != nil && back.error == nil && back.value?["repetido"] == nil
+            && source.items["t1"]?.completed == one && source.items["t2"]?.completed == false && sent == (one ? ["t1"] : []) && door.organizer.sync?.desk.inboxCount == 0)
+    }
+}
+
+/// Several threads write at once, and Ángel too: each takes back only its own, by its «cambio».
+@MainActor private func threadChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root, prepare: afternoon), source = door.fixture.source
+    defer { door.mailbox.stop() }
+    func there(_ title: String) -> Int { source.items.values.filter { $0.title == title }.count }
+    func undo(_ change: String?) throws -> (value: StoredValue?, error: String?) { try door.receive(try door.send("assistant_undo", change.map { ["cambio": $0] } ?? [:])) }
+    let bread = try door.ask("assistant_note", ["texto": "Comprar pan de centeno"]), call = try door.ask("assistant_note", ["texto": "Llamar a Marta"])
+    try check("Without its «cambio», or with one that is not there, nothing is undone", try undo(nil).error == "falta_cambio" && undo("otro").error == "cambio_desconocido" && there("Comprar pan de centeno") == 1 && there("Llamar a Marta") == 1)
+    let taken = try undo(bread.value?["cambio"]?.text)
+    try check("A thread takes back its own, by name, and not the last of another (\(taken.value?["deshecho"]?.text ?? taken.error ?? "-"))", taken.value?["deshecho"]?.text == "Comprar pan de centeno" && there("Comprar pan de centeno") == 0 && there("Llamar a Marta") == 1)
+    try check("…and asked twice it does not go on to the other", try undo(bread.value?["cambio"]?.text).error == "ya_deshecho" && there("Llamar a Marta") == 1 && call.error == nil)
+    // A plan asked for again while its date waits for the network.
+    let plan = try door.plan([["accion": "fecha", "tarea": door.fixture.taskID("t1"), "fecha": "mañana"]])
+    source.down = true
+    _ = try door.apply(plan.value)
+    let again = try door.apply(plan.value), noted = try door.ask("assistant_note", ["texto": "Comprar sobres"]), day = try door.ask("assistant_day", ["dia": "hoy"])
+    let row = day.value?["tareas"]?.list.first { $0["titulo"]?.text == "Comprar sobres" }
+    try check("A plan that waits is not given as applied when it is asked for again (\(again.error ?? "ok"))", again.value?["repetido"]?.flag == true && again.value?["pendiente"]?.text != nil)
+    try check("The day says which task has not got to its list", noted.error == nil && row?["pendiente"]?.flag == true)
+    source.down = false; door.settle(); door.settle()
+    let whole = try door.apply(plan.value)
+    try check("…and once there, it says so", whole.value?["repetido"]?.flag == true && whole.value?["pendiente"] == nil)
+}
+
 /// Done on the phone too, before the Mac has seen it: the engine calls it a conflict, and it is just as it was asked.
 @MainActor private func alreadyDoneChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     for offline in [false, true] {
@@ -485,6 +534,21 @@ extension StoredValue {
     try check("A task refused when the network is back is told (\(queued.error ?? "ok"), \(notice()))", queued.value?["pendiente"]?.text != nil
         && spin(timeout: 3) { notice().hasPrefix("No se ha guardado «Comprar sellos»") } && made("Comprar sellos") == 0)
     source.refusesCreates = false
+    // Kept with no network, sent later and its answer lost: it is not in the list, and asked for again it is not written twice.
+    source.down = true; source.unsent = true
+    let envelope: [String: Any] = ["texto": "Comprar celo"]
+    _ = try door.ask("assistant_note", envelope); door.settle()
+    source.doubt = .kept; source.down = false; door.settle()
+    let asked = try door.ask("assistant_note", envelope)
+    door.fixture.clock.now += 200_000; source.doubt = nil; door.settle()
+    try check("In doubt after waiting, asked for again it is one (\(asked.error ?? "ok"))", asked.value?["repetido"]?.flag == true && asked.value?["pendiente"]?.text != nil && made("Comprar celo") == 1)
+    source.unsent = false
+    // What the list cannot keep, known only when the network is back.
+    source.down = true; source.refusesLength = true
+    _ = try door.ask("assistant_note", ["titulo": "Preparar el examen", "fecha": "mañana", "duracion_min": 30]); door.settle()
+    source.down = false; door.settle()
+    try check("A length lost when the network is back is told (\(notice()))", spin(timeout: 3) { notice().contains("no guardó su duración") } && made("Preparar el examen") == 1)
+    source.refusesLength = false
     // A base with nowhere to keep the length: the task and its block stay, once, and it is said.
     source.refusesLength = true
     let short: [String: Any] = ["titulo": "Preparar la clase", "fecha": "mañana", "hora": "10:00", "duracion_min": 45, "prioridad": 2]

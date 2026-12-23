@@ -174,6 +174,12 @@ public enum SyncResult: Equatable, Sendable {
         return (log.entries[id]?.outcome, waiting[id])
     }
 
+    /// What an order that still waits is about.
+    public func name(_ order: String) -> String? { log.inbox.first { $0.parcel.id == order }?.header.title }
+    /// What an order of the Mac itself that still waits asks for. nil: it does not wait, or it is being taken back.
+    public func asked(_ order: String) -> [SyncOp]? {
+        log.inbox.first { $0.parcel.id == order && $0.header.device == "mac" && $0.back == nil }.flatMap { try? SyncCoding.decode(SyncOrder.self, $0.parcel.data).ops }
+    }
     /// An order of the Mac itself given as done.
     public func stands(_ order: String) -> Bool { log.entries[order].map { $0.device == "mac" && $0.outcome == .done } ?? false }
     /// What an order of the Mac itself, already answered, was about. nil: it came from a phone, which hears of it by itself.
@@ -341,6 +347,7 @@ public enum SyncResult: Equatable, Sendable {
             default: break
             }
         }
+        var later: SyncResult?
         for (index, op) in steps.enumerated() {
             guard let op else { continue }
             let undone = order.undoes.map { Self.undone($0, order, index) }
@@ -350,11 +357,14 @@ public enum SyncResult: Equatable, Sendable {
             let result = await host.perform(SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order)))
             switch result {
             case .done: own.insert(index)
+            // Kept here and on its way: the rest of the order does not wait for it, or half of it would not be written anywhere.
+            case .later where host.waits(order.id + "/\(index)"): own.insert(index); later = later ?? result
             // It waits as it is and goes on from here: what is made is found made.
             case .later: return result
             case .conflict, .refused: return try await takeBack(order, own, result.outcome)
             }
         }
+        if let later { return later }
         let end = await host.finish(order.id)
         return end == .done ? .done : try await takeBack(order, own, end.outcome)
     }

@@ -161,7 +161,7 @@ class ServerTest(unittest.TestCase):
     def test_wrong_arguments_never_reach_the_app(self):
         app = self.app(lambda body: {"ok": True})
         for name, arguments, word in [("completar", {}, "tareas"), ("completar", {"tareas": "x"}, "lista"), ("organizar", {"revision": "r", "cambios": [{"accion": "borrar"}]}, "crear"),
-                                      ("apuntar", {"titulo": "x", "prioridad": 9}, "1 a 4"), ("ver_dia", {"fecha": "hoy"}, "dia"), ("deshacer", {"x": 1}, "ninguno")]:
+                                      ("apuntar", {"titulo": "x", "prioridad": 9}, "1 a 4"), ("ver_dia", {"fecha": "hoy"}, "dia"), ("deshacer", {}, "cambio"), ("deshacer", {"cambio": "a", "x": 1}, "cambio")]:
             failed, text = self.tool(name, arguments)
             self.assertTrue(failed, name)
             self.assertIn(word, text)

@@ -113,13 +113,18 @@ extension DesktopOrganizer {
             let order = String(id.prefix { $0 != "/" })
             if let unit = organizer.tasks.units.first(where: { $0.id == id }), [.failed, .expired, .conflict, .unconfirmed].contains(unit.status), !unit.writes.allSatisfy(Self.asAsked), desk.stands(order) {
                 let source = unit.writes.first.flatMap { organizer.tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
+                // Only what the task was to keep, its priority or its length: the task is there.
+                if id.hasSuffix("/detail") { organizer.shell?.notify("«\(unit.title)» está guardada, pero \(source) no guardó \(Self.lost(unit)).") }
                 // Changed there meanwhile: what Ángel did stays, and so does the rest of the order.
-                if unit.status == .conflict { organizer.shell?.notify("«\(unit.title)» cambió en \(source): se queda como está allí.") }
+                else if unit.status == .conflict { organizer.shell?.notify("«\(unit.title)» cambió en \(source): se queda como está allí.") }
                 else { try? desk.refuse(order, reason: DesktopOrganizer.refusal(unit, source: source) ?? "\(source) no lo aceptó") }
             }
             memory.owed?.removeAll { $0 == id }; try? store.save(SyncCoding.encode(memory))
         }
         await desk.sync()
+    }
+    private static func lost(_ unit: TaskWriteUnit) -> String {
+        unit.writes.filter { $0.state != .applied }.map { write -> String in if case .setPriority = write.change { return "su prioridad" }; return "su duración" }.joined(separator: " ni ")
     }
     private static func asAsked(_ write: TaskWrite) -> Bool {
         switch write.state {
@@ -364,9 +369,7 @@ extension DesktopOrganizer {
                 case .later: if waits { made = .done }
                 case .conflict, .refused:
                     // The task is there: it stays, with the rest of the order, and what it lacks is said.
-                    let detail = organizer.tasks.units.first { $0.id == step.id + "/detail" }?.writes ?? []
-                    let lost: [String] = detail.filter { $0.state != .applied }.map { write -> String in if case .setPriority = write.change { return "su prioridad" }; return "su duración" }
-                    lacking[step.order] = "\(destination.label) no ha guardado " + lost.joined(separator: " ni ")
+                    lacking[step.order] = "\(destination.label) no ha guardado " + (organizer.tasks.units.first { $0.id == step.id + "/detail" }.map(Self.lost) ?? "todo")
                     made = .done
                 case .done: break
                 }
@@ -523,13 +526,15 @@ extension DesktopOrganizer {
         if answers[order]!.isEmpty { answers[order] = nil }
         if let error = list.lazy.compactMap(\.error).first { return .refused(Self.words(error)) }
         list.forEach { $0.given = true }
-        let steps = organizer.tasks.units.filter { $0.status.isPending && $0.id.hasPrefix(order + "/") && Int($0.id.dropFirst(order.count + 1)) != nil }.map(\.id)
+        let steps = organizer.tasks.units.filter { $0.status.isPending && $0.id.hasPrefix(order + "/") && !$0.id.hasSuffix("/back") }.map(\.id)
         let new = steps.filter { memory.owed?.contains($0) != true }
         if !new.isEmpty { memory.owed = (memory.owed ?? []) + new; try? store.save(SyncCoding.encode(memory)) }
         return .done
     }
     /// Something of it is only on this Mac: its origin has not taken it yet.
-    func onItsWay(task id: String) -> Bool { organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == id } } }
+    func onItsWay(task id: String) -> Bool { organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == id } } }
+    /// Anything of it, asked for a while ago: it waits, or part of it has not got to its place.
+    func going(_ order: String) -> Bool { desk.asked(order) != nil || onItsWay(order) || organizer.tasks.moving.contains { $0.id.hasPrefix(order + "/") } }
     /// Given as done, and Google has not said so yet.
     func onItsWay(_ order: String) -> Bool { answers[order]?.contains { !$0.came } ?? false }
     private static func words(_ error: Error) -> String { error.localizedDescription }

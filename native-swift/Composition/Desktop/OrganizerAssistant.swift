@@ -39,6 +39,8 @@ struct AssistantRequest: Decodable {
     var tareas: [String]?, hecha: Bool?, accion: String?, bloque: String?, tarea: String?
     /// The same thing noted twice on purpose.
     var otra_igual: Bool?
+    /// What to take back: the «cambio» its own thread was given.
+    var cambio: String?
     struct Change: Decodable {
         var accion: String
         var dia: String?, bloque: String?, tarea: String?, tareas: [String]?, titulo: String?
@@ -111,15 +113,17 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     /// One thing done, with its only undo (the app's button and the channel share it).
     @MainActor fileprivate final class Receipt {
         let id = String(UUID().uuidString.prefix(8)).lowercased(), title: String, order: String, token = UUID()
+        /// What it was about, to say what is taken back.
+        let about: String
         private(set) var undone = false
         /// Its undo has not reached its origin yet.
         private(set) var waiting: String?
         private var running = false
         private let action: () async throws -> String?
-        init(_ title: String, _ order: String, _ action: @escaping () async throws -> String?) { self.title = title; self.order = order; self.action = action }
+        init(_ title: String, _ about: String, _ order: String, _ action: @escaping () async throws -> String?) { self.title = title; self.about = about; self.order = order; self.action = action }
         func withdraw() { undone = true }
         func undo() async -> AssistantProblem? {
-            guard !undone else { return AssistantProblem("ya_deshecho", "«\(title)» ya estaba deshecho. No hay que hacer nada más.") }
+            guard !undone else { return AssistantProblem("ya_deshecho", "«\(about)» ya estaba deshecho. No hay que hacer nada más.") }
             guard !running else { return AssistantProblem("ocupado", "Ya se está deshaciendo. Espera un momento y mira el día con ver_dia.") }
             running = true; defer { running = false }
             do { waiting = try await action(); undone = true; return nil }
@@ -155,7 +159,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         case "assistant_note": return json(try await note(request))
         case "assistant_complete": return json(try await complete(request))
         case "assistant_work": return json(try await work(request))
-        case "assistant_undo": return json(try await undo())
+        case "assistant_undo": return json(try await undo(request))
         default: throw AssistantProblem("unknown_operation", "Operación desconocida.")
         }
     }
@@ -214,7 +218,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     private func value(_ item: TaskItem, today: String) -> [String: Any?] {
         ["tarea": item.id, "titulo": item.title, "proyecto": organizer.catalog.project(item) ?? item.project.nilIfEmpty, "origen": OrganizerText.source(item),
          "fecha": item.due?.date, "hora": item.due?.time, "atrasada": item.due.map { $0.date < today } == true && !item.completed ? true : nil,
-         "prioridad": (1...3).contains(item.priority) ? item.priority : nil, "duracion_min": item.estimateMinutes, "hecha": item.completed ? true : nil]
+         "prioridad": (1...3).contains(item.priority) ? item.priority : nil, "duracion_min": item.estimateMinutes, "hecha": item.completed ? true : nil,
+         "pendiente": organizer.sync?.onItsWay(task: item.id) == true ? true : nil]
     }
     /// Blocks still ahead that already hold a task.
     private func placed() -> [String: (title: String, start: Date)] {
@@ -286,6 +291,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         var problems = tasks.sourceErrors.sorted { $0.key < $1.key }.map { "\($0.key): no se pudo actualizar (\($0.value)); sus tareas pueden estar atrasadas." }
         if status == "signin" { problems.append("Google pide volver a entrar: los eventos son los últimos leídos y el día no se puede cambiar. Ángel tiene que pulsar «Reconectar Google» en Deep Work.") }
         else if status != "ready" { problems.append("El calendario no está disponible (\(status)): puede faltar algo en el día.") }
+        if organizer.runtime.calendar.unsent { problems.append("Hay cambios del calendario que Google aún no tiene. Deep Work sigue con ellos.") }
         return ["ahora": RoutineDays.key(now, calendar) + " " + clock(now), "dia": day.key, "es_hoy": day.key == today, "revision": day.revision,
                 "en_marcha": running, "bloques": blocks, "eventos": events,
                 "huecos": gaps.map { ["inicio": clock($0.start), "fin": clock($0.end), "minutos": Int($0.duration / 60)] as [String: Any?] },
@@ -575,6 +581,9 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let plan = plans[index]
         if let done = plan.done {
             guard !done.undone else { throw AssistantProblem("plan_deshecho", "Ese plan se aplicó y luego se deshizo. Si Ángel lo quiere de nuevo, llama a ver_dia y a organizar otra vez.") }
+            if organizer.sync?.going(plan.order) == true {
+                return plan.summary.merging(["aplicado": true, "repetido": true, "cambio": done.id, "pendiente": Self.stillGoing, "siguiente": Self.onItsWay]) { $1 }
+            }
             return plan.summary.merging(["aplicado": true, "repetido": true, "cambio": done.id, "siguiente": "Ya estaba aplicado: no se ha hecho dos veces."]) { $1 }
         }
         // The executor compares the days again right before writing.
@@ -590,6 +599,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
 
     // MARK: Noting
 
+    private static let stillGoing = "Aún no ha llegado a su sitio. Deep Work sigue con ello."
     private static let onItsWay = "Guardado en el Mac, pero aún no ha llegado a su sitio: dilo así. No lo repitas ni lo lleves a otro sitio: Deep Work sigue con ello."
 
     /// The same thing asked again soon (an answer that never arrived, also with the app closed in between) is written once,
@@ -600,14 +610,16 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         guard request.otra_igual != true, let (id, at, waiting) = sync.desk.last(Self.noteID(key), since: now.addingTimeInterval(-600)) else { return nil }
         let made = String(id.dropFirst(Self.noteID(key).count)), task = listed && sync.task(made) != nil
         let block = start.map { sync.block(made + "-b", near: $0) != nil } ?? false
-        if !waiting {
+        // Sent, and its answer lost: it is not in the list, and asked for again it would be twice.
+        let going = waiting || sync.going(id) || listed && sync.onItsWay(task: made)
+        if !going {
             guard task || block else { return nil }
             if task, start != nil, !block {
                 return ["apuntado": name, "repetido": true, "tarea": made, "siguiente": "Su tarea ya está en la lista, pero no tiene bloque: se quitó. Si Ángel lo quiere otra vez, ponlo con organizar y esa tarea."]
             }
         }
-        if waiting || sync.onItsWay(id) || task && sync.onItsWay(task: made) || block && organizer.runtime.calendar.unsent {
-            return ["apuntado": name, "repetido": true, "pendiente": "Aún no ha llegado a su sitio. Deep Work sigue con ello.", "siguiente": Self.onItsWay]
+        if going || block && organizer.runtime.calendar.unsent {
+            return ["apuntado": name, "repetido": true, "pendiente": Self.stillGoing, "siguiente": Self.onItsWay]
         }
         return ["apuntado": name, "repetido": true, "apuntado_a_las": clock(at),
                 "siguiente": "Ya estaba apuntado a las \(clock(at)) y no se ha escrito otra vez: díselo a Ángel. Si quiere dos iguales, repite con otra_igual."]
@@ -703,14 +715,36 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let asked = items.filter { going($0, wanted) }, pending = items.filter { going($0, opposite) || $0.completed != done && !going($0, wanted) }
         let same = items.filter { item in !(pending + asked).contains { $0.id == item.id } }.map(\.title)
         guard !pending.isEmpty else {
-            if !asked.isEmpty { return ["tareas": asked.map(\.title), "ya_estaban": some(same), "hecha": done, "repetido": true, "pendiente": "Aún no ha llegado a su sitio. Deep Work sigue con ello.", "siguiente": Self.onItsWay] }
+            if !asked.isEmpty { return ["tareas": asked.map(\.title), "ya_estaban": some(same), "hecha": done, "repetido": true, "pendiente": Self.stillGoing, "siguiente": Self.onItsWay] }
             return ["tareas": same, "hecha": done, "repetido": true, "siguiente": "Ya estaban así: no había nada que cambiar."]
         }
+        // Some of an order that still waits: that one is taken back, and what is still wanted of it is asked for again. Behind it, they would be
+        // done first and reopened after, and a task that repeats would have gone on to its next day.
+        var left = pending, still: [[String: Any?]] = [], regretted: String?
+        for order in Set(tasks.moving.filter { unit in unit.writes.contains { write in write.change == opposite && write.undo == nil && pending.contains { $0.id == write.taskID } } }.map { String($0.id.prefix { $0 != "/" }) }) {
+            guard let sync = organizer.sync, let ops = sync.desk.asked(order), ops.allSatisfy({ if case .completeTask = $0 { true } else { false } }) else { continue }
+            let rest = ops.compactMap { op in if case let .completeTask(id, _) = op, !pending.contains(where: { $0.id == id }) { tasks.item(id: id) } else { nil } }
+            // The whole of one order, and nothing else: the opposite order below does it by itself.
+            guard !rest.isEmpty || pending.count != ops.count, let back = SyncOrder(device: "", number: 0, at: now, ops: ops).undoing(at: now) else { continue }
+            let about = sync.desk.name(order) ?? "", waiting = try await self.order(back, id: order + "-u" + UUID().uuidString.prefix(8), undoes: order, title: about, code: "no_deshecho")
+            if let receipt = receipts.first(where: { $0.order == order }) { receipt.withdraw(); organizer.shell?.dropUndo(receipt.token) }
+            regretted = regretted ?? waiting
+            if !rest.isEmpty {
+                let names = rest.count == 1 ? rest[0].title : "\(rest.count) tareas", other = done ? "reabierta" : "hecha"
+                let (receipt, _) = try await run(rest.map { .completeTask(id: $0.id, done: !done) }, title: rest.count == 1 ? "«\(names)» \(other)." : "\(names) \(other)s.", about: names, code: "no_guardado")
+                still.append(["tareas": rest.map(\.title), "hecha": !done, "cambio": receipt.id])
+            }
+            left.removeAll { item in ops.contains { if case .completeTask(item.id, _) = $0 { true } else { false } } }
+        }
+        guard !left.isEmpty else {
+            return ["tareas": pending.map(\.title), "ya_estaban": some(same), "hecha": done, "sigue_pedido": some(still), "pendiente": regretted,
+                    "siguiente": regretted != nil ? Self.onItsWay : "Hecho: lo que aún no había salido ya no saldrá."]
+        }
         let word = done ? "hecha" : "reabierta"
-        let (receipt, waiting) = try await run(pending.map { .completeTask(id: $0.id, done: done) },
-            title: pending.count == 1 ? "«\(pending[0].title)» \(word)." : "\(pending.count) tareas \(word)s.", about: pending.count == 1 ? pending[0].title : "\(pending.count) tareas", code: "no_guardado")
-        return ["tareas": pending.map(\.title), "ya_estaban": some(same), "de_camino": some(asked.map(\.title)), "hecha": done, "cambio": receipt.id,
-                "pendiente": waiting, "siguiente": waiting != nil ? Self.onItsWay : "Hecho. Para volver atrás, deshacer."]
+        let (receipt, waiting) = try await run(left.map { .completeTask(id: $0.id, done: done) },
+            title: left.count == 1 ? "«\(left[0].title)» \(word)." : "\(left.count) tareas \(word)s.", about: left.count == 1 ? left[0].title : "\(left.count) tareas", code: "no_guardado")
+        return ["tareas": pending.map(\.title), "ya_estaban": some(same), "de_camino": some(asked.map(\.title)), "hecha": done, "cambio": receipt.id, "sigue_pedido": some(still),
+                "pendiente": waiting ?? regretted, "siguiente": waiting ?? regretted != nil ? Self.onItsWay : "Hecho. Para volver atrás, deshacer."]
     }
 
     private func work(_ request: AssistantRequest) async throws -> [String: Any?] {
@@ -768,15 +802,17 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 "quedan_min": active.flatMap { $0.overtimeFromMs == nil ? Int((snapshot.remainingMs / 60000).rounded(.up)) : nil }, "cambio": receipt?.id, "siguiente": extra]
     }
 
-    private func undo() async throws -> [String: Any?] {
-        guard let receipt = receipts.last(where: { !$0.undone }) else {
-            throw AssistantProblem("nada_que_deshacer", "No hay ningún cambio tuyo que deshacer (se olvidan al cerrar Deep Work). Lo que Ángel hizo a mano se deshace en la app con ⌘Z.")
+    /// Several threads write at once, and Ángel too: only what that thread did, by the «cambio» it was given, and never «the last one».
+    private func undo(_ request: AssistantRequest) async throws -> [String: Any?] {
+        guard let id = request.cambio else { throw AssistantProblem("falta_cambio", "No se ha deshecho nada: di qué quitar con «cambio», el valor que te dio la herramienta al hacerlo.") }
+        guard let receipt = receipts.first(where: { $0.id == id }) else {
+            throw AssistantProblem("cambio_desconocido", "No se ha deshecho nada: ese «cambio» no existe o Deep Work ya lo ha olvidado (al cerrarse, o tras 20 cambios). Dile a Ángel que lo quite en la app.")
         }
         if let problem = await receipt.undo() { throw problem }
         organizer.shell?.dropUndo(receipt.token)
         organizer.render()
-        return ["deshecho": receipt.title, "queda_por_deshacer": receipts.last { !$0.undone }?.title, "pendiente": receipt.waiting,
-                "siguiente": receipt.waiting != nil ? Self.onItsWay : "Todo ha vuelto a como estaba. Para seguir organizando, llama antes a ver_dia."]
+        return ["deshecho": receipt.about, "pendiente": receipt.waiting,
+                "siguiente": receipt.waiting != nil ? Self.onItsWay : "Todo ha vuelto a como estaba. Di qué has quitado, con su nombre. Para seguir organizando, llama antes a ver_dia."]
     }
 
     // MARK: One change, one undo
@@ -786,8 +822,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         if receipts.count > 20 { receipts.removeFirst(receipts.count - 20) }
     }
     /// The notice stays two minutes (a gesture's lasts 8 s): Ángel is talking to the AI, not looking at the app.
-    private func finish(_ title: String, _ order: String, _ undo: @escaping () async throws -> String?) -> Receipt {
-        let receipt = Receipt(title, order, undo), token = receipt.token, organizer = organizer
+    private func finish(_ title: String, _ about: String, _ order: String, _ undo: @escaping () async throws -> String?) -> Receipt {
+        let receipt = Receipt(title, about, order, undo), token = receipt.token, organizer = organizer
         keep(receipt)
         let action: () throws -> Void = { [weak organizer] in
             if organizer?.liveUndo?.token == token { organizer?.liveUndo = nil }
@@ -804,7 +840,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let sync = try organizer.orders(); sync.patience = patience
         let answer = try await sync.desk.submit(ops, id: id, reading: reading, undoes: undoes, title: title)
         switch answer.outcome {
-        case .done: return sync.onItsWay(id) ? "Guardado en el Mac; falta que Google lo confirme. Deep Work sigue con ello." : nil
+        case .done: return sync.going(id) ? "Guardado en el Mac; falta que llegue a su sitio. Deep Work sigue con ello." : nil
         case nil: return "Guardado en el Mac, pendiente: \(answer.waiting ?? "aún no se ha podido hacer"). Deep Work sigue con ello."
         case let .conflict(reason): throw AssistantProblem("dia_cambiado", "\(reason), así que no se ha tocado nada. Llama a ver_dia y rehazlo con lo nuevo.")
         case let .refused(reason):
@@ -816,7 +852,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     private func run(_ ops: [SyncOp], id: String = UUID().uuidString, reading: [SyncReading] = [], title: String, about: String? = nil, code: String = "plan_no_aplicado") async throws -> (Receipt, String?) {
         let waiting = try await order(ops, id: id, reading: reading, title: about ?? title, code: code)
         organizer.render()
-        let receipt = finish(title, id) { [weak self] in
+        let receipt = finish(title, about ?? title, id) { [weak self] in
             guard let self, let back = SyncOrder(device: "", number: 0, at: now, ops: ops).undoing(at: now) else { return nil }
             do { return try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), undoes: id, title: about ?? title, code: "no_deshecho") }
             catch let problem as AssistantProblem where problem.code == "dia_cambiado" {
