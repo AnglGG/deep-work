@@ -13,6 +13,7 @@ print 'sistema:' $(sw_vers -productVersion) $(date)
 visor() { build/visor/Visor.app/Contents/MacOS/Visor -AppleLanguages '(es)' -AppleLocale es_ES -AppleShowScrollBars $1 & local app=$!; ( sleep 240; kill $app ) 2>/dev/null & wait $app }
 export VISOR_OUT=$PWD/build/visor/fotos
 # Barras que aparecen al desplazar, como con trackpad; y, sin elegir escenas, dos fotos con ellas siempre a la vista: esa máquina no tiene trackpad.
+VISOR_SCENES=abrir,empezar,fila,hueco,semana visor WhenScrolling || fallo=$?
 for pareja in dia:12210941 semana:12210900 apuntar:12210941 completar:12211400 planificar:12211400; do
   sudo TZ=Europe/Madrid date ${pareja#*:}2026
   VISOR_DATOS=${pareja%:*} VISOR_SCENES=p-${pareja%:*} visor WhenScrolling || fallo=$?
