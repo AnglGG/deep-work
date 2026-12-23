@@ -27,7 +27,7 @@ func interactionChecks(_ checks:Checks)throws{
         && block.accessibilityPerformPress() && started==["design"] && view.selectedID=="design"
         && block.accessibilityCustomActions()![0].handler!() && started==["design","design"])
     grid.select(nil)
-    try checks.check("tooltip keeps the whole title",grid.itemViews["sem"]!.toolTip?.hasPrefix("Estudiar SEM · ejercicios del tema 4") == true)
+    try checks.check("tooltip keeps the whole title",grid.itemViews["sem"]!.toolTip?.hasPrefix("Estudiar Voz · ejercicios del tema 4") == true)
 
     // Create: double click on a free slot, or drag across free time.
     grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:13.6),clicks:2));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:13.6),clicks:2))

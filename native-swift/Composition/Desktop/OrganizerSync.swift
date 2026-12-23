@@ -174,7 +174,12 @@ extension DesktopOrganizer {
         }
         return SyncPicture(days: SyncSpan(start: range.start, end: range.end),
             tasks: open.map { task($0, later: planned.contains($0.id) && !inBlocks.contains($0.id)) }, blocks: blocks, work: work(),
-            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) })
+            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts())
+    }
+    /// The notices of blocks this Mac keeps for itself, by the ids clients know.
+    private func alerts() -> [SyncAlert]? {
+        guard let kept = organizer.notices?.duty.alerts, !kept.isEmpty else { return nil }
+        return kept.compactMap { alert in organizer.todayEvents.first { $0.eventID == alert.block }.map { SyncAlert(block: clientID($0), start: alert.start, given: alert.given) } }
     }
 
     private func project(_ item: TaskItem) -> String { organizer.catalog.project(item) ?? item.project }
@@ -236,8 +241,9 @@ extension DesktopOrganizer {
     func work() -> SyncWork? {
         guard let open = organizer.openSession else { return nil }
         let last = open.segments?.last, since = open.phase == "running" ? last.flatMap { $0.end == nil ? CalendarDates.parse($0.start) : nil } ?? open.since.map { Date(timeIntervalSince1970: $0 / 1000) } : nil
-        let target = open.overtimeFromMs ?? (open.mode == "timer" ? open.targetMs : nil)
-        let block = organizer.sessionBlock(open).map { id in memory.names[id]?.id ?? organizer.knownEvents.first { $0.eventID == id }.map(clientID) ?? id } ?? Self.sessionID(open)
+        // One of its own, with no block, that goes on past its time has no end any more: the iPhone would take it for over and speak while he works.
+        let own = organizer.sessionBlock(open), target = open.mode == "timer" ? open.targetMs : own == nil ? nil : open.overtimeFromMs
+        let block = own.map { id in memory.names[id]?.id ?? organizer.knownEvents.first { $0.eventID == id }.map(clientID) ?? id } ?? Self.sessionID(open)
         // Hours of the same block written down apart (worked on the iPhone with this Mac asleep) are of this session too.
         let before = PlannedEvents.event(open).map { plan in Int(worked(plan)) } ?? 0
         return SyncWork(block: block, title: open.objective, since: since, done: before + Int(Self.closed(open).seconds), target: target.map { before + Int($0 / 1000) })
@@ -593,10 +599,11 @@ extension DesktopOrganizer {
             organizer.render()
         }
         return google(step) { answered in
-            guard let shown = try CalendarAsker.$step.withValue(step.id, operation: { try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
+            let write = { try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
                 if error != nil, let made { self?.drop(made) }
                 answered(error); self?.organizer.render()
-            }) }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
+            }) }
+            guard let shown = try CalendarAsker.$step.withValue(step.id, operation: { try CalendarAsker.$instead.withValue(kept?.event.eventID, operation: write) }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
             note(shown); return true
         }
     }
@@ -607,6 +614,7 @@ extension DesktopOrganizer {
         remember { $0.names[eventID] = nil }
     }
 
+    func sameDay(_ one: Date, _ other: Date) -> Bool { calendar.isDate(one, inSameDayAs: other) }
     private func lent(_ session: SessionRecord) -> Int { memory.lent?.session == session.id ? memory.lent!.minutes : 0 }
     func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool {
         guard to.start == from.start, to.end < from.end, let open = organizer.openSession, let event = organizer.runningBlock, event.staysPut, clientID(event) == id || event.eventID == id else { return false }

@@ -23,14 +23,14 @@ import CalendarDomain
     func manual() -> [SessionRecord] { fixture.runtime.sessions.records().filter { $0.source == "manual" } }
 
     // «Apuntar trabajo…» over 9:00–10:00: the session took 9:00–9:30.
-    planner.onLog(fixture.at(9), fixture.at(10), "Ideación de vídeos")
+    planner.onLog(fixture.at(9), fixture.at(10), "Fotos del catálogo")
     let noted = manual().sorted { $0.startedAt < $1.startedAt }
     let notedSpans = noted.map { (CalendarDates.parse($0.startedAt), $0.endedAt.flatMap { CalendarDates.parse($0) }) }
     try check("Noting work registers only the minutes no session worked", noted.count == 1
         && notedSpans[0].0 == fixture.at(9, 30) && notedSpans[0].1 == fixture.at(10)
-        && noted.allSatisfy { $0.objective == "Ideación de vídeos" && $0.kind == "deep" })
+        && noted.allSatisfy { $0.objective == "Fotos del catálogo" && $0.kind == "deep" })
     try check("The noted work shows in the planner",
-        planner.state.items.contains { $0.kind == .session && $0.title == "Ideación de vídeos" && $0.start == fixture.at(9, 30) })
+        planner.state.items.contains { $0.kind == .session && $0.title == "Fotos del catálogo" && $0.start == fixture.at(9, 30) })
     shell.undoNotice()
     try check("Undo removes the noted work", manual().isEmpty)
     planner.onLog(fixture.at(9), fixture.at(9, 30), "Otra cosa")

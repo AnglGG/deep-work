@@ -48,7 +48,12 @@ public final class FileAgendaStore: AgendaStore, @unchecked Sendable {
     private func load() throws -> Agenda {
         guard FileManager.default.fileExists(atPath: url.path) else { var new = first(); new.lost = true; new.alone = true; return new }
         let data = try Data(contentsOf: url)
-        do { return try JSONDecoder().decode(Agenda.self, from: data) } catch {
+        do {
+            var agenda = try JSONDecoder().decode(Agenda.self, from: data)
+            // Begun again by a version that did not say so.
+            if agenda.lost == true, agenda.alone == nil { agenda.alone = true }
+            return agenda
+        } catch {
             // Unreadable: it is set aside, never overwritten.
             try FileManager.default.moveItem(at: url, to: url.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json"))
             var new = Agenda(); new.lost = true; new.alone = true; return new

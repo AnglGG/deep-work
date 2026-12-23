@@ -14,8 +14,8 @@ import TasksDomain
 @MainActor func organizerWindowChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let fixture = try OrganizerFixture(root)
     try check("Organizer first refresh reads the task origin off the main thread", try fixture.start())
-    let block = fixture.event("Práctica 4 de Redes", fixture.at(9), fixture.at(10, 30), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t1")))
-    let meeting = fixture.event("Reunión de equipo", fixture.at(11), fixture.at(12), account: "CutMax", guests: true, foreign: true)
+    let block = fixture.event("Práctica 4 de Danza", fixture.at(9), fixture.at(10, 30), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t1")))
+    let meeting = fixture.event("Reunión de equipo", fixture.at(11), fixture.at(12), account: "Tienda", guests: true, foreign: true)
     let focus = fixture.event("Escribir memoria", fixture.at(16), fixture.at(17, 30))
     fixture.service.events = [block, meeting, focus]
     try fixture.finishedSession(from: block, fixture.at(9, 5), fixture.at(10, 20))
@@ -27,11 +27,11 @@ import TasksDomain
     } ?? false)
     try check("Real minutes are the session's", planned?.realMinutes == 75)
     try check("Task block names its origin and project", planned?.source == "Todoist" && planned?.project == "Universidad")
-    try check("Foreign event is grey and read-only with its account", items.contains { $0.kind == .event && $0.title == "Reunión de equipo" && !$0.editable && $0.account == "CutMax" })
+    try check("Foreign event is grey and read-only with its account", items.contains { $0.kind == .event && $0.title == "Reunión de equipo" && !$0.editable && $0.account == "Tienda" })
     try check("Own Deep Work block without a task is an editable block", items.contains { $0.kind == .block && $0.title == "Escribir memoria" && $0.editable && $0.taskID == nil })
     let column = fixture.organizer.screen.column
     try check("The column lists the origin's tasks by date, the undated last", column.items.count == 5 && column.listing.sections.map { $0.items.map(\.title) }
-        == [["Revisar presupuesto"], ["Llamar al gestor", "Práctica 4 de Redes"], ["Preparar demo"], ["Ideas para el blog"]])
+        == [["Revisar presupuesto"], ["Llamar al gestor", "Práctica 4 de Danza"], ["Preparar demo"], ["Ideas para el blog"]])
     try check("Deadline flags: open tasks with a Todoist deadline in the visible days, never at risk; `due` alone gives none", {
         let calendar = fixture.organizer.calendar, now = fixture.at(12), today = calendar.startOfDay(for: now)
         func key(_ days: Int) -> String { RoutineDays.key(calendar.date(byAdding: .day, value: days, to: today)!, calendar) }

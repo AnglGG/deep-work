@@ -7,7 +7,7 @@ import AppKit
 /// the list reorders; the scrolled checklist keeps a band for each fade and whole rows between them; and the panel's
 /// accessibility help lists its keys. Frames go to the run directory as notch-rows-*.png.
 func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .tasks; state.hover(true)
@@ -31,10 +31,10 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     let green = NSColor(srgbRed: 0.37, green: 0.84, blue: 0.63, alpha: 1), violet = NSColor(srgbRed: 0.61, green: 0.55, blue: 1, alpha: 1)
     var feed = ShellNotchFeed()
     feed.activeTaskID = "a"; feed.blockTask = "Conectar pagos con Stripe"; feed.switchTitle = "Cambiar a esta tarea"; feed.canCreate = true
-    feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist", done: false, tint: green),
-        ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Budgy · Todoist", done: false, tint: green),
+    feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist", done: false, tint: green),
+        ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Bazar · Todoist", done: false, tint: green),
         ShellNotchTask(id: "c", title: "Revisar la maqueta del notch", detail: "Deep Work · Notion", done: false, tint: violet),
-        ShellNotchTask(id: "d", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green)]
+        ShellNotchTask(id: "d", title: "Carrusel de lanzamiento", detail: "Bazar · Todoist", done: true, tint: green)]
     view.feed = feed; resize()
     let tasks = view.tasksView!
     tasks.doneFolded = false; resize()
@@ -49,9 +49,9 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
             && actions("c") == ["Completar", "Cambiar a esta tarea", "Borrar"] && actions("d") == ["Reabrir"])
     try checks.expect("A done circle is an enabled checkbox (value 1) named by its task and origin, in the Tab loop; open ones have value 0",
         circle("d")?.isEnabled == true && circle("d")?.accessibilityRole() == .checkBox && circle("d")?.accessibilityValue() as? NSNumber == 1
-            && circle("d")?.accessibilityLabel() == "Carrusel de lanzamiento, Budgy · Todoist"
-            && circle("b")?.accessibilityLabel() == "Tests del webhook, Budgy · Todoist" && circle("b")?.accessibilityValue() as? NSNumber == 0
-            && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist, en curso" && view.keyViews.contains { $0 === circle("d") })
+            && circle("d")?.accessibilityLabel() == "Carrusel de lanzamiento, Bazar · Todoist"
+            && circle("b")?.accessibilityLabel() == "Tests del webhook, Bazar · Todoist" && circle("b")?.accessibilityValue() as? NSNumber == 0
+            && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Bazar · Todoist, en curso" && view.keyViews.contains { $0 === circle("d") })
     try checks.expect("Each circle's help names its keys (\(circle("b")?.accessibilityHelp() ?? ""))",
         circle("b")?.accessibilityHelp() == "Espacio o Retorno: completar · ⌫: borrar (se puede deshacer) · S: cambiar a esta tarea"
             && circle("d")?.accessibilityHelp() == "Espacio o Retorno: reabrir")
@@ -93,9 +93,9 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     feed.tasks[0].done = true; view.feed = feed; resize()
     try checks.expect("The feed showing it done does not release the press: only the answer does", tasks.pending == ["a"])
     view.settle(taskID: "a", done: true); resize()
-    try checks.expect("Confirmed done: it moves under «Hechas», the focus with it (another circle); its checkbox reads «Conectar pagos con Stripe, Budgy · Todoist», value 1",
+    try checks.expect("Confirmed done: it moves under «Hechas», the focus with it (another circle); its checkbox reads «Conectar pagos con Stripe, Bazar · Todoist», value 1",
         (window.firstResponder as? NotchCheck)?.taskID == "a" && window.firstResponder !== firstCircle
-            && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist"
+            && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Bazar · Todoist"
             && circle("a")?.accessibilityValue() as? NSNumber == 1
             && actions("a") == ["Reabrir"])
     press("\r", code: 36)

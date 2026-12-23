@@ -210,7 +210,7 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
         needsDisplay = true
     }
 
-    static let note = "Notion «Budgy tasks» → Budgy. Cada proyecto de Todoist → el proyecto con el mismo nombre (sin distinguir mayúsculas ni tildes). Una lista nueva sin coincidencia queda en «Sin proyecto» hasta que la asignes. Lo que cambies aquí manda sobre lo automático."
+    static let note = "Notion «Bazar tasks» → Bazar. Cada proyecto de Todoist → el proyecto con el mismo nombre (sin distinguir mayúsculas ni tildes). Una lista nueva sin coincidencia queda en «Sin proyecto» hasta que la asignes. Lo que cambies aquí manda sobre lo automático."
     var noteText: NSAttributedString {
         let paragraph = NSMutableParagraphStyle(); paragraph.lineHeightMultiple = 1.2
         let text = NSMutableAttributedString(string: "Automático. ", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: Theme.text, .paragraphStyle: paragraph])

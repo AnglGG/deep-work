@@ -29,7 +29,7 @@ public struct ShellNotchKeepAwake: Equatable {
 public struct ShellNotchTask: Equatable {
     public var id: String
     public var title: String
-    /// «Budgy · Todoist · 45 min», or «hace 25 min» for a done task.
+    /// «Bazar · Todoist · 45 min», or «hace 25 min» for a done task.
     public var detail: String
     public var done: Bool
     /// The project's color; nil draws a neutral circle.

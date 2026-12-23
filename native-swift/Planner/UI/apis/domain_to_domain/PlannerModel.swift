@@ -32,10 +32,10 @@ public struct PlannerItem: Equatable {
     public var session: DateInterval?
     public var realMinutes: Int
     public var taskID: String?
-    /// Origin named with text: «Todoist», «Notion», «Notion Budgy».
+    /// Origin named with text: «Todoist», «Notion», «Notion Bazar».
     public var source: String?
     public var project: String?
-    /// Calendar account of an event («Personal», «CutMax»).
+    /// Calendar account of an event («Personal», «Tienda»).
     public var account: String?
     /// The block's task is done.
     public var done: Bool

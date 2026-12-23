@@ -58,7 +58,8 @@ TOOLS = [
     tool("ver_dia", "assistant_day", "Ver el día",
          "Todo el día de una vez: lo que hay en marcha, bloques propios, eventos, huecos libres (de 8:00 a 22:00), tareas pendientes (atrasadas, hoy, "
          "próximas y sin fecha, por prioridad: 1 es lo más urgente), avisos (entregas de la semana y lo de todo el día) y lo hecho. Úsala para «¿qué tengo hoy?», "
-         "«¿qué hago ahora?», «¿cuándo estoy libre?» y siempre antes de organizar: devuelve la «revision» que organizar necesita. «pendiente» en una tarea: tiene un cambio que aún no ha llegado a su lista." + DATA,
+         "«¿qué hago ahora?», «¿cuándo estoy libre?» y siempre antes de organizar: devuelve la «revision» que organizar necesita. «pendiente» en una tarea: tiene un cambio que aún no ha llegado a su lista. "
+         "«antes_sin_medir»: bloques del último día que pasaron sin medir; sácalo solo al repasar u organizar el día, y una vez." + DATA,
          schema({"dia": DAY}), reads=True),
     tool("apuntar", "assistant_note", "Apuntar",
          "Apunta algo nuevo y lo guarda ya: para «apúntame…», «ponme una tarea…» o «recuérdame…». Lo escribe en su Todoist, Notion o calendario: no lo repitas allí. Varias cosas, una llamada cada una. Con hora va al calendario; con día, a la lista con esa fecha; un cumpleaños se recuerda cada año; sin nada, a la lista. Pasa «texto» tal como lo dijo Ángel "
@@ -70,7 +71,7 @@ TOOLS = [
              "fecha": {"type": "string", "description": "AAAA-MM-DD, «hoy» o «mañana»."},
              "hora": hour("HH:MM en 24 h: lo pone en el calendario."),
              "duracion_min": {"type": "integer", "minimum": 5, "maximum": 720, "description": "Con hora, 60 si no se dice."},
-             "proyecto": {"type": "string", "description": "Nombre de un proyecto de Ángel. Si no existe, el error dice cuáles hay."},
+             "proyecto": {"type": "string", "description": "Nombre de un proyecto que ya tiene Ángel; aquí no se crean. Si esta conversación va claramente de uno, ponlo aunque no lo diga, y dile cuál has puesto: así se sabrá en qué se le fue el tiempo. Si dudas, déjalo vacío. Si no existe, no se apunta nada y el error dice cuáles hay: no elijas el más parecido."},
              "prioridad": {"type": "integer", "minimum": 1, "maximum": 4, "description": "1 urgente … 4 ninguna."},
              "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere dos iguales: lo mismo en diez minutos se escribe una vez."},
          })),

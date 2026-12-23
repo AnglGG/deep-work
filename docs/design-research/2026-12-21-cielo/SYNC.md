@@ -42,7 +42,7 @@ try client.undo(order.id); await client.sync()
 | Apuntar con hora | `.createTask` (si es tarea) y `.createBlock(id:title:span:tasks:)` en el mismo `perform` |
 | «¿Qué haces a las 13:00?» | `.createBlock` con la tarea en `tasks` |
 | Mover o estirar | `DayPush` y luego `SyncGesture.arrange(slots, overflow:, in: client.picture, today:)` |
-| +15 min | `.changeBlock` del bloque en marcha, con el final nuevo; la cuenta atrás lo sigue |
+| +15 min | `.changeBlock` del bloque en marcha, con el final nuevo; la cuenta atrás lo sigue. Otro inicio se rechaza: ya está empezado |
 | Llevar un bloque a otro día | `.changeBlock` y, si su tarea tenía la fecha del día viejo, `.setDue` en la misma orden |
 | Empezar o seguir | `.startWork(block:at:)` |
 | Pausar | `.pauseWork(block:title:since: work.since, at:)` |
@@ -68,7 +68,7 @@ let r = try await sync.desk.submit(cambios, id: idDelPlan, reading: [leido], tit
 
 ## Lotes (iguales para todos)
 
-- **Entero o nada**: se comprueba todo antes de tocar nada; si algo se rechaza a mitad, al final o **más tarde**, el Mac deshace el resto.
+- **Entero o nada**: se comprueba todo antes de tocar nada; si algo se rechaza a mitad, al final o **más tarde**, el Mac deshace el resto. Menos una sesión que se paró o terminó hace más de dos minutos: no vuelve a contar sola, y se dice.
 - **Google, una sola espera**: todos los cambios salen seguidos y se espera a la vez.
 - **Un solo «Deshacer»** (`client.undo(id)`, o las órdenes de `SyncOrder.undoing` con `undoes:`), que **no pisa lo que Ángel cambió después**: si algo del
   lote ya no está como quedó, no se deshace nada y se dice.

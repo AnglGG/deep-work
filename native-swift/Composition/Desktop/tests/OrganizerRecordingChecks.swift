@@ -5,7 +5,7 @@ import CalendarDomain
 @testable import PlannerUI
 @testable import AppShell
 
-/// The failures of Ángel's recording of 16/11/2026 (20:10), each as it happened: a block with its session moved and
+/// Failures seen on a recording, each as it happened: a block with its session moved and
 /// resized more than once against Google's versions, «Empezar» on the block already running, deleting it while it
 /// runs, placing a block at the minute now, and the tasks shown inside their block.
 @MainActor func organizerRecordingChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -20,8 +20,8 @@ import CalendarDomain
     let organizer = fixture.organizer, service = fixture.service, shell = fixture.app.shell!, planner = organizer.screen.planner
     func set(_ hour: Int, _ minute: Int) { fixture.clock.now = fixture.at(hour, minute).timeIntervalSince1970 * 1000 }
     set(14, 20)
-    organizer.createBlock(title: "Vulnerabilidades hardware", start: fixture.at(14, 15), end: fixture.at(14, 45), taskID: nil)
-    let id = service.events.first { $0.title == "Vulnerabilidades hardware" }!.eventID
+    organizer.createBlock(title: "Interpretaciones de salón", start: fixture.at(14, 15), end: fixture.at(14, 45), taskID: nil)
+    let id = service.events.first { $0.title == "Interpretaciones de salón" }!.eventID
     organizer.render()
     organizer.startBlock(id)
     fixture.runtime.settleNow()

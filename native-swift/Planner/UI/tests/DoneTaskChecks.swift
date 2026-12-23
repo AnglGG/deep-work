@@ -33,7 +33,7 @@ func doneTaskChecks(_ root:URL,_ checks:Checks)throws{
     try cardScrollChecks(root,checks)
 
     let choices:[PlannerBlockDetail.Task]=[.init(id:"b",title:"Redactar introducción",subtitle:"Universidad · Todoist",logo:nil),
-        .init(id:"c",title:"Revisión de código",subtitle:"CutMax · Todoist",logo:nil),.init(id:"d",title:"Diseñar gráfico",subtitle:"",logo:nil)]
+        .init(id:"c",title:"Revisión de código",subtitle:"Tienda · Todoist",logo:nil),.init(id:"d",title:"Diseñar gráfico",subtitle:"",logo:nil)]
     var added:[[PlannerTaskPick]]=[]
     view.showTaskPicker("sem",choices:choices){added.append($0)}
     let picker=view.taskPicker!
@@ -89,8 +89,8 @@ func mergedListChecks(_ root:URL,_ checks:Checks)throws{
 /// A block with twelve tasks: the card stops at the calendar's visible height (6 pt off each edge) and scrolls its rows;
 /// a control reached with ⇥ is scrolled into view. A short card keeps its natural height.
 func cardScrollChecks(_ root:URL,_ checks:Checks)throws{
-    let titles=["Conectar pagos con Stripe","Revisar PR de marketing-hub","Práctica 4 · Bases de datos","Llamar al seguro","Preparar la demo",
-                "Escribir el changelog","Actualizar dependencias","Responder a Marta","Leer el paper de atención","Corregir el onboarding",
+    let titles=["Conectar pagos con Stripe","Revisar PR de pasarela-pago","Práctica 4 · Obra de teatro","Llamar al seguro","Preparar la demo",
+                "Escribir el changelog","Actualizar dependencias","Responder a Marta","Leer el libro de recetas","Corregir el onboarding",
                 "Exportar métricas","Cerrar la semana"]
     var detail=PlannerBlockDetail(id:"focus",title:"Bloque de foco de la tarde",when:"Lunes, 9 de noviembre · 15:00 – 17:00",color:Theme.deep,calendar:"Google · Personal")
     detail.blockTasks=titles.enumerated().map{PlannerBlockTask(id:"t\($0)",title:$1,outcome:$0<3 ? .complete:nil,active:$0==3)}

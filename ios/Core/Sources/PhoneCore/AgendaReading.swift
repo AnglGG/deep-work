@@ -77,11 +77,12 @@ extension Agenda {
             guard !was.isEvent, was.id != id else { return nil }
             guard let now = block(was.id) else { return nil }
             if now.start != was.start { return "\(was.title) pasa a las \(Spanish.clock(now.start, calendar))" }
-            func over(_ agenda: Agenda) -> Bool { agenda.blocks.contains { !$0.isEvent && $0.id != now.id && $0.start < now.end && $0.end > now.start } }
-            return over(self) && !over(old) ? "\(was.title) no cabe y se queda a las \(Spanish.clock(now.start, calendar))" : nil
+            return overlaps(now) && !old.overlaps(now) ? "\(was.title) no cabe y se queda a las \(Spanish.clock(now.start, calendar))" : nil
         }
         return all.first.map { $0 + (all.count > 1 ? ", y \(all.count - 1) más" : "") }
     }
+    /// Another of his shares its hours.
+    func overlaps(_ block: Block) -> Bool { blocks.contains { !$0.isEvent && $0.id != block.id && $0.start < block.end && $0.end > block.start } }
     /// The steps of a block that nobody named, so that it says what it is for.
     public func subtitle(of block: Block) -> String {
         let own = block.tasks.compactMap(task)

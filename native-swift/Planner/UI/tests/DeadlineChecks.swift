@@ -4,7 +4,7 @@ import AppKit
 /// Deadline flags under the day titles: where they sit, what they say, how they fit narrow columns, that they are
 /// read-only and let the grid be used around them, and how they look in both themes.
 func deadlineChecks(_ root:URL,_ checks:Checks)throws{
-    let risky=PlannerDeadlineFlag(id:"risk",day:at(0),title:"Práctica 4 · Bases de datos",source:"Todoist",atRisk:true)
+    let risky=PlannerDeadlineFlag(id:"risk",day:at(0),title:"Práctica 4 · Obra de teatro",source:"Todoist",atRisk:true)
     let calm=PlannerDeadlineFlag(id:"calm",day:at(0,day:2),title:"Revisión de gastos",source:"Todoist")
     let second=PlannerDeadlineFlag(id:"second",day:at(0,day:2),title:"Declaración trimestral",source:"Todoist")
     for dark in [true]{for mode in [PlannerMode.threeDays,.day,.week]{
@@ -40,7 +40,7 @@ func deadlineChecks(_ root:URL,_ checks:Checks)throws{
         }
         let label=view.deadlines.accessibilityLabel() ?? ""
         try checks.check(name+" VoiceOver reads every visible deadline and which is at risk",
-            label.contains("Práctica 4 · Bases de datos, vence, Todoist, en riesgo")
+            label.contains("Práctica 4 · Obra de teatro, vence, Todoist, en riesgo")
             && label.contains("Revisión de gastos, vence, Todoist")==visible.contains(calm.day))
         try checks.check(name+" hidden",!window.isVisible && !NSApp.isActive)
     }}

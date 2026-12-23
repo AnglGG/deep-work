@@ -24,6 +24,8 @@ final class Service:CalendarService {
     var permission=CalendarPermission.fullAccess,onChange:(CalendarChange)->Void={_ in}
     var options=[CalendarOption(id:"work",title:"Trabajo"),CalendarOption(id:"shared",title:"Equipo",writable:false)]
     var events:[CalendarEvent]=[],fail=false,writes=0,reads=0
+    var refusals:[CalendarRefusal]=[]
+    func keepRefusal(_ id:String,for steps:[String]){if steps.isEmpty{refusals.removeAll{$0.id==id}}}
     /// Series writes as «.scope:title»; `occurrences` says the store edits one occurrence alone (Google).
     var series:[String]=[],occurrences=false
     var editsOccurrences:Bool{occurrences}

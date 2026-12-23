@@ -11,7 +11,7 @@ private final class QueuedPreferences: ShellNotchPreferences { var notchEnabled 
 /// timeout, a late answer updates the row only if no new press happened since; while a newer press waits it is ignored.
 /// 4: the refusal line with production's own texts. Frames go to the run directory as notch-ronda7-*.png.
 func notchQueuedChecks(_ root: URL, _ checks: Checks) throws {
-    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer")
+    var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Bazar · pagos", worked: "27 min", mode: "timer")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
     var completed: [String] = [], announced: [String] = []
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
@@ -22,9 +22,9 @@ func notchQueuedChecks(_ root: URL, _ checks: Checks) throws {
     defer { NotchKeyboard.keyOverride = nil; NotchAnnouncer.heard = nil }
     let green = NSColor(srgbRed: 0.37, green: 0.84, blue: 0.63, alpha: 1), violet = NSColor(srgbRed: 0.61, green: 0.55, blue: 1, alpha: 1)
     // The scene as production builds it: the block's checklist and today's tasks share ids; «Nueva tarea» is off (Diseño B).
-    let stripe = ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist", done: false, tint: green)
-    let copy = ShellNotchTask(id: "t2", title: "Revisar el copy de precios", detail: "Budgy · Todoist", done: false, tint: green)
-    let landing = ShellNotchTask(id: "t3", title: "Maquetar la landing", detail: "CutMax · Notion", done: false, tint: violet)
+    let stripe = ShellNotchTask(id: "t1", title: "Conectar pagos con Stripe", detail: "Bazar · Todoist", done: false, tint: green)
+    let copy = ShellNotchTask(id: "t2", title: "Revisar el copy de precios", detail: "Bazar · Todoist", done: false, tint: green)
+    let landing = ShellNotchTask(id: "t3", title: "Maquetar la landing", detail: "Tienda · Notion", done: false, tint: violet)
     var feed = ShellNotchFeed()
     feed.activeTaskID = "t1"; feed.blockTask = stripe.title; feed.nextBlock = "16:00 · Escribir memoria"; feed.canCreate = false
     feed.switchTitle = "Cambiar a esta tarea"
@@ -82,7 +82,7 @@ func notchQueuedChecks(_ root: URL, _ checks: Checks) throws {
             && blockCircle("t3")?.saving == false && blockCircle("t3")?.spinner == nil)
     try checks.expect("Bloque: the pending row keeps its height (no line comes) and its name says «guardando…»",
         view.blockListContentHeight == rowsBefore
-            && blockCircle("t2")?.accessibilityLabel() == "Revisar el copy de precios, Budgy · Todoist. " + NotchTasksView.savingText)
+            && blockCircle("t2")?.accessibilityLabel() == "Revisar el copy de precios, Bazar · Todoist. " + NotchTasksView.savingText)
     try checks.expect("The circle waiting for its answer is drawn dimmed, done or open (fill alpha \(fillAlpha(done: true, saving: true)) vs \(fillAlpha(done: true, saving: false)))",
         fillAlpha(done: true, saving: false) > 100 && fillAlpha(done: true, saving: true) < 0.5 * fillAlpha(done: true, saving: false)
             && fillAlpha(done: false, saving: false) > 30 && fillAlpha(done: false, saving: true) < 0.5 * fillAlpha(done: false, saving: false))
@@ -94,8 +94,8 @@ func notchQueuedChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Tareas: the same pending row stays among the open rows with «Hechas» folded, saving, «guardando…» after its details, its name says so",
         tasks.doneFolded && tasks.rows.contains { $0.row == .task(feed.tasks[1]) }
             && circle("t2")?.saving == true && circle("t2")?.done == true && circle("t2")?.spinner != nil
-            && tasksTexts.contains("Budgy · Todoist · " + NotchTasksView.savingText)
-            && circle("t2")?.accessibilityLabel() == "Revisar el copy de precios, Budgy · Todoist. " + NotchTasksView.savingText
+            && tasksTexts.contains("Bazar · Todoist · " + NotchTasksView.savingText)
+            && circle("t2")?.accessibilityLabel() == "Revisar el copy de precios, Bazar · Todoist. " + NotchTasksView.savingText
             && circle("t4")?.saving == false)
     circle("t4")!.performClick(nil); resize()
     try snapshot(view, root.appendingPathComponent("notch-ronda7-tasks-pending-saving.png"))
@@ -129,7 +129,7 @@ func notchQueuedChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Unfolded, the row itself shows the state asked for and «pendiente de sincronizar» on its second line, in its name; the header summary goes",
         circle("t3")?.done == true && circle("t3")?.saving == false && unfoldedTexts.contains(NotchQueuedLine.text)
             && !unfoldedTexts.contains("· 1 pendiente de sincronizar")
-            && circle("t3")?.accessibilityLabel() == "Maquetar la landing, CutMax · Notion. " + NotchQueuedLine.text)
+            && circle("t3")?.accessibilityLabel() == "Maquetar la landing, Tienda · Notion. " + NotchQueuedLine.text)
     queuedTasks.doneFolded = true; resize()
     var agreed = feed
     agreed.tasks[2].done = true; agreed.blockTasks[2].done = true

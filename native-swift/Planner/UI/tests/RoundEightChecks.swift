@@ -98,7 +98,7 @@ private func shotView(_ view:NSView,_ url:URL)throws{
 private func runningDetail(running:Bool=true)->PlannerBlockDetail{
     var value=PlannerBlockDetail(id:"run",title:"Bloque de la mañana",when:"Lunes, 9 de noviembre · 13:00 – 15:00",color:Theme.deep,calendar:"Google · Personal",editable:false)
     value.listEditable=true;value.closable=true;value.running=running
-    value.blockTasks=[PlannerBlockTask(id:"a",title:"Conectar pagos con Stripe",active:true),PlannerBlockTask(id:"b",title:"Práctica 4 · Bases de datos"),
+    value.blockTasks=[PlannerBlockTask(id:"a",title:"Conectar pagos con Stripe",active:true),PlannerBlockTask(id:"b",title:"Práctica 4 · Obra de teatro"),
         PlannerBlockTask(id:"c",title:"Llamar al seguro",outcome:.complete),PlannerBlockTask(id:"d",title:"Preparar la demo")]
     return value
 }

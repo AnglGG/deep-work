@@ -114,7 +114,7 @@ private func runningDetail()->PlannerBlockDetail{
     var value=PlannerBlockDetail(id:"run",title:"Bloque de la mañana",when:"Lunes, 9 de noviembre · 13:00 – 15:00",color:Theme.deep,calendar:"Google · Personal",editable:false)
     value.listEditable=true;value.closable=true;value.running=true
     value.blockTasks=[PlannerBlockTask(id:"a",title:"Conectar pagos con Stripe",active:true),
-        PlannerBlockTask(id:"b",title:"Práctica 4 · Bases de datos"),
+        PlannerBlockTask(id:"b",title:"Práctica 4 · Obra de teatro"),
         PlannerBlockTask(id:"c",title:"Llamar al seguro",outcome:.complete),PlannerBlockTask(id:"d",title:"Preparar la demo")]
     return value
 }
@@ -150,7 +150,7 @@ private func boxOnlyChecks(_ folder:URL,_ checks:Checks)throws{
         let b=card.checks[1]
         b.pressTitle()
         try checks.check(name+" r9 switch: b's title switches to it and VoiceOver hears «Ahora: «…»» once [\(card.announcements)]",
-            switched==["b"] && card.announcements==["Ahora: «Práctica 4 · Bases de datos»"] && card.listTasks[1].active)
+            switched==["b"] && card.announcements==["Ahora: «Práctica 4 · Obra de teatro»"] && card.listTasks[1].active)
         try checks.check(name+" r9 switch: b's label now says «Tarea activa» and a's no longer",
             (b.accessibilityLabel() ?? "").hasSuffix(", Tarea activa") && !(card.checks[0].accessibilityLabel() ?? "").contains("Tarea activa"))
         b.pressTitle()

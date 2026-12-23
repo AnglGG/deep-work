@@ -1,53 +1,141 @@
 import Foundation
+import Observation
+import os
 import PhoneCore
 import UserNotifications
 
-/// Local notifications for birthdays and due dates. Permission is asked the first time something needs it.
-@MainActor final class Notices: NSObject, UNUserNotificationCenterDelegate {
+/// What the screen says of the notices.
+@MainActor final class NoticeState: Observable {
+    static let shared = NoticeState()
+    /// «¿Te aviso cuando sea la hora?», waiting to be shown.
+    @Shown var wanted = false
+    /// Allowed, and iOS refuses them once and again.
+    @Shown var failing = false
+}
+
+/// Local notifications for birthdays, due dates and the hour of each block. Permission is asked the first time he puts something that needs it, never on opening the app.
+@MainActor final class Notices: NSObject, UNUserNotificationCenterDelegate, NoticeCentre {
     static let shared = Notices()
     private let center = UNUserNotificationCenter.current()
+    /// The app's: goes to the Mac and back, with the time iOS gives for it, and opens the day at a block, or its call.
+    var sync: () -> Task<Void, Never> = { Task {} }
+    var open: (BlockNotice, _ join: Bool) -> Void = { _, _ in }
+    /// Whether he is looking.
+    var active: () -> Bool = { false }
+    private var last: Task<Void, Never>?, again: Task<Void, Never>?
+    private lazy var desk = NoticeDesk(self, memory: NoticeMemory(Place.shared))
+    /// How blocks and meetings speak; the rest, normal.
+    private static let level = UNNotificationInterruptionLevel.active
 
     func begin() {
         center.delegate = self
         let yes = UNNotificationAction(identifier: "si", title: "Sí, apúntalo", options: [])
-        center.setNotificationCategories([UNNotificationCategory(identifier: "regalo", actions: [yes], intentIdentifiers: [])])
+        let start = UNNotificationAction(identifier: "empezar", title: "Empezar", options: [.foreground]), later = UNNotificationAction(identifier: "luego", title: "En 15 min", options: [])
+        let join = UNNotificationAction(identifier: "unirse", title: "Unirse", options: [.foreground])
+        center.setNotificationCategories([UNNotificationCategory(identifier: "regalo", actions: [yes], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "bloque-justo", actions: [start], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [])])
     }
-    /// Something with a date was just written.
-    func needed(_ agenda: Agenda) async {
+    /// He has just put or moved something that will have its notice. iOS lets nobody say why in its own question, so ours goes first, once.
+    func needed() async {
         #if DEBUG || MEDIR
         if UserDefaults.standard.bool(forKey: "sinPermisos") { return }
+        let again = UserDefaults.standard.bool(forKey: "preguntar")
+        #else
+        let again = false
         #endif
-        _ = try? await center.requestAuthorization(options: [.alert, .sound])
-        await schedule(agenda)
+        guard await center.notificationSettings().authorizationStatus == .notDetermined || again, Place.shared?.bool(forKey: "preguntado") != true else { return await schedule() }
+        NoticeState.shared.wanted = true
     }
-    func schedule(_ agenda: Agenda) async {
-        guard await center.notificationSettings().authorizationStatus == .authorized else { return }
-        let plan = NoticePlan.make(agenda, now: Place.now, Place.calendar), wanted = Set(plan.map(\.id))
-        // A file that began again does not know the notices there were: it adds its own and takes none away.
-        if agenda.lost != true {
-            let stale = await center.pendingNotificationRequests().map(\.identifier).filter { !wanted.contains($0) }
-            center.removePendingNotificationRequests(withIdentifiers: stale)
-        }
-        for notice in plan {
-            let content = UNMutableNotificationContent()
-            content.title = notice.title; content.body = notice.body; content.sound = .default
-            if let offer = notice.offer, let data = try? JSONEncoder().encode(offer) { content.categoryIdentifier = "regalo"; content.userInfo = ["tarea": data] }
-            let when = DateComponents(year: notice.day.year, month: notice.day.month, day: notice.day.day, hour: notice.minutes / 60, minute: notice.minutes % 60)
-            try? await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: false)))
-        }
+    /// With «Ahora no», iOS is told without asking him anything (`.provisional`): only so does the app have its place in Ajustes › Notificaciones.
+    func answer(_ yes: Bool) async {
+        NoticeState.shared.wanted = false
+        _ = try? await center.requestAuthorization(options: yes ? [.alert, .sound] : [.alert, .sound, .provisional])
+        // Closed with the system's question on screen: nobody has answered.
+        if await center.notificationSettings().authorizationStatus != .notDetermined { Place.shared?.set(true, forKey: "preguntado") }
+        await schedule()
     }
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == "si", let data = response.notification.request.content.userInfo["tarea"] as? Data,
-              let task = try? JSONDecoder().decode(TaskEntry.self, from: data) else { return }
+    /// One after the other, each with the day the file has then: an older one never lands on a newer one.
+    func schedule() async {
+        let before = last, own = Task { await before?.value; await place() }
+        last = own; await own.value
+    }
+    private func place() async {
+        // After «Ahora no» it is `.provisional`, and nothing is scheduled (`testSayingNoGivesNothing`); once he turns something on in Ajustes, `.authorized`.
+        if await center.notificationSettings().authorizationStatus == .authorized {
+            await desk.place(Place.store, now: Place.now, Place.calendar, counts: active())
+        } else { desk.off() }
+        NoticeState.shared.failing = desk.refusals > 1
+        guard desk.again, again == nil else { return }
+        again = Task { try? await Task.sleep(for: .seconds(NoticeDesk.pause)); again = nil; if active() { await schedule() } }
+    }
+
+    // MARK: iOS's centre
+
+    /// What it answered to the last one it refused, for `NoticeWindow`.
+    private(set) static var refused: String?
+    func waiting() async -> [NoticeRecord] { await center.pendingNotificationRequests().map(Self.record) }
+    func given() async -> [NoticeRecord] { await center.deliveredNotifications().map { Self.record($0.request) } }
+    func cancel(_ ids: [String]) { center.removePendingNotificationRequests(withIdentifiers: ids) }
+    func withdraw(_ ids: [String]) { center.removeDeliveredNotifications(withIdentifiers: ids) }
+    func add(_ notice: PlannedNotice, now: Date) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = notice.title; content.body = notice.body; content.sound = .default; content.categoryIdentifier = notice.buttons
+        if let offer = notice.offer, let data = try? JSONEncoder().encode(offer) { content.userInfo = ["tarea": data] }
+        if let block = notice.block, let data = try? JSONEncoder().encode(block) { content.userInfo = ["bloque": data]; content.interruptionLevel = Self.level }
+        // Whole seconds, and never before its hour: it would be asked for again.
+        var when = Place.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: Date(timeIntervalSince1970: Place.real(notice.at).timeIntervalSince1970.rounded(.up)))
+        // A block is an instant; a birthday, the morning of wherever he is.
+        if notice.block != nil { when.timeZone = TimeZone(identifier: Place.calendar.timeZone.identifier) }
+        let left = notice.at.timeIntervalSince(now)
+        // A date that goes by while it is being asked for would never come.
+        let trigger: UNNotificationTrigger = left < 5 ? UNTimeIntervalNotificationTrigger(timeInterval: max(1, left), repeats: false) : UNCalendarNotificationTrigger(dateMatching: when, repeats: false)
+        do { try await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: trigger)); Self.refused = nil } catch { Self.refused = "\(notice.id): \(error)"; throw error }
+    }
+    private static func record(_ request: UNNotificationRequest) -> NoticeRecord {
+        let content = request.content, block = block(content)
+        return NoticeRecord(id: request.identifier, title: content.title, body: content.body, buttons: content.categoryIdentifier, block: block,
+                            next: (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map { Place.now($0) }, old: block != nil && content.interruptionLevel != level)
+    }
+    private static func block(_ content: UNNotificationContent) -> BlockNotice? { (content.userInfo["bloque"] as? Data).flatMap { try? JSONDecoder().decode(BlockNotice.self, from: $0) } }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let request = response.notification.request, action = response.actionIdentifier
         do {
-            _ = try Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
-            Place.changed()
+            if let block = Self.block(request.content) { return try await answer(action, block) }
+            guard action == "si", let task = (request.content.userInfo["tarea"] as? Data).flatMap({ try? JSONDecoder().decode(TaskEntry.self, from: $0) }) else { return }
+            try Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
+            _ = sync(); Place.changed(); await schedule()
         } catch {
-            // Not kept: it is said, with the same button to try again, or the task would be lost in silence.
-            guard let content = response.notification.request.content.mutableCopy() as? UNMutableNotificationContent else { return }
-            content.title = "No se ha podido apuntar"; content.body = task.title
-            try? await center.add(UNNotificationRequest(identifier: response.notification.request.identifier, content: content, trigger: nil))
+            // Not written, or not even read: the notice again, that pressed had gone, with its buttons. He would think it was done.
+            let why = error as NSError; Logger(subsystem: "local.angel.deepwork", category: "avisos").error("«\(action, privacy: .public)» no se ha guardado: \(why.domain, privacy: .public) \(why.code)")
+            guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
+            if action == "si" { content.title = "No se ha podido apuntar"; content.body = (request.content.userInfo["tarea"] as? Data).flatMap { try? JSONDecoder().decode(TaskEntry.self, from: $0) }?.title ?? "" }
+            else { content.body = "No se ha podido guardar. Prueba otra vez." }
+            try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
         }
+    }
+    private func answer(_ action: String, _ block: BlockNotice) async throws {
+        let reply = NoticeReply(Place.store, now: { Place.now }, Place.calendar, sync: sync)
+        switch action {
+        case "empezar": try await reply.start(block) { Place.changed(); show(block); await schedule() }
+        case "luego": if let agenda = try await reply.later(block, saved: { Place.changed(); await schedule() }) { await full(block, agenda) }
+        case "unirse": show(block, join: true)
+        case UNNotificationDefaultActionIdentifier: show(block)
+        default: break
+        }
+    }
+    /// Where it is now, begun or moved since.
+    private func show(_ block: BlockNotice, join: Bool = false) {
+        var block = block; if let now = (try? Place.store.read())?.block(block.id) { block.start = now.start }
+        open(block, join)
+    }
+    /// The day filled up since it was offered: it says so, and the block still waits.
+    private func full(_ block: BlockNotice, _ agenda: Agenda) async {
+        let content = UNMutableNotificationContent()
+        content.title = agenda.block(block.id)?.title ?? ""; content.body = "No cabe más tarde sin pisar otro bloque"; content.categoryIdentifier = "bloque-justo"; content.interruptionLevel = Self.level
+        if let data = try? JSONEncoder().encode(block) { content.userInfo = ["bloque": data] }
+        try? await center.add(UNNotificationRequest(identifier: block.key, content: content, trigger: nil))
     }
 }

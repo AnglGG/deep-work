@@ -39,7 +39,7 @@ enum Place {
         let arguments = UserDefaults.standard
         let format = DateFormatter(); format.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"; format.locale = Locale(identifier: "en_US_POSIX")
         own = arguments.string(forKey: "ahora").flatMap(format.date)?.timeIntervalSinceNow ?? 0; shared?.set(own!, forKey: "offset")
-        if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "borrador"); chmod(file.path, 0o600) }
+        if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "borrador"); shared?.set(arguments.bool(forKey: "control"), forKey: "apuntar"); chmod(file.path, 0o600); shared?.removeObject(forKey: "preguntado"); shared?.set(arguments.bool(forKey: "avisar"), forKey: "avisar") }
         switch arguments.string(forKey: "datos") {
         case "ejemplo": _ = try? store.update { $0 = .sample(now: now, calendar) }
         case "vacio": _ = try? store.update { $0 = Agenda() }
@@ -51,6 +51,9 @@ enum Place {
         }
     }
     #endif
+
+    /// The notices again, after a change made outside the app: these intents run in its process, that the system opens if it has to (`DeepWorkApp.init`).
+    @MainActor static var notices: () async -> Void = {}
 
     // MARK: Signal between processes
 

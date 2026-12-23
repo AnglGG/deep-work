@@ -7,6 +7,8 @@ public struct CalendarSyncConflict: Sendable {
     /// What there is of it in the calendar now, not when it was marked.
     public enum Finding: Sendable {
         case there, guests, gone, unread
+        /// It was refused on being made: it has never been there.
+        case never
         /// The block is there, with the hours of another session.
         case taken
     }
@@ -38,7 +40,8 @@ extension CalendarController {
             do {
                 event = try findLedgerEvent(item, desired: desiredEvent(item))
                 // First whose hours it has: it may be found, and with another session's.
-                finding = held(item) ? .taken : event.map { $0.ownedWithoutGuests ? .there : .guests } ?? .gone
+                finding = held(item) ? .taken : event.map { $0.ownedWithoutGuests ? .there : .guests }
+                    ?? (!deleting && plannedEvent(item) == nil && item.fields["calendarEvent"]?.object["eventID"] == nil ? .never : .gone)
             } catch {}
             return CalendarSyncConflict(sessionID: record.id, index: item.index, message: message, event: event,
                 deleting: deleting, operationID: operationID, finding: finding,
@@ -67,9 +70,13 @@ extension CalendarController {
     /// One, as he chose it. Nothing is done if what he was looking at is no longer what there is.
     public func resolveSyncConflict(_ seen: CalendarSyncConflict, _ choice: CalendarSyncConflict.Choice) throws {
         guard let now = syncConflicts.first(where: { $0.id == seen.id }) else { throw CalendarFailure.conflict("Ya no está por resolver.") }
-        if choice == .leave { try resolveSyncConflict(now, keepCalendar: true); return }
+        let answered = now.deleting ? nil : (reading.records().first { $0.id == now.sessionID } ?? reading.snapshot().active)
+            .flatMap { $0.id == now.sessionID ? ledgerItems($0).first { $0.index == now.index } : nil }
+        defer { if now.deleting { forgetRefusal(ofDeletion: now.operationID) } }
+        if choice == .leave { try resolveSyncConflict(now, keepCalendar: true); answered.map(forgetRefusals); return }
         let same = now.event.map { event in seen.event.map { $0.eventID == event.eventID && sameContent($0, event) } == true } ?? (seen.event == nil)
         guard now.finding == seen.finding, now.choices.contains(choice), same else { throw CalendarFailure.conflict("Ha cambiado mientras lo mirabas. No se ha tocado nada.") }
+        defer { answered.map(forgetRefusals) }
         guard choice == .apart else { try resolveSyncConflict(now, keepCalendar: false); return }
         guard let record = reading.records().first(where: { $0.id == now.sessionID }) ?? reading.snapshot().active,
               record.id == now.sessionID, let item = ledgerItems(record).first(where: { $0.index == now.index }) else { throw CalendarFailure.conflict("La sesión ya no está.") }

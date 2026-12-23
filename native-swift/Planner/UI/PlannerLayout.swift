@@ -71,7 +71,7 @@ enum PlannerText {
             "Pausa " + clock($0.start, calendar) + " – " + clock($0.end, calendar) + separator + duration(Int(($0.duration / 60).rounded()))
         }.joined(separator: "\n")
     }
-    /// «Llamada con Budgy · 25 min»: work with no planned block is told by its fill, not by a prefix.
+    /// «Llamada con Bazar · 25 min»: work with no planned block is told by its fill, not by a prefix.
     static func unplanned(_ item: PlannerItem) -> String { item.title + separator + duration(item.realMinutes) }
     /// One line with the whole label, as the help tag shows it.
     static func full(_ item: PlannerItem, now: Date, calendar: Calendar) -> String {
@@ -551,6 +551,6 @@ struct PlannerBands {
         result.more = parts.count - result.bands.count
         return result
     }
-    /// The help tag of a row: «✓ Práctica 4 de Redes».
+    /// The help tag of a row: «✓ Práctica 4 de Danza».
     static func help(_ part: PlannerBlockPart) -> String { (part.done ? "✓ " : "") + part.title }
 }

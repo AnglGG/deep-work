@@ -2,7 +2,7 @@ import Foundation
 import CalendarDomain
 @testable import CalendarAdapter
 
-/// A calendar the size of Ángel's (2.000 events, 70 series, 110 exceptions), read as every redraw of the day reads it.
+/// A big calendar (thousands of events, series and exceptions), read as every redraw of the day reads it.
 /// What an edit, a sync or a deletion changes must be in the very next read.
 func loadChecks(_ checks: Checks) throws {
     let now = Date(timeIntervalSince1970: 1_792_843_200), day = Calendar.current.startOfDay(for: now)

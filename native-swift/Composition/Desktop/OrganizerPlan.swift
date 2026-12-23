@@ -241,7 +241,7 @@ enum OrganizerText {
     }
 
     /// «Proyecto · Origen» everywhere a task is named with where it lives (card, picker, notch), the same as the
-    /// bandeja: a Notion workspace named like the project is not repeated («Budgy · Notion»).
+    /// bandeja: a Notion workspace named like the project is not repeated («Bazar · Notion»).
     /// `project` is the configured project (Ajustes › Proyectos); without one it reads as the bandeja does,
     /// origin first then its list («Todoist · Personal»).
     static func place(_ task: TaskItem, project: String?) -> String {
