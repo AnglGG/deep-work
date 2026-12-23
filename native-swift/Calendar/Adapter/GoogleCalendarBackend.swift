@@ -83,6 +83,8 @@ final class GoogleCalendarBackend: CalendarBackend {
     private var unread: Set<String> = []
     /// Refused with nobody waiting for the answer, by `opID`.
     private var orphans: Set<String> = []
+    /// Answered, and not yet noted on the main thread. Under `stateLock`.
+    private var landing: [String: String] = [:]
 
     /// Durable persistent outbox + coalescing queue (disk-backed when `cacheDirectory != nil` or `durableOutbox == true`).
     var outbox: GoogleCalendarOutbox
@@ -1187,6 +1189,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             }
 
             let execResult = executeOutboxOp(op)
+            stateLock.withLock { landing[op.opID] = op.eventID }
             switch execResult {
             case .done(let event, let newTag, let rawUpdated, let refreshCalIDs):
                 outbox.completeInFlight(op.opID, tag: newTag)
@@ -1206,6 +1209,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let is429: Bool = { if case HTTPError.rateLimited = underlyingError { return true }; return false }()
                 let canRetry = durableOutbox || (is429 && op.attempts < 3)
                 if canRetry {
+                    defer { stateLock.withLock { landing[op.opID] = nil } }
                     let requeued = outbox.requeueInFlight(op.opID, retryAfter: retryAfter, now: clock())
                     let wait = requeued?.nextRetryAt.map { max(0.02, $0.timeIntervalSince(clock())) } ?? 0.5
                     if durableOutbox && !networkOnline {
@@ -1389,6 +1393,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     private func finishOutboxOpSuccess(_ op: GoogleOutboxOp, event: CalendarEvent?, newTag: String?,
                                        rawUpdated: [(calID: String, record: GoogleRawRecord?)], refreshCalIDs: [String]) {
         let callbacks = opCallbacks.removeValue(forKey: op.opID) ?? []
+        stateLock.withLock { landing[op.opID] = nil }
         let latestGen = stateLock.withLock { eventGeneration[op.eventID] ?? 0 }
         let isStale = op.generation < (stateLock.withLock { appliedEventGeneration[op.eventID] ?? 0 })
 
@@ -1444,11 +1449,13 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
     func keepRefusal(_ id: String, for steps: [String]) { outbox.keepRefusal(id, for: steps) }
-    func waits(_ eventID: String) -> Bool { outbox.snapshotAll().contains { $0.eventID == eventID } }
+    /// Also between Google's answer and what it changes here.
+    func waits(_ eventID: String) -> Bool { stateLock.withLock { landing.values.contains(eventID) } || outbox.snapshotAll().contains { $0.eventID == eventID } }
 
     /// `spared`: what was not made because this was refused (`refuseInFlight`).
     private func finishOutboxOpFailure(_ op: GoogleOutboxOp, error: Error, spared: [GoogleOutboxOp] = []) {
         let callbacks = opCallbacks.removeValue(forKey: op.opID) ?? []
+        stateLock.withLock { landing[op.opID] = nil }
         if !callbacks.isEmpty { outbox.keepRefusal(op.opID, for: []) }
         switch op.kind {
         case .create, .patch:

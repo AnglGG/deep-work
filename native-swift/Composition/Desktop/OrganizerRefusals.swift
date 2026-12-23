@@ -29,7 +29,7 @@ extension DesktopOrganizer {
         let free = shell.notice.isEmpty || shell.notice == text || shell.notice == old && !shell.offers
         if free, let refusal, retry(refusal) != nil {
             shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.askAgain(refusal) }
-        } else if free, let unit, Self.creation(unit) != nil {
+        } else if free, let unit, unit.status != .unconfirmed, Self.creation(unit) != nil {
             shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.makeAgain(unit) }
         } else if free { shell.notify(text, expiresAfter: refusalSeconds + 2) }
         let shown = shell.notice
@@ -51,6 +51,8 @@ extension DesktopOrganizer {
     /// «Todoist no creó «Llamar al gestor»: …», of what its list refused after he had been told that it waited.
     private func words(_ unit: TaskWriteUnit) -> String {
         let made = Self.creation(unit), source = made.map { OrganizerText.source(origin: $0.origin) } ?? unit.writes.first.flatMap { tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
+        // It may be there: it is not said that it is not.
+        if unit.status == .unconfirmed { return "«\(unit.title)»: \(Self.refusal(unit, source: source) ?? "")." }
         return "\(source) no \(made == nil ? "guardó el cambio de" : "creó") «\(unit.title)»: \(Self.refusal(unit, source: source) ?? "no lo aceptó")."
     }
     /// «Reintentar»: the same task, with the priority and the length that were going behind it.

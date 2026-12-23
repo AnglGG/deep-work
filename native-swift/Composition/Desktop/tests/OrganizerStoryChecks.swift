@@ -763,6 +763,18 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         try check("late: dead before Google answered, the task is where its block is (\(name): \(there("Tarea 2").first?.due?.date ?? "-"))", before == day(0) && start("block1") == block && there("Tarea 2").first?.due?.date == day(task) && quiet())
     }
 
+    // Moved again once open, with Google still silent: it is one trip.
+    try begin("again"); try link(); story.google.fate = busy; story.organizer.changeBlock("block1", start: hour(1, 13), end: hour(1, 15)); try story.revive(try story.moment())
+    story.organizer.anchor = hour(1, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(2, 13), end: hour(2, 15)); story.google.fate = { nil }
+    spin(timeout: 10) { story.organizer.render(); return quiet() && there("Tarea 2").first?.due?.date == day(2) }
+    try check("late: moved again after opening, the task ends where the block does (\(there("Tarea 2").first?.due?.date ?? "-"))", start("block1") == hour(2, 13) && there("Tarea 2").first?.due?.date == day(2) && quiet())
+
+    // Done here with no network, and there too: it is as he asked, and nobody complains.
+    try begin("both"); story.todoist.fate = { (false, .network("sin red")) }; story.organizer.complete(story.organizer.tasks.items.first { $0.originID == "t3" }!.id)
+    spin(timeout: 5) { !story.organizer.tasks.moving.isEmpty && !story.organizer.tasks.stuck(for: 0) }
+    story.todoist.edit("t3") { $0?.completed = true }; story.todoist.fate = { nil }; try story.run("releer") { await story.organizer.refresh() }; spin(timeout: 5) { quiet() }; look(); spin(timeout: 0.2) { false }
+    try check("late: done in both places, nothing is said (\(story.app.shell.notice))", there("Tarea 3").first?.completed == true && story.organizer.tasks.refused.isEmpty && !story.app.shell.notice.contains("no guardó"))
+
     // Written down with its list silent, and refused once open again.
     try begin("silent"); story.todoist.mute = true
     var noted = CaptureTask(title: "Apuntada", destination: CaptureDestination(id: "todoist", label: "Todoist")); noted.priority = 1; story.organizer.createTask(noted)

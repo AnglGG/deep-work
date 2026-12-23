@@ -1319,11 +1319,13 @@ struct OrganizerState: Codable, Equatable {
             let days = trips.compactMap { CalendarDates.parse($0.start) }.map { read(visibleRange(mode: .day, anchor: $0)) }, id = runtime.calendar.currentID(event)
             guard days.allSatisfy(\.ready) else { continue }
             let block = days.lazy.flatMap(\.events).first { $0.eventID == id }.flatMap { CalendarDates.parse($0.start) }
+            // Of what it had on disk it may be the day it left: it is being read again.
+            if block == nil, runtime.calendar.events(in: CalendarRange(start: visibleRange(mode: .day, anchor: now()).start, end: visibleRange(mode: .day, anchor: now()).end)).syncing { continue }
             if let block, let trip = trips.last(where: { CalendarDates.parse($0.start).map { calendar.isDate($0, inSameDayAs: block) } == true }),
                let write = trip.unit.writes.first, case let .setDue(day?) = write.change, let item = tasks.item(id: write.taskID), !item.completed, item.due?.date == trips[0].from {
                 _ = due(item, day, asked: trip.unit)
             }
-            trips.forEach { tasks.forget(follow: $0.unit.id) }
+            trips.forEach { tasks.forget(follow: $0.unit.id, trip: true) }
         }
     }
     /// `counting`: with the moves of it that Google has not answered.

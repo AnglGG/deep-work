@@ -148,10 +148,10 @@ import TasksUI
     private var owed: [String] = []
 
     /// With the block's own change, before it leaves.
-    func keep(_ follow: Follow) { loadSaved(); kept.follows = (kept.follows ?? []) + [follow]; saveKept() }
-    /// It is asked for by now, or the block did not go.
-    func forget(follow unit: String?) {
-        guard let unit, kept.follows?.contains(where: { $0.unit.id == unit }) == true else { return }
+    func keep(_ follow: Follow) { loadSaved(); if orphans.contains(where: { $0.event == follow.event }) { found.insert(follow.unit.id) }; kept.follows = (kept.follows ?? []) + [follow]; saveKept() }
+    /// It is asked for by now, or the block did not go. Not of one that goes on a trip of before the app was closed: they end together.
+    func forget(follow unit: String?, trip: Bool = false) {
+        guard let unit, trip || !found.contains(unit), kept.follows?.contains(where: { $0.unit.id == unit }) == true else { return }
         kept.follows!.removeAll { $0.unit.id == unit }; found.remove(unit); saveKept()
     }
     /// Those of before the app was closed: nobody waits for Google's answer to go on with them.
@@ -171,7 +171,8 @@ import TasksUI
     /// What a list refused with nobody waiting for its answer any more. On disk until he has read it.
     var refused: [TaskWriteUnit] { kept.open.map { open in units.filter { open.contains($0.id) && Self.no($0) } } ?? [] }
     func heard(_ unit: String) { guard kept.open?.contains(unit) == true else { return }; kept.open!.removeAll { $0 == unit }; saveKept() }
-    private static func no(_ unit: TaskWriteUnit) -> Bool { [.failed, .expired, .conflict, .unconfirmed].contains(unit.status) }
+    /// Not what is as he asked, though somebody else did it: done, or gone.
+    private static func no(_ unit: TaskWriteUnit) -> Bool { [.failed, .expired, .conflict, .unconfirmed].contains(unit.status) && !unit.writes.allSatisfy(OrganizerSync.asAsked) }
     private func settleOpen() {
         guard let open = kept.open, !open.isEmpty else { return }
         let still = open.filter { id in units.contains { $0.id == id && ($0.status.isPending || $0.status == .uncertain || Self.no($0)) } }
