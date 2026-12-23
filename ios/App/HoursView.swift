@@ -23,7 +23,7 @@ struct HoursView: View {
             VStack(spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     Color.clear.background(ScrollFinder(handle: scroll))
-                    labels(first, isToday)
+                    labels(first)
                     empty(first)
                     gaps(first)
                     grid(blocks, first)
@@ -79,9 +79,9 @@ struct HoursView: View {
         }.font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine)
     }
     /// Twenty-four small texts: one tall drawing would keep three megabytes of empty pixels for each day.
-    private func labels(_ first: Int, _ isToday: Bool) -> some View {
+    private func labels(_ first: Int) -> some View {
         ForEach(first..<24, id: \.self) { h in
-            if !(isToday && abs(Double(h) - model.now.hour) < 0.35) {
+            if !model.nowCovers(day.at(minutes: h * 60, model.calendar)) {
                 Text("\(h):00").font(.system(size: 12 * min(scale, 1.35)).monospacedDigit()).foregroundStyle(Color.quiet)
                     .frame(width: gutter - 22, height: 18, alignment: .trailing).offset(x: 12 - gutter, y: y(Double(h), first) - 9)
             }

@@ -128,12 +128,12 @@ struct BlockView: View {
         default: return steps.isEmpty ? own : block.project
         }
     }
-    /// Planned, its hour is where it starts, beside the hours of the day. Only one that starts at 10:10 has to say it.
+    /// Planned on the hour or the half, the column of hours beside it already says when. It says it itself at 10:10, or while now hides that hour.
     private var detail: String {
         if held { return "\(block.start.clock) – \(block.end.clock)" }
         if live { return Self.clock(block.remaining(at: now)) }
         if phase == .done { return Spanish.duration(block.workedTime(at: now)) }
-        return model.calendar.component(.minute, from: block.start) % 30 == 0 ? "" : block.start.clock
+        return model.calendar.component(.minute, from: block.start) % 30 == 0 && !model.nowCovers(block.start) ? "" : block.start.clock
     }
 
     // MARK: Buttons
