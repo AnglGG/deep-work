@@ -276,8 +276,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 30); try again.perform([.finishWork(block: "tardia", title: "Tardía", since: hour(29), at: hour(29.2))]); pass()
     let tardy = again.picture.blocks.first { $0.id == "tardia" }
     try check("sync: also when the start comes after the end (\(tardy?.worked ?? -1) s)", tardy.map { abs($0.worked - 720) <= 3 && $0.finished } == true && organizer.openSession == nil)
-    let there = service.events.first { $0.title == "Tardía" }.flatMap { event in CalendarDates.parse(event.start).flatMap { from in CalendarDates.parse(event.end).map { $0.timeIntervalSince(from) } } } ?? 0
-    try check("sync: and its block in Google is not left at the hour the Mac heard of it (\(Int(there)) s, \(organizer.runtime.calendar.syncError))", there >= 700 && organizer.runtime.calendar.syncConflicts.isEmpty)
+    let length = service.events.first { $0.title == "Tardía" }.flatMap { event in CalendarDates.parse(event.start).flatMap { from in CalendarDates.parse(event.end).map { $0.timeIntervalSince(from) } } } ?? 0
+    try check("sync: and its block in Google is not left at the hour the Mac heard of it (\(Int(length)) s, \(organizer.runtime.calendar.syncError))", length >= 700 && organizer.runtime.calendar.syncConflicts.isEmpty)
     // A session past its time that may be what he is doing, and «Lo hice» in another block: it is not touched, and he is told whose the hours are.
     stand(at: 31); try again.perform([.createBlock(id: "larga", title: "Larga", span: span(31, 31.5), tasks: []), .createBlock(id: "otra", title: "Otra", span: span(32, 33), tasks: []), .createBlock(id: "roza", title: "Roza", span: span(31.25, 31.75), tasks: [])]); pass()
     try again.perform([.startWork(block: "larga", at: hour(31))]); pass()
