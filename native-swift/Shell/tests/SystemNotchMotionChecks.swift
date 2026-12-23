@@ -69,6 +69,15 @@ func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
     }
     finish(first)
     try checks.expect("Actual surface hover settles with original spring", !first.isAnimating && abs(panel.frame.height-view.state.height)<0.5)
+    // Where it was sent is where it is: the pulses of a running block, one a second, start nothing. AppKit keeps windows on whole points.
+    let sent = first.destination
+    for _ in 0..<4 { surface.update(running); try checks.expect("An open notch at rest starts no other animation (\(panel.frame) of \(sent))", surface.transition == nil && panel.frame == sent) }
+    for width in stride(from:179.0,through:182,by:0.5) { for height in [146,146.4,146.5] {
+        let asked = NSRect(x:735-width/2,y:956-height,width:width,height:height), whole = NotchTransition.whole(asked)
+        panel.setFrame(whole,display:false)
+        try checks.expect("The notch asks for whole points, centred and up to the edge: \(asked) → \(whole)", panel.frame == whole && whole.maxY == 956 && whole.midX == 735 && whole.width >= width && whole.width < width+2)
+    } }
+    panel.setFrame(sent,display:false)
     view.mouseExited(with:event(.mouseExited)); let closing = surface.transition
     view.mouseEntered(with:event(.mouseEntered))
     if let live = surface.transition { finish(live) }
