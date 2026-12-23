@@ -710,6 +710,8 @@ extension DesktopOrganizer {
     private func idle(_ record: SessionRecord, _ until: Date) -> Bool {
         // Gone on with by hand on the Mac since, that stretch is Ángel's.
         guard let begun = memory.begun?[record.id], let last = record.segments?.last(where: { $0.removed != true }), let start = CalendarDates.parse(last.start), abs(start.timeIntervalSince(begun)) < 60 else { return false }
+        // With nothing in it yet there is nothing to take away: the start and its end came together, and what follows goes on from here.
+        guard (last.end.flatMap(CalendarDates.parse) ?? now).timeIntervalSince(start) > 5 else { return false }
         return until.timeIntervalSince(start) < 60
     }
     /// What it counted past `until` goes: the end of its last stretch, or all of it.

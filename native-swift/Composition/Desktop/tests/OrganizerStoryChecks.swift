@@ -240,7 +240,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
             note("\(ops)".replacingOccurrences(of: "SyncDomain.", with: "")); stats["órdenes", default: 0] += 1
             if dice.chance(60) { try run("el iPhone") { [self] in await phone.sync() } }
         case 5, 6: try run("el iPhone") { [self] in await phone.sync() }
-        case 7, 8, 9: try desk(); note("el Mac")
+        case 7, 8, 9: try desk(); note("el Mac; Google \(google.live.compactMap { $0["summary"] as? String }.sorted()); avisos \(phone.notices.map(\.reason)); órdenes \(phone.pending.count)")
         // A session open when the app closes is paused until Ángel looks at it: its hours are then of another story.
         case 10: guard dice.chance(35), running == nil, organizer.openSession == nil else { return }; close(); spin(timeout: 0.02) { false }; try open(); note("el Mac se reinicia"); stats["reinicios", default: 0] += 1
         default:
