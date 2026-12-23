@@ -45,6 +45,42 @@ import Foundation
     try checks.check("a task put in the block on the Mac stays when the phone takes another out", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.map(\.id) == ["a"])
     try p.phone.retry(p.phone.notices[0].id); await p.round()
     try checks.check("insisting puts the phone's name", p.world.tasks["a"]?.title == "Pagar la luz" && p.phone.notices.isEmpty)
+    // A change of its tasks alone, refused; the block gets another name, and then he insists.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in if case .editBlock = op { .refused("Google no lo aceptó") } else { nil } }
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: []), to: SyncBlockText(title: "Redes", tasks: [SyncBlockTask(id: "a", title: "Pagar")]))]); await p.round()
+    p.world.refuses = { _ in nil }
+    try p.phone.perform([.editBlock(id: "x", at: at(10), from: SyncBlockText(title: "Redes", tasks: []), to: SyncBlockText(title: "Estudiar", tasks: []))]); await p.round()
+    try p.phone.retry(p.phone.notices[0].id); await p.round()
+    try checks.check("insisting on its tasks leaves the name it was given since", p.world.blocks["x"]?.title == "Estudiar" && p.world.blocks["x"]?.tasks.contains { $0.id == "a" } == true && p.phone.notices.isEmpty)
+    // «A la lista» with something else that is refused; then the block cannot come back, nor the task go.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in switch op { case .setTitle, .createBlock: .refused("Google no lo aceptó"); default: nil } }
+    let became = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("a block that cannot come back stays as the task it turned into, and it is said", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Redes"
+        && p.phone.outcome(of: became.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
+    // The same, and Google says it later, as it does: seen as back until then.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in if case .setTitle = op { .refused("Google no lo aceptó") } else { nil } }
+    p.world.ends = { [world = p.world] _ in guard world.blocks["x"] != nil else { return .done }; world.blocks["x"] = nil; return .refused("Google rechazó el cambio") }
+    let saidLater = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("…also when Google says so later", p.world.blocks["x"] == nil && p.world.tasks["t-x"]?.title == "Redes" && p.phone.outcome(of: saidLater.id) == .refused("Google no lo aceptó. Una parte ya estaba hecha y no se pudo deshacer"))
+    // And it does come back when Google lets it: the task it turned into goes.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync()
+    p.world.refuses = { op in if case .setTitle = op { .refused("Google no lo aceptó") } else { nil } }
+    let cameBack = try p.phone.perform([.createTask(id: "t-x", title: "Redes", due: nil), .removeBlock(id: "x", title: "Redes", span: span(10, 11), tasks: []), .setTitle(task: "a", from: "Pagar", to: "Pagar la luz")]); await p.round()
+    try checks.check("…and once back it is not in both places", p.world.blocks["x"]?.title == "Redes" && p.world.tasks["t-x"] == nil && p.phone.outcome(of: cameBack.id) == .refused("Google no lo aceptó"))
+    // «Deshacer» of «A la lista»: the block is made again and its task deleted; Google then does not take the block.
+    p = try Pair(); p.world.tasks["t-z"] = SyncTask(id: "t-z", title: "Danza", due: SyncDue(day: "2026-12-21")); await p.desk.sync(); await p.phone.sync()
+    p.world.ends = { [world = p.world] _ in guard world.blocks["z"] != nil else { return .done }; world.blocks["z"] = nil; return .refused("Google rechazó el cambio") }
+    let backAgain = try p.phone.perform([.createBlock(id: "z", title: "Danza", span: span(15, 16), tasks: []), .deleteTask(id: "t-z", title: "Danza", due: SyncDue(day: "2026-12-21"))]); await p.round()
+    try checks.check("a task turned back into a block that Google does not take is there again", p.world.blocks["z"] == nil && p.world.tasks["t-z"]?.title == "Danza" && p.world.tasks["t-z"]?.due?.day == "2026-12-21"
+        && p.phone.outcome(of: backAgain.id) == .refused("Google rechazó el cambio"))
+    // One of its changes was already so when it came; refused later, that one is not taken back.
+    p = try Pair(); await p.desk.sync(); await p.phone.sync(); p.world.tasks["a"] = nil
+    let partly = try p.phone.perform([.deleteTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24")), .changeBlock(id: "x", from: span(10, 11), to: span(12, 13)), .setTitle(task: "b", from: "Leer", to: "Leer más")]); await p.round()
+    let taken = p.phone.outcome(of: partly.id) == .done; try p.desk.refuse(partly.id, reason: "Google rechazó el cambio"); await p.round()
+    try checks.check("refused later, it takes back what it made and not what it found done", taken && p.world.tasks["a"] == nil && p.world.blocks["x"]?.span == span(10, 11) && p.world.tasks["b"]?.title == "Leer")
 
     // «En 15 min» pressed on the phone when its block has just begun on the Mac.
     for (name, since) in [("under way", at(10)), ("paused", nil)] as [(String, Date?)] {

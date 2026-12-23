@@ -34,6 +34,8 @@ private final class ShakyStore: AgendaStore, @unchecked Sendable {
     var lostFile = false, original = Set<String>()
     /// Texts that the Mac changed or took away.
     var elsewhere = Set<String>()
+    /// Orders the phone has said were left half made: refused, and refused again on taking them back.
+    var halves = Set<String>()
     /// Hours that went by with a block running on the phone.
     var worked: [String: [DateInterval]] = [:]
     var stats: [String: Int] = [:]
@@ -84,6 +86,7 @@ private final class ShakyStore: AgendaStore, @unchecked Sendable {
     }
     func sync() async throws {
         await phone.sync()
+        hear()
         if traced { print("   sincroniza; días \(world.picture().days.start.formatted(.iso8601)); aquí", store.inner.read().blocks.filter { !$0.isEvent }.map { "\($0.id.prefix(6)) \($0.start.formatted(.iso8601)) \($0.phase(at: clock)) \(Int($0.workedTime(at: clock)))" }) }
         if files.values.contains(where: \.dead) { note("la app muere"); stats["muertes", default: 0] += 1; try open() }
         _ = try? store.update { $0.settle(now: clock, calendar) }
@@ -101,7 +104,10 @@ private final class ShakyStore: AgendaStore, @unchecked Sendable {
         case 9, 10: await desk.sync(); note("el Mac"); if traced { print("   Mac", world.blocks.values.filter(\.own).map { "\($0.id.prefix(6)) \($0.span.start.formatted(.iso8601)) \($0.finished) \($0.worked)" }.sorted(), world.open as Any) }
         case 11: if fingers.dice.chance(30) { try open(); note("abrir otra vez") } else if fingers.dice.chance(20) { shelf.expireToken = true } else if fingers.dice.chance(20) { try restartDesk() }
         case 12: guard let failure = phone.failures.first else { return }
-            if fingers.dice.chance(70) { phone.answer(failure, retry: true); note("insistir \(failure.title)") } else { note("descartar \(failure.title)"); let had = phone.failures.map(\.title); phone.answer(failure, retry: false); if phone.failures.count < had.count { fingers.binned.formUnion(fingers.written.map(\.text).filter { failure.title.contains($0) }) } }
+            if fingers.dice.chance(70) { phone.answer(failure, retry: true); note("insistir \(failure.title)") } else { note("descartar \(failure.title)"); phone.answer(failure, retry: false)
+                // Dead right after writing it down, it is opened without the notice: thrown away all the same.
+                if files.values.contains(where: \.dead) { try open() }
+                if !phone.failures.contains(where: { $0.id == failure.id }) { fingers.binned.formUnion(fingers.written.map(\.text).filter { failure.title.contains($0) }) } }
             if files.values.contains(where: \.dead) { try open() }
         default: guard !calm else { return }; mac()
         }
@@ -123,11 +129,12 @@ private final class ShakyStore: AgendaStore, @unchecked Sendable {
         }
         note("\(n), en el Mac")
     }
+    func hear() { for failure in phone.failures where failure.reason.contains("no se pudo deshacer") { halves.insert(failure.title) } }
     func settle() async throws {
         rough = false
         if files.values.contains(where: \.dead) { try open() }
         for _ in 0..<8 { await phone.sync(); _ = try store.update { $0.settle(now: clock, calendar) }; await desk.sync() }
-        await phone.sync()
+        await phone.sync(); hear()
     }
 
     /// The same day to the eye.
@@ -156,7 +163,12 @@ private final class ShakyStore: AgendaStore, @unchecked Sendable {
         // Nothing twice.
         for (id, times) in world.created { try need(times == 1, fail("\(id) creado \(times) veces")) }
         for (_, text) in fingers.written { try need(world.tasks.values.filter { $0.title == text }.count <= 1 && (world.blocks.values.filter { $0.title == text }.count <= 1 || world.tasks.values.contains { $0.title == text }) && world.reminders.values.filter { $0.title == text }.count <= 1, fail("«\(text)» está dos veces: \(world.tasks.values.filter { $0.title == text }) \(world.blocks.values.filter { $0.title == text })")) }
-        for id in world.blocks.keys { try need(world.tasks["t-" + id] == nil, fail("\(id) está en el día y en la lista")) }
+        for id in world.blocks.keys {
+            guard let task = world.tasks["t-" + id] else { continue }
+            // Google kept the block and the task could not be taken back either: he has been told so.
+            try need(halves.contains { $0.contains(task.title) }, fail("\(id) está en el día y en la lista, y nadie lo ha dicho; avisos: \(phone.failures.map { "\($0.title): \($0.reason)" })"))
+            stats["a medias, y dicho", default: 0] += 1
+        }
         try need(world.trampled.isEmpty, fail("pisa lo que no había visto: \(world.trampled)"))
         try need(world.dragged.isEmpty, fail("mueve el inicio de un bloque en marcha: \(world.dragged)"))
         for failure in phone.failures { try need(!failure.title.isEmpty, fail("un aviso sin decir de qué: \(failure.reason)")) }
