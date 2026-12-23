@@ -21,6 +21,7 @@ import TasksDomain
     try regretChecks(root.appendingPathComponent("regret"), check)
     try regretManyChecks(root.appendingPathComponent("many"), check)
     try regretHalfChecks(root.appendingPathComponent("half"), check)
+    try repeatChecks(root.appendingPathComponent("repeat"), check)
     try threadChecks(root.appendingPathComponent("threads"), check)
     try alreadyDoneChecks(root.appendingPathComponent("already"), check)
     try dateElsewhereChecks(root.appendingPathComponent("date"), check)
@@ -462,6 +463,38 @@ extension StoredValue {
     let sent = source.writes.filter { $0.change == .complete && $0.originID == "t1" }.count
     try check("Regretting the one that waits does not ask again for the one that got there (\(done.error ?? "ok"), \(back.error ?? "ok"), \(sent))", arrived && done.value?["pendiente"]?.text != nil && back.error == nil && sent == 1
         && source.items["t1"]?.completed == false && source.items["t2"]?.completed == false && door.organizer.sync?.desk.inboxCount == 0)
+}
+
+/// One that repeats goes to its next date when it is done, and there is no way back: it is never said that all is as it was.
+@MainActor private func repeatChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root) { fixture in afternoon(fixture); fixture.source.items["t1"]?.repeats = "every day" }, source = door.fixture.source
+    defer { door.mailbox.stop() }
+    let before = source.items["t1"]?.due, daily = door.fixture.taskID("t1"), other = door.fixture.taskID("t2")
+    let done = try door.ask("assistant_complete", ["tareas": [daily]]), next = source.items["t1"]?.due
+    let open = try door.ask("assistant_complete", ["tareas": [daily], "hecha": false]), back = try door.ask("assistant_undo")
+    try check("One that repeats is done once, and there is no way back, by either way (\(done.error ?? "ok"), \(open.error ?? "ok"), \(back.error ?? "ok"))", done.error == nil && next != before && open.error == "no_vuelve" && back.error == "no_vuelve" && source.items["t1"]?.due == next)
+    let twice = try door.ask("assistant_complete", ["tareas": [daily]])
+    try check("Asked for again soon it does not skip a date, and it is said (\(twice.value?["siguiente"]?.text ?? twice.error ?? "-"))", twice.value?["repetido"]?.flag == true && twice.value?["siguiente"]?.text?.contains("ya se completó a las") == true && source.items["t1"]?.due == next)
+    let two = try door.ask("assistant_complete", ["tareas": [daily, other], "otra_igual": true]), last = source.items["t1"]?.due, half = try door.receive(try door.send("assistant_undo", ["cambio": two.value?["cambio"]?.text ?? ""]))
+    try check("With another, that one comes back and the one that repeats is named (\(two.error ?? "ok"), \(half.error ?? "ok"))", two.error == nil && half.error == nil && half.value?["no_vuelve"]?.list.compactMap(\.text) == [source.items["t1"]?.title ?? ""]
+        && half.value?["siguiente"]?.text?.contains("Todo ha vuelto") == false && source.items["t2"]?.completed == false && source.items["t1"]?.due == last)
+    let both = try door.ask("assistant_complete", ["tareas": [daily, other], "otra_igual": true]), opened = try door.ask("assistant_complete", ["tareas": [daily, other], "hecha": false])
+    try check("Opened again together, the one that repeats is named (\(opened.error ?? "ok"))", both.error == nil && opened.error == nil && opened.value?["tareas"]?.list.count == 1 && opened.value?["no_vuelve"]?.list.count == 1 && source.items["t2"]?.completed == false)
+    _ = try door.ask("assistant_complete", ["tareas": [daily, other], "otra_igual": true])
+    source.down = true
+    let away = try door.ask("assistant_undo")
+    try check("…and with no network it is not said that it has come back yet (\(away.error ?? "ok"))", away.error == nil && away.value?["pendiente"]?.text != nil && away.value?["no_vuelve"]?.list.count == 1 && away.value?["siguiente"]?.text?.contains("se ha deshecho") == false)
+    source.down = false; door.settle(); door.settle()
+    try check("…and it does when there is one", spin(timeout: 6) { source.items["t2"]?.completed == false } && door.organizer.sync?.desk.inboxCount == 0)
+    // Done before by another order: that says nothing of this one, which has not left.
+    for tasks in [[daily], [daily, other]] {
+        let stood = source.items["t1"]?.due
+        source.down = true
+        let asked = try door.ask("assistant_complete", ["tareas": tasks, "otra_igual": true]), regretted = try door.ask("assistant_undo")
+        source.down = false; door.settle(); spin(timeout: 1) { false }; door.settle()
+        try check("Done yesterday, and today with no network done and undone: it keeps its date (\(tasks.count), \(asked.error ?? "ok"), \(regretted.error ?? "ok"))", asked.value?["pendiente"]?.text != nil && regretted.error == nil && regretted.value?["no_vuelve"] == nil
+            && source.items["t1"]?.due == stood && source.items["t2"]?.completed == false && door.organizer.sync?.desk.inboxCount == 0)
+    }
 }
 
 /// Several threads write at once, and Ángel too: each takes back only its own, by its «cambio».

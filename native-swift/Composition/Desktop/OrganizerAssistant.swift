@@ -114,13 +114,13 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     @MainActor fileprivate final class Receipt {
         let id = String(UUID().uuidString.prefix(8)).lowercased(), title: String, order: String, token = UUID()
         /// What it was about, to say what is taken back.
-        let about: String
+        let about: String, ops: [SyncOp]
         private(set) var undone = false
         /// Its undo has not reached its origin yet.
         private(set) var waiting: String?
         private var running = false
         private let action: () async throws -> String?
-        init(_ title: String, _ about: String, _ order: String, _ action: @escaping () async throws -> String?) { self.title = title; self.about = about; self.order = order; self.action = action }
+        init(_ title: String, _ about: String, _ order: String, _ ops: [SyncOp], _ action: @escaping () async throws -> String?) { self.title = title; self.about = about; self.order = order; self.ops = ops; self.action = action }
         func withdraw() { undone = true }
         func undo() async -> AssistantProblem? {
             guard !undone else { return AssistantProblem("ya_deshecho", "«\(about)» ya estaba deshecho. No hay que hacer nada más.") }
@@ -712,10 +712,19 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         func going(_ item: TaskItem, _ done: Bool) -> Bool {
             tasks.moving.contains { $0.writes.contains { $0.taskID == item.id && $0.change == (done ? .complete : .uncomplete) && $0.undo == nil } } || !sync.desk.asking(for: .completeTask(id: item.id, done: done)).isEmpty
         }
-        let asked = items.filter { going($0, done) }, pending = items.filter { going($0, !done) || $0.completed != done && !going($0, done) }
-        let same = items.filter { item in !(pending + asked).contains { $0.id == item.id } }.map(\.title)
+        // One that repeats is open again once done, so asked for again (an answer that never came) it would skip a date.
+        let recent = done && request.otra_igual != true ? items.compactMap { item in going(item, true) ? nil : tasks.wentOn(item.id)?.confirmedAt.flatMap { $0 > now.addingTimeInterval(-600) ? (item, $0) : nil } } : []
+        let asked = items.filter { going($0, done) }, pending = items.filter { item in !recent.contains { $0.0.id == item.id } && (going(item, !done) || item.completed != done && !going(item, done)) }
+        // Nor can it be opened again.
+        let gone = done ? [] : items.filter { item in !pending.contains { $0.id == item.id } && sync.stays(item.id) != nil }.map(\.title)
+        let same = items.filter { item in !(pending + asked + recent.map(\.0)).contains { $0.id == item.id } }.map(\.title).filter { !gone.contains($0) }
+        let notes = [gone.isEmpty ? nil : "No se ha reabierto: " + Self.noWayBack(gone), recent.isEmpty ? nil : recent.map { "«\($0.0.title)» ya se completó a las \(clock($0.1)) y pasó a su siguiente fecha; no se ha hecho otra vez." }.joined(separator: " ")
+            + " Si Ángel quiere completar también esa fecha, repite con otra_igual."].compactMap { $0 }.joined(separator: " ")
+        func said(_ next: String) -> String { notes.isEmpty ? next : next + " " + notes }
         guard !pending.isEmpty else {
-            if !asked.isEmpty { return ["tareas": asked.map(\.title), "ya_estaban": some(same), "hecha": done, "repetido": true, "pendiente": Self.stillGoing, "siguiente": Self.onItsWay] }
+            if !asked.isEmpty { return ["tareas": asked.map(\.title), "ya_estaban": some(same), "no_vuelve": some(gone), "hecha": done, "repetido": true, "pendiente": Self.stillGoing, "siguiente": said(Self.onItsWay)] }
+            guard gone.isEmpty else { throw AssistantProblem("no_vuelve", notes) }
+            if !recent.isEmpty { return ["tareas": recent.map(\.0.title), "ya_estaban": some(same), "hecha": done, "repetido": true, "siguiente": notes] }
             return ["tareas": same, "hecha": done, "repetido": true, "siguiente": "Ya estaban así: no había nada que cambiar."]
         }
         // Regretted while its order waits: it leaves that order, and nothing else of it is touched. As an order of its own it would wait behind, and
@@ -737,16 +746,16 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         guard !left.isEmpty else {
             // One that may have left is looked for when the origin answers.
             let late = pending.contains { item in sync.onItsWay(task: item.id) }
-            return ["tareas": pending.map(\.title), "ya_estaban": some(same), "hecha": done, "sigue_pedido": some(still), "pendiente": late ? Self.stillGoing : nil,
-                    "siguiente": late ? Self.onItsWay : "Hecho: aún no había salido y ya no saldrá."]
+            return ["tareas": pending.map(\.title), "ya_estaban": some(same), "hecha": done, "sigue_pedido": some(still), "no_vuelve": some(gone), "pendiente": late ? Self.stillGoing : nil,
+                    "siguiente": said(late ? Self.onItsWay : "Hecho: aún no había salido y ya no saldrá.")]
         }
         let word = done ? "hecha" : "reabierta"
         let (receipt, asking) = try await run(left.map { .completeTask(id: $0.id, done: done) },
             title: left.count == 1 ? "«\(left[0].title)» \(word)." : "\(left.count) tareas \(word)s.", about: left.count == 1 ? left[0].title : "\(left.count) tareas", code: "no_guardado")
         // One of them may be going back still, though the rest is there.
         let waiting = asking ?? (pending.contains { item in sync.onItsWay(task: item.id) } ? Self.stillGoing : nil)
-        return ["tareas": pending.map(\.title), "ya_estaban": some(same), "de_camino": some(asked.map(\.title)), "hecha": done, "cambio": receipt.id, "sigue_pedido": some(still),
-                "pendiente": waiting, "siguiente": waiting != nil ? Self.onItsWay : "Hecho. Para volver atrás, deshacer."]
+        return ["tareas": pending.map(\.title), "ya_estaban": some(same), "de_camino": some(asked.map(\.title)), "hecha": done, "cambio": receipt.id, "sigue_pedido": some(still), "no_vuelve": some(gone),
+                "pendiente": waiting, "siguiente": said(waiting != nil ? Self.onItsWay : "Hecho. Para volver atrás, deshacer.")]
     }
 
     private func work(_ request: AssistantRequest) async throws -> [String: Any?] {
@@ -810,11 +819,24 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         guard let receipt = receipts.first(where: { $0.id == id }) else {
             throw AssistantProblem("cambio_desconocido", "No se ha deshecho nada: ese «cambio» no existe o Deep Work ya lo ha olvidado (al cerrarse, o tras 20 cambios). Dile a Ángel que lo quite en la app.")
         }
+        let gone = receipt.undone ? [] : wentOn(receipt.ops, by: receipt.order).map(\.title)
         if let problem = await receipt.undo() { throw problem }
         organizer.shell?.dropUndo(receipt.token)
         organizer.render()
-        return ["deshecho": receipt.about, "pendiente": receipt.waiting,
-                "siguiente": receipt.waiting != nil ? Self.onItsWay : "Todo ha vuelto a como estaba. Di qué has quitado, con su nombre. Para seguir organizando, llama antes a ver_dia."]
+        return ["deshecho": receipt.about, "no_vuelve": some(gone), "pendiente": receipt.waiting,
+                "siguiente": !gone.isEmpty ? (receipt.waiting != nil ? "Lo demás aún no ha vuelto en su sitio; Deep Work sigue con ello. " : "Lo demás se ha deshecho. ") + Self.noWayBack(gone) : receipt.waiting != nil ? Self.onItsWay : "Todo ha vuelto a como estaba. Di qué has quitado, con su nombre. Para seguir organizando, llama antes a ver_dia."]
+    }
+
+    /// Those of `ops` that repeat and that this very order did: they went to their next date, and opening them again is not possible. Done before by
+    /// another, they say nothing of this one, which may not have left yet.
+    private func wentOn(_ ops: [SyncOp], by order: String) -> [TaskItem] {
+        ops.enumerated().compactMap { index, op in
+            guard case let .completeTask(id, true) = op, organizer.sync?.stays(id) != nil, tasks.units.contains(where: { $0.id == order + "/\(index)" && $0.movedOn(id) }) else { return nil }
+            return tasks.item(id: id)
+        }
+    }
+    private static func noWayBack(_ titles: [String]) -> String {
+        titles.map { "«\($0)»" }.joined(separator: ", ") + (titles.count == 1 ? " se repite y ya ha pasado a su siguiente fecha" : " se repiten y ya han pasado a su siguiente fecha") + ". Dilo así: si Ángel quiere la anterior, tiene que ponérsela él en su lista."
     }
 
     // MARK: One change, one undo
@@ -824,8 +846,8 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         if receipts.count > 20 { receipts.removeFirst(receipts.count - 20) }
     }
     /// The notice stays two minutes (a gesture's lasts 8 s): Ángel is talking to the AI, not looking at the app.
-    private func finish(_ title: String, _ about: String, _ order: String, _ undo: @escaping () async throws -> String?) -> Receipt {
-        let receipt = Receipt(title, about, order, undo), token = receipt.token, organizer = organizer
+    private func finish(_ title: String, _ about: String, _ order: String, _ ops: [SyncOp], _ undo: @escaping () async throws -> String?) -> Receipt {
+        let receipt = Receipt(title, about, order, ops, undo), token = receipt.token, organizer = organizer
         keep(receipt)
         let action: () throws -> Void = { [weak organizer] in
             if organizer?.liveUndo?.token == token { organizer?.liveUndo = nil }
@@ -854,7 +876,23 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     private func run(_ ops: [SyncOp], id: String = UUID().uuidString, reading: [SyncReading] = [], title: String, about: String? = nil, code: String = "plan_no_aplicado") async throws -> (Receipt, String?) {
         let waiting = try await order(ops, id: id, reading: reading, title: about ?? title, code: code)
         organizer.render()
-        let receipt = finish(title, about ?? title, id) { [weak self] in
+        let receipt = finish(title, about ?? title, id, ops) { [weak self] in
+            if let self, case let gone = wentOn(ops, by: id), !gone.isEmpty {
+                guard gone.count < ops.count else { throw AssistantProblem("no_vuelve", "No se ha deshecho: " + Self.noWayBack(gone.map(\.title))) }
+                // The executor takes back all or nothing: the others go back by themselves, and those still waiting just leave the order.
+                var rest: [SyncOp] = []
+                for op in ops where !gone.contains(where: { op == .completeTask(id: $0.id, done: true) }) {
+                    if try await organizer.orders().desk.drop(op, of: id) { continue }
+                    rest.append(op)
+                }
+                var waiting: String?
+                if !rest.isEmpty, let back = SyncOrder(device: "", number: 0, at: now, ops: rest).undoing(at: now) {
+                    waiting = try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), title: about ?? title, code: "no_deshecho")
+                }
+                // One that left and whose answer was lost is still being taken back.
+                let sync = try organizer.orders()
+                return waiting ?? (ops.contains { op in if case let .completeTask(id, _) = op { sync.onItsWay(task: id) } else { false } } ? Self.stillGoing : nil)
+            }
             guard let self, let back = SyncOrder(device: "", number: 0, at: now, ops: ops).undoing(at: now) else { return nil }
             do { return try await order(back, id: id + "-u" + UUID().uuidString.prefix(8), undoes: id, title: about ?? title, code: "no_deshecho") }
             catch let problem as AssistantProblem where problem.code == "dia_cambiado" {

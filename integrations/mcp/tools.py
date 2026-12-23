@@ -57,7 +57,7 @@ TOOLS = [
     tool("ver_dia", "assistant_day", "Ver el día",
          "Todo el día de una vez: lo que hay en marcha, bloques propios, eventos, huecos libres (de 8:00 a 22:00), tareas pendientes (atrasadas, hoy, "
          "próximas y sin fecha, por prioridad: 1 es lo más urgente), avisos (entregas de la semana y lo de todo el día) y lo hecho. Úsala para «¿qué tengo hoy?», "
-         "«¿qué hago ahora?», «¿cuándo estoy libre?» y siempre antes de organizar: devuelve la «revision» que organizar necesita. «pendiente» en una tarea: está en Deep Work, pero aún no ha llegado a su lista." + DATA,
+         "«¿qué hago ahora?», «¿cuándo estoy libre?» y siempre antes de organizar: devuelve la «revision» que organizar necesita. «pendiente» en una tarea: tiene un cambio que aún no ha llegado a su lista." + DATA,
          schema({"dia": DAY}), reads=True),
     tool("apuntar", "assistant_note", "Apuntar",
          "Apunta algo nuevo y lo guarda ya: para «apúntame…», «ponme una tarea…» o «recuérdame…». Lo escribe en su Todoist, Notion o calendario: no lo repitas allí. Varias cosas, una llamada cada una. Con hora va al calendario; con día, a la lista con esa fecha; un cumpleaños se recuerda cada año; sin nada, a la lista. Pasa «texto» tal como lo dijo Ángel "
@@ -89,7 +89,8 @@ TOOLS = [
          "Marca una o varias tareas como hechas en su origen (Todoist, Notion, Recordatorios), o las reabre con «hecha»: false. Todas o ninguna. "
          "Si Ángel dice la tarea por su nombre, encuéntrala antes con ver_dia o buscar; si hay varias parecidas, pregúntale cuál.",
          schema({"tareas": {"type": "array", "minItems": 1, "maxItems": 30, "items": {"type": "string"}, "description": TASK},
-                 "hecha": {"type": "boolean", "description": "false para reabrirlas. Sin él, true."}}, ["tareas"]), idempotent=True),
+                 "hecha": {"type": "boolean", "description": "false para reabrirlas. Sin él, true."},
+                 "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere completar también la siguiente fecha de una que se repite y se acaba de completar."}}, ["tareas"]), idempotent=True),
     tool("bloque_en_marcha", "assistant_work", "Empezar, pausar o terminar",
          "Controla el bloque que Ángel está trabajando ahora, con su cuenta atrás. empezar: un «bloque» de hoy, una «tarea» o un «titulo» (abre un bloque desde ahora). "
          "pausar, seguir y terminar: el que está en marcha. Solo hay uno a la vez. Para alargarlo usa organizar con estirar. Hazlo solo si Ángel lo pide.",
