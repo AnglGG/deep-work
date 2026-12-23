@@ -427,15 +427,46 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         && again.outcome(of: taken.id)?.reason != nil && google("Con Ana").count == 1 && service.told.isEmpty)
     try again.dismiss(taken.id)
     // The same order again, after a cut or a retry; and «Seguir» beside a meeting, that asks for less.
-    let repeated = SyncStep(op: .changeBlock(id: held.id, from: held.span, to: span(34, 35.25)), id: "corte/0", ended: false), less = SyncStep(op: .changeBlock(id: held.id, from: held.span, to: span(34, 34.75)), id: "seguir/0", ended: false)
+    let repeated = SyncStep(op: .changeBlock(id: held.id, from: held.span, to: span(34, 35.25)), id: "corte/0", ended: false), less = SyncStep(op: .changeBlock(id: held.id, from: held.span, to: span(34, 34.75)), id: "seguir/0", ended: false, resumes: true)
     var answers: [SyncResult] = []
     wait { for step in [repeated, repeated, less] { answers.append(await organizer.sync!.perform(step)) } }
     let once = organizer.openSession.map { organizer.secondsLeft($0) } == left + 2700
     let written = try SyncCoding.decode(OrganizerSync.Memory.self, Data(contentsOf: fixture.directory.appendingPathComponent("sync/blocks.json"))).grown?["corte/0"] != nil
     let older = try SyncCoding.decode(OrganizerSync.Memory.self, Data(#"{"names":{},"kept":{}}"#.utf8))
     try check("sync: an order that comes twice adds its minutes once, also over a restart, and a file from before opens", answers == [.done, .done, .done] && once && written && older.grown == nil)
+    // «Deshacer» of «+15 min»: by its order, or as the opposite change, over the hours the iPhone had left or over the Mac's.
+    func counts(_ more: Double) -> Bool { organizer.openSession.map { abs(organizer.secondsLeft($0) - left - more) < 1 } == true }
+    let quarter = try again.perform([.changeBlock(id: held.id, from: held.span, to: span(34, 35.25))]); pass()
+    let atFour = counts(3600), first = try again.undo(quarter.id); pass()
+    let atThree = counts(2700), second = try again.perform([.changeBlock(id: held.id, from: span(34, 35.25), to: held.span)]); pass()
+    let atTwo = counts(1800), third = try again.perform([.changeBlock(id: held.id, from: held.span, to: span(34, 34.75))]); pass()
+    try check("sync: «Deshacer» of «+15 min» on a block with guests takes the quarter off the timer (\([atFour, atThree, atTwo, counts(900)]))", atFour && atThree && atTwo && counts(900)
+        && [first, second, third].allSatisfy { again.outcome(of: $0.id) == .done } && google("Con Ana").first.flatMap { CalendarDates.parse($0.end) } == hour(35) && service.told.isEmpty)
+    let last = SyncStep(op: .changeBlock(id: held.id, from: span(34, 35.25), to: held.span), id: "vuelta/0", ended: false)
+    var backs: [SyncResult] = []
+    wait { for _ in 0..<2 { backs.append(await organizer.sync!.perform(last)) } }
+    let none = counts(0), beyond = try again.perform([.changeBlock(id: held.id, from: held.span, to: span(34, 34.75))]); pass()
+    try check("sync: once, also if it comes twice; and nothing that was not lent", backs == [.done, .done] && none && counts(0) && again.outcome(of: beyond.id)?.reason == "Tiene invitados: cámbialo en el Mac")
+    try again.dismiss(beyond.id)
     organizer.finishOpen(); stand(at: 22.2)
     service.events.removeAll { $0.title == "Con Ana" }; organizer.render(); pass()
+
+    // Stretched with its hours in Google, and somebody invited afterwards: they cannot go back without writing to her, and it is said.
+    service.events.append(fixture.event("Con Luis", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")))); organizer.render(); pass()
+    let mine = again.picture.blocks.first { $0.title == "Con Luis" }!
+    stand(at: 34.5); try again.perform([.startWork(block: mine.id, at: hour(34.5))]); pass()
+    let grew = try again.perform([.changeBlock(id: mine.id, from: mine.span, to: span(34, 35.25))]); pass()
+    let longer = again.outcome(of: grew.id) == .done && google("Con Luis").first.flatMap { CalendarDates.parse($0.end) } == hour(35.25), remains = organizer.openSession.map { organizer.secondsLeft($0) }
+    let guest = service.events.firstIndex { $0.title == "Con Luis" }!
+    service.events[guest].hasOtherAttendees = true; service.events[guest].attendees = [CalendarAttendee(email: "luis@example.com", name: "Luis")]; organizer.render(); pass()
+    let byOrder = try again.undo(grew.id); pass()
+    let opposite = try again.perform([.changeBlock(id: mine.id, from: span(34, 35.25), to: mine.span)]); pass()
+    try check("sync: invited after a stretch, its «Deshacer» says it cannot, and nothing changes (\(again.outcome(of: byOrder.id)?.reason ?? "-"))", longer
+        && [byOrder, opposite].allSatisfy { again.outcome(of: $0.id)?.reason == "Tiene invitados: cámbialo en el Mac" }
+        && google("Con Luis").first.flatMap { CalendarDates.parse($0.end) } == hour(35.25) && remains != nil && organizer.openSession.map { organizer.secondsLeft($0) } == remains && service.told.isEmpty)
+    try again.dismiss(byOrder.id); try again.dismiss(opposite.id)
+    organizer.finishOpen(); stand(at: 22.2)
+    service.events.removeAll { $0.title == "Con Luis" }; organizer.render(); pass()
 
     // Deliveries. The iPhone's «Hecho» goes as `removeReminder`, also from one still queued by an older app.
     let board = TaskOrigin.notion(workspace: "w", database: "d"), soon = TaskDue(date: OrganizerFixture.day(hour(9), 2))

@@ -41,6 +41,8 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
     public var shared: Bool { hasOtherAttendees || !others.isEmpty }
     /// Who they are is known, and not only that there are some.
     public var guestsListed: Bool { !others.isEmpty }
+    /// Somebody is in it who was not in `seen`.
+    public func newcomers(since seen: CalendarEvent) -> Bool { shared && !seen.shared || !others.isSubset(of: seen.others) }
     /// How many people Google would write to if this replaced `before` (nil: a new event): the ones in it before or after, when it
     /// changes what an email is for. 0 for what only Ángel has (a colour, the linked task, a reminder) and for the description: they do
     /// see it there, but it is no news. «Este y los siguientes» makes another series, and with it another link. At least 1: how many

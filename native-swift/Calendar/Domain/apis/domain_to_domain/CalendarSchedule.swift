@@ -17,10 +17,17 @@ struct CalendarUndo {
         self.before = quiet(before); self.after = quiet(after); self.restore = quiet(restore)
     }
 }
-/// Who hears of a change being taken back: an email to each, or, when it takes the event away (`deletes`), nothing at all.
+/// Who hears of a change being taken back: an email to each.
 public struct CalendarTelling {
-    public var title = "", guests = 0, deletes = false
-    public init(title: String = "", guests: Int = 0, deletes: Bool = false) { self.title = title; self.guests = guests; self.deletes = deletes }
+    public var title = "", guests = 0
+    /// False: that there are some is all that is known.
+    public var listed = true
+    /// Who is in them now.
+    public var who: Set<String> = []
+    public init(title: String = "", guests: Int = 0, listed: Bool = true, who: Set<String> = []) { self.title = title; self.guests = guests; self.listed = listed; self.who = who }
+    public init(_ now: CalendarEvent, back: CalendarEvent) {
+        self.init(title: now.title, guests: back.guestsTold(over: now), listed: back.guestsListed || now.guestsListed, who: now.others.union(back.others))
+    }
 }
 /// How to take back one change of the calendar, kept by whoever offers its «Deshacer»: the controller only remembers the last.
 public struct CalendarUndoTicket {
@@ -51,13 +58,11 @@ extension CalendarController {
     /// Who would hear if that change were taken back now: over the event as it is, with the link Google gave it and whoever was
     /// invited since. Nobody when it cannot be taken back: `undo` says why.
     public func telling(_ ticket: CalendarUndoTicket) -> CalendarTelling {
-        // A deleted event invites its guests again; a new one, already invited, goes without a word.
-        if let back = ticket.receipt?.restore { return CalendarTelling(title: back.title, guests: back.guestsTold(over: nil)) }
-        guard let after = ticket.receipt?.after, let now = try? asItIs(after, before: ticket.receipt?.before) else { return CalendarTelling() }
-        guard let before = ticket.receipt?.before else {
-            return (try? Self.untouched(after, now)) == nil ? CalendarTelling() : CalendarTelling(title: now.title, guests: now.guestsTold(over: nil), deletes: true)
-        }
-        return CalendarTelling(title: now.title, guests: (try? Self.back(before, from: after, over: now))?.guestsTold(over: now) ?? 0)
+        // A deleted event invites its guests again.
+        if let back = ticket.receipt?.restore { return CalendarTelling(title: back.title, guests: back.guestsTold(over: nil), listed: back.guestsListed) }
+        guard let before = ticket.receipt?.before, let after = ticket.receipt?.after, let now = try? asItIs(after, before: before),
+              let back = try? Self.back(before, from: after, over: now) else { return CalendarTelling() }
+        return CalendarTelling(now, back: back)
     }
     /// The id an event reads with now, after being deleted and taken back.
     public func currentID(_ id: String) -> String {

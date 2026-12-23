@@ -107,15 +107,17 @@ import TasksDomain
         find(title).map { CalendarDates.parse($0.start) == start && $0.location == dressed.location && $0.colorID == "6" && $0.attendees == dressed.attendees } ?? false
     }
     try check("The card of a block tells its place and who goes", organizer.blockDetail(dressed.eventID).map { $0.place == dressed.location && $0.guests.count == 3 } ?? false)
+    // Leo and Ana hear of the name and the hour: each step asks first.
+    func agree() -> Bool { let asks = planner.scopeDialog?.alert.informativeText == "Se avisará a 2 invitados."; planner.scopeDialog?.answer(.alertFirstButtonReturn); return asks }
     planner.onEdit(dressed.eventID)
     var renamed = organizer.screen.blockEditor!.draft
     renamed.title = "Comida con Ana y Leo"; renamed.start = fixture.at(13, 15)
     organizer.screen.blockEditor!.onSave(renamed)
-    try check("Editing a block keeps its guests with their answers, its place and its colour", kept("Comida con Ana y Leo", fixture.at(13, 15)))
+    try check("Editing a block keeps its guests with their answers, its place and its colour", agree() && kept("Comida con Ana y Leo", fixture.at(13, 15)))
     shell.undoNotice()
-    try check("…and so does undoing the edit", kept("Comida con Ana", fixture.at(13)))
+    try check("…and so does undoing the edit", agree() && kept("Comida con Ana", fixture.at(13)))
     planner.onChangeBlock(dressed.eventID, fixture.at(13, 30), fixture.at(14, 30))
-    try check("…and moving it", kept("Comida con Ana", fixture.at(13, 30)))
+    try check("…and moving it", agree() && kept("Comida con Ana", fixture.at(13, 30)))
     try check("The planner draws the block in its Google colour", planner.state.items.first { $0.id == dressed.eventID }?.color == Theme.googleColor("6"))
 
     // Duplicate, copy/paste.
