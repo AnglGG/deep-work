@@ -126,7 +126,7 @@ import TasksDomain
         screen.title.focusRingType != .none && screen.title.focusRingMaskBounds == screen.title.bounds && screen.title.shownSize == OrganizerTitle.size)
     // A notice floats over the foot of the list.
     let shell = fixture.app.shell!, column = screen.column
-    column.update(items: (0..<30).map { TaskItem(origin: .todoist, originID: "larga\($0)", title: "Tarea \($0)", project: "Tienda", due: TaskDue(date: OrganizerFixture.day(fixture.today, 0)), version: "v1") }, today: fixture.today)
+    column.update(items: (0..<30).map { TaskItem(id: "larga\($0)", origin: .todoist, originID: "larga\($0)", title: "Tarea \($0)", project: "Tienda", due: TaskDue(date: OrganizerFixture.day(fixture.today, 0)), version: "v1") }, today: fixture.today)
     shell.view.layoutSubtreeIfNeeded(); column.layoutSubtreeIfNeeded()
     guard let low = column.orderedRows.last(where: { $0.convert($0.bounds, to: column).maxY <= column.scroll.frame.maxY }), low !== column.orderedRows.last else {
         try check("A list longer than its column (\(column.orderedRows.count) rows to \(column.orderedRows.last?.frame.maxY ?? 0) in \(column.scroll.frame), hidden \(column.isHiddenOrHasHiddenAncestor))", false); return
@@ -134,12 +134,27 @@ import TasksDomain
     window.makeFirstResponder(low)
     shell.offerUndo("Bloque movido") {}; shell.view.layoutSubtreeIfNeeded()
     let toast = shell.view.toast
-    func clear(_ row: TaskRowView) -> Bool { !toast.isHidden && row.convert(row.bounds, to: shell.view).maxY <= toast.frame.minY }
+    func clear(_ row: NSView) -> Bool { !toast.isHidden && row.convert(row.bounds, to: shell.view).maxY <= toast.frame.minY }
     try check("A notice never covers the task that has the keyboard", window.firstResponder === low && clear(low))
     column.focusRow(column.orderedRows.last!.item.id)
     try check("The last task comes out from under it", clear(column.orderedRows.last!))
     shell.notify(""); shell.view.layoutSubtreeIfNeeded()
-    try check("Gone, the list has its whole height again", toast.isHidden && column.scroll.contentInsets.bottom == 0)
+    try check("Gone, the list ends at its foot again", toast.isHidden && column.scroll.contentInsets.bottom == 0
+        && column.position == column.document.bounds.height - column.scroll.contentSize.height)
+    // The keyboard on a task scrolled out of sight: the list stays where it is being looked at.
+    window.makeFirstResponder(column.orderedRows[0]); column.position = 300
+    shell.offerUndo("Bloque movido") {}; shell.view.layoutSubtreeIfNeeded()
+    try check("A notice does not take the list back to a task out of sight", !toast.isHidden && column.position == 300)
+    shell.notify(""); shell.view.layoutSubtreeIfNeeded()
+    // The reminders under the tasks take the keyboard too.
+    var context = TaskColumnContext()
+    context.memos = [TaskMemo(id: "marta", title: "Cumpleaños de Marta", day: OrganizerFixture.day(fixture.today, 3), daysLeft: 3)]
+    column.update(items: column.items, today: fixture.today, context: context)
+    shell.view.layoutSubtreeIfNeeded(); column.position = 9999
+    let memo = column.memoRows[0]; window.makeFirstResponder(memo)
+    shell.offerUndo("Bloque movido") {}; shell.view.layoutSubtreeIfNeeded()
+    try check("Nor does it cover a reminder with the keyboard", window.firstResponder === memo && clear(memo))
+    shell.notify(""); shell.view.layoutSubtreeIfNeeded()
     fixture.app.shell.onHide()
     try check("Closed with the focus on the date, it opens again on the calendar with no ring", window.firstResponder === grid && grid.focusRingType == .none && !window.isVisible)
 

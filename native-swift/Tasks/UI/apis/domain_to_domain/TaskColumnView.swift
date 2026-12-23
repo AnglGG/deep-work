@@ -338,12 +338,16 @@ public final class TaskColumnView: NSView {
             scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
-    /// What a notice covers, from the foot of the column up: the task with the keyboard moves clear of it, and the last ones can be scrolled out from under it.
+    /// What a notice covers, from the foot of the column up: if it falls on the row with the keyboard the list steps aside, and the last ones
+    /// can be scrolled out from under it. Otherwise nothing moves.
     public var covered: CGFloat = 0 {
         didSet {
             guard covered != oldValue else { return }
-            scroll.contentInsets.bottom = max(0, covered - Self.footHeight - 4); layoutRows()
-            if covered > 0, let row = orderedRows.first(where: { ($0.window?.firstResponder as? NSView)?.isDescendant(of: $0) == true }) { row.scrollToVisible(row.bounds) }
+            let seen = scroll.contentView.bounds, foot = max(0, covered - Self.footHeight - 4)
+            scroll.contentInsets.bottom = foot; layoutRows(); position = seen.minY
+            guard foot > 0, let first = window?.firstResponder as? NSView, let row = document.subviews.first(where: { first.isDescendant(of: $0) }),
+                  row.frame.minY < seen.maxY, row.frame.maxY > seen.maxY - foot else { return }
+            row.scrollToVisible(row.bounds)
         }
     }
     /// Scrolls to a task and marks it, even a subtask or one hidden by the filter.
