@@ -37,7 +37,7 @@ extension PlannerGrid {
             if let current = ordered.firstIndex(where: { $0.id == selectedID }) {
                 target = ordered[max(0, min(ordered.count - 1, current + step))]
             } else { target = ordered.first { $0.end > state.now } ?? ordered[ordered.count - 1] }
-            select(target.id, grip: false)
+            select(target.id, grip: false); showsFocus = true
             if let view = itemViews[target.id] { scrollToVisible(view.frame.insetBy(dx: 0, dy: -24)) }
             NSAccessibility.post(element: itemViews[target.id] as Any, notification: .focusedUIElementChanged)
             return true

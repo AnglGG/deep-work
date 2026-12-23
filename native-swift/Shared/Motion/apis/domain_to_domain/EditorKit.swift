@@ -61,10 +61,7 @@ public enum EditorTokens {
     public static func drawField(_ rect: NSRect, focused: Bool, radius: CGFloat = fieldRadius) {
         let path = NSBezierPath(continuousRect: rect, radius: radius)
         (focused ? card : field).setFill(); path.fill()
-        if focused { drawFocus(path) }
-    }
-    public static func drawFocus(_ path: NSBezierPath) {
-        path.lineWidth = 2; focusRing.setStroke(); path.stroke()
+        if focused { KeyboardFocus.outline(rect, radius: radius, color: focusRing) }
     }
     /// The flag of a priority; 4 is none.
     public static func flag(_ priority: Int) -> NSImage? {

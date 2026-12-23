@@ -24,7 +24,12 @@ final class OrganizerTitle: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    /// Reached with ⇥; a click presses it and leaves the focus where it was, as the system's buttons.
+    override var acceptsFirstResponder: Bool { NSApp.currentEvent?.type != .leftMouseDown }
+    /// Around the text, inside the view: the room between the words and the focus ring.
+    static let air: CGFloat = 8
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { NSBezierPath(continuousRect: bounds, radius: 10).fill() }
     var height: CGFloat { stacked ? 2 * Self.line : Self.line }
     private func attributes(_ size: CGFloat, _ color: NSColor) -> [NSAttributedString.Key: Any] {
         [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .bold), .foregroundColor: color, .kern: -0.028 * size]
@@ -34,27 +39,20 @@ final class OrganizerTitle: NSView {
         return stacked ? max(ink, quiet) : ink + (self.quiet.isEmpty ? 0 : size * 0.24 + quiet)
     }
     /// The title's own width: the empty band beside it still moves the window.
-    var fittingWidth: CGFloat { ceil(width(Self.size)) + 2 }
+    var fittingWidth: CGFloat { ceil(width(Self.size)) + 2 + 2 * Self.air }
     /// The size it is drawn at: smaller only where the whole title does not fit.
-    var shownSize: CGFloat { min(Self.size, Self.size * bounds.width / max(1, fittingWidth)) }
+    var shownSize: CGFloat { min(Self.size, Self.size * (bounds.width - 2 * Self.air) / max(1, fittingWidth - 2 * Self.air)) }
     override func draw(_ dirtyRect: NSRect) {
-        defer {
-            if window?.firstResponder === self {
-                NSColor.keyboardFocusIndicatorColor.setStroke(); let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 8); ring.lineWidth = 2; ring.stroke()
-            }
-        }
         guard !clear else { return }
         let size = shownSize, font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .bold), inset = (Self.line - (font.ascender - font.descender)) / 2
-        let first = ink as NSString; first.draw(at: NSPoint(x: 0, y: inset), withAttributes: attributes(size, Theme.text))
-        let at = stacked ? NSPoint(x: 0, y: Self.line + inset) : NSPoint(x: first.size(withAttributes: attributes(size, Theme.text)).width + size * 0.24, y: inset)
+        let first = ink as NSString; first.draw(at: NSPoint(x: Self.air, y: inset), withAttributes: attributes(size, Theme.text))
+        let at = stacked ? NSPoint(x: Self.air, y: Self.line + inset) : NSPoint(x: Self.air + first.size(withAttributes: attributes(size, Theme.text)).width + size * 0.24, y: inset)
         (quiet as NSString).draw(at: at, withAttributes: attributes(size, Theme.text2))
     }
     override func mouseDown(with event: NSEvent) { feedback.press(true) }
     override func mouseUp(with event: NSEvent) { feedback.press(false); if bounds.contains(convert(event.locationInWindow, from: nil)) { handler() } }
     override func keyDown(with event: NSEvent) { if [" ", "\r"].contains(event.charactersIgnoringModifiers ?? "") { handler() } else { super.keyDown(with: event) } }
     override func accessibilityPerformPress() -> Bool { handler(); return true }
-    override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
-    override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
 }
 
 /// The organizer window content («Cielo»): the date, the list on black under it and the day at its right; a week takes the
@@ -189,7 +187,7 @@ final class OrganizerScreen: NSView {
             let size = notice.intrinsicContentSize
             notice.frame = NSRect(x: bounds.width - 16 - size.width, y: (Self.barHeight - size.height) / 2, width: size.width, height: size.height)
         }
-        let week = !showsColumn, left = week ? 51 : Self.textX
+        let week = !showsColumn, left = (week ? 51 : Self.textX) - OrganizerTitle.air
         title.frame = NSRect(x: left, y: Self.titleTop, width: min(title.fittingWidth, week ? bounds.width - left : Self.columnX + Self.columnWidth - left), height: title.height)
         // While a free slot asks, the column's heading is the question, not the date.
         title.clear = !week; title.isHidden = !week && column.filling != nil
@@ -244,5 +242,7 @@ final class OrganizerScreen: NSView {
         else if event.clickCount == 1 { dragWindow(window, event) }
     }
 
+    /// The column's N also with the focus on the calendar or the date.
+    override func keyDown(with event: NSEvent) { if !column.takesKey(event) { super.keyDown(with: event) } }
     override func accessibilityChildren() -> [Any]? { [title, notice, column, planner, detailBox, reconnectBox].filter { !$0.isHidden } }
 }

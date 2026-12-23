@@ -28,7 +28,7 @@ extension PlannerGrid {
     func press(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil); moved = false; began = false; pressedID = nil; copying = false
         if draft != nil { commitDraft(more: false) }
-        window?.makeFirstResponder(self)
+        window?.makeFirstResponder(self); showsFocus = false
         guard let slot = geometry.time(at: point) else { return }
         pointerTime = slot.date
         // A finished block's freed hours are free time, resolved before anything else: a drag there draws a new block

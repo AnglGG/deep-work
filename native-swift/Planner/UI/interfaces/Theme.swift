@@ -6,3 +6,4 @@ typealias EditorTokens = MotionSystem.EditorTokens
 typealias EditorDestination = MotionSystem.EditorDestination
 typealias SystemButton = MotionSystem.SystemButton
 typealias SystemPopover = MotionSystem.SystemPopover
+typealias KeyboardFocus = MotionSystem.KeyboardFocus

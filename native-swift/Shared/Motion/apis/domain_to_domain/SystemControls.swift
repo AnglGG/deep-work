@@ -41,6 +41,19 @@ open class SystemButton: NSButton {
     }
 }
 
+/// The keyboard focus in the views the app draws itself. A control (the date, a button) and the calendar show the system's
+/// own ring; what is also chosen with a click (a task's row, a field, a card's row) has this one outline.
+public enum KeyboardFocus {
+    public static let width: CGFloat = 2
+    /// Whole inside `rect`, so nothing cuts it, its corners concentric with the shape's own `radius`.
+    public static func outline(_ rect: NSRect, radius: CGFloat, color: NSColor = Theme.accent) {
+        let path = NSBezierPath(continuousRect: rect.insetBy(dx: width / 2, dy: width / 2), radius: radius - width / 2)
+        path.lineWidth = width; color.setStroke(); path.stroke()
+    }
+    /// ⇥ or ⇧⇥ is what is moving the focus now (not a click, nor the window or a card opening or closing).
+    public static var tabbing: Bool { NSApp.currentEvent.map { $0.type == .keyDown && $0.keyCode == 48 } ?? false }
+}
+
 /// A view of the app in the system's popover: its glass, its arrow, its way of closing with a click elsewhere or esc.
 /// Only a window on screen can have one: in the checks' windows, never ordered in, `show` answers false and the owner lays
 /// the same view over its own.

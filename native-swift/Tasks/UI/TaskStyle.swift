@@ -26,11 +26,6 @@ final class TaskStyle {
         let c = DayColor.at(hour: min(20, hour)); return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1)
     }
     func inkOnHour(_ hour: Double) -> NSColor { DayColor.at(hour: min(20, hour)).wantsBlackText ? Theme.black : Theme.white }
-    func focus(_ path: NSBezierPath) {
-        NSGraphicsContext.saveGraphicsState(); path.addClip()
-        path.lineWidth = 3; active.setStroke(); path.stroke()
-        NSGraphicsContext.restoreGraphicsState()
-    }
 
     func origin(_ origin: TaskOrigin) -> NSColor {
         switch origin {

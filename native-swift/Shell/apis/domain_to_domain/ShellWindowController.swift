@@ -25,13 +25,25 @@ public final class ShellWindowController: NSObject, NSWindowDelegate {
         window.contentView = host.view; window.delegate = self
         if let name = frameAutosaveName { window.setFrameAutosaveName(name) }
         host.onShow = { [weak self] in self?.show() }
-        host.onHide = { [weak self] in self?.window.orderOut(nil) }
+        host.onHide = { [weak self] in
+            guard let window = self?.window else { return }
+            window.orderOut(nil)
+            // Opened again, it starts as the first time; a text being written keeps its place.
+            if let first = window.initialFirstResponder, !(window.firstResponder is NSText) { window.makeFirstResponder(first) }
+        }
         window.appearance = host.view.appearance
     }
     public func show() {
         guard presentationAllowed else { return }
+        chooseFirstFocus()
         window.makeKeyAndOrderFront(nil); host.windowVisible = true
         // Composition decides whether an explicit user action should activate the application.
+    }
+    /// Left to AppKit, the window opens with the focus on its first view from the top: the date, with its ring. With a
+    /// choice made, AppKit no longer links the ⇥ order as the window opens, so it is linked here.
+    func chooseFirstFocus() {
+        guard window.initialFirstResponder == nil, let first = host.view.firstFocus() else { return }
+        window.recalculateKeyViewLoop(); window.initialFirstResponder = first
     }
     public func observeLifecycle() {
         guard observers.isEmpty else { return }
