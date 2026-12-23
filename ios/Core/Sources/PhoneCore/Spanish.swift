@@ -17,6 +17,10 @@ public enum Spanish {
         if today, calendar.isDate(block.start, inSameDayAs: now) { return "Mover a " + clock(to, calendar) }
         return "Mover a " + (today ? "hoy" : "mañana") + (whole ? " a las " + clock(to, calendar) : today ? " " + clock(to, calendar) : "")
     }
+    /// «Mañana a la misma hora», or the one it would have after the meeting that is there.
+    public static func tomorrow(_ next: (same: Date, lands: Date), _ calendar: Calendar) -> String {
+        next.lands == next.same ? "Mañana a la misma hora" : "Mañana a las " + clock(next.lands, calendar)
+    }
     /// «1 h 15», «45 min».
     public static func duration(_ seconds: TimeInterval) -> String {
         let total = Int((seconds / 60).rounded()), h = total / 60, m = total % 60

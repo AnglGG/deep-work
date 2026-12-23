@@ -219,6 +219,11 @@ final class FlowTests: XCTestCase {
         let made = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'accion-' AND label BEGINSWITH 'Empezar, Bloque de trabajo'")).firstMatch
         XCTAssertTrue(made.appears(within: patience)); made.tap(); XCTAssertTrue(find("pausar").appears(within: patience)); picture("una-hora"); tap("pausar"); picture("una-hora-pausa"); tap("terminar")
     }
+    /// To tomorrow in one tap: it says where it lands and who made room, and comes back.
+    func testToTomorrow() {
+        launch(); tap("bloque-danza"); tap("ficha-Mañana"); title("Mañana a las 18:00. Trabajo de Arte pasa a las 19:30"); picture("a-manana")
+        tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
+    }
     /// Typing fast loses nothing.
     func testFastTyping() {
         launch(); tap("bloque-danza"); tap("plan-nombre")

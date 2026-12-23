@@ -108,6 +108,31 @@ final class PhoneCoreTests: XCTestCase {
         a.blocks.append(Block(id: "nueva", title: "N", start: at(19), end: at(19.25), isEvent: true)); let taken = a
         XCTAssertFalse(a.moveLater("x", to: at(19), now: late, calendar)); XCTAssertEqual(a, taken, "never to an hour it did not say")
     }
+    func testToAnotherDay() {
+        let tasks = [TaskEntry(id: "t", title: "T", due: today), TaskEntry(id: "u", title: "U", due: today.adding(5, calendar)), TaskEntry(id: "v", title: "V", due: today, done: true)]
+        func own(_ id: String, _ from: Date, _ to: Date) -> Block { Block(id: id, title: id.uppercased(), start: from, end: to) }
+        var x = own("x", at(15.5), at(17)); x.tasks = ["t", "u", "v"]
+        let before = Agenda(tasks: tasks, blocks: [x, own("y", at(16, 1), at(17, 1)), own("z", at(22.5, 1), at(24, 1)), Block(id: "r", title: "R", start: at(18, 2), end: at(20, 2), isEvent: true)])
+        var a = before
+        func says(_ id: String) -> String? { a.tomorrow(a.block(id)!, now: now, calendar).map { Spanish.tomorrow($0, calendar) } }
+        XCTAssertEqual(says("x"), "Mañana a la misma hora"); XCTAssertNil(says("y"), "only from today or before"); XCTAssertNil(says("r"))
+        XCTAssertEqual(a.move("x", to: at(15.5, 1), now: now, calendar), 1, "it pushes the ones of that day")
+        XCTAssertEqual(a.block("x")?.start, at(15.5, 1)); XCTAssertEqual(a.block("x")?.end, at(17, 1)); XCTAssertEqual(hours(a, "y"), [17, 18])
+        XCTAssertEqual(a.taken("x", since: before, now: now, calendar), "Mañana a las 15:30. Y pasa a las 17:00")
+        XCTAssertEqual(["t", "u", "v"].map { a.task($0)?.due }, [today.adding(1, calendar), today.adding(5, calendar), today], "only what was due its day, and open")
+        AgendaUndo(before: before, after: a).apply(to: &a); XCTAssertEqual(a, before)
+        // From its sheet, with another length; and where it does not fit, nothing changes.
+        var plan = a.plan(for: a.block("x")!); plan.start = at(17.5, 2); plan.length = 3600
+        XCTAssertNotNil(a.save(plan, now: now, calendar)); XCTAssertEqual(a.block("x")?.start, at(20, 2)); XCTAssertEqual(a.block("x")?.end, at(21, 2)); XCTAssertEqual(a.task("t")?.due, today.adding(2, calendar))
+        XCTAssertEqual(a.taken("x", since: before, now: now, calendar), "El miércoles a las 20:00, X"); XCTAssertNil(before.taken("x", since: before, now: now, calendar))
+        a = before; plan.start = at(23.5, 1); XCTAssertNil(a.save(plan, now: now, calendar)); XCTAssertEqual(a, before)
+        a.blocks.append(Block(id: "m", title: "M", start: at(15, 1), end: at(16, 1), isEvent: true)); XCTAssertEqual(says("x"), "Mañana a las 16:00", "it says where it lands")
+        a.blocks.append(Block(id: "todo", title: "T", start: at(15, 1), end: at(24, 1), isEvent: true)); XCTAssertNil(says("x"), "no room: it is not offered to say no")
+        // Gone by: with room today both are there, one for each day; without it, only the button, though it says another hour.
+        a = before; XCTAssertEqual(a.later(x, now: at(17.75), calendar), at(17.75)); XCTAssertNotNil(a.tomorrow(x, now: at(17.75), calendar))
+        a.blocks.append(Block(id: "tarde", title: "T", start: at(17.5), end: at(24), isEvent: true))
+        XCTAssertEqual(a.later(x, now: at(17.75), calendar), at(17, 1)); XCTAssertNil(a.tomorrow(x, now: at(17.75), calendar), "«Mover a mañana» is there already")
+    }
     /// Found by the stories: the app closed when a block started late came over an earlier one of the file with no room after it.
     func testStartingLateWithTheDayFullDoesNotCrash() {
         var a = Agenda(blocks: [Block(id: "b", title: "B", start: at(23), end: at(23.75)), Block(id: "a", title: "A", start: at(20), end: at(21.5))])

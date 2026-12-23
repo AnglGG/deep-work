@@ -67,6 +67,17 @@ extension Agenda {
             blocks.map { DaySlot(id: $0.id, start: $0.start, end: $0.projectedEnd(at: now)) }
         }
     }
+    /// «Mañana a la misma hora», for a block of today or before. Where it would land: after a meeting that is there, never on it. nil: not for this
+    /// block, no room tomorrow, or «Mover a mañana» is already offered: two ways to tomorrow, to different hours, were not told apart.
+    public func tomorrow(_ block: Block, now: Date, _ calendar: Calendar) -> (same: Date, lands: Date)? {
+        let today = Day(now, calendar), day = Day(block.start, calendar)
+        guard day <= today, [.planned, .due, .missed].contains(block.phase(at: now)), !allDone(block) else { return nil }
+        if let to = later(block, now: now, calendar), Day(to, calendar) != today { return nil }
+        let minutes = calendar.dateComponents([.hour, .minute], from: block.start), same = today.adding(1, calendar).at(minutes: minutes.hour! * 60 + minutes.minute!, calendar)
+        var copy = self
+        guard copy.move(block.id, to: same, now: now, calendar) != nil, let lands = copy.block(block.id)?.start else { return nil }
+        return (same, lands)
+    }
     public static func nextQuarter(_ date: Date, _ calendar: Calendar) -> Date {
         let start = calendar.startOfDay(for: date), step = 900.0
         return start.addingTimeInterval((date.timeIntervalSince(start) / step).rounded(.up) * step)
@@ -89,6 +100,12 @@ extension Agenda {
             return overlaps(now) && !old.overlaps(now) ? "\(was.title) no cabe y se queda a las \(Spanish.clock(now.start, calendar))" : nil
         }
         return all.first.map { $0 + (all.count > 1 ? ", y \(all.count - 1) más" : "") }
+    }
+    /// What is said of a block taken to another day: which one, and whom it pushes there. nil: it is still in its day.
+    public func taken(_ id: String, since old: Agenda, now: Date, _ calendar: Calendar) -> String? {
+        guard let was = old.block(id), let block = block(id), Day(was.start, calendar) != Day(block.start, calendar) else { return nil }
+        let when = Spanish.when(Day(block.start, calendar), today: Day(now, calendar), calendar).capitalizedFirst + " a las " + Spanish.clock(block.start, calendar)
+        return when + (pushed(since: old, by: id, calendar).map { ". " + $0 } ?? ", " + block.title)
     }
     /// Another of his shares its hours.
     func overlaps(_ block: Block) -> Bool { blocks.contains { !$0.isEvent && $0.id != block.id && $0.start < block.end && $0.end > block.start } }

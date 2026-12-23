@@ -270,6 +270,7 @@ struct BlockView: View {
             Button("Mover 15 minutos antes") { model.move(block.id, start: block.start.addingTimeInterval(-900)) }
             Button("Mover una hora más tarde") { model.move(block.id, start: block.start.addingTimeInterval(3600)) }
             Button("Mover una hora antes") { model.move(block.id, start: block.start.addingTimeInterval(-3600)) }
+            if let next = model.saved.tomorrow(block, now: now, model.calendar) { Button(Spanish.tomorrow(next, model.calendar)) { model.move(block.id, start: next.same) } }
             Button("Alargar 15 minutos") { model.extend(block) }
             Button("Acortar 15 minutos") { model.move(block.id, end: block.end.addingTimeInterval(-900)) }
             Button("Devolver a la lista") { model.toList(block) }

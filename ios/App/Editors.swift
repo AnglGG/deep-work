@@ -66,12 +66,24 @@ struct BlockSheet: View {
                             // Read from the model, never from the plan this was drawn with: typing fast, letters were lost.
                             TextField(model.saved.name(for: model.saved.tasks(of: plan)), text: Binding { model.plan?.title ?? "" } set: { model.plan?.title = $0 }).accessibilityIdentifier("plan-nombre").accessibilityLabel("Nombre")
                             // With very large text the length did not fit beside the hour.
-                            let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                            let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout()), day = Day(plan.start, model.calendar)
                             line {
-                                DatePicker("Empieza", selection: Binding { model.plan?.start ?? plan.start } set: { model.plan?.start = $0 }, in: model.day.start(model.calendar)...model.day.end(model.calendar).addingTimeInterval(-900), displayedComponents: .hourAndMinute).labelsHidden().fixedSize().accessibilityIdentifier("plan-empieza")
-                                Stepper(value: Binding { model.plan?.length ?? plan.length } set: { model.plan?.length = $0 }, in: 900...max(900, model.day.end(model.calendar).timeIntervalSince(plan.start)), step: 900) {
+                                DatePicker("Empieza", selection: Binding { model.plan?.start ?? plan.start } set: { model.replan($0) }, in: day.start(model.calendar)...day.end(model.calendar).addingTimeInterval(-900), displayedComponents: .hourAndMinute).labelsHidden().fixedSize().accessibilityIdentifier("plan-empieza")
+                                Stepper(value: Binding { model.plan?.length ?? plan.length } set: { model.plan?.length = $0 }, in: 900...max(900, day.end(model.calendar).timeIntervalSince(plan.start)), step: 900) {
                                     Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: type.isAccessibilitySize ? .leading : .trailing).accessibilityIdentifier("plan-dura")
                                 }.accessibilityLabel("Dura")
+                            }
+                            // Only one already there, and in a single row: the tasks stay in sight. A past block keeps its own day until another is chosen.
+                            if let block {
+                                let first = min(model.today, Day(block.start, model.calendar)), last = max(model.lastDay, day)
+                                line {
+                                    if let next = model.saved.tomorrow(block, now: model.now, model.calendar) {
+                                        Button(Spanish.tomorrow(next, model.calendar)) { model.close(); model.move(block.id, start: next.same) }.buttonStyle(.borderless).lineLimit(1).minimumScaleFactor(0.8)
+                                            .disabled(model.plan != model.saved.plan(for: block)).accessibilityIdentifier("ficha-Mañana")
+                                    } else { Text("Día") }
+                                    if !type.isAccessibilitySize { Spacer(minLength: 8) }
+                                    DatePicker("Día", selection: Binding { model.plan?.start ?? plan.start } set: { model.replan($0) }, in: first.start(model.calendar)...last.end(model.calendar).addingTimeInterval(-900), displayedComponents: .date).labelsHidden().fixedSize().accessibilityIdentifier("plan-dia")
+                                }
                             }
                         }
                     }
