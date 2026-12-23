@@ -95,6 +95,8 @@ public final class TaskRowView: NSView {
     static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 7, radius: CGFloat = 12
     static let circle: CGFloat = 22, textX: CGFloat = 12 + 22 + 13
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .medium), titleLine: CGFloat = 20
+    /// Where the title's first line stands, measured from the top of the date's button (4 pt over the title's line box).
+    static let dateBaseline = 4 + (titleLine - titleFont.ascender + titleFont.descender - titleFont.leading) / 2 + titleFont.ascender
     static let metaFont = NSFont.systemFont(ofSize: 13), metaLine: CGFloat = 17
     static let childHeight: CGFloat = 26, stateHeight: CGFloat = 20
 
@@ -113,10 +115,12 @@ public final class TaskRowView: NSView {
     /// The room of the date; a task without one keeps the calendar's place, shown on hover.
     private(set) var dateWidth: CGFloat = 0
     private var canDate: Bool { !item.completed && !look.placeholder && look.highlight == nil }
-    var textWidth: CGFloat { max(20, bounds.width - Self.textX - Self.trailing - (dateWidth > 0 ? dateWidth + 10 : 0)) }
+    var textWidth: CGFloat { max(20, wholeWidth - (dateWidth > 0 ? dateWidth + 10 : 0)) }
+    /// Only the title's first line shares its room with the date.
+    private var wholeWidth: CGFloat { max(20, bounds.width - Self.textX - Self.trailing) }
     /// The title in two lines at most; the second ends in «…».
     var titleLines: [String] {
-        let lines = TaskText.wrap(item.title, width: textWidth, font: Self.titleFont)
+        let lines = TaskText.wrap(item.title, width: textWidth, rest: wholeWidth, font: Self.titleFont)
         return lines.count > 2 ? [lines[0], lines.dropFirst().joined(separator: " ")] : lines.isEmpty ? [item.title] : lines
     }
     var metaText: String { look.highlight?.reason ?? look.meta.joined(separator: " · ") }
@@ -229,12 +233,12 @@ public final class TaskRowView: NSView {
     public override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(continuousRect: bounds, radius: Self.radius)
         if let editor { editor.draw(in: shape); return }
-        if let fill = highlightFill { fill.setFill(); shape.fill() }
-        feedback.fill(shape)
+        if let fill = highlightFill { fill.setFill(); shape.fill(); feedback.fill(shape) }
+        else { style.hover.withAlphaComponent(feedback.amount).setFill(); shape.fill() }
         let right = bounds.width - Self.trailing, dim = item.completed || look.placeholder
         let ink = highlightInk ?? (dim ? style.muted : style.foreground), quiet = highlightInk ?? style.muted
         for (index, line) in titleLines.enumerated() {
-            style.line(line, x: Self.textX, top: Self.padding + CGFloat(index) * Self.titleLine, width: textWidth, height: Self.titleLine, font: Self.titleFont, color: ink)
+            style.line(line, x: Self.textX, top: Self.padding + CGFloat(index) * Self.titleLine, width: index == 0 ? textWidth : wholeWidth, height: Self.titleLine, font: Self.titleFont, color: ink)
         }
         style.line(metaText, x: Self.textX, top: Self.padding + titleHeight, width: metaWidth, height: Self.metaLine, font: Self.metaFont, color: quiet)
         for (index, child) in look.children.enumerated() {
