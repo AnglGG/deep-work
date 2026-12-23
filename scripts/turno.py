@@ -20,8 +20,8 @@ import threading
 import time
 
 LOG = Path(os.environ.get('TURNO_LOG') or Path.home() / 'Library/Logs/deep-work-turno.jsonl')
-# What a turn is doing: the first of these that any of its processes says.
-KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')), ('simulador', ('xcodebuild', 'simctl')),
+# What a turn is doing: the first of these that any of its processes says. `xcodebuild` alone is not a simulator: `xcrun` calls it to ask for the SDK.
+KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')), ('simulador', ('-scheme ', '-xctestrun ', 'simctl')),
          ('medir', ('/bench', '/sample ', 'xctrace')), ('pruebas', ('/checks/', 'xctest', 'unittest'))]
 
 
