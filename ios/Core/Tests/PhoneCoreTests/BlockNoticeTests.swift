@@ -121,6 +121,18 @@ final class BlockNoticeTests: XCTestCase {
         let far = plan(Agenda(tasks: bills(20), blocks: blocks(80)), 9)
         XCTAssertEqual(far.filter { $0.block == nil }.count, 4); XCTAssertEqual(far.filter { $0.block != nil }.map(\.block!.id), (0..<60).map { "x\($0)" })
     }
+    /// Since when it is on the Mac's screen: only when it is late, and the versions before it go on without it, both ways.
+    func testTheHourItWasShownIsOptional() throws {
+        struct Older: Codable, Equatable { var block: String, start: Date, given: Bool }
+        var alert = SyncAlert(block: "a", start: at(10)); XCTAssertFalse(String(decoding: try SyncCoding.encode(alert), as: UTF8.self).contains("since"))
+        alert.since = at(10.5); let sent = try SyncCoding.encode(alert), older = Older(block: "a", start: at(10), given: false)
+        XCTAssertEqual(try SyncCoding.decode(Older.self, sent), older, "what the iPhone he has now reads"); XCTAssertEqual(try SyncCoding.decode(SyncAlert.self, sent), alert)
+        XCTAssertNil(try SyncCoding.decode(SyncAlert.self, SyncCoding.encode(older)).since, "what a Mac without it sends")
+        // Without it, the iPhone counts from its hour; with it, from then.
+        var a = Agenda(blocks: [Block(id: "a", title: "Danza", start: at(10), end: at(12))]); let key = Set([BlockNotice(a.blocks[0]).key])
+        a.mac = [MacNotice(block: "a", start: at(10), given: false)]; XCTAssertEqual(plan(a, 10.5, key).first?.at, at(10.5).addingTimeInterval(1))
+        a.mac![0].since = at(10.5); XCTAssertEqual(plan(a, 10.5, key).first?.at, at(10.5).addingTimeInterval(NoticePlan.patience))
+    }
     /// The Mac's app and the iPhone's are not updated at once.
     func testPhotosWithAndWithoutTheFieldAreRead() throws {
         var photo = SyncPhoto(log: 1, number: 1, takenAt: at(9), picture: SyncPicture(days: SyncSpan(start: at(0), end: at(24)), blocks: [SyncBlock(id: "a", title: "A", span: SyncSpan(start: at(10), end: at(11)))]))
