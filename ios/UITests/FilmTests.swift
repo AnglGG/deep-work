@@ -4,12 +4,13 @@ import XCTest
 final class FilmTests: XCTestCase {
     private let app = XCUIApplication()
     /// The next film begins with what this one leaves on the screen: not the app, or it would take it for its own.
-    override func tearDown() { app.terminate() }
+    override func tearDown() { mark("fin"); app.terminate() }
+    /// Where to begin to look and where to stop: outside, iOS brings the app in or takes it away.
+    private func mark(_ name: String) { let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); picture.name = name; picture.lifetime = .keepAlways; add(picture) }
     private func launch(_ data: String = "ejemplo") {
         app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]
         app.launch(); _ = app.tabBars.firstMatch.waitForExistence(timeout: 20); still(1.2)
-        // Where to begin to look: before it, iOS brings the app in.
-        let ready = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); ready.name = "listo"; ready.lifetime = .keepAlways; add(ready); still(0.5)
+        mark("listo"); still(0.5)
     }
     private func still(_ seconds: Double = 1.2) { Thread.sleep(forTimeInterval: seconds) }
     private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }

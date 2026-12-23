@@ -66,13 +66,15 @@ def holes(series, longest=int(1.1 * RATE)):
 
 
 def arrives(series, most=int(0.6 * RATE)):
-    """The app comes in: from its dark first picture to all it has, in `most` frames, and nothing goes away after."""
+    """The app comes in: from the end of its dark first picture to all it has, in `most` frames, and nothing goes away after."""
     pictures = stills(series)
     if not pictures: return [(0, len(series) - 1)]
-    last = series[pictures[-1][0]]; dark = [index for index in range(pictures[-1][0]) if series[index] < 0.3 * last]
-    if not dark: return []
-    whole = next(index for index in range(dark[-1], len(series)) if series[index] >= 0.9 * last)
-    return [(dark[-1], whole)] if whole - dark[-1] > most else []
+    last = series[pictures[-1][0]]; dark = next((index for index in range(pictures[-1][0]) if series[index] < 0.3 * last), None)
+    if dark is None: return []
+    lit = next(index for index in range(dark, len(series)) if series[index] >= 0.3 * last)
+    whole = next(index for index in range(lit, len(series)) if series[index] >= 0.9 * last)
+    late = [(lit, whole)] if whole - lit > most else []
+    return late + [(first + whole, end + whole) for first, end in holes(series[whole:])]
 
 
 def slow(series, most=3):
@@ -99,17 +101,21 @@ def inks(pictures, band):
     return series
 
 
-def first(pictures, ready):
-    """Where `ready`, the picture just before the first touch, is first seen. Before it iOS brings the app in: nothing of it is a change of his."""
-    for index, picture in enumerate(pictures):
-        if sum(abs(a - b) for a, b in zip(picture[::7], ready[::7])) < 2 * len(ready[::7]): return index
-    return None
+def same(one, other): return sum(abs(a - b) for a, b in zip(one[::7], other[::7])) < 2 * len(other[::7])
 
 
-def wrong(test, pictures, ready=None):
-    skip = 0 if ready is None else first(pictures, ready)
+def between(pictures, ready, end):
+    """From where `ready`, the picture just before the first touch, is first seen, to where `end`, the last one, is last seen: (from, to)."""
+    start = 0 if ready is None else next((index for index, picture in enumerate(pictures) if same(picture, ready)), None)
+    stop = len(pictures) if end is None else next((index + 1 for index in range(len(pictures) - 1, -1, -1) if same(pictures[index], end)), None)
+    return start, stop
+
+
+def wrong(test, pictures, ready=None, end=None):
+    skip, stop = between(pictures, ready, end)
     if skip is None: return ['no se ve la pantalla de antes del primer toque']
-    pictures = pictures[skip:]
+    if stop is None or stop <= skip: return ['no se ve la pantalla del final']
+    pictures = pictures[skip:stop]
     def when(span): return f'del segundo {(span[0] + skip) / RATE:.2f} al {(span[1] + skip) / RATE:.2f}'.replace('.', ',')
     content = inks(pictures, CONTENT)
     if len(stills(content)) < 2: return ['no pasa nada, o la imagen no llega a quedarse quieta']
@@ -128,14 +134,14 @@ def look(folder):
     films = {}
     for test in json.loads((folder / 'manifest.json').read_text()):
         name = re.sub(r'\(\)$', '', test['testIdentifier'].split('/')[-1])
-        ready = next((folder / item['exportedFileName'] for item in test['attachments'] if item['suggestedHumanReadableName'].startswith('listo')), None)
+        ready, end = (next((folder / item['exportedFileName'] for item in test['attachments'] if item['suggestedHumanReadableName'].startswith(mark)), None) for mark in ('listo', 'fin'))
         for item in test['attachments']:
-            if item['exportedFileName'].endswith('.mp4'): films[name] = folder / item['exportedFileName'], ready
+            if item['exportedFileName'].endswith('.mp4'): films[name] = folder / item['exportedFileName'], ready, end
     bad = 0
     for test in films.keys() - NAMES.keys(): print(f'✗ {test}: tiene película y nadie la mira (NAMES)'); bad += 1
     for test, name in NAMES.items():
         if test not in films: print(f'✗ {name}: no hay película'); bad += 1; continue
-        film, ready = films[test]; faults = wrong(test, frames(film), ready and frames(ready)[0])
+        film, *marks = films[test]; faults = wrong(test, frames(film), *(mark and frames(mark)[0] for mark in marks))
         for fault in faults: print(f'✗ {name}: {fault} · {film}')
         if not faults: print(f'✓ {name}')
         bad += bool(faults)

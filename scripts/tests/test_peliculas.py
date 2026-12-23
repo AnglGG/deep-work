@@ -26,7 +26,8 @@ class Films(unittest.TestCase):
     def test_the_app_comes_in_at_once(self):
         self.assertEqual(films.arrives(still(2000) + still(0, 0.8) + [900, 1900] + still(2200)), [])
         self.assertEqual(films.arrives(still(2000) + still(0, 2) + [900, 1900] + still(2200)), [], "however long iOS takes")
-        self.assertEqual(films.arrives(still(2000) + still(0, 0.8) + still(1200, 1) + still(2200)), [(77, 138)], "half of it, and the rest a second later")
+        self.assertEqual(films.arrives(still(2000) + still(0, 0.8) + still(1200, 1) + still(2200)), [(78, 138)], "half of it, and the rest a second later")
+        self.assertEqual(films.arrives(still(2000) + still(0, 0.8) + still(2200) + still(0, 0.3) + still(2200)), [(108, 125)], "here, gone and here again")
 
     def test_a_film_where_nothing_happens_is_wrong(self):
         full = bytes((0, 255) * (films.WIDTH // 2)) * films.HEIGHT
@@ -53,6 +54,8 @@ class Films(unittest.TestCase):
         half = full[:len(full) // 2] + empty[:len(full) // 2]
         self.assertEqual(films.wrong('testDia', film + [half] * 60 + [full] * 60, ready=half), [])
         self.assertEqual(films.wrong('testDia', film, ready=bytes([90]) * len(full)), ['no se ve la pantalla de antes del primer toque'])
+        self.assertEqual(films.wrong('testDia', [full] * 60 + [half] * 60 + [empty] * 60, end=half), [], 'after the last picture iOS takes the app away')
+        self.assertEqual(films.wrong('testDia', film, end=bytes([90]) * len(full)), ['no se ve la pantalla del final'])
 
 
 if __name__ == '__main__': unittest.main()
