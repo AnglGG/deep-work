@@ -1,4 +1,5 @@
 import AppKit
+import TasksDomain
 @testable import DesktopComposition
 @testable import AppShell
 @testable import PlannerUI
@@ -123,6 +124,22 @@ import AppKit
     try check("Back in the day, ⇥ finds the same task", (window.firstResponder as? TaskRowView)?.item.id == third.item.id)
     try check("The date's ring goes around the whole view, with room for the text inside",
         screen.title.focusRingType != .none && screen.title.focusRingMaskBounds == screen.title.bounds && screen.title.shownSize == OrganizerTitle.size)
+    // A notice floats over the foot of the list.
+    let shell = fixture.app.shell!, column = screen.column
+    column.update(items: (0..<30).map { TaskItem(origin: .todoist, originID: "larga\($0)", title: "Tarea \($0)", project: "Tienda", due: TaskDue(date: OrganizerFixture.day(fixture.today, 0)), version: "v1") }, today: fixture.today)
+    shell.view.layoutSubtreeIfNeeded(); column.layoutSubtreeIfNeeded()
+    guard let low = column.orderedRows.last(where: { $0.convert($0.bounds, to: column).maxY <= column.scroll.frame.maxY }), low !== column.orderedRows.last else {
+        try check("A list longer than its column (\(column.orderedRows.count) rows to \(column.orderedRows.last?.frame.maxY ?? 0) in \(column.scroll.frame), hidden \(column.isHiddenOrHasHiddenAncestor))", false); return
+    }
+    window.makeFirstResponder(low)
+    shell.offerUndo("Bloque movido") {}; shell.view.layoutSubtreeIfNeeded()
+    let toast = shell.view.toast
+    func clear(_ row: TaskRowView) -> Bool { !toast.isHidden && row.convert(row.bounds, to: shell.view).maxY <= toast.frame.minY }
+    try check("A notice never covers the task that has the keyboard", window.firstResponder === low && clear(low))
+    column.focusRow(column.orderedRows.last!.item.id)
+    try check("The last task comes out from under it", clear(column.orderedRows.last!))
+    shell.notify(""); shell.view.layoutSubtreeIfNeeded()
+    try check("Gone, the list has its whole height again", toast.isHidden && column.scroll.contentInsets.bottom == 0)
     fixture.app.shell.onHide()
     try check("Closed with the focus on the date, it opens again on the calendar with no ring", window.firstResponder === grid && grid.focusRingType == .none && !window.isVisible)
 

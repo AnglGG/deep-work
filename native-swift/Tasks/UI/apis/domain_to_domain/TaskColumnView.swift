@@ -309,7 +309,7 @@ public final class TaskColumnView: NSView {
             for row in memoRows { row.frame = NSRect(x: Self.inset, y: y, width: inner, height: TaskMemoRow.height); y += TaskMemoRow.height }
         }
         document.sections = titles
-        document.frame = NSRect(x: 0, y: 0, width: width, height: max(y + 16, scroll.contentSize.height))
+        document.frame = NSRect(x: 0, y: 0, width: width, height: max(y + 16, scroll.contentSize.height - scroll.contentInsets.bottom))
         document.layoutTitles()
         updateEdges()
     }
@@ -334,8 +334,16 @@ public final class TaskColumnView: NSView {
     public var position: CGFloat {
         get { scroll.contentView.bounds.minY }
         set {
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(newValue, document.bounds.height - scroll.contentSize.height))))
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(newValue, document.bounds.height + scroll.contentInsets.bottom - scroll.contentSize.height))))
             scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+    /// What a notice covers, from the foot of the column up: the task with the keyboard moves clear of it, and the last ones can be scrolled out from under it.
+    public var covered: CGFloat = 0 {
+        didSet {
+            guard covered != oldValue else { return }
+            scroll.contentInsets.bottom = max(0, covered - Self.footHeight - 4); layoutRows()
+            if covered > 0, let row = orderedRows.first(where: { ($0.window?.firstResponder as? NSView)?.isDescendant(of: $0) == true }) { row.scrollToVisible(row.bounds) }
         }
     }
     /// Scrolls to a task and marks it, even a subtask or one hidden by the filter.
