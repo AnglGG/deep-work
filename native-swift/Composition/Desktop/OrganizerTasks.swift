@@ -121,7 +121,7 @@ import TasksUI
         guard let data = try? Data(contentsOf: keptURL) else { return }
         let read = try? JSONDecoder().decode(Kept.self, from: data)
         if loadError != nil || read == nil {
-            do { try FileManager.default.copyItem(at: keptURL, to: keptURL.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json")) } catch { return }
+            do { try FileManager.default.copyItem(at: keptURL, to: keptURL.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970 * 1000)).json")) } catch { return }
         }
         guard var left = read else { try? FileManager.default.removeItem(at: keptURL); return }
         // The tasks themselves could not be read: read again they are others, and only what makes a new one still says what it is about.
