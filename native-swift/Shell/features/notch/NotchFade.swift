@@ -1,50 +1,52 @@
 import AppKit
 
 /// What the notch shows while it opens or folds: what was seen gives way to what comes, as much of one as is missing of the
-/// other, so no frame is dark. Opening, what comes is there from the start, already as it will be, as wide as the panel is at each
+/// other, so no frame is dark. Opening, what comes is the notch itself, there from the start and as wide as the panel is at each
 /// moment; folding, what leaves shrinks with it: nothing is cut at the sides. The notch is always pure black: a black veil is a fade.
 final class NotchFade {
-    let cover = CALayer(), veil = CALayer(), ghost = CALayer(), arrival = CALayer()
+    let cover = CALayer(), veil = CALayer(), ghost = CALayer()
     /// Over the whole notch: what is not in place yet would peep out by its round corners.
     let shape = CAShapeLayer()
     /// Seconds since the notch was told to open or fold.
     private(set) var elapsed = 0.0
     /// How much shows of what comes; the rest is of what leaves.
     private(set) var coming: Double
+    /// How big what comes is, of what it will be: opening, its layers and its own drawing shrink around the middle of the top.
+    private(set) var reach = 1.0
     /// What comes is still smaller than it will be: its circles are not yet where they are seen.
-    private(set) var small = false
-    private let start: Double, size: NSSize, shrinks: Bool, whole: NSSize?, arriving: CGImage?
+    var small: Bool { reach < 0.95 }
+    let opening: Bool
+    private let start: Double, size: NSSize, shrinks: Bool, width: CGFloat
     static let length = 0.16
-    /// `picture`: what is on the screen now, light on nothing.
+    /// `picture`: what is on the screen now, light on nothing. `width`: the panel's, once open or folded.
     /// `shrinks`: with the panel, as what was open. Turned back half way in a session it does not: its folded row is where the new one comes.
-    /// `arriving`: what comes, at its full size; nil when it is drawn in its place from the start (folding).
     /// `start`: how much of what comes was already showing.
-    init(_ picture: CGImage?, size: NSSize, scale: CGFloat, shrinks: Bool, start: Double = 0, arriving: (picture: CGImage, size: NSSize)?) {
-        self.start = start; coming = start; self.size = size; self.shrinks = shrinks; whole = arriving?.size; self.arriving = arriving?.picture
-        for layer in [cover, veil, ghost, arrival] {
+    init(_ picture: CGImage?, size: NSSize, scale: CGFloat, opening: Bool, shrinks: Bool, start: Double, width: CGFloat) {
+        self.opening = opening; self.size = size; self.shrinks = shrinks; self.start = start; coming = start; self.width = max(1, width)
+        for layer in [cover, veil, ghost] {
             layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "opacity": NSNull(), "transform": NSNull()]; layer.anchorPoint = CGPoint(x: 0.5, y: 0)
         }
         cover.zPosition = 1000; cover.masksToBounds = true; shape.actions = ["path": NSNull(), "position": NSNull(), "bounds": NSNull()]
         veil.backgroundColor = Theme.black.cgColor; ghost.contents = picture; ghost.contentsScale = scale; ghost.bounds.size = size
-        arrival.contents = arriving?.picture; arrival.contentsScale = scale; arrival.bounds.size = arriving?.size ?? .zero
-        cover.addSublayer(veil); cover.addSublayer(ghost); cover.addSublayer(arrival)
+        cover.addSublayer(veil); cover.addSublayer(ghost)
     }
-    /// What was coming, to leave as it came.
-    var back: (picture: CGImage?, size: NSSize)? { whole.map { (arriving, $0) } }
-    /// Laid over `bounds` (flipped: it hangs from the top) at `seconds`; false once it is over: all has come, and at its size.
-    func step(_ seconds: Double, in bounds: NSRect, outline: CGPath) -> Bool {
+    /// Laid over `host` (flipped: it hangs from the top) at `seconds`; false once it is over: all has come, and at its size.
+    func step(_ seconds: Double, in bounds: NSRect, host: CALayer?, outline: CGPath) -> Bool {
         elapsed = seconds
         coming = max(coming, min(1, start + seconds / Self.length))
-        let reach = whole.map { min(1, bounds.width / $0.width) } ?? 1
-        small = reach < 0.95
+        reach = opening ? min(1, bounds.width / width) : 1
         CATransaction.begin(); CATransaction.setDisableActions(true)
         shape.frame = bounds; shape.path = outline
         for layer in [cover, veil] { layer.bounds = CGRect(origin: .zero, size: bounds.size) }
-        cover.position = CGPoint(x: bounds.midX, y: 0)
-        for layer in [veil, ghost, arrival] { layer.position = CGPoint(x: bounds.width / 2, y: 0) }
+        for layer in [cover, veil, ghost] { layer.position = CGPoint(x: bounds.width / 2, y: 0) }
+        if let host {
+            let anchor = CGPoint(x: host.anchorPoint.x * bounds.width, y: host.anchorPoint.y * bounds.height), rest = 1 - reach
+            host.sublayerTransform = CATransform3DMakeAffineTransform(CGAffineTransform(a: reach, b: 0, c: 0, d: reach, tx: (bounds.width / 2 - anchor.x) * rest, ty: -anchor.y * rest))
+            // One more of its layers, and it is not to shrink.
+            cover.transform = CATransform3DMakeScale(1 / reach, 1 / reach, 1)
+        }
         let shrink = shrinks ? min(1, bounds.width / max(1, size.width)) : 1; ghost.transform = CATransform3DMakeScale(shrink, shrink, 1)
-        arrival.transform = CATransform3DMakeScale(reach, reach, 1); arrival.opacity = Float(coming)
-        veil.opacity = whole == nil ? Float(1 - coming) : 1; ghost.opacity = Float(1 - coming)
+        veil.opacity = Float(1 - coming); ghost.opacity = Float(1 - coming)
         CATransaction.commit()
         return coming < 1 || reach < 0.998
     }
@@ -64,46 +66,45 @@ extension ShellNotchView {
     struct Leaving { let picture: CGImage?, size: NSSize, shrinks: Bool, start: Double }
     /// What is seen at this very moment, a fade under way included.
     func seen() -> NSBitmapImageRep? {
-        guard bounds.width > 0, bounds.height > 0, let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
-        cacheDisplay(in: bounds, to: rep)
+        guard let rep = drawn() else { return nil }
         if let fade, let context = NSGraphicsContext(bitmapImageRep: rep) {
             context.cgContext.translateBy(x: 0, y: bounds.height); context.cgContext.scaleBy(x: 1, y: -1); fade.cover.render(in: context.cgContext)
             context.flushGraphics()
         }
         return rep
     }
+    /// The notch as big as it is now, without what is laid over it.
+    private func drawn() -> NSBitmapImageRep? {
+        guard bounds.width > 0, bounds.height > 0, let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        cacheDisplay(in: bounds, to: rep); return rep
+    }
     /// Just before it opens or folds. Turned back half way, it goes on from what was seen: an opening from folded runs backwards
     /// (what was coming leaves, shrinking, over the folded row in its place); anything else, from a picture of both.
     func beginFade(to next: ShellNotchState) {
-        let under = fade, opening = next.isOpen
-        if !opening, fromFolded, let under, let back = under.back { endFade(); fromFolded = false; leaving = Leaving(picture: back.picture, size: back.size, shrinks: true, start: 1 - under.coming); return }
-        let rep = seen(); endFade(); fromFolded = opening && under == nil
+        let under = fade, back = !next.isOpen && fromFolded && under?.opening == true
+        let rep = back ? drawn() : seen()
+        endFade(); fromFolded = next.isOpen && under == nil
         guard let rep else { return }
-        leaving = Leaving(picture: NotchFade.light(rep), size: bounds.size, shrinks: !opening && !(under != nil && state.sessionActive), start: 0)
+        leaving = Leaving(picture: NotchFade.light(rep), size: bounds.size, shrinks: !next.isOpen && (back || under == nil || !state.sessionActive), start: back ? 1 - under!.coming : 0)
     }
-    /// Once the state is the new one: what comes can be drawn.
+    /// Once the state is the new one.
     func startFade() {
         defer { leaving = nil }
         guard let leaving, let host = layer else { return }
-        let fade = NotchFade(leaving.picture, size: leaving.size, scale: window?.backingScaleFactor ?? 2, shrinks: leaving.shrinks, start: leaving.start, arriving: state.isOpen ? arriving() : nil)
+        let fade = NotchFade(leaving.picture, size: leaving.size, scale: window?.backingScaleFactor ?? 2, opening: state.isOpen, shrinks: leaving.shrinks, start: leaving.start, width: state.width)
         self.fade = fade; host.addSublayer(fade.cover); host.mask = fade.shape
+        stepFade(0)
         // Whatever happens to the spring, the notch is never left under the veil.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak fade] in if let self, let fade, self.fade === fade { endFade() } }
     }
-    /// The open notch as it will be, laid out at its full size for a moment that nobody sees.
-    private func arriving() -> (picture: CGImage, size: NSSize)? {
-        let size = NSSize(width: state.width, height: state.height), now = frame.size
-        setFrameSize(size); layoutSubtreeIfNeeded(); defer { setFrameSize(now); needsLayout = true }
-        guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
-        cacheDisplay(in: bounds, to: rep)
-        return NotchFade.light(rep).map { ($0, size) }
-    }
     func stepFade(_ seconds: Double) {
         guard let fade else { return }
-        if !fade.step(seconds, in: bounds, outline: outline.cgPath) { endFade() }
+        if !fade.step(seconds, in: bounds, host: layer, outline: outline.cgPath) { endFade() }
     }
     func endFade() {
         guard let fade else { return }
-        fade.cover.removeFromSuperlayer(); if layer?.mask === fade.shape { layer?.mask = nil }; self.fade = nil
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        fade.cover.removeFromSuperlayer(); layer?.sublayerTransform = CATransform3DIdentity; if layer?.mask === fade.shape { layer?.mask = nil }
+        CATransaction.commit(); self.fade = nil; needsDisplay = true
     }
 }

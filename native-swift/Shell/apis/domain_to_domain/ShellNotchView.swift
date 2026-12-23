@@ -203,6 +203,10 @@ public final class ShellNotchView: NSView {
         let path = outline
         NSColor.black.setFill(); path.fill()
         guard state.shown || state.isOpen else { return }
+        if let reach = fade?.reach, reach < 1, let context = NSGraphicsContext.current?.cgContext {
+            // What it draws itself, as its layers: smaller around the middle of the top.
+            context.translateBy(x: bounds.width / 2 * (1 - reach), y: 0); context.scaleBy(x: reach, y: reach)
+        }
         let p = state.presentation
         if state.noticeInWings {
             // Left wing: the notice. Right wing: its fold button (see layoutControls).
