@@ -34,6 +34,9 @@ final class Service:CalendarService {
     }
     func deleteSeries(_ occurrence:CalendarEvent,scope:CalendarScope)throws{series.append(".\(scope.rawValue):delete")}
     func requestPermission(_ completion:@escaping(CalendarPermission)->Void){permission = .fullAccess;signedOut=false;completion(permission)}
+    /// The id each calendar had → the one it has now.
+    var renamed:[String:String]=[:]
+    func current(_ id:String)->String{renamed[id] ?? id}
     func calendars()throws->[CalendarOption]{options}
     func read(start:Date,end:Date,calendarIDs:[String])throws->[CalendarEvent]{
         reads += 1;if fail{throw CocoaError(.fileReadUnknown)};if signedOut{throw CalendarFailure.permission}
@@ -41,6 +44,7 @@ final class Service:CalendarService {
     }
     func save(_ fields:CalendarEvent,replacing expected:CalendarEvent?)throws->CalendarEvent{
         if fail{throw CocoaError(.fileWriteUnknown)}
+        guard options.contains(where:{$0.id==fields.calendarID}) else{throw CalendarFailure.unavailable("no está ese calendario")}
         var value=fields
         if let expected {
             guard let index=events.firstIndex(where:{$0.occurrenceKey==expected.occurrenceKey}),events[index].fingerprint==expected.fingerprint else{throw CalendarFailure.conflict("conflicto")}

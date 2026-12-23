@@ -73,7 +73,7 @@ versión nueva».
 ## Organizar (IA por MCP)
 
 Operaciones para `integrations/mcp/`, con sus campos en `assistant` y la respuesta en `assistant` (un objeto si `ok`; si no, la frase que dice qué hacer,
-con el código en `error`): `assistant_day`, `assistant_search`, `assistant_plan` (vista previa), `assistant_apply`, `assistant_note`, `assistant_complete`,
+con el código en `error`): `assistant_day`, `assistant_search`, `assistant_time`, `assistant_plan` (vista previa), `assistant_apply`, `assistant_note`, `assistant_complete`,
 `assistant_work` y `assistant_undo`. Los campos están en `AssistantRequest` y las reglas en [integrations/mcp/README.md](../integrations/mcp/README.md).
 
 - Contestan cuando la escritura termina, fuera de la pasada que las encontró; de una en una (si hay otra en marcha espera hasta 20 s, y después contesta `ocupado`).

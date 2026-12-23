@@ -23,6 +23,7 @@ import TasksDomain
     try unreadChecks(root.appendingPathComponent("unread"), check)
     try regretManyChecks(root.appendingPathComponent("many"), check)
     try regretHalfChecks(root.appendingPathComponent("half"), check)
+    try timeChecks(root.appendingPathComponent("time"), check)
     try repeatChecks(root.appendingPathComponent("repeat"), check)
     try repeatTroubleChecks(root.appendingPathComponent("trouble"), check)
     try threadChecks(root.appendingPathComponent("threads"), check)
@@ -128,6 +129,44 @@ extension StoredValue {
     try JSONSerialization.data(withJSONObject: ["token": "x", "operation": "assistant_day"]).write(to: wrong)
     door.mailbox.process()
     try check("Without the channel's token nothing is read", try door.receive(wrong.deletingPathExtension().appendingPathExtension("response")).error == "unauthorized")
+}
+
+/// «¿En qué se me ha ido la semana?»: what was measured, by what it was, and always beside it what went by without measuring.
+@MainActor private func timeChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root), fixture = door.fixture
+    defer { door.mailbox.stop() }
+    func ago(_ days: Int, _ hour: Int, _ minute: Int = 0) -> Date { Calendar.current.date(byAdding: .day, value: -days, to: fixture.at(hour, minute))! }
+    let practice = fixture.taskID("t1")
+    let blocks = [fixture.event("Informe", ago(1, 9), ago(1, 11)), fixture.event("Informe", ago(2, 9), ago(2, 10)), fixture.event("Práctica", ago(1, 16), ago(1, 17), url: "deepwork://task/" + practice),
+                  fixture.event("Comer", ago(1, 14), ago(1, 15)), fixture.event("Gimnasio", ago(1, 19), ago(1, 20)), fixture.event("Tapado", ago(1, 9, 30), ago(1, 10)),
+                  fixture.event("De antes", ago(9, 9), ago(9, 10)), fixture.event("Luego", fixture.at(17), fixture.at(18))]
+    fixture.service.events = blocks; fixture.runtime.calendar.refresh(); door.organizer.render()
+    try fixture.runtime.calendar.setKind("personal", event: blocks[4])
+    try fixture.finishedSession(from: blocks[6], ago(9, 9), ago(9, 10)); try fixture.finishedSession(from: blocks[1], ago(2, 9), ago(2, 9, 40))
+    try fixture.finishedSession(from: blocks[0], ago(1, 9), ago(1, 10, 30)); try fixture.finishedSession(from: blocks[2], ago(1, 16), ago(1, 16, 45))
+    door.organizer.render()
+    let week = try door.ask("assistant_time"), value = week.value
+    func rows(_ key: String) -> [String] { value?[key]?.list.map { "\($0["titulo"]?.text ?? "") \($0["minutos"]?.int ?? -1) \($0["proyecto"]?.text ?? "-")" } ?? [] }
+    try check("The week's time, together by what it was, with a project only when its tasks say it (\(rows("medido")), \(week.error ?? "ok"))",
+        rows("medido") == ["Informe 130 -", "Práctica 45 Universidad"] && value?["medido_min"]?.int == 175 && value?["medido"]?.list.first?["dias"]?.list.count == 2)
+    try check("…and beside it what went by without measuring: not what is his own, nor what another session has, nor what is to come (\(rows("sin_medir")))",
+        rows("sin_medir") == ["Comer 60 -"] && value?["sin_medir_bloques"]?.int == 1 && value?["resumen"]?.text == "Medido: 2 h 55. 1 bloque pasado sin medir (1 h).")
+    let one = try door.ask("assistant_time", ["desde": "ayer", "hasta": "ayer"]).value
+    try check("One day alone, and the days to come do not count", one?["medido_min"]?.int == 135 && (try door.ask("assistant_time", ["hasta": "mañana"])).value?["hasta"]?.text == OrganizerFixture.day(fixture.today))
+    // Over midnight each day has its own; marked as his own after measuring it, it is not work.
+    let late = fixture.event("Tarde", ago(4, 23), ago(3, 1)); fixture.service.events.append(late); fixture.runtime.calendar.refresh()
+    try fixture.finishedSession(from: late, ago(4, 23), ago(3, 0, 30)); door.organizer.render()
+    func day(_ days: Int) throws -> Int? { let key = OrganizerFixture.day(fixture.today, -days); return try door.ask("assistant_time", ["desde": key, "hasta": key]).value?["medido_min"]?.int }
+    let halves = [try day(4), try day(3)], both = try door.ask("assistant_time").value?["medido"]?.list.first { $0["titulo"]?.text == "Tarde" }?["dias"]?.list.count
+    try check("A session over midnight is shared between its two days (\(halves))", halves == [60, 30] && both == 2)
+    try fixture.runtime.calendar.setKind("personal", event: late); door.organizer.render()
+    try check("Marked as his own afterwards, it does not count", try door.ask("assistant_time").value?["medido_min"]?.int == 175)
+    let wrong = [try door.ask("assistant_time", ["desde": "hoy", "hasta": "ayer"]).error, try door.ask("assistant_time", ["desde": "2020-01-01"]).error]
+    try check("Days the wrong way round, or too many, are said (\(wrong))", wrong == ["rango_no_valido", "rango_largo"])
+    // What cannot be read is not nothing.
+    fixture.service.events = []; fixture.service.readDenied = true; fixture.clock.now += 3_600_000; fixture.runtime.calendar.refresh()
+    let blind = try door.ask("assistant_time", ["desde": OrganizerFixture.day(fixture.today, -20)]).value
+    try check("With the calendar unread it does not say that none went by (\(blind?["resumen"]?.text ?? "-"))", blind?["resumen"]?.text?.contains("Ningún") == false && blind?["sin_medir_bloques"] == nil && blind?["problemas"]?.list.isEmpty == false)
 }
 
 @MainActor private func planChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -339,6 +378,12 @@ extension StoredValue {
     let refused = try door.apply(try door.plan(changes).value)
     try check("When the task's origin refuses, the calendar is never touched", refused.error == "plan_no_aplicado" && door.hours == before)
     door.fixture.source.rejected = []
+    let calendar = door.organizer.runtime.calendar, chosen = calendar.settings.visibleIDs, whole = try door.revision()
+    try calendar.configure(enabled: true, visibleIDs: chosen + ["solo-del-mac"]); door.fixture.service.gap = .silent
+    let lacking = try door.ask("assistant_plan", ["dia": "hoy", "revision": whole, "cambios": changes])
+    door.fixture.service.gap = nil; try calendar.configure(enabled: true, visibleIDs: chosen)
+    try check("With calendars of this Mac missing nothing is planned, and it says that and not to look at the connection",
+        lacking.error == "calendario_no_disponible" && lacking.value?.text?.contains("macOS no contesta") == true && door.hours == before)
     door.fixture.service.readDenied = true; door.fixture.service.signsIn = true
     let revision = try door.revision()
     try check("With Google asking to sign in, the day is still read and says so, and nothing can be planned",

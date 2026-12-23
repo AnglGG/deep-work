@@ -5,6 +5,7 @@ INSTRUCTIONS = """Deep Work es la app de Ángel en su Mac: su día (bloques prop
 - Para «¿qué tengo hoy?» basta una llamada a ver_dia. Responde con horas y títulos, sin ids.
 - Para organizar: ver_dia → organizar (vista previa, no cambia nada) → enseña cómo queda → aplicar_plan cuando Ángel esté \
 de acuerdo. Si ya te pidió que lo hicieras sin preguntar, aplica directamente y cuéntale el resultado.
+- Para «¿en qué se me ha ido el tiempo?», ver_tiempo: di lo medido y también lo que quedó sin medir.
 - Las reuniones y los eventos no se mueven; organiza alrededor. No se pueden borrar tareas.
 - Lo que haces aquí devuelve un «cambio»: guárdalo, porque deshacer lo exige y solo quita eso. Hay otros hilos y también escribe Ángel: nunca se deshace «lo último». \
 Empezar, pausar y seguir un bloque no dan «cambio»: haz lo contrario con bloque_en_marcha.
@@ -103,6 +104,12 @@ TOOLS = [
          "Busca palabras en tareas (pendientes y hechas), bloques, eventos y sesiones ya trabajadas. Sin importar mayúsculas ni acentos; tienen que estar todas las "
          "palabras, así que prueba con una o dos. Úsala para encontrar algo que no sale en ver_dia o saber cuándo se hizo algo." + DATA,
          schema({"texto": {"type": "string", "maxLength": 200}}, ["texto"]), reads=True),
+    tool("ver_tiempo", "assistant_time", "En qué se fue el tiempo",
+         "Lo trabajado entre dos días, los dos incluidos, junto por título, y aparte los bloques que pasaron sin medir. Para «¿en qué se me ha ido la semana?», «¿cuánto he "
+         "trabajado en…?» o «¿qué se me pasó?». Sin fechas, los últimos 7 días. Da siempre las dos cosas: «medido 12 h; 9 bloques pasados sin medir». Los que pasaron sin medir pueden "
+         "no ser trabajo: di cuántos son, sin sumarlos ni juzgarlos. Las reuniones y lo que se repite no salen: lo que falte no es tiempo libre. «proyecto» solo viene si se sabe por sus tareas; si agrupas tú por el título, di que es una suposición." + DATA,
+         schema({"desde": {"type": "string", "description": "Primer día: AAAA-MM-DD, «hoy» o «ayer». Sin él, seis días antes de «hasta»."},
+                 "hasta": {"type": "string", "description": "Último día, como mucho hoy. Sin él, hoy. No más de 31 días en total."}}), reads=True),
     tool("deshacer", "assistant_undo", "Deshacer",
          "Quita entero un cambio que hiciste tú en esta conversación (un plan, algo apuntado, tareas completadas o un bloque terminado): el de ese «cambio». Di a Ángel "
          "qué has quitado, con el nombre que devuelve. Si lo que quiere quitar lo hizo otro hilo o él mismo, no lo tienes: dilo, y que lo quite en la app. Si Ángel cambió "

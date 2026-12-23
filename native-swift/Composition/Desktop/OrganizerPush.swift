@@ -34,7 +34,7 @@ extension DesktopOrganizer {
         if runningBlock?.eventID == event.eventID { stillHere() }
         var fields = event; fields.start = CalendarDates.text(plan.block.start); fields.end = CalendarDates.text(plan.block.end)
         // A series asks how much of it moves: only «Solo este» also pushes the day (a series has no «Deshacer»).
-        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, fields in
+        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in
             if scope == .this { self?.apply(plan, moving: true, tells: fields.tellsGuests, notice: notice, withTask: withTask, also: also) }
             else { self?.writeMove(plan.block.id, start: plan.block.start, end: plan.block.end, scope: scope, tells: fields.tellsGuests) }
         }
