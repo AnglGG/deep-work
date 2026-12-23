@@ -392,6 +392,8 @@ extension StoredValue {
     source.down = false
     var over = false; Task { await door.organizer.refresh(); over = true }; spin(timeout: 10) { over }
     try check("…and when it comes back it is all there once: the task with its priority and its hour", spin(timeout: 12) { items("Dentista").map(\.priority) == [1] && door.fixture.service.events.count { $0.title == "Dentista" } == 1 })
+    // There, and the order still to be closed by its next pass: until then it goes on saying that it waits.
+    spin(timeout: 20) { door.organizer.sync?.desk.inboxCount == 0 && !door.organizer.tasks.moving.contains { $0.title == "Dentista" } }
     try check("…and only then it says since when it was noted", try door.ask("assistant_note", dentist).value?["apuntado_a_las"]?.text != nil)
     source.down = true
     let back = try door.ask("assistant_undo")
