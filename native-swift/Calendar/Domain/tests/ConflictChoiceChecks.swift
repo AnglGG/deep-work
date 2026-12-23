@@ -216,4 +216,29 @@ func conflictChoiceChecks(_ checks: Checks) throws {
         try sessions.updateCalendarMetadata(sessionID: "siguiente", segmentIndex: nil, fields: CalendarSyncFields(next)); try calendar.synchronize()
         try checks.check("…and is free for another session", service.events.count == 1 && CalendarDates.same(service.events[0].start, stamp(45)))
     }
+    // A session deleted with the app closed before Google answered, and Google said no: the event is there, and he had asked for it to go.
+    for choice in [CalendarSyncConflict.Choice.leave, .remove] {
+        let (calendar, service, settings, reading, sessions) = try edited("quitada"), asked = service.events[0]
+        try calendar.queueDeletion(sessions.records()[0]); reading.excluded = ["quitada"]; try reconcileSessions(calendar, reading)
+        try checks.check("Deleted, nothing here remembers it", service.events.isEmpty && settings.queue.isEmpty)
+        service.events = [asked]
+        service.refusals = [CalendarRefusal(id: "no", change: .remove, event: asked, before: asked, reason: "Google rechazó el cambio (400)", steps: [""])]
+        service.onChange(.storeChanged); service.onChange(.storeChanged)
+        let found = calendar.syncConflicts
+        try checks.check("What Google did not delete is for him to resolve, once", found.count == 1 && found[0].deleting && found[0].title == "quitada" && found[0].choices == [.leave, .remove]
+            && found[0].message == "Google rechazó el cambio (400)" && service.events == [asked])
+        try calendar.resolveSyncConflict(found[0], choice); try reconcileSessions(calendar, reading); service.onChange(.storeChanged)
+        try checks.check("Resolved, it is not asked again", service.events == (choice == .leave ? [asked] : []) && settings.queue.isEmpty && service.refusals.isEmpty && calendar.syncConflicts.isEmpty)
+    }
+    // The same with a planned block, that was to be as before the session.
+    do {
+        var worked = plan; worked.start = stamp(10); worked.end = stamp(40); worked.notes = "Previsto\ndeepwork-session:ida"
+        let (calendar, service, settings, _, _) = try planned([], [worked])
+        service.refusals = [CalendarRefusal(id: "no", change: .change, event: plan, before: worked, reason: "Google rechazó el cambio (400)", steps: [""])]
+        service.onChange(.storeChanged)
+        let found = calendar.syncConflicts
+        try checks.check("A block that did not go back to its plan is for him to resolve", found.count == 1 && found[0].deleting && found[0].choices == [.leave, .restore] && service.events == [worked])
+        try calendar.resolveSyncConflict(found[0], .restore); try calendar.synchronize()
+        try checks.check("…and goes back", service.events.count == 1 && service.events[0].notes == plan.notes && CalendarDates.same(service.events[0].start, plan.start) && settings.queue.isEmpty)
+    }
 }

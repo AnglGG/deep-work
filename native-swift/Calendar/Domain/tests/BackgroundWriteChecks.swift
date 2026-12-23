@@ -18,6 +18,12 @@ final class HeldService: CalendarService {
     func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
         sent += 1; held.append((fields, expected, completion))
     }
+    /// Deletions wait too, if asked to.
+    var holdsDeletions = false, deletions: [(Error?) -> Void] = [], asked = 0
+    func deleteInBackground(_ expected: CalendarEvent, completion: @escaping (Error?) -> Void) throws -> Bool {
+        guard holdsDeletions else { return false }
+        asked += 1; deletions.append(completion); return true
+    }
     /// Google answers the oldest write: it applies (or fails) and the controller hears about it.
     func answer(failing error: Error? = nil) {
         let write = held.removeFirst()
@@ -105,6 +111,20 @@ func backgroundWriteChecks(_ checks: Checks) throws {
     }
 
     // A conflict answered in the background is kept on the item, as in the synchronous path.
+    do {
+        let (calendar, service, sessions, reading, settings, clock) = try make("held-refused-delete")
+        try sessions.start(objective: "Borrado rechazado"); try reconcileSessions(calendar, reading); clock.now += 60000; try sessions.finish()
+        service.answer(); try? reconcileSessions(calendar, reading); while !service.held.isEmpty { service.answer() }
+        service.holdsDeletions = true; let record = sessions.records()[0]
+        try calendar.queueDeletion(record); reading.excluded = [record.id]; try? reconcileSessions(calendar, reading)
+        try checks.check("The deletion is asked for once", service.asked == 1)
+        service.deletions.removeFirst()(CalendarFailure.invalid("Google rechazó el cambio (400)."))
+        try? calendar.synchronize()
+        try checks.check("Refused for good, it is not asked again and again: it is for him to resolve", service.asked == 1 && settings.queue.count == 1 && calendar.syncConflicts.map(\.deleting) == [true])
+        try calendar.resolveSyncConflict(calendar.syncConflicts[0], .remove); try? calendar.synchronize()
+        service.deletions.removeFirst()(CalendarFailure.unavailable("Sin red"))
+        try checks.check("What may still get there waits for the next pass, without a rush", service.asked == 2 && calendar.syncConflicts.isEmpty && settings.queue.count == 1)
+    }
     do {
         let (calendar, service, sessions, reading, _, _) = try make("held-conflict")
         try sessions.start(objective: "Conflicto")

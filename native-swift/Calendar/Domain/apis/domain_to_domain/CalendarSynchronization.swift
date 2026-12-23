@@ -107,6 +107,14 @@ extension CalendarController: CalendarSessionSync {
         item.fields["calendarPending"] = .bool(false); item.fields.removeValue(forKey: "calendarAttempt")
         item.fields.removeValue(forKey: "calendarRestore"); try writeMetadata(item, fields: item.fields)
     }
+    /// Why, when it is no use sending it again. nil: it may still get there.
+    static func refusedForGood(_ error: Error) -> String? {
+        switch error as? CalendarFailure {
+        case .conflict(let text)?, .invalid(let text)?: text
+        case .permission?: "Google no deja escribir en ese calendario."
+        case .unavailable?, .loading?, nil: nil
+        }
+    }
     func markConflict(_ item: CalendarLedgerItem, _ error: CalendarFailure) throws {
         guard case .conflict = error else { return }
         var item = item
@@ -161,13 +169,7 @@ extension CalendarController: CalendarSessionSync {
             case .failure(let error):
                 failure = error
                 // Refused for good, whatever for: sent again by itself it would only be refused again, and nobody would hear of it.
-                if let error = error as? CalendarFailure, let item = fresh {
-                    switch error {
-                    case .conflict, .invalid: try markConflict(item, .conflict(error.localizedDescription))
-                    case .permission: try markConflict(item, .conflict("Google no deja escribir en ese calendario."))
-                    case .unavailable, .loading: break
-                    }
-                }
+                if let refusal = Self.refusedForGood(error), let item = fresh { try markConflict(item, .conflict(refusal)) }
             }
         } catch { failure = failure ?? error }
         if let failure { syncError = failure.localizedDescription; onFailure(failure) } else { syncError = "" }

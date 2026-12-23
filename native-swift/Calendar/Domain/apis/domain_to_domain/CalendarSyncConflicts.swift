@@ -72,6 +72,7 @@ extension CalendarController {
         guard let now = syncConflicts.first(where: { $0.id == seen.id }) else { throw CalendarFailure.conflict("Ya no está por resolver.") }
         let answered = now.deleting ? nil : (reading.records().first { $0.id == now.sessionID } ?? reading.snapshot().active)
             .flatMap { $0.id == now.sessionID ? ledgerItems($0).first { $0.index == now.index } : nil }
+        defer { if now.deleting { forgetRefusal(ofDeletion: now.operationID) } }
         if choice == .leave { try resolveSyncConflict(now, keepCalendar: true); answered.map(forgetRefusals); return }
         let same = now.event.map { event in seen.event.map { $0.eventID == event.eventID && sameContent($0, event) } == true } ?? (seen.event == nil)
         guard now.finding == seen.finding, now.choices.contains(choice), same else { throw CalendarFailure.conflict("Ha cambiado mientras lo mirabas. No se ha tocado nada.") }

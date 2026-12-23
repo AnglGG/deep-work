@@ -29,12 +29,14 @@ extension CalendarController {
                                     case .success:
                                         try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])
                                     case .failure(let error):
-                                        if case CalendarFailure.conflict = error {
-                                            try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(error.localizedDescription)])
+                                        if let refusal = Self.refusedForGood(error) {
+                                            try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(refusal)])
                                         }
                                         syncError = error.localizedDescription; onFailure(error)
                                     }
                                     onChange(.synchronized)
+                                    // Refused, another pass now would only ask the same again.
+                                    guard case .success = result else { return }
                                     if let requestSynchronization { requestSynchronization() } else { _ = try? synchronize() }
                                 }
                                 blocked = true; continue
@@ -49,14 +51,15 @@ extension CalendarController {
                                 guard let self else { return }
                                 inFlight.remove(item.key)
                                 if let error {
-                                    if case CalendarFailure.conflict = error {
-                                        try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(error.localizedDescription)])
+                                    if let refusal = Self.refusedForGood(error) {
+                                        try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(refusal)])
                                     }
                                     syncError = error.localizedDescription; onFailure(error)
                                 } else {
                                     try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])
                                 }
                                 onChange(.synchronized)
+                                guard error == nil else { return }
                                 if let requestSynchronization { requestSynchronization() } else { _ = try? synchronize() }
                             }) {
                                 inFlight.insert(item.key)
