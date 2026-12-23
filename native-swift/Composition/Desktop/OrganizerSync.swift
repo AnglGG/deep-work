@@ -378,7 +378,7 @@ extension DesktopOrganizer {
         case let .completeTask(id, done): result = await complete(id, done, step)
         case let .setDue(id, _, to):
             guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
-            // Back to a day already past is a refusal for a new write, not for the undo of one.
+            // Taken back by what it wrote: if something else changed it since, that stays.
             if let undone = step.undoes, let unit = await organizer.tasks.undo(unitID: undone) {
                 if unit.status == .undone { result = .done; break }
                 if unit.status == .undoing { result = .later("\(OrganizerText.source(item)) no responde"); break }
