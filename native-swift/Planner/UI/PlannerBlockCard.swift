@@ -438,7 +438,8 @@ final class PlannerBlockCard: NSView {
     var titleTruncated: Bool { PlannerText.wrap(oneLineTitle, width: textWidth, font: Self.titleFont, breaksLongWords: true).count > titleLimit }
     var headRowHeight: CGFloat { CGFloat(titleLines.count) * 22.5 + 3 + 16 + (detail.repeats == nil ? 0 : 3 + 15) }
     /// The toolbar, title and time with the gap under them, wherever the title sits.
-    var headerHeight: CGFloat { Self.headHeight + 12 + headRowHeight + 7 }
+    /// Whole points: a scroll view starts on a pixel, and on a 1x display half a point let the rows over the hairline.
+    var headerHeight: CGFloat { (Self.headHeight + 12 + headRowHeight + 7).rounded(.up) }
     /// What stays fixed at the top while the rows scroll: the whole header, or only the toolbar when it scrolls too.
     var stickyHeight: CGFloat { headerScrolls ? Self.headHeight : headerHeight }
     /// The title and time inside `body`, above the rows, when the header scrolls.

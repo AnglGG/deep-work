@@ -327,7 +327,9 @@ do {
     Motion.reveal(view, blur: 5, rise: 6); settle(0.06)
     Motion.fade(view, to: 0, duration: 0.4)
     let blurredFade = !view.contentFilters.isEmpty
-    view.layer?.removeAnimation(forKey: Motion.fadeKey); settle(0.03)
+    view.layer?.removeAnimation(forKey: Motion.fadeKey)
+    // The system says it stopped when it can: what counts is that the blur goes, not in how many milliseconds.
+    for _ in 0..<100 where !view.contentFilters.isEmpty { settle() }
     try expect("A blurred fade removed early clears its blur", blurredFade && view.contentFilters.isEmpty)
     Motion.settle(view); view.alphaValue = 1
 

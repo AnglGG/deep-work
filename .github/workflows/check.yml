@@ -12,6 +12,7 @@ concurrency:
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   DEEPWORK_UNIT_BUDGET_SECONDS: '5'
+  DEEPWORK_TIMES: 'off'
 jobs:
   # Machines with macOS 27 are few: each change asks only for the ones it can break.
   what:
@@ -52,7 +53,7 @@ jobs:
           failed=$(sed -n 's/^\([a-z-]*\): FALLO.*/\1/p' all.log)
           [ -n "$failed" ] || exit 1
           echo "::warning::A solas otra vez: $(echo $failed)"
-          zsh scripts/verify.sh $failed --jobs 1
+          CHECKS_KEEP_GOING=1 zsh scripts/verify.sh $failed --jobs 1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: mac-checks, path: build/checks, retention-days: 7 }
@@ -66,9 +67,12 @@ jobs:
       - run: swift test --package-path ios/Core --scratch-path build/ios-core
       - name: The app and its flows, on a simulator
         run: |
+          set -o pipefail
           xcrun simctl list devices available | grep -E "iPhone" | head
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for r in sorted(d,reverse=True) if 'iOS-27' in r for x in d[r] if x['name'].startswith('iPhone 17')][0])")
-          DESTINO="platform=iOS Simulator,id=$id" zsh ios/build.sh -resultBundlePath build/ui.xcresult -skip-testing:DeepWorkUITests/FlowTests/testShareAPage test
+          DESTINO="platform=iOS Simulator,id=$id" zsh ios/build.sh -resultBundlePath build/ui.xcresult -skip-testing:DeepWorkUITests/FlowTests/testShareAPage test | tee ui.log
+          # A known bug is never taken for good: it is told in the summary of the pull request.
+          if grep -q "FALLO CONOCIDO" ui.log; then echo "::warning::$(grep -o 'FALLO CONOCIDO[^\"]*' ui.log | sort -u | cut -c1-120 | head -3)"; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: iphone-ui, path: build/ui.xcresult, retention-days: 7 }

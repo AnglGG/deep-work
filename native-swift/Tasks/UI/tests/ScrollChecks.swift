@@ -150,6 +150,10 @@ private func scrollBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     try checks.check("\(look): fast scroll stays hidden", !window.isVisible && !NSApp.isActive)
 }
 
+/// The gaps say how fast this machine draws and photographs a frame: they are held to a 60 Hz display only where one is (this
+/// Mac), not on GitHub's, which draws without a GPU in twice the time. What each frame shows is checked in both.
+private let measuresTimes = ProcessInfo.processInfo.environment["DEEPWORK_TIMES"] != "off"
+
 /// A trackpad flick on the display's clock: wheel events go through the column's real `scrollWheel(with:)` at a
 /// trackpad's cadence (the gesture 9 ms apart, then a decaying glide about one display frame apart, ±2 ms), a refresh carrying a
 /// changed task lands mid-glide between two frames, and a frame is captured every 16.7 ms as a 60 Hz display would
@@ -248,7 +252,7 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     let late = lagging.filter { $0.offset > 4 || abs($0.element.expected - $0.element.offset - 24) > 0.5 }.count
     let glideDeltas = Array(deltas.drop { $0 < 40 }.drop { $0 >= 40 }.filter { $0 > 0 })
     try checks.check("\(look): momentum burst on a 60 Hz clock: \(frames.count) frames \(gaps.max() ?? 0) ms apart at most, \(wheels) wheel events, offsets per frame \(deltas)",
-        frames.count >= 20 && wheels >= 20 && deltas.allSatisfy { $0 >= 0 } && glideDeltas.count >= 8 && gaps.allSatisfy { $0 <= 34 })
+        frames.count >= 20 && wheels >= 20 && deltas.allSatisfy { $0 >= 0 } && glideDeltas.count >= 8 && (!measuresTimes || gaps.allSatisfy { $0 <= 34 }))
     try checks.check("\(look): AppKit moves the clip itself through scrollWheel: at every frame the offset is where the events so far end, but for the first event landing up to 4 frames late (\(off)), the clip never set by hand",
         late == 0 && lagging.count <= 4 && frames.last!.offset > 400)
     var broken: [String] = []

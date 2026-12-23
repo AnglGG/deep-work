@@ -155,7 +155,7 @@ private func headerAndFocusChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check(name+" header: scrolled to the end, the list also rests on a whole row and «Google · …» shows",
             abs(clip.bounds.maxY-card.body.frame.height)<0.5 && bareUnderHeader() && card.rows().last.map{clip.bounds.maxY>=$0.y+$0.height} == true)
         clip.scroll(to:NSPoint(x:0,y:stops[stops.count/2]));card.scroll.reflectScrolledClipView(clip)
-        try checks.check(name+" header: scrolled, the hairline shows and the rows are clipped under it",card.showsSeparator && clip.bounds.minY>0
+        try checks.check(name+" header: scrolled, the hairline shows and the rows are clipped under it (\(visible.minY) under \(card.separatorRect.maxY), at \(clip.bounds.minY))",card.showsSeparator && clip.bounds.minY>0
             && visible.minY>=card.separatorRect.maxY-0.01 && card.separatorRect.minY>=card.headerHeight-1.01)
         let bitmap=pixels(card)
         let titleInk=(0..<Int(card.headerHeight-PlannerBlockCard.headHeight)).contains{dy in
