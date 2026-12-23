@@ -228,10 +228,16 @@ import TasksDomain
     let pushed = spin { day.hours(near)?.first == 21.5 }
     try day.shell.undoAction?()
     try check("guests: neither does taking it back", pushed && spin { day.hours(near)?.first == 21.25 } && day.hours(late) == [20, 21] && service.told.isEmpty)
-    // Invited a moment ago, before Google has answered.
-    var draft = organizer.draft(service.events.first { $0.eventID == near }!)!
-    draft.guests = [.init(email: "ana@example.com", name: "Ana")]
-    try check("guests: somebody just invited counts at once", organizer.fields(draft, over: service.events.first { $0.eventID == near }).hasOtherAttendees)
+    // The editor no longer shows them: a block changed there keeps its guests, and still counts as shared.
+    _ = invite("Con Ana", 22.5, 23, "t3"); organizer.render()
+    let shown = service.events.first { $0.title == "Con Ana" }!
+    var draft = organizer.draft(shown)!; draft.title = "Con Ana, final"
+    organizer.saveDraft(draft); organizer.render()
+    let edited = service.events.first { $0.eventID == shown.eventID }
+    try check("guests: changed in the editor, it keeps them and nothing pushes it", edited?.title == "Con Ana, final" && edited?.attendees == shown.attendees
+        && edited?.hasOtherAttendees == true && day.planner.state.items.first { $0.id == shown.eventID }?.guests == true)
+    var unread = shown; unread.hasOtherAttendees = false
+    try check("guests: known by the list itself too", organizer.fields(draft, over: unread).hasOtherAttendees && !organizer.fields(draft, over: nil).hasOtherAttendees)
 }
 
 /// «Unirse»: in the day and in the notch from five minutes before; only a click opens it.

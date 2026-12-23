@@ -61,9 +61,9 @@ do {
     try expect("Editor swap spring stays within the 1 % rule", ((0...300).map { EditorTokens.swap.value(at: Double($0) / 100) }.max() ?? 0) < 1.01)
     try expect("Tasks are offered Deep Work, Todoist and Notion; blocks add Google",
         EditorDestination.forTasks == [.deepWork, .todoist, .notion] && EditorDestination.forBlocks.last == .google)
-    try expect("Switching a filled block to Notion names what is lost; Google keeps location and Meet",
-        EditorDestination.notion.lossNotice([.title, .location, .meet]) == "Notion no guarda ubicación y Google Meet. Se perderá al guardar aquí."
-        && EditorDestination.google.lossNotice([.title, .location, .meet, .guests]) == nil)
+    try expect("Switching a filled block to Notion names what is lost; Google keeps Meet",
+        EditorDestination.notion.lossNotice([.title, .meet]) == "Notion no guarda Google Meet. Se perderá al guardar aquí."
+        && EditorDestination.google.lossNotice([.title, .meet]) == nil)
     try expect("Lossy fields carry a note instead of a loss (Notion's range, Todoist's duration)",
         EditorDestination.notion.support(.start) != .none && EditorDestination.todoist.support(.end) != .none
         && EditorDestination.google.support(.priority) == .none)
