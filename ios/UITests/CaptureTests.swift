@@ -1,6 +1,6 @@
 import XCTest
 
-/// Pulling «Apuntar» down never loses what is written. That it opens whole and at once is for its film (`ios/peliculas.sh`).
+/// Pulling «Apuntar» down never loses what is written.
 final class CaptureTests: XCTestCase {
     private let app = XCUIApplication(), patience: TimeInterval = 20
 
