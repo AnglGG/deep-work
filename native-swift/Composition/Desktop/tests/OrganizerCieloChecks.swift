@@ -457,6 +457,45 @@ import TasksDomain
     organizer.screen.blockEditor!.onSave(draft); yes()
     try check("asked: agreed, it is saved", spin { title() == "Revisión" } && organizer.screen.blockEditor == nil && service.told.count == 3)
     spin(timeout: 0.3) { false }
+    // With the question on screen somebody is invited and the notes change: he is asked again, and his hour goes over all of it.
+    let friends = service.events.first { $0.eventID == id }!.attendees
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.start = day.at(13); draft.end = day.at(14); organizer.screen.blockEditor!.onSave(draft)
+    edit { $0.attendees.append(CalendarAttendee(email: "eva@example.com")); $0.notes = "Sala 2"; $0.lastModified = "2" }; yes()
+    let asked = asks("Guardar «Revisión»", "Se avisará a 3 invitados.", ["Guardar y avisar", "Cancelar"]); yes()
+    let kept = spin { day.hours(id) == [13, 14] }, whole = service.events.first { $0.eventID == id }
+    try check("editor: his hour goes over the event as it is by then, with who came and its new notes (\(day.notice))", asked && kept && whole?.attendees.count == friends.count + 1 && whole?.notes == "Sala 2" && organizer.screen.blockEditor == nil)
+    spin(timeout: 0.3) { false }
+    // The same hour changed elsewhere: his stays in the editor, and saving again is his word.
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.start = day.at(15); draft.end = day.at(16); organizer.screen.blockEditor!.onSave(draft)
+    edit { $0.start = CalendarDates.text(day.at(10)); $0.end = CalendarDates.text(day.at(11)); $0.lastModified = "3" }; yes()
+    try check("editor: the same changed elsewhere, nothing is written and what he wrote stays (\(day.notice))", organizer.screen.blockEditor != nil && day.hours(id) == [10, 11] && day.notice.contains("de 10:00 a 11:00"))
+    organizer.screen.blockEditor!.onSave(draft); yes()
+    try check("editor: saved again, his stays", spin { day.hours(id) == [15, 16] } && organizer.screen.blockEditor == nil)
+    spin(timeout: 0.3) { false }
+    // What clashed is named: other notes are not said to be another hour. And one more clash is told too.
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.notes = "Las mías"
+    edit { $0.notes = "Las de Ana"; $0.lastModified = "4" }; organizer.screen.blockEditor!.onSave(draft)
+    let notes = day.notice; draft.title = "Otro nombre"; edit { $0.title = "El de Ana"; $0.lastModified = "5" }; organizer.screen.blockEditor!.onSave(draft)
+    try check("editor: it says what has changed, each time (\(notes) / \(day.notice))", notes.contains("las notas") && !notes.contains("la hora") && day.notice.contains("el título y las notas") && title() == "El de Ana")
+    organizer.screen.blockEditor!.onCancel(); edit { $0.title = "Revisión" }
+    // Moved to another day meanwhile, it is not on screen: the editor stays and says where it is.
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.start = day.at(17); draft.end = day.at(18)
+    let far = Calendar.current.date(byAdding: .day, value: 3, to: day.at(9))!
+    edit { $0.start = CalendarDates.text(far); $0.end = CalendarDates.text(far.addingTimeInterval(3600)); $0.lastModified = "6" }
+    organizer.screen.blockEditor!.onSave(draft)
+    try check("editor: moved to another day, what he wrote is not lost (\(day.notice))", organizer.screen.blockEditor != nil && day.notice.contains("de 9:00 a 10:00"))
+    let away = service.events.firstIndex { $0.eventID == id }!, moved = service.events.remove(at: away); organizer.googleCache.removeAll { $0.eventID == id }; organizer.render()
+    organizer.screen.blockEditor!.onSave(draft)
+    try check("editor: not found, it stays open and says so (\(day.notice))", organizer.screen.blockEditor != nil && day.notice.hasPrefix("No encuentro este bloque"))
+    service.events.insert(moved, at: away)
+    organizer.screen.blockEditor!.onCancel(); edit { $0.start = CalendarDates.text(day.at(15)); $0.end = CalendarDates.text(day.at(16)) }
+    // Refused once the editor has closed: why, and the way back to what he wrote.
+    planner.onEdit(id); draft = organizer.screen.blockEditor!.draft; draft.title = "Con prisa"; service.versioned = true
+    service.events[service.events.firstIndex { $0.eventID == id }!].lastModified = "7"; organizer.screen.blockEditor!.onSave(draft); yes()
+    let why = spin { day.notice.contains("Revísala antes de editar") }, closed = organizer.screen.blockEditor == nil; day.shell.undoAction.map { try? $0() }
+    try check("editor: refused after closing, it says why and gives back what he wrote (\(day.notice))", why && closed && organizer.screen.blockEditor?.draft.title == "Con prisa")
+    organizer.screen.blockEditor?.onCancel(); service.versioned = false; day.shell.forgetUndo()
+    edit { $0.start = CalendarDates.text(day.at(12)); $0.end = CalendarDates.text(day.at(13)); $0.attendees = friends; $0.notes = "" }; service.told = Array(service.told.prefix(3))
     planner.onColor(id, "5")
     try check("asked: a colour is nobody else's business", planner.scopeDialog == nil && spin { service.events.first { $0.eventID == id }?.colorID == "5" } && service.told.count == 3)
     spin(timeout: 0.3) { false }
