@@ -51,7 +51,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
             view.layoutSubtreeIfNeeded()
             let size = view.bounds.size
             let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-            rep.size = size; view.cacheDisplay(in: view.bounds, to: rep, cover: true)
+            rep.size = size; view.cacheAll(in: view.bounds, to: rep)
             if let fade = view.fade, let context = NSGraphicsContext(bitmapImageRep: rep) {
                 // The render leaves its mask out, and it cuts all.
                 try checks.expect("\(name), frame \(frames.count): cut to the notch's shape", view.layer?.mask === fade.shape && fade.shape.path?.boundingBox == view.bounds)

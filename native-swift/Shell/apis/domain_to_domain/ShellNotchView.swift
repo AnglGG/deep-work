@@ -8,8 +8,6 @@ public final class ShellNotchView: NSView {
     /// What it showed, leaving, while it opens or folds (stepped by the panel's spring).
     var fade: NotchFade?
     var leaving: Leaving?
-    /// The fade under way is of an opening that began folded and at rest.
-    var fromFolded = false
     /// Where its controls are: it draws nothing, and is what grows with the panel.
     let stage = NotchStage()
     /// Set by the surface that steps it.
@@ -154,7 +152,7 @@ public final class ShellNotchView: NSView {
         guard let title = (feed.tasks + feed.blockTasks).first(where: { $0.id == id })?.title else { return }
         NotchAnnouncer.announce("No se pudo \(asked ? "completar" : "reabrir") «\(title)»: \(reason)", from: self)
     }
-    public override func layout() { super.layout(); layoutControls(); layoutTabs(); NotchKeyboard.chain(keyViews) }
+    public override func layout() { super.layout(); if !leavesControls { layoutControls(); layoutTabs(); NotchKeyboard.chain(keyViews) } }
     // VoiceOver: the collapsed notch is one button («task, 32:10 restantes») that opens it; open, its drawn texts and
     // its buttons in reading order (NotchAccessibility.swift).
     public override func isAccessibilityElement() -> Bool { collapsedAccessibilityLabel != nil }
@@ -179,10 +177,10 @@ public final class ShellNotchView: NSView {
     }
     public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
     public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
-    /// While what is seen is a picture still growing, a press would fall on another task than the one under the pointer.
+    /// While what is seen still grows, a press would fall on another task than the one under the pointer; while it leaves, on none.
     public override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        return hit != nil && fade?.small == true ? self : hit
+        return hit != nil && (fade?.small == true || leavesControls) ? self : hit
     }
     public override func mouseDown(with event: NSEvent) {
         if state.shown && state.noticeInWings { openNotice() }
@@ -205,6 +203,10 @@ public final class ShellNotchView: NSView {
     public override func draw(_ dirtyRect: NSRect) {
         let path = outline
         NSColor.black.setFill(); path.fill()
+        drawContent()
+    }
+    /// All but its black ground.
+    func drawContent() {
         guard state.shown || state.isOpen else { return }
         if let reach = fade?.reach, reach < 1, let context = NSGraphicsContext.current?.cgContext {
             // What it draws itself, as its controls: smaller around the middle of the top.
