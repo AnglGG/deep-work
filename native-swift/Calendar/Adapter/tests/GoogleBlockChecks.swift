@@ -157,13 +157,15 @@ func googleBlockChecks(_ checks:Checks)throws{
     // Two moves in a row, the second refused: the first answer keeps the newest place on screen, and the refusal
     // goes back to what Google confirmed (the first move), not to a place Google never had.
     google.patchDelay=0.2;answer=nil;second=nil
-    let base=try shown()!,firstMove=later(base,3600)
+    let base=try shown()!,firstMove=later(base,3600),gone=google.patchesLeft
     service.saveInBackground(firstMove,replacing:base){answer=$0}
+    wait{google.patchesLeft>gone}
     let secondMove=later(try shown()!,1800)
     google.refusedStart=secondMove.start
     service.saveInBackground(secondMove,replacing:try shown()!){second=$0}
     wait{answer != nil}
     try checks.check("The first answer keeps the second move on screen",(try shown())?.start==secondMove.start)
+    google.refuse.signal()
     wait{second != nil}
     try checks.check("A refused second move goes back to the first, which Google confirmed",(try? second?.get())==nil
         && (try shown())?.start==firstMove.start && (google.events[block.eventID]?["start"] as? [String:Any])?["dateTime"] as? String==firstMove.start && google.refusals==1)
