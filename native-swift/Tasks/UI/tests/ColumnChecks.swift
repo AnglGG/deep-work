@@ -50,13 +50,33 @@ func columnChecks(_ checks: Checks) throws {
     recorder.attach(column)
     var context = TaskColumnContext(activeID: "meeting")
     context.blocks = [TaskBlockOption(id: "b1", label: "Hoy 16:00 · Estudiar")]
-    context.memos = [TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3)]
+    context.memos = [TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true)]
     column.projects = TaskProjects(list: projectList, of: projectOf)
     column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let window = host(column), essay = column.rows["essay"]!, gift = column.rows["gift"]!
 
+    // Views, not time: it says the same however busy the Mac is.
+    window.displayIfNeeded()
+    let built = column.rows.values.flatMap(\.subviews).filter { $0 is TaskButton }.map(\.subviews.count)
+    try checks.check("A row's buttons are drawn, not built of views (\(built.reduce(0, +)) in \(built.count) buttons)", !built.isEmpty && built.allSatisfy { $0 == 0 })
+
+    let bare = column.rows["gestor"]!, soon = column.rows["later"]!
+    try checks.check("Under «Hoy» a row says only its hour, and nothing without one; VoiceOver still hears the day",
+        essay.shownDate == "9:30" && bare.shownDate == nil && bare.dateText == "hoy" && bare.dateButton.isHidden && bare.dateButton.accessibilityLabel()?.contains("hoy") == true && soon.shownDate == soon.dateText)
+    window.makeFirstResponder(bare)
+    column.update(items: dayItems(), today: calendar.date(byAdding: .day, value: 1, to: today)!, states: dayStates, context: context)
+    try checks.check("Midnight: the task with the keyboard goes to «Atrasado» and keeps it", window.firstResponder === bare && column.rows["gestor"] === bare
+        && column.listing.sections.contains { $0.title == "Atrasado" && ids($0).contains("gestor") } && bare.shownDate == "de ayer"
+        && column.rows["practice"]?.dateButton.title == "del domingo")
+    window.makeFirstResponder(nil); column.update(items: dayItems(), today: today, states: dayStates, context: context)
+    let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+    let headings = read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }, titles = column.listing.sections.filter { $0.kind != .parked }.compactMap(\.title)
+    try checks.check("The groups' names are headings, in their place (\(headings) for \(titles))", titles.contains("Hoy") && Array(headings.prefix(titles.count)) == titles)
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
+    let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }
+    try checks.check("VoiceOver reads what the circle does, not its picture", spoken?.accessibilityLabel() == "Completar «\(essay.item.title)»"
+        && spoken?.accessibilityValue() as? Int == 0 && column.newTask.accessibilityRole() == .button)
     essay.checkbox.performClick(nil); column.rows["mail"]!.checkbox.performClick(nil)
     try checks.check("The circle completes; on a done task it reopens", recorder.completed == ["essay"] && recorder.edits.map(\.1) == [[.uncomplete]])
     essay.childBoxes[1].performClick(nil); essay.childBoxes[0].performClick(nil)
@@ -79,6 +99,12 @@ func columnChecks(_ checks: Checks) throws {
     try checks.check("Hover shows ▶, «⋯» and where to put a date, side by side inside the row", !gift.playButton.isHidden && !gift.moreButton.isHidden && !gift.dateButton.isHidden
         && gift.moreButton.frame.maxX <= gift.playButton.frame.minX && !gift.dateButton.frame.intersects(gift.playButton.frame)
         && [gift.playButton, gift.moreButton, gift.dateButton].allSatisfy { gift.bounds.contains($0.frame) })
+    if let dated = column.orderedRows.first(where: { !$0.item.completed && $0.dateWidth > 0 && $0.titleLines.count == 1 && !$0.look.placeholder }) {
+        hover(dated, true); column.layoutSubtreeIfNeeded()
+        let edge = NSPoint(x: dated.dateButton.frame.maxX - 8, y: dated.dateButton.frame.maxY - 1)
+        try checks.check("The whole date answers for the date, down to its edge over ▶", dated.hitTest(dated.convert(edge, to: dated.superview)) === dated.dateButton && dated.dateButton.frame.height >= 24)
+        hover(dated, false)
+    }
     gift.playButton.performClick(nil)
     try checks.check("▶ starts the task", recorder.starts == ["gift"])
     TaskRowView.pointer = { _ in NSPoint(x: -500, y: -500) }
@@ -115,6 +141,24 @@ func columnChecks(_ checks: Checks) throws {
     _ = memo.accessibilityPerformPress(); key(memo, 51, "\u{7f}")
     try checks.check("Memos close the list: they open in their origin and can be deleted", memo.when == "en 3 días" && opened == ["cumple"] && recorder.edits.map(\.1) == [[.delete]]
         && column.rows.values.allSatisfy { $0.frame.maxY < memo.frame.minY })
+
+    try checks.check("A birthday comes back every year: it has no circle", memo.checkbox == nil && memo.menu(for: NSApp.currentEvent ?? NSEvent())?.items.map(\.title) == ["Abrir", "Eliminar"])
+    context.memos = [TaskMemo(id: "gym", title: "Entregar la memoria", day: "2026-11-10", daysLeft: 1), TaskMemo(id: "seguro", title: "Renovar el seguro", day: "2026-11-11", daysLeft: 2), context.memos[0]]
+    func show(_ states: [String: TaskMemoState]) { context.memoStates = states; column.update(items: dayItems(), today: today, states: dayStates, context: context) }
+    var asked: [String] = []; column.onCompleteMemo = { asked.append($0) }; recorder.edits = []; opened = []
+    show([:])
+    let delivery = column.memoRows[0], other = column.memoRows[1]
+    func ticked(_ row: TaskMemoRow) -> Bool { row.checkbox?.accessibilityValue() as? Int == 1 }
+    delivery.checkbox?.performClick(nil); let alone = ticked(delivery)
+    show(["gym": .saving]); delivery.checkbox?.performClick(nil); key(delivery, 49, " ")
+    try checks.check("A delivery's circle asks once and shows only what became of it; it never deletes nor opens", !alone && ticked(delivery) && asked == ["gym"] && recorder.edits.isEmpty && opened.isEmpty)
+    show(["gym": .refused("Todoist no lo admite")]); let refused = !ticked(delivery) && delivery.toolTip == "Entregar la memoria\nTodoist no lo admite"
+    key(delivery, 49, " ")
+    try checks.check("Refused, it is open, says why and can be asked again, with Space too", refused && asked == ["gym", "gym"])
+    show(["gym": .waiting, "seguro": .saving]); window.makeFirstResponder(other)
+    let waiting = ticked(delivery) && delivery.toolTip?.contains("Pendiente") == true
+    context.memos.removeFirst(); show(["seguro": .saving])
+    try checks.check("One leaving takes neither the circle nor the keyboard from the next", waiting && column.memoRows.first === other && ticked(other) && window.firstResponder === other && delivery.superview == nil)
 
     // The project filter, at the foot.
     var filters: [Set<String>] = [], adding = false; column.onFilterProjects = { filters.append($0) }
@@ -161,14 +205,35 @@ func fillingChecks(_ checks: Checks) throws {
     window.makeFirstResponder(gift); key(gift, 36, "\r")
     try checks.check("A click or ↵ chooses the task and opens nothing", picked == ["invoice", "gift"] && gift.editor == nil && column.detail == nil && !gift.showsPlay)
     first.checkbox.performClick(nil)
-    try checks.check("The suggestion can be marked done from there", recorder.completed == ["invoice"])
+    try checks.check("Its circle chooses it too and never marks it done", picked == ["invoice", "gift", "invoice"] && recorder.completed.isEmpty && recorder.edits.isEmpty)
+    // Every part of a row answers: its circle by keyboard and VoiceOver, its date and its subtasks' circles.
+    let parent = column.orderedRows.first { !$0.childBoxes.isEmpty }!
+    picked = []; key(gift, 49, " "); _ = gift.accessibilityCustomActions()?.first?.handler?(); gift.dateButton.performClick(nil); parent.childBoxes[0].performClick(nil)
+    try checks.check("Space, VoiceOver, the date and a subtask's circle choose the row too, and nothing is done (\(picked))",
+        picked == ["gift", "gift", "gift", parent.item.id] && recorder.completed.isEmpty && recorder.edits.isEmpty && gift.accessibilityCustomActions()?.count == 1)
+    // VoiceOver hears what each one does here, also after the pointer has been over the row (its date is set up again).
+    parent.hovered = true; parent.hovered = false
+    let said: [TaskButton] = [parent.checkbox, parent.dateButton] + parent.childBoxes
+    try checks.check("Every circle and the date say they put the task in the gap, as buttons",
+        said.allSatisfy { $0.accessibilityLabel() == "Poner «\(parent.item.title)» en el hueco" && $0.accessibilityRole() == .button })
     column.update(items: dayItems().filter { $0.id != "invoice" }, today: today)
     try checks.check("Then the next one is suggested", column.orderedRows.first?.metaText == "Lo primero, era para ayer")
     column.update(items: dayItems().filter { $0.due == nil }, today: today)
     try checks.check("With no near date there is no suggestion", column.listing.sections.first?.title == "Sin fecha")
     key(column.rows["gift"]!, 53, "\u{1b}")
+    window.makeFirstResponder(column.rows["gift"]!); picked = []
+    let asking = column.taskMenu().items.filter { !$0.isSeparatorItem }
+    (asking.last as? TaskMenuAction)?.runAction()
+    try checks.check("«Tarea» offers only to put it in the gap, and does it", asking.map(\.title) == ["Nueva tarea", "Poner en el hueco"] && picked == ["gift"] && recorder.completed.isEmpty)
     column.filling = nil
     try checks.check("Esc leaves the gap and the list is itself again", cancelled == 1 && column.rows["gift"]?.look.filling == false)
+    column.update(items: dayItems(), today: today)
+    let again = column.orderedRows.first { !$0.childBoxes.isEmpty }!
+    try checks.check("…and to VoiceOver a box and a menu again", again.checkbox.accessibilityRole() == .checkBox && again.childBoxes[0].accessibilityRole() == .checkBox
+        && again.dateButton.accessibilityRole() == .popUpButton && again.childBoxes[0].accessibilityLabel()?.hasPrefix("Poner") == false)
+    column.update(items: dayItems(), today: today); window.makeFirstResponder(column.rows["gift"]!)
+    let usual = column.taskMenu().items; (usual.first { $0.title == "Completar" } as? TaskMenuAction)?.runAction()
+    try checks.check("…and «Tarea» completes it again", recorder.completed == ["gift"] && usual.contains { $0.title == "Fecha…" })
 }
 
 func editorChecks(_ checks: Checks) throws {
@@ -238,7 +303,7 @@ func performanceChecks(_ checks: Checks) throws {
     let start = Date()
     column.update(items: day, today: today, states: states); column.layoutSubtreeIfNeeded(); column.display()
     let elapsed = Date().timeIntervalSince(start) * 1000
-    try checks.check("A refreshed day (\(day.count) tasks) lays out and draws under 16 ms (\(String(format: "%.1f", elapsed)))", elapsed < 16)
+    try checks.check("A refreshed day (\(day.count) tasks) lays out and draws under 16 ms (\(String(format: "%.1f", elapsed)))", inTime(elapsed, under: 16))
     _ = window
 }
 
@@ -249,7 +314,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         column.surface = Theme.canvas; column.heading = "Lunes 9"; column.subheading = "noviembre"
         column.projects = TaskProjects(list: projectList, of: projectOf)
         var context = TaskColumnContext()
-        context.memos = [TaskMemo(id: "c", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3), TaskMemo(id: "s", title: "Renovar el seguro del coche", day: "2026-12-04", daysLeft: 25)]
+        context.memos = [TaskMemo(id: "c", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true), TaskMemo(id: "s", title: "Renovar el seguro del coche", day: "2026-12-04", daysLeft: 25)]
         column.update(items: dayItems(), today: today, context: context)
         let window = host(column); window.appearance = NSAppearance(named: .darkAqua)
         prepare(column)

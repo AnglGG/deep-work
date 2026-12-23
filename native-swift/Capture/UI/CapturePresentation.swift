@@ -53,7 +53,7 @@ enum CapturePresentation {
         case let .createTask(task):
             outcome = CaptureOutcome(place: "A la lista" + (task.day.map { ", para " + day($0, context) } ?? ""), tint: task.day == nil ? .none : .day)
             // What stays written matters more than the origin, which the project chip already says.
-            details = parse.notice != nil ? [] : [task.durationMinutes.map(duration), [task.project?.name, task.destination.label].compactMap { $0 }.joined(separator: " · ")].compactMap { $0 }
+            details = parse.notice != nil ? [] : [[task.project?.name, task.destination.label].compactMap { $0 }.joined(separator: " · ")]
         }
         outcome.detail = (details + [parse.notice].compactMap { $0 }).joined(separator: " · ")
         return outcome
@@ -72,9 +72,5 @@ enum CapturePresentation {
         let months = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return "el \(c.day!) de \(months[c.month!])" + (c.year == calendar.component(.year, from: today) ? "" : " de \(c.year!)")
-    }
-
-    static func duration(_ minutes: Int) -> String {
-        minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h" + (minutes % 60 == 0 ? "" : " \(minutes % 60)")
     }
 }

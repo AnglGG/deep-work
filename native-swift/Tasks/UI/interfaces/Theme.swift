@@ -10,4 +10,5 @@ typealias EditorChip = MotionSystem.EditorChip
 typealias SystemButton = MotionSystem.SystemButton
 typealias Motion = MotionSystem.Motion
 typealias SystemPopover = MotionSystem.SystemPopover
+typealias SystemScrollView = MotionSystem.SystemScrollView
 typealias KeyboardFocus = MotionSystem.KeyboardFocus

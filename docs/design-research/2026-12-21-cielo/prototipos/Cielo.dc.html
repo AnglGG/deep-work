@@ -50,7 +50,7 @@ body{margin:0}
 </div>
 </sc-for>
 </div>
-<div style="display: flex; align-items: center; padding-top: 8px"><button type="button" onClick="{{ abrir }}" style="flex: 1; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; color: var(--sec); text-align: left"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M11 4.5v13M4.5 11h13"></path></svg><span>Nueva tarea</span></button><label style="display: flex; align-items: center; gap: 5px; color: var(--sec); padding-right: 8px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Filtrar por proyecto</span><select value="{{ filtro }}" onChange="{{ filtrar }}" style="height: 40px; text-align: right"><option value="">Todo</option><option value="Universidad">Universidad</option><option value="CutMax">CutMax</option><option value="Budky">Budky</option><option value="Personal">Personal</option></select><svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4 4-4"></path></svg></label></div>
+<div style="display: flex; align-items: center; padding-top: 8px"><button type="button" onClick="{{ abrir }}" style="flex: 1; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; color: var(--sec); text-align: left"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M11 4.5v13M4.5 11h13"></path></svg><span>Nueva tarea</span></button><label style="display: flex; align-items: center; gap: 5px; color: var(--sec); padding-right: 8px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Filtrar por proyecto</span><select value="{{ filtro }}" onChange="{{ filtrar }}" style="height: 40px; text-align: right"><option value="">Todo</option><option value="Universidad">Universidad</option><option value="Tienda">Tienda</option><option value="Estudio">Estudio</option><option value="Personal">Personal</option></select><svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4 4-4"></path></svg></label></div>
 </section>
 
 <section aria-label="El día" class="{{ clsDia }}" style="color: var(--ink); background: {{ fondoDia }}; margin: {{ margenDia }}; border-radius: {{ radioDia }}; flex: 1; min-width: 0; display: flex; justify-content: center; padding: {{ padDia }}; box-sizing: border-box">
@@ -141,23 +141,23 @@ class Component extends DCLogic {
       now: p.hora ?? 11.7, hecho: {}, sale: null, pop: null, brilla: null, drag: null, aviso: null, notch: false, cap: !!p.captura, titulo: '', proy: 0, prio: 1,
       filtro: '', tareas: [
         { id: 'a', t: 'Entregar la práctica de Sistemas Operativos', o: 'Universidad · Todoist', q: 0 },
-        { id: 'b', t: 'Revisar PR de marketing', o: 'CutMax · Notion', q: 0 },
-        { id: 'c', t: 'Preparar la presentación de Budky', o: 'Budky · Notion', q: 1 },
+        { id: 'b', t: 'Revisar fotos del otoño', o: 'Tienda · Notion', q: 0 },
+        { id: 'c', t: 'Preparar la presentación de Estudio', o: 'Estudio · Notion', q: 1 },
         { id: 'd', t: 'Pagar la cuota del gimnasio', o: 'Personal · Recordatorios', q: 1 },
-        { id: 'g', t: 'Guías y bancos de frases: revisar textos y voces', o: 'Budky · Notion', q: 3 },
-        { id: 'i', t: 'Documentar el TFG y anonimizar los datos', o: 'Universidad · Todoist', q: 3 },
+        { id: 'g', t: 'Fotos y textos de la web: revisar los de enero', o: 'Estudio · Notion', q: 3 },
+        { id: 'i', t: 'Corregir la memoria y ordenar las fuentes', o: 'Universidad · Todoist', q: 3 },
         { id: 'e', t: 'Ideas para el blog', o: 'Personal · Todoist', q: 3 },
-        { id: 'h', t: 'Comprimir los vídeos antes de subirlos', o: 'CutMax · Notion', q: 3 },
+        { id: 'h', t: 'Preparar los pedidos antes del viernes', o: 'Tienda · Notion', q: 3 },
         { id: 'f', t: 'Mirar la factura de la luz', o: 'Personal · Recordatorios', q: 3 }],
       bloques: [
         { id: 'bd', t: 'Repasar Bases de datos', p: 'Universidad', s: 8, e: 9.25, k: [] },
-        { id: 'daily', t: 'Daily de CutMax', s: 9.5, e: 10, ev: 1 },
-        { id: 'pagos', t: 'Conectar pagos', p: 'CutMax', s: 10, e: 13, k: [{ id: 'k1', t: 'Webhook de Stripe', at: 10.9 }, { id: 'k2', t: 'Página de planes', at: 12.2 }, { id: 'k3', t: 'Correo de bienvenida', at: 12.9 }] },
+        { id: 'daily', t: 'Daily de Tienda', s: 9.5, e: 10, ev: 1 },
+        { id: 'pagos', t: 'Conectar pagos', p: 'Tienda', s: 10, e: 13, k: [{ id: 'k1', t: 'Webhook de Stripe', at: 10.9 }, { id: 'k2', t: 'Página de planes', at: 12.2 }, { id: 'k3', t: 'Correo de bienvenida', at: 12.9 }] },
         { id: 'comer', t: 'Comer', s: 14, e: 15, ev: 1 },
         { id: 'redes', t: 'Práctica 4 de Redes', p: 'Universidad', s: 15.5, e: 17, k: [], z: [[16.5, 16.7]] },
         { id: 'gestor', t: 'Llamar al gestor', p: 'Personal', s: 17.5, e: 18, k: [] },
         { id: 'futbol', t: 'Fútbol', s: 19, e: 20.5, ev: 1 },
-        { id: 'tfg', t: 'Memoria del TFG', p: 'Universidad', s: 21.25, e: 22.75, k: [] }],
+        { id: 'arte', t: 'Trabajo de Arte', p: 'Universidad', s: 21.25, e: 22.75, k: [] }],
       sueltas: []
     };
     if (p.medido === false) this.state.bloques = this.state.bloques.map((b) => ({ ...b, nm: !b.ev && b.e < (p.hora ?? 11.7) }));
@@ -274,7 +274,7 @@ class Component extends DCLogic {
     const fila = (t) => { const si = S.sale === t.id; return { ...t, op: si || (S.drag && S.drag.id === t.id) ? 0.25 : 1, borde: si ? cielo : 'var(--sec)', relleno: si ? cielo : 'transparent', tick: si ? tintaCheck : 'transparent', pop: si ? 'dw-pop .5s cubic-bezier(.3,1.4,.5,1)' : 'none', onda: si ? 'dw-onda .65s ease-out' : 'none',
       aria: 'Completar ' + t.t, ariaPlay: 'Empezar ahora ' + t.t, coger: (e) => this.coger(t, e), empezar: () => this.colocar(t, now),
       marcar: () => { if (S.sale) return; const antes = this.foto(); this.setState({ sale: t.id }); setTimeout(() => { this.setState((q) => ({ sale: null, tareas: q.tareas.filter((x) => x.id !== t.id), sueltas: [...q.sueltas, { t: t.t, at: q.now }] })); this.avisar('Hecha', antes); }, 800); } }; };
-    const D = S.drag, pvH = D && D.hora != null ? Math.max(D.hora, now) : null, pvB = pvH != null ? S.bloques.find((b) => !b.ev && pvH >= b.s && pvH < b.e) : null, pvR = pvH == null ? null : pvB ? [pvB.s, pvB.e] : this.hueco(pvH), proys = ['Budky', 'CutMax', 'Universidad', 'Personal'];
+    const D = S.drag, pvH = D && D.hora != null ? Math.max(D.hora, now) : null, pvB = pvH != null ? S.bloques.find((b) => !b.ev && pvH >= b.s && pvH < b.e) : null, pvR = pvH == null ? null : pvB ? [pvB.s, pvB.e] : this.hueco(pvH), proys = ['Estudio', 'Tienda', 'Universidad', 'Personal'];
     return {
       cls: osc ? 'dw osc' : 'dw', setRoot: this.setRoot, setDia: this.setDia, cielo, aroB: vivo ? '#48484a' : 'transparent', cieloN: vivo ? this.sky(Math.min(now, 21.3)) : 'transparent', bloques, huecos, puntos, filtro: S.filtro, filtrar: (e) => this.setState({ filtro: e.target.value }),
       grupos: ['P1', 'P2', 'P3', 'Sin prioridad'].map((n, q) => ({ n, tareas: S.tareas.filter((t) => t.q === q && (!S.filtro || t.o.startsWith(S.filtro))).map(fila) })).filter((g) => g.tareas.length),

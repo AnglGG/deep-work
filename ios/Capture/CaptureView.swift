@@ -31,7 +31,7 @@ struct CaptureView: View {
                 } else {
                     Section {
                         Label { VStack(alignment: .leading, spacing: 2) { Text(card.title); Text(card.detail).font(.subheadline).foregroundStyle(.secondary) } } icon: { Image(systemName: symbol(card)).foregroundStyle(tint(card)) }
-                            .contentTransition(.opacity).animation(Move.quick, value: card.tint).accessibilityElement(children: .combine).accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("destino")
+                            .labelStyle(RowLabel()).contentTransition(.opacity).animation(Move.quick, value: card.tint).accessibilityElement(children: .combine).accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("destino")
                     } footer: { if !already.isEmpty { Text("Ya lo tenías: \(already.joined(separator: ", "))") } }
                 }
             }

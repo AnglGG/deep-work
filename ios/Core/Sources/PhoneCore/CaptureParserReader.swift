@@ -5,7 +5,7 @@ import Foundation
 public struct CaptureParserReader: CaptureReading {
     public init() {}
     public func read(_ text: String, now: Date, calendar: Calendar, projects: [String]) -> Understanding {
-        let here = CaptureDestination(id: "phone", label: "iPhone", keepsDurations: false)
+        let here = CaptureDestination(id: "phone", label: "iPhone")
         let parse = CaptureParser.parse(text, context: CaptureContext(now: now, calendar: calendar, projects: projects.map { CaptureProject(name: $0, destination: here) }, defaultDestination: here))
         func done(_ title: String, _ target: CaptureTarget) -> Understanding {
             Understanding(title: title.prefix(1).uppercased() + title.dropFirst(), project: parse.project?.name ?? "", target: target, parts: parse.understood, notice: parse.notice)

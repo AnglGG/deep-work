@@ -91,7 +91,16 @@ final class GoogleCalendarBackend: CalendarBackend {
     private var networkOnline = true
     private var fixedPollInterval: TimeInterval?
     private var timer: Timer?
-    private var polling = false
+    private(set) var polling = false
+    /// What was written from here and Google confirmed, in order. A reading that began before one of them does not know of it: it is put
+    /// back over what it brings, or the block just made would leave the screen until the next one.
+    private struct OwnWrite { let number: Int, calendarID: String, eventID: String, record: GoogleRawRecord?, was: String? }
+    private var ownWrites: [OwnWrite] = [], ownWriteNumber = 0
+    private func noteOwn(_ calendarID: String, _ eventID: String, _ record: GoogleRawRecord?) {
+        ownWriteNumber += 1
+        ownWrites.append(OwnWrite(number: ownWriteNumber, calendarID: calendarID, eventID: eventID, record: record, was: rawByCalendar[calendarID]?[eventID]?.etag))
+        if ownWrites.count > 200 { ownWrites.removeFirst() }
+    }
     private var lastSyncTrigger: Date = .distantPast
     private var pathMonitor: NWPathMonitor?
     private let syncQueue = DispatchQueue(label: "deepwork.google.sync", qos: .utility, attributes: .concurrent)
@@ -134,8 +143,9 @@ final class GoogleCalendarBackend: CalendarBackend {
         let dir = cache.file.deletingLastPathComponent()
         outbox = GoogleCalendarOutbox(directory: dir)
         durableOutbox = true
-        if let snapshot = cache.load(account: session.account) {
+        if let snapshot = cache.load(account: session.store.read() == .unreadable ? nil : session.account) {
             restoring = true
+            session.savedAccount = snapshot.account
             calendarList = snapshot.calendars?.map { (option: $0.option, role: $0.role) }
             syncTokens = snapshot.syncTokens
             listSyncToken = snapshot.listSyncToken
@@ -157,7 +167,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     func persist() {
         cache?.save { [weak self] in
-            guard let self else { return nil }
+            guard let self, !session.account.isEmpty else { return nil }
             return GoogleCalendarCache.Snapshot(
                 account: session.account,
                 calendars: calendarList?.map { .init(option: $0.option, role: $0.role) },
@@ -169,6 +179,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     var refreshing: Bool { listLoading || !windowsLoading.isEmpty }
+    var unsent: Bool { !outbox.isEmpty || !pendingWrites.isEmpty }
 
     /// Google event ids: base32hex (a–v, 0–9), 5–1024 characters.
     static func newID() -> String {
@@ -243,9 +254,9 @@ final class GoogleCalendarBackend: CalendarBackend {
         polling = true
         let currentWindows = windows
         let currentTokens = syncTokens
-        let currentRaw = rawByCalendar
+        let currentRaw = rawByCalendar, since = ownWriteNumber
         syncQueue.async { [weak self] in
-            self?.pollParallel(calendarIDs: Array(calIDs), windows: currentWindows, tokens: currentTokens, rawMaps: currentRaw)
+            self?.pollParallel(calendarIDs: Array(calIDs), windows: currentWindows, tokens: currentTokens, rawMaps: currentRaw, since: since)
         }
     }
 
@@ -382,11 +393,11 @@ final class GoogleCalendarBackend: CalendarBackend {
             try pendingFailure(cold)
             let wide = defaultRange(covering: start, end: end)
             for id in cold where windowsLoading.insert(id).inserted {
-                let token = syncTokens[id], raw = rawByCalendar[id]
+                let token = syncTokens[id], raw = rawByCalendar[id], since = ownWriteNumber
                 background(id, {
                     let result = try self.fetchOrDelta(calendarID: id, range: wide, syncToken: token, existingRaw: raw)
                     let now = self.clock()
-                    return { self.applyFetchResult(id, result, range: wide, checked: now) }
+                    return { self.applyFetchResult(id, result, range: wide, checked: now, since: since) }
                 }, finally: { self.windowsLoading.remove(id); self.revalidating.remove(id) })
             }
             throw CalendarFailure.loading
@@ -396,11 +407,11 @@ final class GoogleCalendarBackend: CalendarBackend {
         for id in calendarIDs where loadsInBackground && revalidating.contains(id) && !windowsLoading.contains(id) {
             windowsLoading.insert(id)
             let wide = defaultRange(covering: start, end: end)
-            let token = syncTokens[id], raw = rawByCalendar[id]
+            let token = syncTokens[id], raw = rawByCalendar[id], since = ownWriteNumber
             background(id, {
                 let result = try self.fetchOrDelta(calendarID: id, range: wide, syncToken: token, existingRaw: raw)
                 let now = self.clock()
-                return { self.applyFetchResult(id, result, range: wide, checked: now) }
+                return { self.applyFetchResult(id, result, range: wide, checked: now, since: since) }
             }, finally: { self.windowsLoading.remove(id); self.revalidating.remove(id) })
         }
 
@@ -433,10 +444,11 @@ final class GoogleCalendarBackend: CalendarBackend {
             if loadsInBackground {
                 let expanded = windows[id].map { CalendarRange(start: min($0.range.start, wide.start), end: max($0.range.end, wide.end)) } ?? wide
                 if windowsLoading.insert(id).inserted {
+                    let since = ownWriteNumber
                     background(id, {
                         let result = try self.fetchOrDelta(calendarID: id, range: expanded, syncToken: nil, existingRaw: nil)
                         let now = self.clock()
-                        return { self.applyFetchResult(id, result, range: expanded, checked: now) }
+                        return { self.applyFetchResult(id, result, range: expanded, checked: now, since: since) }
                     }, finally: { self.windowsLoading.remove(id) })
                 }
                 let existing = windows[id]?.events ?? []
@@ -445,7 +457,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
             // Synchronous mode (used by synchronous unit tests with background: false).
             let result = try fetchOrDelta(calendarID: id, range: wide, syncToken: syncTokens[id], existingRaw: rawByCalendar[id])
-            applyFetchResult(id, result, range: wide, checked: clock())
+            applyFetchResult(id, result, range: wide, checked: clock(), since: ownWriteNumber)
             if let raw = rawByCalendar[id] {
                 let exotic = exoticEventsFor(calendarID: id, masters: raw.index.exotic, range: CalendarRange(start: start, end: end))
                 let materialized = GoogleCalendarRecurrence.materialize(raw: raw, exotic: exotic, rangeStart: start, rangeEnd: end)
@@ -523,6 +535,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         var events: [CalendarEvent]
         var etags: [String: String]
         var changed: Bool = true
+        /// The token it asked from; nil: it read everything.
+        var began: String?
     }
 
     /// Runs incremental `syncToken` delta if available (handling 410 Gone with clean full resync),
@@ -541,7 +555,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 } while page != nil
 
                 if items.isEmpty {
-                    return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, events: [], etags: [:], changed: false)
+                    return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, events: [], etags: [:], changed: false, began: syncToken)
                 }
                 var exotic: [String: (range: CalendarRange, events: [CalendarEvent])] = [:]
                 for item in items {
@@ -563,7 +577,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 }
                 let exoticMap = exotic.mapValues(\.events)
                 let mat = GoogleCalendarRecurrence.materialize(raw: raw, exotic: exoticMap, rangeStart: range.start, rangeEnd: range.end)
-                return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, exotic: exotic, events: mat.events, etags: mat.etags, changed: true)
+                return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, exotic: exotic, events: mat.events, etags: mat.etags, changed: true, began: syncToken)
             } catch HTTPError.gone {
                 // 410 Gone: discard expired syncToken and run a clean full sync (atomic swap on caller).
                 return try fetchFull(calendarID: calendarID, range: range)
@@ -635,8 +649,11 @@ final class GoogleCalendarBackend: CalendarBackend {
         return (events, versions)
     }
 
-    private func applyFetchResult(_ id: String, _ result: FetchResult, range: CalendarRange, checked: Date) {
-        if let token = result.syncToken { syncTokens[id] = token }
+    /// `since`: the own writes there were when it began.
+    private func applyFetchResult(_ id: String, _ result: FetchResult, range: CalendarRange, checked: Date, since: Int) {
+        var putBack = false
+        // One with nothing new says so from where it asked: over a copy left further back by another, that token would skip what is missing.
+        if let token = result.syncToken, result.changed || result.began == syncTokens[id] { syncTokens[id] = token }
         if !result.changed {
             touchingChecks = true
             windows[id]?.checked = checked
@@ -644,7 +661,19 @@ final class GoogleCalendarBackend: CalendarBackend {
             loadedOnce.insert(id)
             return
         }
-        if let raw = result.raw {
+        if var raw = result.raw {
+            var found: [String: GoogleRawRecord?] = [:]
+            for own in ownWrites where own.number > since && own.calendarID == id {
+                let there = raw[own.eventID], removed = own.record?.event.cancelled ?? true
+                // One it brings in another version was changed after; Google's own hole in a series says more than ours.
+                guard removed ? there?.event.cancelled != true : there?.etag == own.was else { continue }
+                if found.index(forKey: own.eventID) == nil { found.updateValue(there, forKey: own.eventID) }
+                raw[own.eventID] = own.record
+            }
+            // Something of here over what it brings: it may be what somebody changed after, and with its token Google would not tell it again.
+            // The next one asks from where this one did; if this one read everything, everything is read again.
+            putBack = found.contains { raw[$0.key] != $0.value }
+            if putBack { syncTokens[id] = result.began }
             rawByCalendar[id] = raw
             for (mid, ex) in result.exotic { exoticInstances[id, default: [:]][mid] = ex }
             // Re-materialize with full exotic cache so untouched exotic masters stay populated.
@@ -656,6 +685,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         } else {
             publish(id, Window(range: range, events: result.events, checked: checked), result.etags)
         }
+        if putBack, result.began == nil { refreshCalendarInBackground(id) }
     }
 
     func publish(_ id: String, _ window: Window, _ versions: [String: String]) {
@@ -682,7 +712,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// Parallel incremental sync across all cached calendars; zero `DispatchQueue.main.sync` calls!
     private func pollParallel(calendarIDs: [String], windows currentWindows: [String: Window],
-                              tokens currentTokens: [String: String], rawMaps currentRaw: [String: GoogleRawMap]) {
+                              tokens currentTokens: [String: String], rawMaps currentRaw: [String: GoogleRawMap], since: Int) {
         let group = DispatchGroup()
         let resultsLock = NSLock()
         var updates: [(id: String, result: FetchResult, range: CalendarRange, checked: Date)] = []
@@ -696,8 +726,9 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let range = currentWindows[id]?.range ?? self.defaultRange(covering: self.clock(), end: self.clock())
 
                 // Path A: Incremental syncToken mode (real Google Calendar API v3)
-                if let tok = currentTokens[id], let raw = currentRaw[id] {
-                    guard let res = try? self.fetchOrDelta(calendarID: id, range: range, syncToken: tok, existingRaw: raw) else { return }
+                // (its token left aside: everything again).
+                if let raw = currentRaw[id] {
+                    guard let res = try? self.fetchOrDelta(calendarID: id, range: range, syncToken: currentTokens[id], existingRaw: raw) else { return }
                     let now = self.clock()
                     resultsLock.withLock {
                         if res.changed { updates.append((id, res, range, now)) }
@@ -741,7 +772,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 self.touchingChecks = false
             }
             for entry in updates {
-                self.applyFetchResult(entry.id, entry.result, range: entry.range, checked: entry.checked)
+                self.applyFetchResult(entry.id, entry.result, range: entry.range, checked: entry.checked, since: since)
                 if entry.result.changed { anyChanged = true }
             }
             if anyChanged { self.onChange() }
@@ -750,7 +781,9 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     // MARK: - Payload Encoding
 
-    func body(_ value: CalendarEvent, replacing expected: CalendarEvent?, rule: [String]? = nil) -> [String: Any] {
+    /// What a write sends. An edit sends only what it changes: the event may keep things the app does not read (rooms, attachments, other
+    /// reminders, its visibility), and Google takes each list whole. `hours`: its times too, though they are the same.
+    func body(_ value: CalendarEvent, replacing expected: CalendarEvent?, rule: [String]? = nil, hours: Bool = false) -> [String: Any] {
         let recurring = rule != nil || expected?.recurrent == true
         func time(_ text: String) -> [String: Any] {
             let date = CalendarDates.parse(text)!
@@ -762,13 +795,16 @@ final class GoogleCalendarBackend: CalendarBackend {
             if expected?.allDay == true { time["date"] = NSNull() }
             return time
         }
-        var body: [String: Any] = ["summary": value.title, "description": value.notes,
-            "start": time(value.start), "end": time(value.end)]
-        if !value.url.isEmpty { body["extendedProperties"] = ["private": ["deepworkURL": value.url]] }
-        else if expected?.url.isEmpty == false { body["extendedProperties"] = ["private": ["deepworkURL": NSNull()]] }
-        if !value.colorID.isEmpty { body["colorId"] = value.colorID } else if expected?.colorID.isEmpty == false { body["colorId"] = NSNull() }
-        if !value.location.isEmpty || expected?.location.isEmpty == false { body["location"] = value.location }
-        if !value.attendees.isEmpty || expected?.attendees.isEmpty == false {
+        var body: [String: Any] = [:]
+        if value.title != expected?.title { body["summary"] = value.title }
+        if value.notes != expected?.notes { body["description"] = value.notes }
+        let startsSeries = rule != nil && expected?.recurrent != true
+        let moved = expected.map { $0.allDay != value.allDay || CalendarDates.parse($0.start) != CalendarDates.parse(value.start) || CalendarDates.parse($0.end) != CalendarDates.parse(value.end) } ?? true
+        if hours || startsSeries || moved { body["start"] = time(value.start); body["end"] = time(value.end) }
+        if value.url != expected?.url ?? "" { body["extendedProperties"] = ["private": ["deepworkURL": value.url.isEmpty ? NSNull() : value.url as Any]] }
+        if value.colorID != expected?.colorID ?? "" { body["colorId"] = value.colorID.isEmpty ? NSNull() : value.colorID as Any }
+        if value.location != expected?.location ?? "" { body["location"] = value.location }
+        if value.attendees != expected?.attendees ?? [] {
             body["attendees"] = value.attendees.map { guest -> [String: Any] in
                 var entry: [String: Any] = ["email": guest.email]
                 if !guest.name.isEmpty { entry["displayName"] = guest.name }
@@ -789,6 +825,24 @@ final class GoogleCalendarBackend: CalendarBackend {
         var query: [String: String?] = ["conferenceDataVersion": "1"]
         if !value.attendees.isEmpty || expected?.attendees.isEmpty == false { query["sendUpdates"] = "all" }
         return query
+    }
+
+    /// A list that does change goes with what the app does not read of the one Google has: the other reminders and the booked rooms.
+    static func whole(_ body: [String: Any], over there: @autoclosure () throws -> [String: Any]) rethrows -> [String: Any] {
+        guard body["reminders"] != nil || body["attendees"] != nil else { return body }
+        var body = body
+        let there = try there()
+        if var next = body["reminders"] as? [String: Any], var others = (there["reminders"] as? [String: Any])?["overrides"] as? [[String: Any]] {
+            // «Sin aviso» is none of them on screen; another time changes the one the app shows.
+            let new = next["overrides"] as? [Any] ?? []
+            if new.isEmpty { others.removeAll { $0["method"] as? String == "popup" } }
+            else if let read = others.firstIndex(where: { $0["method"] as? String == "popup" }) { others.remove(at: read) }
+            next["overrides"] = new + others; body["reminders"] = next
+        }
+        if let guests = body["attendees"] as? [[String: Any]] {
+            body["attendees"] = guests + (there["attendees"] as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool == true }
+        }
+        return body
     }
 
     static func reminders(_ minutes: Int?) -> [String: Any] {
@@ -916,12 +970,25 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
 
+    /// Nothing goes over a series that is still being split or removed, nor splits one with a change on its way: «Este y los siguientes» leaves its
+    /// later days in another series, and the next change, made over the old one, would leave those days twice. Two «Todos» follow each other, unless both move it: said over the old hours, they would add up.
+    private func seriesFree(_ id: String, whole: Bool, moves: Bool = false) throws {
+        guard outbox.snapshotAll().contains(where: { op in
+            (op.kind == .saveSeries || op.kind == .deleteSeries) && op.expected?.seriesID == id && !(whole && op.kind == .saveSeries && op.scope == CalendarScope.all.rawValue && !(moves && op.expected.map { Self.moves($0, to: op.event) } == true))
+        }) else { return }
+        throw CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
+    }
+
+    private static func moves(_ event: CalendarEvent, to fields: CalendarEvent) -> Bool {
+        event.allDay != fields.allDay || CalendarDates.parse(event.start) != CalendarDates.parse(fields.start) || CalendarDates.parse(event.end) != CalendarDates.parse(fields.end)
+    }
     func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
                                 completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool {
         if scope == .this {
             saveInBackground(fields, replacing: occurrence, completion: completion)
             return true
         }
+        try seriesFree(occurrence.seriesID, whole: scope == .all, moves: Self.moves(occurrence, to: fields))
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[occurrence.seriesID] = gen }
 
@@ -952,6 +1019,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             deleteShown(occurrence, completion: completion)
             return true
         }
+        try seriesFree(occurrence.seriesID, whole: false)
         let gen = outbox.nextGeneration()
         stateLock.withLock { eventGeneration[occurrence.seriesID] = gen }
 
@@ -1142,10 +1210,13 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let q = self.query(op.event, replacing: expected)
                 let path = "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))"
                 var json: [String: Any]
-                do { json = try writeRaw("PATCH", path, bodyDict, etag: currentTag, query: q) } catch CalendarFailure.conflict(let text) {
+                // There and back before it left: nothing to say to Google, nor a version to argue about.
+                if bodyDict.isEmpty { json = try existing(path) } else {
+                do { json = try writeRaw("PATCH", path, Self.whole(bodyDict, over: existing(path)), etag: currentTag, query: q) } catch CalendarFailure.conflict(let text) {
                     // Sent before and its answer lost: the version that changed is this one's own.
                     guard op.attempts > 0, !startsSeries, case let there = try existing(path), let now = snapshot(there, calendarID: op.calendarID), Self.same(now, op.event) else { throw CalendarFailure.conflict(text) }
                     json = there
+                }
                 }
                 if moves {
                     json = try writeRaw("POST", "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))/move",
@@ -1161,18 +1232,19 @@ final class GoogleCalendarBackend: CalendarBackend {
                 var updates: [(String, GoogleRawRecord?)] = [(op.event.calendarID, raw)]
                 if moves { updates.append((op.calendarID, nil)) }
                 let refresh = startsSeries ? (moves ? [op.calendarID, op.event.calendarID] : [op.calendarID]) : []
-                return .done(event: ev, newTag: tag, rawUpdated: updates, refreshCalIDs: refresh)
+                // Nothing was sent: a version that somebody else made meanwhile is not ours to write over.
+                return .done(event: ev, newTag: bodyDict.isEmpty && !moves ? currentTag ?? tag : tag, rawUpdated: updates, refreshCalIDs: refresh)
 
             case .delete:
                 let path = "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))"
                 do { _ = try writeRaw("DELETE", path, nil, etag: currentTag) } catch HTTPError.gone {} // Already so: an answer that got lost, or removed there.
-                return .done(event: nil, newTag: nil, rawUpdated: [(op.calendarID, nil)], refreshCalIDs: [])
+                return .done(event: nil, newTag: nil, rawUpdated: [(op.calendarID, Self.hole(op.event))], refreshCalIDs: [])
 
             case .saveSeries:
                 guard let occ = op.expected, let scope = op.scope.flatMap(CalendarScope.init(rawValue:)) else {
                     return .permanentFailure(CalendarFailure.invalid("Serie no válida."))
                 }
-                let result = try executeSaveSeriesHTTP(op.event, occurrence: occ, scope: scope)
+                let result = try executeSaveSeriesHTTP(op.event, occurrence: occ, scope: scope, newID: op.opID.lowercased().filter { $0.isHexDigit })
                 let refresh = result.destCalendar != occ.calendarID ? [occ.calendarID, result.destCalendar] : [occ.calendarID]
                 return .done(event: result.event, newTag: result.etag, rawUpdated: [], refreshCalIDs: refresh)
 
@@ -1200,10 +1272,18 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
 
+    /// What is left of a removed day of a series, as Google keeps it: without it the rule draws the day again. nil: not one of a series.
+    private static func hole(_ day: CalendarEvent) -> GoogleRawRecord? {
+        guard !day.originalStart.isEmpty, !day.seriesID.isEmpty, day.seriesID != day.eventID else { return nil }
+        var day = day; day.cancelled = true; day.recurrence = []
+        return GoogleRawRecord(event: day, etag: nil, timeZone: nil)
+    }
+
     /// Google has what this change asked for.
     private static func same(_ there: CalendarEvent, _ asked: CalendarEvent) -> Bool {
         there.title == asked.title && CalendarDates.parse(there.start) == CalendarDates.parse(asked.start) && CalendarDates.parse(there.end) == CalendarDates.parse(asked.end)
             && there.notes == asked.notes && there.url == asked.url && there.colorID == asked.colorID && there.location == asked.location
+            && there.reminderMinutes == asked.reminderMinutes && Set(there.attendees.map(\.email)) == Set(asked.attendees.map(\.email))
     }
 
     private func finishOutboxOpSuccess(_ op: GoogleOutboxOp, event: CalendarEvent?, newTag: String?,
@@ -1215,9 +1295,15 @@ final class GoogleCalendarBackend: CalendarBackend {
         if !isStale {
             stateLock.withLock { appliedEventGeneration[op.eventID] = op.generation }
             // Update raw syncToken store cleanly so local expansion stays up to date immediately.
-            for (calID, record) in rawUpdated where rawByCalendar[calID] != nil {
-                if let record { rawByCalendar[calID]?[op.eventID] = record }
-                else { rawByCalendar[calID]?[op.eventID] = nil }
+            for (calID, record) in rawUpdated {
+                var record = record
+                if let hole = record?.event, hole.cancelled {
+                    // Google's own, if it came first; ours is found by the hours of the series, though that day had others.
+                    if let there = rawByCalendar[calID]?[op.eventID], there.event.cancelled { record = there }
+                    else if let master = rawByCalendar[calID]?.index.masters[hole.seriesID] { record?.event.allDay = master.allDay }
+                }
+                noteOwn(calID, op.eventID, record)
+                if rawByCalendar[calID] != nil { rawByCalendar[calID]?[op.eventID] = record }
             }
         }
 
@@ -1269,6 +1355,9 @@ final class GoogleCalendarBackend: CalendarBackend {
                     windows[op.event.calendarID]?.events.removeAll { $0.eventID == op.eventID }
                 }
                 settle(op.eventID, pending, calendarID: op.expected?.calendarID ?? op.calendarID)
+            } else {
+                // Asked for before the app was closed: how it was is only in Google now.
+                refreshCalendarInBackground(op.calendarID)
             }
         case .delete:
             // Back as Google has it: a move folded into the removal did not happen either.
@@ -1290,19 +1379,19 @@ final class GoogleCalendarBackend: CalendarBackend {
             // In synchronous mode, invalidate so next read fetches fresh data.
             if rawByCalendar[id] != nil, let tok = syncTokens[id],
                let res = try? fetchOrDelta(calendarID: id, range: windows[id]?.range ?? defaultRange(covering: clock(), end: clock()), syncToken: tok, existingRaw: rawByCalendar[id]) {
-                applyFetchResult(id, res, range: windows[id]?.range ?? defaultRange(covering: clock(), end: clock()), checked: clock())
+                applyFetchResult(id, res, range: windows[id]?.range ?? defaultRange(covering: clock(), end: clock()), checked: clock(), since: ownWriteNumber)
             } else {
                 windows[id] = nil
             }
             return
         }
         let range = windows[id]?.range ?? defaultRange(covering: clock(), end: clock())
-        let token = syncTokens[id], raw = rawByCalendar[id]
+        let token = syncTokens[id], raw = rawByCalendar[id], since = ownWriteNumber
         guard windowsLoading.insert(id).inserted else { return }
         background(id, {
             let result = try self.fetchOrDelta(calendarID: id, range: range, syncToken: token, existingRaw: raw)
             let now = self.clock()
-            return { self.applyFetchResult(id, result, range: range, checked: now) }
+            return { self.applyFetchResult(id, result, range: range, checked: now, since: since) }
         }, finally: { self.windowsLoading.remove(id) })
     }
 
@@ -1343,7 +1432,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         var answer = SaveAnswer()
         if let expected = plan.expected {
             do {
-                let json = try write("PATCH", "/calendars/\(escape(expected.calendarID))/events/\(escape(expected.eventID))", plan.body, etag: plan.etag, query: plan.query)
+                let path = "/calendars/\(escape(expected.calendarID))/events/\(escape(expected.eventID))"
+                let json = try write("PATCH", path, Self.whole(plan.body, over: existing(path)), etag: plan.etag, query: plan.query)
                 answer.patched = json; answer.json = json
                 if plan.moves { answer.json = try move(expected.eventID, from: expected.calendarID, to: plan.value.calendarID) }
             } catch { answer.json = nil; answer.failure = error }
@@ -1449,6 +1539,25 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
 
+    /// It ends before `day`.
+    static func over(_ rules: [String], by day: Date) -> Bool {
+        let limit = GoogleDateFormat.untilString(day)
+        let lines = rules.filter { $0.hasPrefix("RRULE:") }
+        return !lines.isEmpty && lines.allSatisfy { rule in
+            guard let end = rule.dropFirst(6).split(separator: ";").first(where: { $0.hasPrefix("UNTIL=") })?.dropFirst(6) else { return false }
+            return String(end) < String(limit.prefix(end.count))
+        }
+    }
+    /// Already cut there. By its end alone: Google gives the parts of a rule back in its own order, and a weekly one never reads as it was written.
+    static func ends(_ rules: [String], as cut: [String], allDay: Bool) -> Bool {
+        func ends(_ lines: [String]) -> [String] {
+            lines.filter { $0.hasPrefix("RRULE:") }.map { line in
+                let end = line.dropFirst(6).split(separator: ";").first { $0.hasPrefix("UNTIL=") }.map(String.init) ?? ""
+                return allDay ? String(end.prefix(14)) : end
+            }
+        }
+        return ends(rules) == ends(cut)
+    }
     static func following(_ rules: [String], before: Int) -> [String] {
         rules.map { line in
             guard line.hasPrefix("RRULE:") else { return line }
@@ -1473,7 +1582,9 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     /// Thread-safe HTTP execution for `.all` and `.following` series edits (used by both sync `saveSeries` and background outbox).
-    private func executeSaveSeriesHTTP(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> (event: CalendarEvent, etag: String?, destCalendar: String) {
+    /// `newID`: the series «Este y los siguientes» makes always has the same id for the same change, kept in the outbox: closed half way or
+    /// with an answer lost, it goes on from where it was instead of making another.
+    private func executeSaveSeriesHTTP(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope, newID: String? = nil) throws -> (event: CalendarEvent, etag: String?, destCalendar: String) {
         let (json, path) = try master(occurrence)
         let rules = json["recurrence"] as? [String] ?? occurrence.recurrence
         let calendarID = occurrence.calendarID
@@ -1493,7 +1604,10 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let shifted = masterStart.addingTimeInterval(newStart.timeIntervalSince(CalendarDates.parse(occurrence.start) ?? oldStart))
                 whole.start = CalendarDates.text(shifted); whole.end = CalendarDates.text(shifted.addingTimeInterval(newEnd.timeIntervalSince(newStart)))
             }
-            var sent = try writeRaw("PATCH", path, body(whole, replacing: occurrence, rule: removed ? [] : unchanged || fields.recurrence.isEmpty ? rules : fields.recurrence),
+            let moved = removed || fields.allDay != occurrence.allDay || newStart != CalendarDates.parse(occurrence.start) || newEnd != CalendarDates.parse(occurrence.end)
+            // Its first day is not this one: with the same hours there is nothing to say about them.
+            if !moved { whole.start = occurrence.start; whole.end = occurrence.end }
+            var sent = try writeRaw("PATCH", path, Self.whole(body(whole, replacing: occurrence, rule: removed ? [] : unchanged || fields.recurrence.isEmpty ? nil : fields.recurrence, hours: moved), over: json),
                                     etag: json["etag"] as? String, query: query(whole, replacing: occurrence))
             if fields.calendarID != calendarID {
                 sent = try writeRaw("POST", "/calendars/\(escape(calendarID))/events/\(escape(occurrence.seriesID))/move",
@@ -1505,31 +1619,82 @@ final class GoogleCalendarBackend: CalendarBackend {
             return (event, sent["etag"] as? String, fields.calendarID)
         default:
             var next = fields; next.eventID = ""; next.seriesID = ""; next.originalStart = ""; next.recurrent = false
-            if removed { next.recurrence = [] } else if unchanged || fields.recurrence.isEmpty {
+            let contID = newID ?? makeID(); var done: [String: Any]?
+            if let newID {
+                // Not there is an answer; no answer is not, and it is asked again later.
+                do { done = try existing("/calendars/\(escape(next.calendarID))/events/\(escape(newID))") } catch CalendarFailure.conflict {
+                    // Split at an earlier day by a change the screen has not read yet: cut again here it would grow back to this day.
+                    if Self.over(rules, by: oldStart) { throw CalendarFailure.conflict("Esta serie ya acaba antes de ese día. Espera a que se actualice y repítelo.") }
+                }
+            }
+            if removed { next.recurrence = [] } else if done == nil, unchanged || fields.recurrence.isEmpty {
                 let counted = rules.contains { $0.hasPrefix("RRULE:") && $0.contains("COUNT=") }
                 next.recurrence = try Self.following(rules, before: counted ? occurrences(of: occurrence, before: oldStart) : 0)
             }
             next.meetURL = ""; next.addMeet = !occurrence.meetURL.isEmpty || fields.addMeet
             next.attendees = fields.attendees.filter { !$0.isSelf }
             var nextBody = self.body(next, replacing: nil, rule: next.recurrence.isEmpty ? nil : next.recurrence)
-            let contID = makeID()
             nextBody["id"] = contID
-            nextBody["reminders"] = Self.reminders(next.reminderMinutes)
-            let contJSON = try createIdempotent(calendarID: next.calendarID, body: nextBody, query: self.query(next, replacing: nil))
-            guard let continuation = snapshot(contJSON, calendarID: next.calendarID) else {
+            nextBody["reminders"] = Self.whole(["reminders": Self.reminders(next.reminderMinutes)], over: json)["reminders"]
+            // The new series goes on with what the app does not read of the one it comes from.
+            for key in ["visibility", "transparency", "guestsCanModify", "guestsCanInviteOthers", "guestsCanSeeOtherGuests", "attachments"] { nextBody[key] = json[key] }
+            if next.reminderMinutes == occurrence.reminderMinutes, let same = json["reminders"] { nextBody["reminders"] = same }
+            let rooms = (json["attendees"] as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool == true && $0["responseStatus"] as? String != "declined" }
+            var asking = self.query(next, replacing: nil)
+            if nextBody["attachments"] != nil { asking["supportsAttachments"] = "true" }
+            var contJSON = try done ?? createIdempotent(calendarID: next.calendarID, body: nextBody, query: asking)
+            guard var continuation = snapshot(contJSON, calendarID: next.calendarID) else {
                 throw CalendarFailure.unavailable("Google devolvió un evento no válido.")
             }
             let cut = Self.cut(rules, before: oldStart)
-            do {
-                _ = try writeRaw("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String)
-            } catch {
-                guard (try? get(path, [:]))?["recurrence"] as? [String] == rules else {
-                    return (continuation, contJSON["etag"] as? String, next.calendarID)
+            // Of the series, not of this day, which may have been made one of all day by itself.
+            let days = (json["start"] as? [String: Any])?["date"] != nil
+            if !Self.ends(rules, as: cut, allDay: days) {
+                do {
+                    _ = try writeRaw("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String)
+                } catch {
+                    let now = (try? get(path, [:]))?["recurrence"] as? [String]
+                    // Cut after all: only the answer was lost.
+                    if now.map({ Self.ends($0, as: cut, allDay: days) }) != true {
+                        // It is tried again, with this same new series: nothing is taken back.
+                        if newID != nil, now == nil || Self.passes(error) { throw Self.passes(error) ? error : CalendarFailure.unavailable("Google no está disponible ahora; queda pendiente.") }
+                        guard now != nil else { return (continuation, contJSON["etag"] as? String, next.calendarID) }
+                        _ = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String)
+                        throw error
+                    }
                 }
-                _ = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String)
-                throw error
             }
+            do {
+                if let booked = try book(rooms, in: contJSON, calendarID: next.calendarID), let event = snapshot(booked, calendarID: next.calendarID) { contJSON = booked; continuation = event }
+            } catch where newID == nil {}
             return (continuation, contJSON["etag"] as? String, next.calendarID)
+        }
+    }
+
+    /// The rooms are asked for once the old series has let go of those days: before, it would be the one that has them taken. The guests
+    /// were told when it was made. Read again first: Google may have touched it meanwhile, to make its Meet.
+    private func book(_ rooms: [[String: Any]], in made: [String: Any], calendarID: String) throws -> [String: Any]? {
+        guard !rooms.isEmpty, let id = made["id"] as? String else { return nil }
+        let path = "/calendars/\(escape(calendarID))/events/\(escape(id))", asked = rooms.compactMap { $0["email"] as? String }
+        var failure: Error?
+        for _ in 0..<3 {
+            do {
+                let there = try existing(path), guests = there["attendees"] as? [[String: Any]] ?? []
+                // Asked for already: only the answer was lost.
+                let missing = asked.filter { room in !guests.contains { $0["email"] as? String == room } }
+                if missing.isEmpty { return there }
+                return try writeRaw("PATCH", path, ["attendees": guests + missing.map { ["email": $0, "resource": true] }], etag: there["etag"] as? String, query: ["sendUpdates": "none"])
+            } catch { failure = error }
+        }
+        // Without network it is tried again; a room that Google refuses is not asked for for ever.
+        if let failure, Self.passes(failure) { throw failure }
+        return nil
+    }
+    /// It may go well later: Google does not answer, or asks for calm.
+    private static func passes(_ error: Error) -> Bool {
+        switch error {
+        case HTTPError.rateLimited, HTTPError.serverUnavailable, CalendarFailure.unavailable: true
+        default: false
         }
     }
 
@@ -1605,6 +1770,11 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     // MARK: - HTTP Wire Layer
 
+    /// Not allowed, and it will not be later either: any reason but having asked too much.
+    static func refused(_ error: [String: Any]) -> Bool {
+        let reasons = (error["errors"] as? [[String: Any]] ?? []).compactMap { $0["reason"] as? String }
+        return !reasons.isEmpty && !reasons.contains { $0.lowercased().contains("limit") || $0.lowercased().contains("quota") }
+    }
     func get(_ path: String, _ query: [String: String?]) throws -> [String: Any] { try write("GET", path, nil, etag: nil, query: query) }
 
     private func getRaw(_ path: String, _ query: [String: String?]) throws -> [String: Any] {
@@ -1634,6 +1804,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         case 200...299: return response.json
         case 409, 412: throw CalendarFailure.conflict("Conflicto: el evento cambió en Google; no se ha sobrescrito.")
         case 403 where (response.json["error"] as? [String: Any])?["status"] as? String == "PERMISSION_DENIED": throw CalendarFailure.permission
+        case 403 where method != "GET" && Self.refused(response.json["error"] as? [String: Any] ?? [:]): throw CalendarFailure.invalid("Google no te deja cambiar este evento.")
         case 410: throw HTTPError.gone
         case 404 where method == "DELETE": throw HTTPError.gone
         case 404: throw CalendarFailure.conflict("El evento ya no existe en Google.")
@@ -1684,6 +1855,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         value.isOwn = organizer == nil || organizer?["self"] as? Bool == true
         value.editable = (role == "owner" || role == "writer") && (value.isOwn || item["guestsCanModify"] as? Bool == true)
         value.hasOtherAttendees = attendees.contains { $0["self"] as? Bool != true && $0["resource"] as? Bool != true }
+        // One that said no is not booked.
+        value.hasRoom = attendees.contains { $0["resource"] as? Bool == true && $0["responseStatus"] as? String != "declined" }
         value.cancelled = item["status"] as? String == "cancelled"
         value.declined = attendees.contains { $0["self"] as? Bool == true && $0["responseStatus"] as? String == "declined" }
         value.colorID = item["colorId"] as? String ?? ""

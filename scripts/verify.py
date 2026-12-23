@@ -10,8 +10,10 @@ A group's reports and PNGs stay in `build/checks/<group>/` until its next run.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -23,7 +25,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 CHECKS = PROJECT / 'build/checks'
 UNIT = ['scripts/tests', *sorted(str(p.relative_to(PROJECT)) for p in PROJECT.glob('integrations/*/tests'))]
 LONGEST = ['swift-desktop', 'swift-calendar-adapter', 'swift-sync-domain', 'app', 'swift-planner-ui']  # They start first, so none is left alone at the end.
-TOOLS = {'scripts/swift_targets.py', 'scripts/verify.py'}
+TOOLS = {'scripts/swift_targets.py', 'scripts/verify.py', 'scripts/sin_ventanas.m', 'scripts/avance.swift'}
 
 
 def suites(modules):
@@ -52,7 +54,7 @@ def affected(paths, modules, project=PROJECT):
         elif path.startswith('native-swift/'): return all_groups(modules)  # A removed module.
         elif path.startswith('native-entry/'): selected.add('app')
         elif path.startswith('scripts/') and not path.startswith('scripts/tests/'): selected.update({'unit', 'app'})
-        elif path.startswith(('scripts/', 'integrations/')): selected.add('unit')
+        elif path.startswith(('scripts/', 'integrations/', 'ios/')): selected.add('unit')
     return [group for group in all_groups(modules) if group in selected]
 
 
@@ -85,19 +87,70 @@ def run_app(folder, log):
     return 1
 
 
-def run_suite(binary, folder, log):
-    result = subprocess.run([str(binary), str(folder)], cwd=PROJECT, stdout=log, stderr=subprocess.STDOUT, timeout=180)
-    count = 0
+def run_together(binary, folder, processes, timeout=900):
+    """The parts of a suite shared among several processes of it (`inTurns`), once all have ended: the first code that is not 0, the parts
+    begun and not finished, and how many checks the finished ones made."""
+    turns = folder / 'turnos'
+    turns.mkdir()
+    logs = [folder / ('log.txt' if part == 0 else f'log-{part + 1}.txt') for part in range(processes)]
+    running, end = [], time.monotonic() + timeout
+    try:
+        for part, path in enumerate(logs):
+            extra = {'CHECKS_TURNS': str(turns), **({'CHECKS_PART': str(part + 1)} if part else {})}
+            with path.open('a') as log:
+                running.append(subprocess.Popen([str(binary), str(folder)], cwd=PROJECT, stdout=log, stderr=subprocess.STDOUT, env={**os.environ, **extra}))
+        codes = [process.wait(max(1, end - time.monotonic())) for process in running]
+    finally:
+        for process in running:
+            if process.poll() is None: process.kill()
+            process.wait()
+    with logs[0].open('a') as log:
+        for path in logs[1:]: log.write(path.read_text(errors='replace')); path.unlink()
+    names = (turns / 'partes').read_text().split('\n') if (turns / 'partes').is_file() else []
+    done = {int(path.stem): int(path.read_text()) for path in turns.glob('*.hecha')}
+    begun = {int(path.name) for path in turns.iterdir() if path.name.isdigit()}
+    code = next((code for code in codes if code), 0)
+    if not code and (not names or len(done) != len(names)):
+        raise RuntimeError(f'se hicieron {len(done)} partes de {len(names) or "?"}; faltan: ' + ', '.join(name for n, name in enumerate(names) if n not in done))
+    shutil.rmtree(turns)
+    return code, [names[n] for n in sorted(begun - set(done))], sum(done.values())
+
+
+def run_suite(binary, folder, log, processes=1):
+    log.flush()
+    if processes > 1: code, parts, made = run_together(binary, folder, processes)
+    else: code, parts, made = subprocess.run([str(binary), str(folder)], cwd=PROJECT, stdout=log, stderr=subprocess.STDOUT, timeout=900).returncode, [], None
+    def wrong(why, parts=parts):
+        alone = f'\n  Solo {"esa parte" if len(parts) == 1 else "una de ellas"}: CHECKS_ONLY={parts[0]} zsh scripts/verify.sh {folder.name}' if parts else ''
+        return RuntimeError((f'[{", ".join(parts)}] ' if parts else '') + why + alone)
+    # `scripts/sin_ventanas.m`: the screen is of whoever is using this Mac, and nothing stays waiting.
+    # With CHECKS_KEEP_GOING it only writes it down and goes on: it is a failure all the same.
+    tried = next((line for line in (folder / 'log.txt').read_text(errors='replace').splitlines() if line.startswith('✗ la prueba intentó')), None)
+    if tried or code == 97: raise wrong(tried or 'intentó abrir algo en la pantalla')
+    if code == -signal.SIGALRM: raise wrong('pasó un rato sin avanzar ninguna comprobación y se cerró sola')
+    count, reported, failed, errors = 0, 0, [], []
     for path in sorted(folder.rglob('native-*.json')):
         report = json.loads(path.read_text())
-        failed = [check['name'] for check in report['checks'] if check['passed'] is not True]
-        if failed or report['passed'] is not True: raise RuntimeError('; '.join(failed) or report.get('error') or 'informe fallido')
+        failed += [check for check in report['checks'] if check['passed'] is not True]
+        if report['passed'] is not True: errors.append(report.get('error') or 'informe fallido')
         if report['verification']['becameActive'] is not False or report['windowCountVisible'] != 0:
-            raise RuntimeError('la prueba mostró una ventana o activó la app')
+            raise wrong('la prueba mostró una ventana o activó la app')
         count += len(report['checks'])
-    if result.returncode: raise RuntimeError(f'terminó con {result.returncode}; mira {folder / "log.txt"}')
+        if path.parent == folder and path.name.startswith('native-module'): reported += len(report['checks'])
+    if failed: raise wrong('; '.join(check['name'] for check in failed), sorted({check['part'] for check in failed if check.get('part')}))
+    if errors: raise wrong('; '.join(errors))
+    if code: raise wrong(f'terminó con {code}; mira {folder / "log.txt"}')
     if not (folder / 'native-module.json').is_file(): raise RuntimeError('sin informe')
+    if made is not None and made != reported: raise RuntimeError(f'las partes hicieron {made} comprobaciones y los informes traen {reported}')
     return count
+
+
+def alone(only, groups, modules):
+    """Why `CHECKS_ONLY` cannot be used here, if it cannot: left in the environment, a normal run would be green with one part."""
+    if not only: return None
+    shared = [group for group, (name, test) in suites(modules).items() if test.get('processes', 1) > 1]
+    if len(groups) == 1 and groups[0] in shared: return None
+    return f'CHECKS_ONLY={only} está puesto y dejaría partes sin pasar: quítalo (unset CHECKS_ONLY) o nombra un solo grupo de {", ".join(shared)}'
 
 
 def verify(selected, jobs):
@@ -118,7 +171,7 @@ def verify(selected, jobs):
                     name, test = known[group]
                     with compiling: binary = build_harness(PROJECT, name, test, log)
                     begun = time.perf_counter()
-                    count = run_suite(binary, folder, log)
+                    count = run_suite(binary, folder, log, test.get('processes', 1))
             print(f'{group}: OK ({count} comprobaciones, {time.perf_counter() - begun:.1f} s)', flush=True)
             return True
         except Exception as error:
@@ -151,6 +204,7 @@ def main():
         return 0
     unknown = set(options.groups) - set(groups)
     if unknown: parser.error('grupos desconocidos: ' + ', '.join(sorted(unknown)) + ' (--list)')
+    if why := alone(only := os.environ.get('CHECKS_ONLY'), options.groups, modules): parser.error(why)
     selected = options.groups or groups
     if options.affected and not options.all and not options.groups:
         selected = affected(changed_paths(options.base), modules)
@@ -158,7 +212,9 @@ def main():
             print('Nada que comprobar: el cambio no toca código ni herramientas.')
             return 0
         print('Afectados: ' + ', '.join(selected), flush=True)
-    return 0 if verify(selected, options.jobs) else 1
+    passed = verify(selected, options.jobs)
+    if only: print(f'Ojo: solo la parte «{only}». No vale como prueba del grupo.')
+    return 0 if passed else 1
 
 
 if __name__ == '__main__': sys.exit(main())

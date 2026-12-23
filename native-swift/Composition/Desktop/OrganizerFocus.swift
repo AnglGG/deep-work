@@ -108,14 +108,14 @@ extension DesktopOrganizer {
         do {
             var created: CalendarEvent?
             let token = UUID()
-            var shownID: String?
+            var shownID: String?, step: UUID?
             if let shown = try runtime.calendar.createInBackground(fields, kind: "deep", done: { [weak self] error in
                 guard let self else { return }
                 if let shownID {
                     if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } } else { settleWrite(shownID, token: token, error: nil) }
                 }
                 render()
-                if let error { shell?.notify(error.localizedDescription) }
+                if let error { shell?.dropUndo(step); shell?.notify(error.localizedDescription) }
             }) {
                 shownID = shown.eventID; keepShown(shown)
                 blockWrites[shown.eventID] = (token, .pending)
@@ -128,6 +128,7 @@ extension DesktopOrganizer {
                 }
             }
             guard let event = created else { return }
+            step = shell?.blockUndo("Un bloque ya empezado se borra desde el calendario.")
             state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: 0)]; noteBlockDay(event.eventID, start: from); saveState()
             startBlock(event, focus: id)
         } catch { shell?.notify(error.localizedDescription) }
@@ -144,7 +145,8 @@ extension DesktopOrganizer {
     /// A task done (or «En revisión»): it stops being the active one and its outcome in the open session's block is
     /// «Completado». The session keeps running.
     func stopFocus(_ id: String) {
-        if state.tasksDone[id] == nil { state.tasksDone[id] = now() }
+        // One that repeats is done again another day.
+        if state.tasksDone[id] == nil || tasks.item(id: id)?.repeats != nil { state.tasksDone[id] = now() }
         if let session = openSession {
             if focusTask(session.id) == id { switchFocus(to: nil) }
             if let block = sessionBlock(session), var list = state.blockTasks[block], let index = list.firstIndex(where: { $0.taskID == id }),
@@ -166,7 +168,7 @@ extension DesktopOrganizer {
     func followFinished() {
         if let id = activeTask, let item = tasks.item(id: id), Self.finished(item) { stopFocus(id) }
         var changed = false
-        for (id, _) in state.tasksDone { if let item = tasks.item(id: id), !Self.finished(item) { state.tasksDone[id] = nil; changed = true } }
+        for (id, _) in state.tasksDone { if let item = tasks.item(id: id), !Self.finished(item), tasks.wentOn(id) == nil { state.tasksDone[id] = nil; changed = true } }
         // Reopened in its origin (not by a completion still on its way): no block counts it done any more, so every
         // surface shows it open and its check completes it again.
         let completing = Set(tasks.units.flatMap { unit in
@@ -176,7 +178,7 @@ extension DesktopOrganizer {
             var list = list, touched = false
             for index in list.indices where list[index].outcome == PlannerBlockTask.Outcome.complete.rawValue {
                 let id = list[index].taskID
-                guard let item = tasks.item(id: id), !Self.finished(item), !completing.contains(id) else { continue }
+                guard let item = tasks.item(id: id), !Self.finished(item), !completing.contains(id), tasks.wentOn(id) == nil else { continue }
                 list[index].outcome = nil; touched = true
             }
             if touched { state.blockTasks[block] = list; changed = true }

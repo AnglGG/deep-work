@@ -18,14 +18,16 @@ extension CalendarController {
         let occurrence = reference["occurrenceKey"]?.string
         if let occurrence, let exact = candidates.first(where: { $0.occurrenceKey == occurrence }) { return exact }
         let expectedStart = plan?.originalStart.isEmpty == false ? plan?.originalStart : plan?.start ?? reference["originalStart"]?.string ?? reference["writtenStart"]?.string
+        // The app closed before Google answered: the block may be already as it was asked.
+        let attempted = item.fields["calendarAttempt"].flatMap { try? eventValue($0) }
         return candidates.first { event in
             let current = event.originalStart.isEmpty ? event.start : event.originalStart
             return CalendarDates.parse(current) == expectedStart.flatMap(CalendarDates.parse)
-                || matchesWritten(event, reference: reference)
+                || matchesWritten(event, reference: reference) || attempted.map { sameContent(event, $0) } == true
         }
     }
     func validateLedger(_ current: CalendarEvent, item: CalendarLedgerItem, desired: CalendarEvent) throws {
-        guard current.ownedWithoutGuests else { throw CalendarFailure.conflict("Solo lectura: evento ajeno o con invitados.") }
+        guard current.ownedWithoutGuests else { throw CalendarFailure.conflict("Solo lectura: evento ajeno, con invitados o con sala.") }
         let reference = item.fields["calendarEvent"]?.object ?? [:]
         let attempted = item.fields["calendarAttempt"].flatMap { try? eventValue($0) }
         guard matchesWritten(current, reference: reference) || sameContent(current, desired)

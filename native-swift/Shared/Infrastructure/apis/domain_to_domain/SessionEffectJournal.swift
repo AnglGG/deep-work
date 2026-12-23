@@ -20,11 +20,15 @@ enum SessionEffectJournal {
     static let key = "sessionEffectJournal"
     static func read(_ value: [String: Any]) throws -> [SessionEffectReceipt] {
         guard let raw = value[key] else { return [] }
+        // As this app writes them; anything else is for the decoder to read or refuse.
+        if let list = raw as? [[String: String]], list.allSatisfy({ $0["id"] != nil && $0["version"] != nil }) {
+            return list.map { SessionEffectReceipt(id: $0["id"]!, version: $0["version"]!) }
+        }
         return try JSONDecoder().decode([SessionEffectReceipt].self, from: JSONSerialization.data(withJSONObject: raw))
     }
     static func write(_ value: [SessionEffectReceipt], into envelope: inout [String: Any]) throws {
         if value.isEmpty { envelope.removeValue(forKey: key) }
-        else { envelope[key] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) }
+        else { envelope[key] = value.map { ["id": $0.id, "version": $0.version] } }
     }
     static func records(_ envelope: [String: Any]) -> [[String: Any]] {
         (envelope["sessions"] as? [[String: Any]] ?? []) + ((envelope["active"] as? [String: Any]).map { [$0] } ?? [])

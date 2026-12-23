@@ -5,7 +5,7 @@ import PowerDomain
 let app=NSApplication.shared;app.setActivationPolicy(.prohibited)
 let root=URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
 var values:[[String:Any]]=[],errorText=""
-func check(_ name:String,_ ok:Bool){values.append(["name":name,"passed":ok]);if !ok && errorText.isEmpty{errorText="failed: "+name}}
+func check(_ name:String,_ ok:Bool){advanced();values.append(["name":name,"passed":ok]);if !ok && errorText.isEmpty{errorText="failed: "+name}}
 let policy=KeepAwakePolicy()
 func cond(_ ac:Bool,_ pct:Int?,_ t:ThermalLevel = .nominal)->PowerConditions{PowerConditions(onCharger:ac,batteryPercent:pct,thermal:t)}
 func d(_ m:KeepAwakeMode,_ c:PowerConditions,_ p:KeepAwakePolicy=policy)->KeepAwakeDecision{KeepAwakeRules.decide(m,c,p)}

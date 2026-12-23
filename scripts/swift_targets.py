@@ -1,7 +1,8 @@
 """Modules of `native-swift/**/module.json` and their compiled libraries, reused while their inputs do not change.
 
 A module is recompiled when its sources, the flags, the compiler or the *interface* of what it imports change: editing
-the body of a function recompiles that module alone. Libraries live in `build/debug` (checks) and `build/release` (app).
+the body of a function recompiles that module alone. The checks link libraries (`build/debug`); the app and the bench are a
+single executable made of objects (`build/release`, `build/bench`): macOS validates the signature of each library it opens.
 What one checkout compiled, the others copy from `~/Library/Caches/deep-work-swift` (`DEEPWORK_SWIFT_CACHE`; `off` turns it
 off): every path given to the compiler is relative to the project, so the same inputs have the same fingerprint anywhere.
 """
@@ -17,6 +18,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 JOBS = 3  # swiftc processes at once: this Mac has 16 GB and Ángel is using it.
 OPTIMISED = {'PlannerUI'}  # Optimised in checks too: they time its 16 ms frames.
@@ -114,9 +116,16 @@ def share(entry, products):
     (draft / 'files.json').write_text(json.dumps({path.name: digest(path) for path in products}))
     shutil.rmtree(entry, ignore_errors=True)
     draft.rename(entry)
+    # Other modules are published and dropped meanwhile, each under its own lock: one that goes away is not there to count.
+    entries = []
+    for old in entry.parent.iterdir():
+        try:
+            if old.name.startswith('.draft-') and time.time() - old.stat().st_mtime < 3600: continue  # being written
+            if old.is_dir(): entries.append((old.stat().st_mtime, sum(f.stat().st_size for f in old.iterdir()), old))
+        except OSError: pass
     total = 0
-    for old in sorted((p for p in entry.parent.iterdir() if p.is_dir()), key=lambda p: -p.stat().st_mtime):
-        total += sum(f.stat().st_size for f in old.iterdir())
+    for _, size, old in sorted(entries, reverse=True):
+        total += size
         if total > SHARED_BYTES: shutil.rmtree(old, ignore_errors=True)
 
 
@@ -165,11 +174,11 @@ def build_modules(project, names, release=False, log=None, testing=False):
         for dependency in module['dependencies']: jobs[dependency].result()
         imported = [n for n in ordered(modules, [name]) if n != name]
         files = [path.relative_to(project) for path in sources(module)]
-        products = [output / ('lib' + name + '.dylib'), output / (name + '.swiftmodule')]
-        command = ['xcrun', 'swiftc', *flags(release, name, testing), '-I', str(output), '-L', str(output), '-emit-library', '-emit-module',
-            '-module-name', name, '-emit-module-path', str(products[1]),
-            '-Xlinker', '-install_name', '-Xlinker', '@rpath/' + products[0].name,
-            *('-l' + n for n in module['dependencies']), *map(str, files), '-o', str(products[0])]
+        products = [output / (name + '.o' if release else 'lib' + name + '.dylib'), output / (name + '.swiftmodule')]
+        kind = ['-emit-object', '-parse-as-library'] if release else ['-emit-library', '-L', str(output), *('-l' + n for n in module['dependencies']),
+            '-Xlinker', '-install_name', '-Xlinker', '@rpath/' + products[0].name]
+        command = ['xcrun', 'swiftc', *flags(release, name, testing), '-I', str(output), *kind, '-emit-module',
+            '-module-name', name, '-emit-module-path', str(products[1]), *map(str, files), '-o', str(products[0])]
         key = fingerprint(project, command, files, [output / (n + '.swiftmodule') for n in imported])
         return compile_once(project, [project / path for path in products], key, command, log)
     jobs = {}
@@ -180,15 +189,27 @@ def build_modules(project, names, release=False, log=None, testing=False):
     return project / output
 
 
+def linking(output, names, release=False):
+    """The arguments that put `names`, already in `output`, into an executable; released, only the code it can reach."""
+    if release: return [*(str(output / (name + '.o')) for name in names), '-Xlinker', '-dead_strip']
+    return ['-L', str(output), *('-l' + name for name in names), '-Xlinker', '-rpath', '-Xlinker', '@executable_path/..']
+
+
 def build_harness(project, name, test, log=None, release=False):
-    """The checks' executable of one suite, linked against the debug modules (`release`: the optimised ones, for the bench)."""
+    """The checks' executable of one suite, linked against the debug modules (`release`: the optimised ones, as the app, for the bench).
+    Nothing it does reaches the screen (`scripts/sin_ventanas.m`), unless the suite says it `shows` its window."""
     project = Path(project).resolve()
     needed = ordered(load(project), [name, *test.get('dependencies', [])])
     output = build_modules(project, needed, release=release, log=log, testing=release).relative_to(project)
-    files = [path.relative_to(project) for path in harness_sources(project / test['harness'])]
+    files = [*(path.relative_to(project) for path in harness_sources(project / test['harness'])), Path('scripts/avance.swift')]
     binary = output / 'checks' / test['group']
     (project / binary).parent.mkdir(exist_ok=True)
-    command = ['xcrun', 'swiftc', *flags(release, testing=release), '-module-name', 'Checks', '-I', str(output), '-L', str(output), *('-l' + n for n in needed),
-         '-Xlinker', '-rpath', '-Xlinker', '@executable_path/..', *map(str, files), '-o', str(binary)]
-    compile_once(project, [project / binary], fingerprint(project, command, files, [output / (n + '.swiftmodule') for n in needed]), command, log)
+    guard = [] if test.get('shows') else [output / 'checks' / 'sin_ventanas.o']
+    if guard:
+        source = Path('scripts/sin_ventanas.m')
+        compiling = ['xcrun', 'clang', '-c', '-fobjc-arc', '-fmodules', '-Wall', '-Werror', '-target', TARGET, str(source), '-o', str(guard[0])]
+        compile_once(project, [project / guard[0]], fingerprint(project, compiling, [source], []), compiling, log)
+    command = ['xcrun', 'swiftc', *flags(release, testing=release), '-module-name', 'Checks', '-I', str(output),
+         *linking(output, needed, release), *map(str, files), *map(str, guard), '-o', str(binary)]
+    compile_once(project, [project / binary], fingerprint(project, command, [*files, *guard], [output / (n + '.swiftmodule') for n in needed]), command, log)
     return project / binary

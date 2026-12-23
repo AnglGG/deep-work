@@ -1,7 +1,7 @@
 import AppKit
 
 /// BloquePopover: the card a click on a block or event opens beside it. Pencil, duplicate and trash only on own
-/// blocks; «Unirse con Google Meet», guests with their answers, description, the linked task («Abrir ↗») and the
+/// blocks; «Unirse con Google Meet», the place, guests with their answers, description, the linked task («Abrir ↗») and the
 /// calendar with its reminder. Values come worded by the caller; actions leave through the closures.
 /// The toolbar and, under it, the block's title and time stay fixed at the top (`headerHeight`, a hairline under them
 /// while the rows scroll); the rows sit in `body`, inside a scroll view that starts under that header, so a card taller
@@ -438,7 +438,8 @@ final class PlannerBlockCard: NSView {
     var titleTruncated: Bool { PlannerText.wrap(oneLineTitle, width: textWidth, font: Self.titleFont, breaksLongWords: true).count > titleLimit }
     var headRowHeight: CGFloat { CGFloat(titleLines.count) * 22.5 + 3 + 16 + (detail.repeats == nil ? 0 : 3 + 15) }
     /// The toolbar, title and time with the gap under them, wherever the title sits.
-    var headerHeight: CGFloat { Self.headHeight + 12 + headRowHeight + 7 }
+    /// Whole points: a scroll view starts on a pixel, and on a 1x display half a point let the rows over the hairline.
+    var headerHeight: CGFloat { (Self.headHeight + 12 + headRowHeight + 7).rounded(.up) }
     /// What stays fixed at the top while the rows scroll: the whole header, or only the toolbar when it scrolls too.
     var stickyHeight: CGFloat { headerScrolls ? Self.headHeight : headerHeight }
     /// The title and time inside `body`, above the rows, when the header scrolls.
@@ -474,13 +475,15 @@ final class PlannerBlockCard: NSView {
         needsDisplay = true; body.needsDisplay = true
     }
 
-    enum Row { case meet, guests, notes, task, blockTasks, calendar }
+    enum Row { case meet, place, guests, notes, task, blockTasks, calendar }
+    var placeLines: [String] { detail.place.map { BlockText.lines($0, width: textWidth, font: Self.smallFont) } ?? [] }
     /// Each row's top and height in `body` (under the fixed header), laid out like the mockup (rows 14 apart; the first
     /// 7 pt under the header, which keeps the other 7 of that gap).
     func rows() -> [(row: Row, y: CGFloat, height: CGFloat)] {
         var result: [(Row, CGFloat, CGFloat)] = [], y: CGFloat = 7 + bodyInset
         func add(_ row: Row, _ height: CGFloat) { result.append((row, y, height)); y += height + 14 }
         if detail.meetURL != nil { add(.meet, 32 + 4 + 15) }
+        if !placeLines.isEmpty { add(.place, CGFloat(placeLines.count) * 18) }
         if detail.guestsTitle != nil { add(.guests, 17 + CGFloat(detail.guests.count) * (22 + 6)) }
         if let notes = detail.notes, !notes.isEmpty { add(.notes, CGFloat(BlockText.lines(notes, width: textWidth, font: Self.smallFont).count) * 18) }
         if detail.task != nil { add(.task, 46) }
@@ -558,6 +561,11 @@ final class PlannerBlockCard: NSView {
                 if let url = detail.meetURL {
                     let shown = url.replacingOccurrences(of: "https://", with: "")
                     BlockText.draw(shown, at: NSPoint(x: Self.textX, y: row.y + 36), font: Self.smallFont, color: Theme.text2)
+                }
+            case .place:
+                ThemeIcon.place.draw(in: icon, color: Theme.text2)
+                for (index, line) in placeLines.enumerated() {
+                    BlockText.draw(line, at: NSPoint(x: Self.textX, y: row.y + CGFloat(index) * 18 + 1), font: Self.smallFont, color: Theme.text)
                 }
             case .guests:
                 ThemeIcon.users.draw(in: icon, color: Theme.text2)

@@ -1,9 +1,10 @@
 import AppKit
+import MotionSystem
 
 /// The block's round control beside its hours: ▶ «Empezar bloque», ■ «Terminar bloque» where the running block has no
 /// room for its pills, and ↻ «Reanudar bloque» on a finished one while its hours last (un bloque = una sesión). A press
 /// that drags (4 px or more) is handed to the grid, which moves the block; a click without drag runs it.
-final class PlannerStartButton: NSButton {
+final class PlannerStartButton: SpokenButton {
     var palette = PlannerPalette() { didSet { needsDisplay = true } }
     enum Mode { case start, finish, resume }
     var mode = Mode.start { didSet { if mode != oldValue { needsDisplay = true; refreshLabels() } } }

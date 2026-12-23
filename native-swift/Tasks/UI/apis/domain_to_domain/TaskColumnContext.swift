@@ -14,6 +14,8 @@ public struct TaskColumnContext: Equatable {
     public var blocks: [TaskBlockOption] = []
     /// «Que no se te olvide», at the end of the list (`TaskMemo.upcoming`).
     public var memos: [TaskMemo] = []
+    /// Where the «done» of each of them is, asked for and not answered yet or refused; none: it is open.
+    public var memoStates: [String: TaskMemoState] = [:]
     /// The day's list from outside (Gestor): its parked tasks join the list and those not loaded show dimmed.
     public var today: TaskToday?
     /// A block's session is open: a row's ▶ makes that task the block's active one («Cambiar a esta tarea») instead of
@@ -31,6 +33,13 @@ public struct TaskColumnContext: Equatable {
     }
 }
 
+public enum TaskMemoState: Equatable {
+    case saving
+    /// Its origin does not answer: it goes by itself when it does.
+    case waiting
+    case refused(String)
+}
+
 /// The tasks Gestor chose for today, read-only for the column.
 public struct TaskToday: Equatable {
     public var carriedFrom: String?
@@ -38,10 +47,8 @@ public struct TaskToday: Equatable {
     public var order: [String]
     /// Tasks of the list that are not loaded: drawn dimmed with their title, never dragged, completed or edited.
     public var missing: [TaskItem]
-    /// The list's own estimate per task id.
-    public var estimates: [String: Int]
-    public init(order: [String] = [], missing: [TaskItem] = [], estimates: [String: Int] = [:]) {
-        self.order = order; self.missing = missing; self.estimates = estimates
+    public init(order: [String] = [], missing: [TaskItem] = []) {
+        self.order = order; self.missing = missing
     }
 }
 

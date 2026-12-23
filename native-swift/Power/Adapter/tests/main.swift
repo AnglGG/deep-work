@@ -7,7 +7,7 @@ import PowerAdapter
 let app=NSApplication.shared;app.setActivationPolicy(.prohibited)
 let root=URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
 var values:[[String:Any]]=[],errorText=""
-func check(_ name:String,_ ok:Bool){values.append(["name":name,"passed":ok]);if !ok && errorText.isEmpty{errorText="failed: "+name}}
+func check(_ name:String,_ ok:Bool){advanced();values.append(["name":name,"passed":ok]);if !ok && errorText.isEmpty{errorText="failed: "+name}}
 
 final class FakeAssertion:PowerAssertionHolding{var held:KeepAwakeAssertion?;var log:[String]=[]
     func hold(_ kind:KeepAwakeAssertion?)->Bool{if kind != held{log.append(kind?.rawValue ?? "none")};held=kind;return true}}

@@ -14,6 +14,14 @@ public final class ShellHost: NSObject {
     var lastRender = -Double.infinity
     var noticeDeadline: Double?
     var undoAction: (() throws -> Void)?
+    /// What ⌘Z takes back, in the order it was done, whether or not its notice is still up. `action` nil: that change still waits
+    /// for its answer.
+    struct UndoStep { let id: UUID; var message: String, action: (() throws -> Void)? }
+    var undoSteps: [UndoStep] = []
+    /// Steps gone with a forgotten order: an answer that comes late does not put one back in.
+    var lateSteps: Set<UUID> = []
+    /// The step the notice on screen offers.
+    var noticeStep: UUID?
     /// False while the notice button runs another action (`offer`): ⌘Z never runs it.
     var noticeUndoes = true
     var running = false
@@ -36,8 +44,19 @@ public final class ShellHost: NSObject {
     public var toggleNotch: () -> Void = {}
     /// ⌘K, when a content offers a command panel (the organizer's capture). nil leaves the key unhandled.
     public var onCommandK: (() -> Void)?
+    /// ⌘↵ with nothing under way: the content starts what comes next. nil: a session without a name.
+    public var onStartNext: (() -> Void)?
+    /// The window with the keyboard (seam for the hidden checks).
+    var keyWindow: () -> NSWindow? = { NSApp.keyWindow }
+    var active: () -> Bool = { NSApp.isActive }
+    /// The capture, Ajustes and the editors keep their own ⌘↵ and ⌘.: the menu's are the main window's. With no window known
+    /// to have the keyboard they are the menu's only while the app is in front (⌥Space opens the capture over another one).
+    var ownsKeyboard: Bool { keyWindow().map { $0 === view.window } ?? active() }
     /// The single screen's «Visualización» menu (navigation and view), from the content; nil: no menu.
     public var viewMenuItems: (() -> [NSMenuItem])?
+    /// «Tarea» and «Bloque»: what can be done with the one chosen, filled in each time they open.
+    public var choiceMenus: [(title: String, items: () -> NSMenu)] = []
+    var liveMenus: [ShellLiveMenu] = []
     /// The view Ajustes shows; its closure closes the popover.
     public var settingsPanel: (@escaping () -> Void) -> NSView = { _ in NSView() }
     /// The host notice shown in the notch while no session is open (close the day), if any.

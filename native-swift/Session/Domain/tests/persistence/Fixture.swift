@@ -5,7 +5,7 @@ import Infrastructure
 struct Clock: SessionClock { let now: Double = 1_760_000_000_000 }
 var checks: [[String: Any]] = []
 func expect(_ condition: @autoclosure () throws -> Bool, _ name: String) throws {
-    guard try condition() else { throw NSError(domain: name, code: 1) }
+    advanced(); guard try condition() else { throw NSError(domain: name, code: 1) }
     checks.append(["name": name, "passed": true])
 }
 func json(_ data: Data) throws -> [String: Any] {

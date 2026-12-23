@@ -2,7 +2,7 @@
 
 **Desde el 23/12/2026 se publica a mano** (Actions › release › Run workflow). Una versión hecha en GitHub va firmada sin iCloud:
 puesta encima de la app de Ángel, el Mac dejaría de sincronizar con su iPhone. Por eso `build.sh`, cuando encuentra el perfil de
-iCloud, compila sin Sparkle ni feed. `check.yml` comprueba cada PR y cada push a `main` sin publicar nada.
+iCloud, compila sin Sparkle ni feed. `check.yml` se lanza a mano y no publica nada; cada PR, y `main` antes de instalar, se comprueban en un Mac.
 
 Una sola línea de versiones, sin canales (decisión de Ángel, 21/12/2026): **cada ejecución publica una
 actualización** para todos. Versión corta `0.2.N`, `CFBundleVersion` N y release `build-N` en GitHub.
@@ -60,7 +60,7 @@ Probados los dos (21/12/2026):
 
 Para compartir la app haría falta: Apple Developer Program de pago (99 $/año); certificado
 **Developer ID Application**; hardened runtime en todo (`--options runtime` ya está en Sparkle y el
-vigilante de Power; faltan la app y las dylib) y revisar entitlements (EventKit, Recordatorios,
+vigilante de Power; falta la app) y revisar entitlements (EventKit, Recordatorios,
 AppleEvents de MediaRemote); `xcrun notarytool submit --wait` con una API key de App Store Connect en
 secrets y `xcrun stapler staple`; cambiar el `TEAM_ID` y la identidad de `development_identity`. Sparkle
 acepta el cambio de firma si la clave EdDSA no cambia. Con eso el cask dejaría de chocar con Gatekeeper.

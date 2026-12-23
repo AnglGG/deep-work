@@ -12,14 +12,17 @@ final class TaskStyle {
     var onForeground: NSColor { Theme.onPrimary }
     var muted: NSColor { Theme.text2 }
     var line: NSColor { Theme.line }
-    /// The soft fill behind «⋯» and ⇄.
-    var soft: NSColor { Theme.hover }
+    /// A row under the pointer.
+    var hover: NSColor { Theme.soft }
+    /// The soft fill behind «⋯» and ⇄, seen over a row under the pointer.
+    let soft = Theme.night(0x2C2C2E, high: 0x48484A)
     var active: NSColor { Theme.accent }
     /// «del viernes»: coral. «hoy»: amber (the colours of the approved prototype).
-    var overdue: NSColor { Theme.night(0xFF8A6B) }
-    var dueToday: NSColor { Theme.night(0xFFB158) }
+    let overdue = Theme.night(0xFF8A6B), dueToday = Theme.night(0xFFB158)
     /// An open circle's outline (≥ 3:1).
     var control: NSColor { Theme.controlOutline }
+    /// A done task's disc: quieter than an open one's title, still ≥ 3:1 under the pointer and on the card.
+    let done = Theme.night(0x6E6E73, high: 0x7A7A80)
     var danger: NSColor { Theme.error }
     /// The colour of an hour of the day, as the calendar paints it (the night's lightened enough for text on black).
     func hour(_ hour: Double) -> NSColor {

@@ -42,10 +42,13 @@ public enum DesktopProduction {
         application.systemAction = { _ = try actions.handle($0) }
         // The notch's tabs (Bloque, Tareas): fed by the organizer.
         var notchTabs: OrganizerNotch?
-        launch.onLaunch = { [weak launch, weak application] in
+        launch.onReady = { [weak launch, weak application] in
             guard let window = launch?.window, let application else { return }
+            organizer.start(application.organizer, showWindow: { [weak window] in window?.reopen() })
+        }
+        launch.onLaunch = { [weak application] in
+            guard let application else { return }
             let owner: DesktopOrganizer = application.organizer
-            organizer.start(owner, showWindow: { [weak window] in window?.reopen() })
             // The iPhone, only in an app signed for the container (`scripts/build.sh` with its profile): without it iCloud answers nothing.
             if let container = Bundle.main.object(forInfoDictionaryKey: "DeepWorkCloudContainer") as? String {
                 let cloud = CloudSyncTransport(container: container)

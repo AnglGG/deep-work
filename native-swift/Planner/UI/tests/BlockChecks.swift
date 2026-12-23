@@ -21,11 +21,11 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("until ends on that day",until!.occurrences(from:saturday,utc).count==6)
 
     // The editor: parse what people type and hand back the draft.
-    let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColors[6].color),
-                   PlannerBlockDraft.CalendarChoice(id:"uni",title:"Universidad",source:"Google",color:Theme.googleColors[2].color)]
+    let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColor("7")!),
+                   PlannerBlockDraft.CalendarChoice(id:"uni",title:"Universidad",source:"Google",color:Theme.googleColor("6")!)]
     let task=PlannerBlockDetail.Task(id:"notion:tfg",title:"Presentación del TFG",subtitle:"Universidad · Notion · 2 h",logo:nil)
     let base=PlannerBlockDraft(id:"ev1",title:"Tutoría del TFG",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:biweekly!.rules,calendarID:"personal",
-        calendars:calendars,colorID:"9",guests:[.init(email:"laura.vidal@example.org",name:"Laura Vidal",note:"tutora · se le enviará la invitación al guardar")],task:task,notes:"Llevar el índice y las dudas del capítulo 3.")
+        calendars:calendars,task:task,notes:"Llevar el índice y las dudas del capítulo 3.")
     let editor=PlannerBlockEditor(base,calendar:utc);editor.frame=NSRect(x:0,y:0,width:1440,height:848)
     var saved:[PlannerBlockDraft]=[],cancelled=0
     editor.onSave={saved.append($0)};editor.onCancel={cancelled+=1}
@@ -33,20 +33,15 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("editor shows the event's values",editor.title.stringValue=="Tutoría del TFG" && editor.start.dateValue==saturday && editor.end.dateValue==saturday.addingTimeInterval(3600) &&
         editor.repeats.title=="Cada 2 semanas el domingo · 6 veces" && editor.calendarButton.title=="Personal")
     editor.start.dateValue=saturday.addingTimeInterval(6*3600);editor.end.dateValue=saturday.addingTimeInterval(7.5*3600);editor.title.stringValue="Tutoría TFG";editor.notes.string="Índice"
-    editor.swatches[3].performClick(nil);editor.meet.performClick(nil)
-    editor.guestInput.text="marta@example.com";editor.guestInput.onEnter?()
+    editor.meet.performClick(nil)
     editor.save.performClick(nil)
     let out=saved.last
-    try checks.check("Guardar hands back times, title, colour, Meet, guests and notes",saved.count==1 && out?.start==saturday.addingTimeInterval(6*3600) &&
-        out?.end==saturday.addingTimeInterval(7.5*3600) && out?.title=="Tutoría TFG" && out?.colorID==Theme.googleColors[2].id && out?.addMeet==true &&
-        out?.guests.map(\.email)==["laura.vidal@example.org","marta@example.com"] && out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:tfg")
+    try checks.check("Guardar hands back times, title, Meet, rule, task and notes",saved.count==1 && out?.start==saturday.addingTimeInterval(6*3600) &&
+        out?.end==saturday.addingTimeInterval(7.5*3600) && out?.title=="Tutoría TFG" && out?.addMeet==true &&
+        out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:tfg")
     editor.end.dateValue=saturday.addingTimeInterval(5*3600);editor.readWhen()
     try checks.check("an end before the start is the next day's",editor.draft.end==saturday.addingTimeInterval(29*3600))
     editor.end.dateValue=saturday.addingTimeInterval(7.5*3600);editor.readWhen()
-    editor.guestInput.text="no es correo";editor.guestInput.onEnter?()
-    try checks.check("a guest needs an address",editor.draft.guests.count==2 && editor.guestInput.invalid)
-    editor.guestRemovers[1].performClick(nil)
-    try checks.check("✕ removes a guest",editor.draft.guests.map(\.email)==["laura.vidal@example.org"])
     editor.allDay.performClick(nil)
     try checks.check("Todo el día hides the times and spans the day",editor.draft.allDay && editor.start.isHidden && editor.draft.end.timeIntervalSince(editor.draft.start)==86400)
     editor.allDay.performClick(nil)
@@ -82,7 +77,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     long.endDate.dateValue=saturday.addingTimeInterval(2*86400);long.end.dateValue=saturday.addingTimeInterval(-3600);long.save.performClick(nil)
     try checks.check("…and its end date is edited apart from the start",kept.count==2 && kept.last?.start==saturday && kept.last?.end==saturday.addingTimeInterval(47*3600))
     try snapshot(long,root.appendingPathComponent("light-block-editor-days.png"));_ = longWindow
-    // Editores relajados · variant A: the time in the title, chips, «Más», destinations and what a destination loses.
+    // Editores relajados · variant A: the time in the title, chips, destinations and what a destination loses.
     try checks.check("Time words at the end of a title: range, day + bare hour, «a las», explicit time; a number alone stays title",
         PlannerWhen.parse("Estudiar Redes mañana 17-18",today:saturday,calendar:utc) == PlannerWhen.Parsed(title:"Estudiar Redes",day:utc.startOfDay(for:saturday.addingTimeInterval(86400)),start:17*60,end:18*60)
         && PlannerWhen.parse("Gym vie a las 9",today:saturday,calendar:utc)?.start==9*60 && PlannerWhen.parse("Gym vie a las 9",today:saturday,calendar:utc)?.title=="Gym"
@@ -98,29 +93,27 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("Typing «mañana 17-18» moves the new block there at once (the exact fields follow)",
         fresh.draft.start==utc.startOfDay(for:saturday).addingTimeInterval(86400+17*3600) && fresh.draft.end==utc.startOfDay(for:saturday).addingTimeInterval(86400+18*3600)
         && fresh.start.dateValue==fresh.draft.start && fresh.end.dateValue==fresh.draft.end && fresh.start.isHidden)
-    try checks.check("Rare fields wait behind «+ Más»; ⌘. opens them",fresh.location.isHidden && fresh.guestInput.isHidden && !fresh.moreButton.isHidden
-        && fresh.handleKey(key(47,chars:".",flags:.command,window:freshWindow)) && !fresh.location.isHidden && fresh.moreButton.isHidden)
-    fresh.location.text="Laboratorio AC";fresh.location.onChange("Laboratorio AC");(fresh.reminderMenu().items[3] as? PlannerMenuItem)?.invoke()
+    try checks.check("Every field is in sight, one press away: nothing to unfold",[fresh.calendarButton,fresh.reminderButton,fresh.allDay,fresh.repeats,fresh.changeTask,fresh.meet].allSatisfy{!$0.isHidden && fresh.keyLoop.contains($0)})
+    (fresh.repeatMenu().items[1] as? PlannerMenuItem)?.invoke();(fresh.reminderMenu().items[3] as? PlannerMenuItem)?.invoke()
     fresh.save.performClick(nil)
-    try checks.check("Guardar drops the time words from the title and hands back the place and the reminder",
-        freshSaved.last?.title=="Estudiar Redes" && freshSaved.last?.location=="Laboratorio AC" && freshSaved.last?.reminderMinutes==60
+    try checks.check("Guardar drops the time words from the title and hands back the repetition and the reminder",
+        freshSaved.last?.title=="Estudiar Redes" && freshSaved.last?.recurrence==["RRULE:FREQ=DAILY"] && freshSaved.last?.reminderMinutes==60
         && freshSaved.last?.destination=="google")
     fresh.destinations=["google","todoist","notion"]
     try checks.check("A new block offers its destinations as pills, Google chosen; «Guardar» names it",fresh.destinationPills.count==3
         && fresh.save.title=="Guardar en Google" && fresh.lossText==nil)
     fresh.destinationPills[2].performClick(nil)
-    try checks.check("Choosing Notion with a place and a reminder says what is lost, never silently",
+    try checks.check("Choosing Notion with a repetition and a reminder says what is lost, never silently",
         fresh.draft.destination=="notion" && fresh.save.title=="Guardar en Notion"
-        && fresh.lossText?.hasPrefix("Notion no guarda aviso y ubicación. Se perderá al guardar aquí.")==true && fresh.reminderButton.isHidden==false)
+        && fresh.lossText?.hasPrefix("Notion no guarda aviso y repetición. Se perderá al guardar aquí.")==true && !fresh.reminderButton.isHidden && !fresh.repeats.isHidden)
     fresh.destinationPills[0].performClick(nil)
     try checks.check("Back to Google, nothing is lost",fresh.lossText==nil && fresh.draft.destination=="google")
-    try checks.check("An existing block shows only where it is (no destination to choose)",editor.destinationPills.count==1 && !editor.destinationPills[0].isEnabled)
+    try checks.check("An existing block has no destination to choose, and no row for it",editor.destinationPills.isEmpty && editor.rows.title==PlannerBlockEditor.pad)
     let loop=fresh.keyLoop
     try checks.check("⇥ cycles inside the card: from «Guardar» back to the first pill, every stop inside the sheet",
         fresh.save.nextKeyView===loop.first && loop.allSatisfy{$0.isDescendant(of:fresh.sheet)} && loop.contains{$0===fresh.title} && loop.contains{$0===fresh.notes})
     try snapshot(fresh,root.appendingPathComponent("light-block-editor-a.png"));_ = freshWindow
-    try checks.check("editor controls named for VoiceOver",[editor.title,editor.repeats,editor.calendarButton,editor.meet,editor.save,editor.cancel].allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty} &&
-        editor.swatches.allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty})
+    try checks.check("editor controls named for VoiceOver",[editor.title,editor.repeats,editor.calendarButton,editor.meet,editor.save,editor.cancel].allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty})
 
     // Grid shortcuts and the context menu on a selected block.
     let view=PlannerView(state:state(.day));view.frame=NSRect(x:0,y:0,width:900,height:640)
@@ -147,7 +140,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     var changed:[(String,Date,Date)]=[];view.onChangeBlock={changed.append(($0,$1,$2))}
     try checks.check("⌥↓ adds 15 min",view.handleKey(key(125,flags:.option,window:window)) && changed.count==1 && changed[0].2==at(19.75))
     let menu=grid.contextMenu(for:grid.selectedItem)
-    try checks.check("context menu as BloqueGestos 4",menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["Abrir","Editar","Duplicar","Copiar","Pegar","Empezar ahora","Color","Eliminar"] &&
+    try checks.check("context menu as BloqueGestos 4",menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["Abrir","Editar","Duplicar","Copiar","Pegar","Empezar ahora","Mover","Color","Eliminar"] &&
         menu.items.first{$0.title=="Color"}?.submenu?.items.count==12)
     (menu.items.first{$0.title=="Color"}!.submenu!.items[8] as! PlannerMenuItem).run()
     try checks.check("Color ▸ Arándano",log.last=="color:design:9")
@@ -175,7 +168,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     view.scopeDialog!.answer(NSApplication.ModalResponse(rawValue:NSApplication.ModalResponse.alertFirstButtonReturn.rawValue+3))
     try checks.check("…and answers nothing",answer == .some(nil) && view.scopeDialog==nil)
 
-    // Fast block creation KLM improvements: `c` quick-create, ⌥↑/⌥↓ inline draft resize, ⇧+drag overlap, all-day strip, guest autocomplete.
+    // Fast block creation KLM improvements: `c` quick-create, ⌥↑/⌥↓ inline draft resize, ⇧+drag overlap, all-day strip.
     var quickCreates=0;view.onQuickCreate={quickCreates+=1}
     window.makeFirstResponder(grid)
     try checks.check("`c` on focused calendar triggers quick create",view.handleKey(key(8,chars:"c",window:window)) && quickCreates==1)
@@ -202,13 +195,6 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     view.layoutSubtreeIfNeeded()
     try checks.check("All-day strip displays all-day blocks above the grid",view.allDayStrip.frame.height>0 && view.allDayStrip.pills.count==1)
 
-    // Guest autocomplete in PlannerBlockEditor from recent guests.
-    editor.recentGuests=[.init(email:"marta.gil@example.com",name:"Marta Gil")]
-    editor.guestInput.text="mar"
-    editor.addGuest()
-    try checks.check("Guest input autocompletes recent guests by name prefix",
-        editor.draft.guests.contains{$0.email=="marta.gil@example.com" && $0.name=="Marta Gil"})
-
     try checks.check("blocks views hidden",!window.isVisible && !editorWindow.isVisible && !NSApp.isActive)
 
     try blockRenders(root,checks)
@@ -231,19 +217,20 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         
         let view=PlannerView(state:popoverState);view.frame=NSRect(x:0,y:0,width:1110,height:780)
         let window=host(view,dark:dark);view.scroll(toHour:8)
-        view.detail={_ in PlannerBlockDetail(id:"cutmax",title:"Reunión CutMax",when:"Lunes, 10 de noviembre · 16:00 – 17:00",repeats:"Cada semana el lunes",
+        view.detail={_ in var detail=PlannerBlockDetail(id:"cutmax",title:"Reunión CutMax",when:"Lunes, 10 de noviembre · 16:00 – 17:00",repeats:"Cada semana el lunes",
             color:mandarina,meetURL:"https://meet.google.com/xvk-pqrs-tmn",guestsTitle:"3 invitados",guestsSummary:"2 sí · 1 pendiente",
             guests:[.init(initials:"ÁG",name:"Ángel Gallego",role:"· organizador",mark:"✓",accepted:true),.init(initials:"MG",name:"Marta Gil",mark:"✓",accepted:true),
                     .init(initials:"DS",name:"Diego Sanz",mark:"?",accepted:false)],
             notes:"Métricas de la semana y la PR de marketing-hub. Traer la demo del nuevo onboarding.",
             task:.init(id:"todoist:pr",title:"Revisar PR de marketing-hub",subtitle:"CutMax · Todoist · 30 min",logo:nil),
-            calendar:"Google · Personal",reminder:"aviso 10 min antes")}
+            calendar:"Google · Personal",reminder:"aviso 10 min antes");detail.place="Calle Mayor 3, Madrid";return detail}
         view.showDetail("cutmax")
         try snapshot(view,root.appendingPathComponent("\(theme)-block-popover.png"))
         let card=view.card!
         try checks.check("\(theme) popover sits beside the block, inside the calendar",card.frame.maxX<=view.grid.itemViews["cutmax"]!.frame.minX && card.frame.minY>=view.scroll.frame.minY && card.frame.maxY<=view.bounds.height)
         try checks.check("\(theme) popover rows fit the card, which needs no scroll",card.rows().last.map{$0.y+$0.height<=card.body.frame.height} ?? false
             && !card.scrolls && card.frame.height==card.naturalHeight)
+        try checks.check("\(theme) the card tells the place of the event",card.rows().contains{$0.row == .place} && card.placeLines==["Calle Mayor 3, Madrid"])
 
         // A block in progress with several tasks: the one Ángel is on marked «ahora».
         let ia=PlannerItem(id:"ia",kind:.block,title:"Trabajo con IA",start:at(13),end:at(15),depth:.deep,editable:true,subtitle:"3 tareas")
@@ -269,7 +256,7 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         let saturday=Date(timeIntervalSince1970:1794736800)
         let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColor("7")!)]
         let draft=PlannerBlockDraft(id:"ev1",title:"Tutoría del TFG",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;COUNT=6"],
-            calendarID:"personal",calendars:calendars,colorID:"9",guests:[.init(email:"laura.vidal@example.org",name:"Laura Vidal",note:"tutora · se le enviará la invitación al guardar")],
+            calendarID:"personal",calendars:calendars,
             task:.init(id:"notion:tfg",title:"Presentación del TFG",subtitle:"Universidad · Notion · 2 h",logo:nil),notes:"Llevar el índice y las dudas del capítulo 3.")
         let container=NSView(frame:NSRect(x:0,y:0,width:1440,height:848))
         let behind=PlannerView(state:PlannerState(mode:.threeDays,anchor:saturday,now:saturday,items:[],calendar:utc));behind.frame=NSRect(x:318,y:0,width:1122,height:848)

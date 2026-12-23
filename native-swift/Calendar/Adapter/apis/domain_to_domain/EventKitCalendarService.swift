@@ -12,6 +12,10 @@ public final class EventKitCalendarService: CalendarService {
     /// Set by the Google factory: access is an OAuth sign-in that can expire («Reconectar Google»).
     public var signsIn = false
     public var refreshing: Bool { loaded?.refreshing ?? false }
+    public var outdated: String? { loaded?.outdated }
+    public func missing(_ ids: [String]) -> CalendarGap? { loaded?.missing(ids) }
+    public var lacking: Bool { loaded?.lacking ?? false }
+    public var unsent: Bool { loaded?.unsent ?? false }
     public var refusals: [CalendarRefusal] { loaded?.refusals ?? [] }
     public func keepRefusal(_ id: String, for orders: [String]) { loaded?.keepRefusal(id, for: orders) }
     public init() {

@@ -37,7 +37,7 @@ final class Service: CalendarService {
 }
 var observations: [[String: Any]] = []
 func expect(_ name: String, _ condition: @autoclosure () throws -> Bool) throws {
-    let passed = try condition()
+    advanced(); let passed = try condition()
     observations.append(["name": name, "passed": passed])
     guard passed else { throw NSError(domain: name, code: 1) }
     print("PASS " + name)

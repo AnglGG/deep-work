@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 
 final class CalendarStyle {
     var dark = false
@@ -17,7 +18,7 @@ final class CalendarStyle {
     }
 }
 /// Ajustes › Calendarios: the system's button with a closure; `emphasized` is the panel's one action, on ↵.
-final class CalendarButton: NSButton {
+final class CalendarButton: SpokenButton {
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
     var emphasized = false { didSet { tintProminence = emphasized ? .primary : .automatic; keyEquivalent = emphasized ? "\r" : "" } }
     var handler: () -> Void = {}

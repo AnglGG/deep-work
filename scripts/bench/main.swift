@@ -39,7 +39,7 @@ final class QuietGoogle: GoogleTransport {
 final class CopiedCredentials: GoogleCredentialStore {
     let value: GoogleCredentials
     init(account: String) { value = GoogleCredentials(client: GoogleClient(clientID: "bench", clientSecret: "bench"), refreshToken: "bench", account: account) }
-    func load() -> GoogleCredentials? { value }
+    func read() -> GoogleAccess { .granted(value) }
     func save(_ value: GoogleCredentials) throws {}
     func remove() {}
 }

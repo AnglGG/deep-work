@@ -18,6 +18,8 @@ public final class TaskRowView: NSView {
     /// Esc on the row: true when it closed something.
     var onEscape: () -> Bool = { false }
     var onFocus: () -> Void = {}
+    /// Runs what takes this task out of the open ones; with the keyboard on it, the next one takes the keyboard at once.
+    var onAnswer: (() -> Void) -> Void = { $0() }
     var onPlan: (() -> Void)?
     /// Blocks the task can join: the keyboard and VoiceOver way of dropping the row on one. Empty hides «Añadir a un bloque».
     var blockOptions: () -> [TaskBlockOption] = { [] }
@@ -31,6 +33,8 @@ public final class TaskRowView: NSView {
         var state: TaskRowState?
         /// The task of the block in progress.
         var active = false
+        /// Listed under «Hoy»: it says only its hour.
+        var underToday = false
         /// «Universidad · Todoist».
         var meta: [String] = []
         var project: TaskProject?
@@ -47,7 +51,8 @@ public final class TaskRowView: NSView {
     private(set) var look = Look()
 
     let style: TaskStyle, calendar: Calendar
-    var today: Date
+    /// The next day «hoy» is no longer today, with the same task and the same look.
+    var today: Date { didSet { if !calendar.isDate(today, inSameDayAs: oldValue) { rebuild() } } }
     private(set) var checkbox: TaskButton!
     let dateButton: TaskButton
     /// ▶ and «⋯», made on the first hover or focus: most rows of a long list never need them.
@@ -92,9 +97,11 @@ public final class TaskRowView: NSView {
 
     // MARK: Layout
 
-    static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 7, radius: CGFloat = 12
+    static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 6, radius: CGFloat = 12
     static let circle: CGFloat = 22, textX: CGFloat = 12 + 22 + 13
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .medium), titleLine: CGFloat = 20
+    /// Where the title's first line stands, from the top of its line box.
+    static let titleBaseline = (titleLine - titleFont.ascender + titleFont.descender - titleFont.leading) / 2 + NSLayoutManager().defaultBaselineOffset(for: titleFont)
     static let metaFont = NSFont.systemFont(ofSize: 13), metaLine: CGFloat = 17
     static let childHeight: CGFloat = 26, stateHeight: CGFloat = 20
 
@@ -103,6 +110,11 @@ public final class TaskRowView: NSView {
         if look.highlight != nil || look.placeholder { return nil }
         if look.active { return "ahora" }
         return item.completed ? nil : item.due.map { TaskText.when($0, today: today, calendar: calendar) }
+    }
+    /// What of it is seen: VoiceOver and the menus always say it whole.
+    var shownDate: String? {
+        guard look.underToday, !look.active, let dateText, dateText.hasPrefix("hoy") else { return dateText }
+        let hour = dateText.dropFirst(4); return hour.isEmpty ? nil : String(hour)
     }
     private var dateColor: NSColor {
         if look.active { return style.active }
@@ -113,10 +125,12 @@ public final class TaskRowView: NSView {
     /// The room of the date; a task without one keeps the calendar's place, shown on hover.
     private(set) var dateWidth: CGFloat = 0
     private var canDate: Bool { !item.completed && !look.placeholder && look.highlight == nil }
-    var textWidth: CGFloat { max(20, bounds.width - Self.textX - Self.trailing - (dateWidth > 0 ? dateWidth + 10 : 0)) }
+    var textWidth: CGFloat { max(20, wholeWidth - (dateWidth > 0 ? dateWidth + 10 : 0)) }
+    /// Only the title's first line shares its room with the date.
+    private var wholeWidth: CGFloat { max(20, bounds.width - Self.textX - Self.trailing) }
     /// The title in two lines at most; the second ends in «…».
     var titleLines: [String] {
-        let lines = TaskText.wrap(item.title, width: textWidth, font: Self.titleFont)
+        let lines = TaskText.wrap(item.title, width: textWidth, rest: wholeWidth, font: Self.titleFont)
         return lines.count > 2 ? [lines[0], lines.dropFirst().joined(separator: " ")] : lines.isEmpty ? [item.title] : lines
     }
     var metaText: String { look.highlight?.reason ?? look.meta.joined(separator: " · ") }
@@ -141,20 +155,21 @@ public final class TaskRowView: NSView {
     private func rebuild() {
         for view in childBoxes + [keepButton, openButton].compactMap({ $0 }) { view.removeFromSuperview() }
         childBoxes = []; keepButton = nil; openButton = nil
-        let title = item.title, tint = highlightInk
-        dateWidth = !canDate ? 0 : dateText.map { style.width($0, dateFont) } ?? 22
-        checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint
-        checkbox.setAccessibilityLabel(item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»")
+        let title = item.title, tint = highlightInk, choice = look.filling ? "Poner «\(title)» en el hueco" : nil
+        dateWidth = !canDate ? 0 : shownDate.map { style.width($0, dateFont) } ?? 22
+        checkbox.changes { checkbox.answers = look.filling; checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint }
+        checkbox.setAccessibilityLabel(choice ?? (item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»"))
         checkbox.isHidden = look.placeholder || editor != nil
         if let hoverButtons { name(hoverButtons) }
-        dateButton.title = dateText ?? ""; dateButton.tint = dateColor
-        dateButton.setAccessibilityLabel(item.due == nil ? "Poner fecha a «\(title)»" : "Cambiar la fecha de «\(title)», \(dateText ?? "")")
+        dateButton.changes { dateButton.answers = look.filling; dateButton.title = shownDate ?? ""; dateButton.tint = dateColor }
+        dateButton.setAccessibilityLabel(choice ?? (item.due == nil ? "Poner fecha a «\(title)»" : "Cambiar la fecha de «\(title)», \(dateText ?? "")"))
         for child in look.placeholder ? [] : look.children {
             let box = TaskButton(.checkbox(done: child.completed, small: true),
-                                 label: child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»", style: style) { [weak self] in
+                                 label: choice ?? (child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»"), style: style) { [weak self] in
+                if self?.look.filling == true { self?.choose(); return }
                 child.completed ? self?.onEdit(child.id, [.uncomplete]) : self?.onComplete(child.id)
             }
-            box.isHidden = editor != nil; box.tint = tint
+            box.answers = look.filling; box.isHidden = editor != nil; box.tint = tint
             addSubview(box); childBoxes.append(box)
         }
         if look.state == .conflict {
@@ -184,7 +199,10 @@ public final class TaskRowView: NSView {
         let made = (play: TaskButton(.play, label: "", style: style) { [weak self] in self?.start() }, more: TaskButton(.more, label: "", style: style) { [weak self] in self?.showActions() })
         made.more.toolTip = "Fecha, prioridad, Algún día, eliminar…"
         hoverButtons = made
-        name(made); addSubview(made.play); addSubview(made.more); refreshControls()
+        name(made)
+        // Under the date, which reaches 3 pt into them: a press on its edge never starts the task.
+        for button in [made.play, made.more] { addSubview(button, positioned: .below, relativeTo: dateButton) }
+        refreshControls()
         return made
     }
     private func name(_ buttons: (play: TaskButton, more: TaskButton)) {
@@ -199,7 +217,7 @@ public final class TaskRowView: NSView {
     func refreshControls() {
         if showsMore, hoverButtons == nil { _ = makeHoverButtons(); return }
         hoverButtons?.play.isHidden = !showsPlay; hoverButtons?.more.isHidden = !showsMore
-        dateButton.isHidden = !canDate || editor != nil || (dateText == nil && !showsMore)
+        dateButton.isHidden = !canDate || editor != nil || (shownDate == nil && !showsMore)
         dateButton.lively = showsMore; openButton?.lively = showsMore
         needsLayout = true; needsDisplay = true
     }
@@ -208,9 +226,12 @@ public final class TaskRowView: NSView {
         super.layout()
         let right = bounds.width - Self.trailing
         checkbox.frame = NSRect(x: Self.leading - 4, y: Self.padding - 4, width: Self.circle + 8, height: Self.circle + 8)
-        // On the title's line, and in the same place with the bezel (which insets its words 6 pt) and without it: the pointer moves nothing.
-        dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 6 : 12), y: Self.padding - 4, width: dateWidth + 12, height: 24)
-        let lower = Self.padding + titleHeight + Self.metaLine / 2 + 3.5
+        // Its words stand where the title's do, and in the same place with the bezel (which insets them 6 pt) and without it: the pointer
+        // moves nothing. With no date yet, its symbol keeps clear of ▶.
+        let baseline = dateButton.firstBaselineOffsetFromTop + (24 - dateButton.intrinsicContentSize.height) / 2  // Without its bezel it is shorter, in the middle.
+        let stand = shownDate == nil ? -5 : ((Self.titleBaseline - baseline) * 2).rounded() / 2
+        dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 6 : 12), y: Self.padding + stand, width: dateWidth + 12, height: 24)
+        let lower = Self.padding + titleHeight + Self.metaLine / 2 + 2.5
         hoverButtons?.play.frame = NSRect(x: right - 24, y: lower - 12, width: 24, height: 24)
         hoverButtons?.more.frame = NSRect(x: right - (showsPlay ? 52 : 24), y: lower - 12, width: 24, height: 24)
         for (index, box) in childBoxes.enumerated() {
@@ -229,12 +250,12 @@ public final class TaskRowView: NSView {
     public override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(continuousRect: bounds, radius: Self.radius)
         if let editor { editor.draw(in: shape); return }
-        if let fill = highlightFill { fill.setFill(); shape.fill() }
-        feedback.fill(shape)
+        if let fill = highlightFill { fill.setFill(); shape.fill(); feedback.fill(shape) }
+        else { style.hover.withAlphaComponent(feedback.amount).setFill(); shape.fill() }
         let right = bounds.width - Self.trailing, dim = item.completed || look.placeholder
         let ink = highlightInk ?? (dim ? style.muted : style.foreground), quiet = highlightInk ?? style.muted
         for (index, line) in titleLines.enumerated() {
-            style.line(line, x: Self.textX, top: Self.padding + CGFloat(index) * Self.titleLine, width: textWidth, height: Self.titleLine, font: Self.titleFont, color: ink)
+            style.line(line, x: Self.textX, top: Self.padding + CGFloat(index) * Self.titleLine, width: index == 0 ? textWidth : wholeWidth, height: Self.titleLine, font: Self.titleFont, color: ink)
         }
         style.line(metaText, x: Self.textX, top: Self.padding + titleHeight, width: metaWidth, height: Self.metaLine, font: Self.metaFont, color: quiet)
         for (index, child) in look.children.enumerated() {

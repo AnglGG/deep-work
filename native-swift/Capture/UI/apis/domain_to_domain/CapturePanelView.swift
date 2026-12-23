@@ -250,7 +250,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         projectChip.isEnabled = isTask; priorityChip.isEnabled = isTask
         saveButton.isEnabled = canSave
         linkChip.link = link
-        footer.text = showsControls ? "⇥ proyecto · ⌘1–4 prioridad · " + (showsLink ? "⌘L quita el enlace" : "/ busca") + " · esc cerrar" : "↑↓ elegir · ↵ confirmar · esc cerrar"
+        footer.text = showsControls ? (showsLink ? "⌘L quita el enlace" : "/ busca") : "↑↓ elegir · ↵ confirmar · esc cerrar"
         layoutContent()
         light()
     }

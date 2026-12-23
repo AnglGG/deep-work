@@ -36,24 +36,25 @@ enum TaskText {
         if days < 7 { return "del " + weekdays[calendar.component(.weekday, from: date) - 1] }
         return "del " + day(key, today: today, calendar: calendar)
     }
-    /// Words of `text` in lines no wider than `width` (a word longer than a line is cut with «…»).
-    @MainActor static func wrap(_ text: String, width: CGFloat, font: NSFont) -> [String] {
+    /// Words of `text` in lines no wider than `width` (a word longer than a line is cut with «…»); `rest`: the width after the first.
+    @MainActor static func wrap(_ text: String, width: CGFloat, rest: CGFloat? = nil, font: NSFont) -> [String] {
+        let rest = rest ?? width
         // Every render lays every row out again; measuring a title word by word is most of that.
-        let key = WrapKey(text: text, width: width, font: font.fontName, size: font.pointSize)
+        let key = WrapKey(text: text, width: width, rest: rest, font: font.fontName, size: font.pointSize)
         if let known = wrapped[key] { return known }
-        let lines = wrapLines(text, width: width, font: font)
+        let lines = wrapLines(text, width: width, rest: rest, font: font)
         if wrapped.count >= 2048 { wrapped.removeAll(keepingCapacity: true) }
         wrapped[key] = lines
         return lines
     }
-    private struct WrapKey: Hashable { let text: String, width: CGFloat, font: String, size: CGFloat }
+    private struct WrapKey: Hashable { let text: String, width: CGFloat, rest: CGFloat, font: String, size: CGFloat }
     @MainActor private static var wrapped: [WrapKey: [String]] = [:]
-    private static func wrapLines(_ text: String, width: CGFloat, font: NSFont) -> [String] {
+    private static func wrapLines(_ text: String, width: CGFloat, rest: CGFloat, font: NSFont) -> [String] {
         func measure(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
         var lines: [String] = [], current = ""
         for word in text.split(separator: " ").map(String.init) {
             let candidate = current.isEmpty ? word : current + " " + word
-            if measure(candidate) <= width || current.isEmpty { current = candidate } else { lines.append(current); current = word }
+            if measure(candidate) <= (lines.isEmpty ? width : rest) || current.isEmpty { current = candidate } else { lines.append(current); current = word }
         }
         if !current.isEmpty { lines.append(current) }
         return lines

@@ -58,5 +58,5 @@ func loadChecks(_ checks: Checks) throws {
     // Generous on purpose (it takes under 10 ms): only going back to expanding everything on each redraw fails it.
     _ = try read(14)
     let again = try best { for _ in 0..<5 { _ = try read(14) } }
-    try checks.check("Load: five redraws of two weeks take under 100 ms (\(Int(again)) ms)", again < 100)
+    try checks.check("Load: five redraws of two weeks take under 100 ms (\(Int(again)) ms)", inTime(again, under: 100))
 }

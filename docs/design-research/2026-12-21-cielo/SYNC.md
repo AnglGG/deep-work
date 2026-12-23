@@ -86,8 +86,8 @@ let r = try await sync.desk.submit(cambios, id: idDelPlan, reading: [leido], tit
    relojes. Completar no choca nunca. El tiempo trabajado se acepta siempre, aunque el bloque ya no exista.
 5. **Orden:** por el número de cada cliente. Si una orden espera, esperan las que tocan lo mismo; las demás siguen.
 6. **Un «no» de Google se dice siempre**, también si llega después de cerrar y reabrir el Mac: queda en disco, junto a la cola, hasta que se dice en el
-   aparato que lo pidió. El iPhone recibe su aviso (`late`) y la orden entera vuelve atrás; lo del Mac y lo de Claude sale en el aviso de la ventana
-   (`OrganizerRefusals`). Con Google caducado no hay rechazo: el cambio espera a que Ángel vuelva a entrar.
+   aparato que lo pidió, una vez. La orden entera vuelve atrás; el iPhone recibe su aviso (`late`), y lo de Claude (`unheard`) y lo del propio Mac salen
+   en el aviso de la ventana hasta que Ángel los lee (`OrganizerRefusals`). Con Google caducado no hay rechazo: el cambio espera a que Ángel vuelva a entrar.
 7. **Versiones:** `needs` dice la versión mínima para leer. Una orden más nueva espera en el Mac («Actualiza Deep Work en el Mac»); una foto más nueva
    deja la anterior en pantalla.
 

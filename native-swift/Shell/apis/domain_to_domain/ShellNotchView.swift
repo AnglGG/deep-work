@@ -20,7 +20,7 @@ public final class ShellNotchView: NSView {
     var flashing = false
     var flashEnd: DispatchWorkItem?
     // Built on first use: a notch that never opens a tab never creates its views.
-    var tabButtons: [ShellNotchTab: NSButton] = [:]
+    var tabButtons: [ShellNotchTab: NotchTabButton] = [:]
     /// «Despierto»'s content; built the first time the tab shows.
     var keepAwakeView: NotchKeepAwakeView?
     var tasksView: NotchTasksView?
@@ -218,7 +218,6 @@ public final class ShellNotchView: NSView {
             drawText("✓", rect: NSRect(x: 0, y: (bounds.height - 16) / 2, width: width, height: 18), size: 10, centered: true)
             drawText(p.worked, rect: NSRect(x: x, y: (bounds.height - 16) / 2, width: width, height: 18), size: 13, centered: true, monospaced: true)
         } else {
-            if state.tabsEnabled { drawTabSelection() }
             if state.tabsEnabled {
                 if state.shownTab == .block && state.sessionActive { drawBlock() } else if state.sessionActive { drawSessionSummary() }
                 return

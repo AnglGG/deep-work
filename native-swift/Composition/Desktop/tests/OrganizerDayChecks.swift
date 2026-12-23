@@ -32,6 +32,16 @@ import RoutinesDomain
     try check("⌘K opens the capture panel with the open tasks to search", shell.handleKey(command("k")) && presented.count == 1
         && presented[0] === capture && capture.rows.contains { $0.id == t4 && $0.detail == "Todoist · CutMax" }
         && capture.context.defaultDestination.label == "Todoist")
+    // ⌘↵ with nothing under way never starts a session without a name; with a block ahead, it is that one. ⌘P goes both ways.
+    try check("⌘↵ with no block left says so and starts nothing", shell.handleKey(command("\r")) && organizer.openSession == nil && shell.view.notice.stringValue.hasPrefix("Hoy no queda"))
+    let ahead = fixture.event("Repasar", Date(timeIntervalSince1970: fixture.clock.now / 1000 + 1800), Date(timeIntervalSince1970: fixture.clock.now / 1000 + 5400))
+    fixture.service.events.append(ahead); organizer.render()
+    try check("⌘↵ starts today's next block", shell.handleKey(command("\r")) && organizer.openSession?.objective == "Repasar")
+    _ = shell.handleKey(command("p")); let paused = organizer.openSession?.phase
+    _ = shell.handleKey(command("p"))
+    try check("⌘P pauses and resumes", paused == "paused" && organizer.openSession?.phase == "running")
+    try fixture.runtime.commands.finish(); if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    fixture.service.events = []; organizer.render()
     capture.text = "Comprar pilas mañana"
     capture.confirm()
     try check("⌘K creates the task in its origin through the engine, with the day read out of its title",
@@ -73,7 +83,7 @@ import RoutinesDomain
     let reminders = TaskSourceFake(origin: .reminders, key: "reminders", items: [])
     try check("Without Reminders the field knows it cannot keep birthdays", !capture.context.birthdays)
     organizer.services.sources.append(reminders); organizer.services.destinations = [DesktopOrganizer.remindersDestination]
-    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: calendar))
+    organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: organizer.services.sources, now: organizer.now, calendar: calendar, sleep: shortPause))
     organizer.openCapture()
     capture.text = "Cumpleaños de Luis mañana"; capture.confirm()
     try check("A birthday is written to Reminders to repeat every year", spin { reminders.writes.contains {
@@ -83,12 +93,16 @@ import RoutinesDomain
     try check("Its undo removes it", spin { reminders.items.isEmpty })
     try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "CutMax", "Personal"])
         && capture.context.projects.allSatisfy { $0.destination.label.hasPrefix("Todoist · ") })
+    capture.text = "Ensayar 30 min"; capture.confirm()
+    try check("Without an hour «30 min» is part of the title: no length is noted anywhere", spin {
+        source.items.values.contains { $0.title == "Ensayar 30 min" && $0.estimateMinutes == nil } })
     capture.text = "Comprar cables #cutmax"
     capture.chosenPriority = 1
     capture.confirm()
     try check("⌘K creates in the project's origin and saves its priority through the engine", spin {
         source.items.values.contains { $0.title == "Comprar cables" && $0.priority == 1 } })
-    spin { !shell.view.undoButton.isHidden }
+    // Its own notice: the one of the task just before may still be up.
+    spin { shell.view.notice.stringValue.contains("CutMax") && !shell.view.undoButton.isHidden }
     shell.undoNotice()
     try check("One undo removes the task created with its priority", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
     // A project's tasks live in a Todoist project: «#» writes there, not in the default list.
@@ -117,6 +131,7 @@ import RoutinesDomain
         && DesktopOrganizer.firstAction("signin")?.contains("Reconectar") == true && DesktopOrganizer.firstAction("ready") == "+ Crear un bloque"
         && DesktopOrganizer.firstAction("loading") == nil)
     let beforePlan = fixture.service.events
+    try check("An empty day offers a first block before any history", screen.planner.emptyAction == "+ Crear un bloque")
     screen.planner.onFirstBlock()
     try check("A first block is a one-hour draft", screen.blockEditor?.draft.title == ""
         && screen.blockEditor.map { $0.draft.end.timeIntervalSince($0.draft.start) } == 3600)
@@ -142,6 +157,7 @@ import RoutinesDomain
     try check("Ending it offers to mark the task done", shell.view.undoButton.title == "Marcar hecha" && !shell.view.undoButton.isHidden
         && shell.view.notice.stringValue.contains("Práctica 4 de Redes") && source.items["t1"]?.completed == false)
     try check("Ending a session asks nothing else in the notch", shell.notchNotice == nil)
+    try check("Once there is a session no day offers a first block", screen.planner.emptyAction == nil)
     shell.undoNotice()
     try check("«Marcar hecha» completes the task in its origin", spin { source.items["t1"]?.completed == true })
     try check("…and offers its undo", spin { shell.view.undoButton.title == "Deshacer" && !shell.view.undoButton.isHidden })

@@ -5,7 +5,7 @@ import CaptureDomain
 final class Checks {
     var values: [[String: Any]] = []
     func check(_ name: String, _ result: @autoclosure () throws -> Bool) throws {
-        let value = try result(); values.append(["name": name, "passed": value])
+        advanced(); let value = try result(); values.append(["name": name, "passed": value])
         if !value { throw NSError(domain: name, code: 1) }
     }
 }
@@ -52,7 +52,7 @@ func frontChecks(_ checks: Checks) async throws {
     let slow = chrome(["normal"]); slow.wait = 0.3
     let started = Date(), late = await FrontPage.reader(helium, slow, patience: 0.1)()
     let waited = Date().timeIntervalSince(started), quick = await FrontPage.reader(helium, chrome(["normal"]), patience: 2)()
-    try checks.check("an app that does not answer in time leaves the capture without a link", late == nil && waited < 0.25 && quick != nil)
+    try checks.check("an app that does not answer in time leaves the capture without a link", late == nil && inTime(waited, under: 0.25) && quick != nil)
 
     // Permissions: what macOS answers, never asked here.
     let names = [helium: "Helium", zen: "Twilight", "com.apple.mail": "Mail", "com.apple.finder": "Finder"]

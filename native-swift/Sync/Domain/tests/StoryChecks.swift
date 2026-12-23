@@ -220,7 +220,7 @@ struct StoryReport: Codable { var failures: [String] = [], stats: [String: Int] 
 
 @MainActor func tell(calm: Bool, seeds: Range<Int>) async -> StoryReport {
     var report = StoryReport()
-    for seed in seeds {
+    for seed in seeds { advanced("historia \(seed)")
         do {
             let story = try Story(seed, calm: calm)
             do {
@@ -246,6 +246,7 @@ struct StoryReport: Codable { var failures: [String] = [], stats: [String: Int] 
             try child.run(); return (child, pipe)
         }
         var total = StoryReport()
+        waitingForOthers()
         for (child, pipe) in children {
             let data = pipe.fileHandleForReading.readDataToEndOfFile(); child.waitUntilExit()
             let part = (try? JSONDecoder().decode(StoryReport.self, from: data)) ?? StoryReport(failures: ["a share of the stories crashed (\(child.terminationStatus))"])

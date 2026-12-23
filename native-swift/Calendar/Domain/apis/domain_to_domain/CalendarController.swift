@@ -3,6 +3,7 @@ import Foundation
 public final class CalendarController {
     let storage: any CalendarSettingsStorage
     let service: any CalendarService
+    public var unsent: Bool { service.unsent }
     let reading: any SessionsReading
     let metadata: any SessionCalendarMetadata
     let deletions: any CalendarDeletionStorage
@@ -23,6 +24,8 @@ public final class CalendarController {
     /// Keys a pass skipped (an item or its deletion) because their write was in flight: their own answer asks for another pass.
     var resyncAfterFlight: Set<String> = []
     var undoReceipt: CalendarUndo?
+    /// A deleted event taken back is a new one: its old id → the new one, so an older «Deshacer» of it still finds it.
+    var restoredAs: [String: String] = [:]
     public var permission: CalendarPermission { service.permission }
     @inline(never) public var isSessionActive: Bool { reading.snapshot().active != nil }
     public var canUndo: Bool { undoReceipt != nil }

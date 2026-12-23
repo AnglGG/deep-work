@@ -6,12 +6,16 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
 
     func toggleComplete() {
         guard !look.placeholder else { return }
+        // «¿Qué haces a las 13:00?»: the circle answers as the rest of the row, it never marks the task done.
+        if look.filling { choose(); return }
         if item.completed { onEdit(item.id, [.uncomplete]); return }
         // Checked at once; a refusal brings the row back with its reason (`configure`).
         checkbox.kind = .checkbox(done: true, small: false)
         Motion.reveal(checkbox, rise: 0, scale: 0.6, spring: .snappy)
         onComplete(item.id)
     }
+    /// Once for a double click: the second one would land on the question for the next hour.
+    func choose() { if (NSApp.currentEvent.map { $0.type == .leftMouseUp || $0.type == .leftMouseDown ? $0.clickCount : 1 } ?? 1) < 2 { onClick() } }
     func start() { onStart(item.id) }
 
     // MARK: Actions
@@ -28,18 +32,30 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         case .date: showDates()
         default:
             guard let changes = TaskActions.changes(action, item), !changes.isEmpty else { return }
-            onEdit(item.id, changes)
+            changes.contains(.delete) ? onAnswer { onEdit(item.id, changes) } : onEdit(item.id, changes)
         }
     }
-    func showActions() { rowMenu().popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self) }
-    public override func menu(for event: NSEvent) -> NSMenu? { editor != nil || actions.isEmpty ? nil : rowMenu() }
+    func showActions() { menu()?.popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self) }
+    public override func menu(for event: NSEvent) -> NSMenu? { menu() }
+    /// `bar`: for the menu bar, where «Fecha…» shows its key (a line with a submenu shows none) and opens the days on the row.
+    func menu(bar: Bool = false) -> NSMenu? {
+        guard editor == nil, !actions.isEmpty else { return nil }
+        guard look.filling else { return rowMenu(bar: bar) }
+        // «¿Qué haces a las 13:00?»: every part of the row answers, so that is all there is to do.
+        let menu = NSMenu(title: "Tarea"); menu.autoenablesItems = false
+        let choose = TaskMenuAction(title: "Poner en el hueco", keyEquivalent: "\r") { [weak self] in self?.onClick() }
+        choose.keyEquivalentModifierMask = []; menu.addItem(choose)
+        return menu
+    }
 
     /// The actions, with «Fecha ▸» and «Añadir a un bloque ▸» (each block not ended yet).
-    func rowMenu() -> NSMenu {
+    func rowMenu(bar: Bool = false) -> NSMenu {
         let menu = TaskActions.menu(actions) { [weak self] in self?.perform($0) }
         if openButton != nil { menu.insertItem(TaskMenuAction(title: "Abrir enlace", keyEquivalent: "") { [weak self] in self.map { $0.onOpenLink($0.item.id) } }, at: 0) }
         guard !item.completed, !look.placeholder else { return menu }
-        if let index = menu.items.firstIndex(where: { $0.title == TaskAction.date.title }) { menu.items[index].submenu = TaskDateMenu.menu(dateItems()) }
+        if let index = menu.items.firstIndex(where: { $0.title == TaskAction.date.title }) {
+            if bar { menu.items[index].title += "…" } else { menu.items[index].submenu = TaskDateMenu.menu(dateItems()) }
+        }
         let blocks = blockOptions()
         if !blocks.isEmpty {
             let parent = NSMenuItem(title: "Añadir a un bloque", action: nil, keyEquivalent: ""), submenu = NSMenu(title: parent.title)
@@ -58,6 +74,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
                            choose: { [weak self] in self?.setDate($0) }, other: { [weak self] in self?.pickDay() })
     }
     func showDates() {
+        if look.filling { choose(); return }
         guard !item.completed, !look.placeholder else { return }
         TaskDateMenu.menu(dateItems()).popUp(positioning: nil, at: NSPoint(x: dateButton.frame.minX, y: dateButton.frame.maxY + 2), in: self)
     }
@@ -77,8 +94,8 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         func action(_ name: String, _ run: @escaping (TaskRowView) -> Void) -> NSAccessibilityCustomAction {
             NSAccessibilityCustomAction(name: name) { [weak self] in guard let self else { return false }; run(self); return true }
         }
+        if look.filling { return [action("Poner en el hueco") { $0.onClick() }] }
         var result = [action(item.completed ? "Marcar como pendiente" : "Completar") { $0.toggleComplete() }]
-        if look.filling { return [action("Poner en el hueco") { $0.onClick() }] + result }
         if !item.completed && !look.active { result.append(action(look.switching ? "Cambiar a esta tarea" : "Empezar") { $0.start() }) }
         if openButton != nil { result.append(action("Abrir enlace") { $0.onOpenLink($0.item.id) }) }
         result.append(action("Ver detalles") { $0.onClick() })
@@ -144,10 +161,12 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
     }
 
     public override func keyDown(with event: NSEvent) {
+        // Held down, only ⇥ and the arrows go on: the focus moves to the next task, and a held ⌫ would take one after another.
+        if event.isARepeat, ![48, 125, 126].contains(event.keyCode) { return }
         if look.placeholder, ![125, 126].contains(event.keyCode) { super.keyDown(with: event); return }
         switch event.keyCode {
-        case 36, 76: look.filling ? onClick() : beginEditing()
-        case 49: toggleComplete()
+        case 36, 76: look.filling ? onAnswer(onClick) : beginEditing()
+        case 49: item.completed ? toggleComplete() : onAnswer(toggleComplete)
         case 53: if editor != nil { endEditing() } else if !onEscape() { super.keyDown(with: event) }
         case 125: onMove(1)
         case 126: onMove(-1)

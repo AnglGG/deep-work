@@ -25,6 +25,8 @@ final class SyncTokenGoogleDouble: GoogleTransport {
     var retryAfterSeconds: TimeInterval = 0.05
     var dropNextInsertAfterApplying = false
     var force412EventID: String?
+    /// As Google: the end of a rule goes before its days.
+    var ordersRules = false
     var calls: [LoggedCall] = []
 
     var calendars: [[String: Any]] = [
@@ -122,6 +124,14 @@ final class SyncTokenGoogleDouble: GoogleTransport {
             entry.json["etag"] = "\"v\(rev)\""
             entry.revision = rev
             rawByCal[calID]![eventID] = entry
+        }
+    }
+
+    func externalDelete(calID: String, title: String) {
+        lock.withLock {
+            guard var entry = rawByCal[calID]?.values.first(where: { $0.json["summary"] as? String == title }) else { return }
+            entry.revision = bumpRev(); entry.deleted = true; entry.json["status"] = "cancelled"
+            rawByCal[calID]![entry.id] = entry
         }
     }
 
@@ -234,6 +244,12 @@ final class SyncTokenGoogleDouble: GoogleTransport {
                 }
                 let rev = bumpRev()
                 for (k, v) in body { entry.json[k] = v }
+                if ordersRules, let rules = body["recurrence"] as? [String] {
+                    entry.json["recurrence"] = rules.map { line in
+                        let parts = line.split(separator: ";").map(String.init)
+                        return (parts.filter { !$0.hasPrefix("BYDAY=") } + parts.filter { $0.hasPrefix("BYDAY=") }).joined(separator: ";")
+                    }
+                }
                 entry.json["etag"] = "\"v\(rev)\""; entry.revision = rev
                 entry.isMaster = (entry.json["recurrence"] as? [String])?.isEmpty == false
                 rawByCal[calID]![tail] = entry
@@ -241,6 +257,17 @@ final class SyncTokenGoogleDouble: GoogleTransport {
             }
 
             if method == "DELETE" {
+                // One day of a series: what is left is its hole, one more record.
+                if rawByCal[calID]?[tail] == nil, let cut = tail.lastIndex(of: "_"), rawByCal[calID]?[String(tail[..<cut])]?.isMaster == true {
+                    let series = String(tail[..<cut]), t = Array(tail[tail.index(after: cut)...]).map(String.init)
+                    guard t.count == 16 else { return reply(400, [:]) }
+                    func part(_ range: Range<Int>) -> String { t[range].joined() }
+                    let start = "\(part(0..<4))-\(part(4..<6))-\(part(6..<8))T\(part(9..<11)):\(part(11..<13)):\(part(13..<15))Z", rev = bumpRev()
+                    rawByCal[calID]![tail] = Entry(id: tail, json: ["id": tail, "etag": "\"v\(rev)\"", "status": "cancelled", "recurringEventId": series, "originalStartTime": ["dateTime": start]],
+                                                   revision: rev, deleted: true, isMaster: false, seriesID: series)
+                    calls.append(LoggedCall(method: method, path: path, query: url.query ?? "", onMain: onMain, status: 204, rxBytes: 0))
+                    return GoogleResponse(status: 204, body: Data())
+                }
                 guard var entry = rawByCal[calID]?[tail], !entry.deleted else { return reply(410, [:]) }
                 if let ifMatch = request.value(forHTTPHeaderField: "If-Match"), let cur = entry.json["etag"] as? String, ifMatch != cur {
                     return reply(412, [:])
@@ -309,7 +336,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     let farCalls = google.snapshotCalls()
     try checks.check("Navigating +200d outside window issues 0 events.list calls, 0 main-thread blocks, and stays under 16 ms (\(String(format: "%.1f", navMs)) ms)",
-        farCalls.filter { $0.path.hasSuffix("/events") }.isEmpty && !farCalls.contains(where: \.onMain) && navMs < 16)
+        farCalls.filter { $0.path.hasSuffix("/events") }.isEmpty && !farCalls.contains(where: \.onMain) && inTime(navMs, under: 16))
 
     // 3. Incremental delta sync (1 external single edit + 1 master edit -> syncToken delta only, no full refetch)
     google.externalEdit(calID: "cal", eventID: "ev0", summary: "Editado externamente")
@@ -332,8 +359,8 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("410 Gone triggers automatic clean resync without losing events",
         calls410.contains { $0.status == 410 } && ctrl.events(in: weekRange).events.contains { $0.title == "Tras 410 Gone" })
 
-    // Wait for cache v2 flush (0.5 s debounce) and verify warm restart runs ONLY delta syncToken (0 N+1)
-    RunLoop.current.run(until: Date().addingTimeInterval(0.65))
+    // Once the copy on disk has the last change, a warm restart runs ONLY delta syncToken (0 N+1).
+    settle(10) { (try? String(contentsOf: cacheDir.appendingPathComponent("google-calendar-cache.json"), encoding: .utf8))?.contains("Tras 410 Gone") == true }
     google.resetCalls()
     let warmService = makeGoogleCalendarService(store: creds, transport: google, local: { nil }, pollInterval: nil,
                                                 background: true, cacheDirectory: cacheDir, coalesceDelay: 0.08)
@@ -431,7 +458,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     let p95 = sortedMain[min(sortedMain.count - 1, Int(Double(sortedMain.count - 1) * 0.95))]
     let anyMainNet = google.snapshotCalls().contains(where: \.onMain)
     try checks.check("0 main-thread network blocks and p95 < 16 ms at 250 ms RTT (p95=\(String(format: "%.2f", p95)) ms)",
-        !anyMainNet && p95 < 16)
+        !anyMainNet && inTime(p95, under: 16))
 
     // 6. Deterministic fault injection & process restart durability (fast RTT = 0.02 s)
     google.rtt = 0.02
@@ -483,7 +510,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
             && google.rawByCal["cal"]?["ev0"]?.json["summary"] as? String == "Versión móvil ganadora")
 
     // 6e. Revoked Google token (permission == .unknown): create queues durably, undo cancels it, and reconnect drains pending creates!
-    let savedCreds = creds.load()!
+    let savedCreds = creds.value!
     creds.remove()
     try checks.check("Revoked token drops calendar permission to unknown", restartedSvc.permission == .unknown)
     let cancelledEv = CalendarEvent(calendarID: "cal", title: "Deshecho sin sesión", start: CalendarDates.text(bStart), end: CalendarDates.text(bEnd))

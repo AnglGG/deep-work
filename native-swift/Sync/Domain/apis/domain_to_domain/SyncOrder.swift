@@ -161,22 +161,6 @@ public struct SyncParcel: Codable, Equatable, Sendable {
 
 /// The gestures of the phone that need more than one change.
 public enum SyncGesture {
-    /// After `DayPush`: the hours that changed and what no longer fits, which goes back to the list for `today` (a block
-    /// without tasks becomes one, so its text is never lost). Pass every slot of the arrangement; the rest is worked out here.
-    public static func arrange(_ slots: [(id: String, start: Date, end: Date)], overflow: [String], in picture: SyncPicture, today: String) -> [SyncOp] {
-        let blocks = Dictionary(picture.blocks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var ops: [SyncOp] = slots.compactMap { slot in
-            guard let block = blocks[slot.id], case let span = SyncSpan(start: slot.start, end: slot.end), span != block.span else { return nil }
-            return .changeBlock(id: slot.id, from: block.span, to: span)
-        }
-        for id in overflow { guard let block = blocks[id] else { continue }
-            ops.append(.removeBlock(id: id, title: block.title, span: block.span, tasks: block.tasks))
-            let open = block.tasks.filter { !$0.done }
-            if block.tasks.isEmpty { ops.append(.createTask(id: UUID().uuidString, title: block.title, due: SyncDue(day: today))) }
-            ops += open.compactMap { task in dueToday(task.id, picture, today) }
-        }
-        return ops
-    }
     /// Ends the session; what was left undone in its block goes back to the list for today.
     public static func finish(_ work: SyncWork, at now: Date, in picture: SyncPicture, today: String) -> [SyncOp] {
         guard let id = work.block else { return [] }

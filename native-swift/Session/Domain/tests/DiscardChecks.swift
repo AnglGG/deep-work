@@ -35,6 +35,13 @@ func discardChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Undo of a running session keeps it running from the same start (same record)",
                       sessions.snapshot().active?.phase == "running" && sessions.snapshot().elapsedMs == running.elapsedMs
                         && sessions.snapshot().active?.startedAt == running.active?.startedAt)
+    clock.advance(60)
+    let worked = sessions.snapshot().elapsedMs, late = try discard.discard()
+    clock.advance(3 * 3600); try discard.restore(late)
+    try checks.expect("Undone hours later it comes back paused with the time it had: nobody worked in between",
+                      sessions.snapshot().active?.phase == "paused" && sessions.snapshot().elapsedMs == worked && sessions.records().isEmpty)
+    try sessions.resume(); clock.advance(5)
+    try checks.expect("…and goes on from there", sessions.snapshot().elapsedMs == worked + 5000)
     let third = try discard.discard()
     try sessions.start(objective: "Otra")
     try checks.expect("Undo is refused once another session started", (try? discard.restore(third)) == nil

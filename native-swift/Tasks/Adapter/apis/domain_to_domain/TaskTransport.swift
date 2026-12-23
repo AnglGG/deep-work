@@ -22,6 +22,10 @@ public struct URLSessionTaskTransport: TaskTransport {
             guard let http = response as? HTTPURLResponse else { throw TaskSourceError.network("no HTTP response") }
             return (data, http)
         } catch let error as URLError {
+            // Before there is a connection nothing has gone out.
+            if [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .dataNotAllowed, .internationalRoamingOff].contains(error.code) {
+                throw TaskSourceError.unsent("URLError \(error.code.rawValue)")
+            }
             throw TaskSourceError.network("URLError \(error.code.rawValue)")
         }
     }
