@@ -16,6 +16,7 @@ extension Agenda {
         if !slots.contains(where: { $0.id == id }) { slots.append(DaySlot(id: id, start: block.start, end: block.end)) }
         let from = day == Day(now, calendar) ? max(start, Self.nextQuarter(now, calendar)) : start
         guard let plan = DayPush.move(id, to: from, in: slots, now: clock, dayEnd: day.end(calendar)) else { return nil }
+        carry(block, to: day, calendar)
         return apply(plan, day)
     }
     /// What was due the day a block leaves goes with it, hour and all, as on the Mac.

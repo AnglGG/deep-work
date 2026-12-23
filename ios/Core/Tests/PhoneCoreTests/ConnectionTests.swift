@@ -160,6 +160,27 @@ import XCTest
         XCTAssertEqual(store.read().task("luz")?.time, "10:00")
         await updated.sync(); XCTAssertTrue(mac.transport.parcels.isEmpty, "and it is no change of here")
     }
+    /// One order, whole or not at all: the block, the one it pushes there and its task's day; and back.
+    func testABlockGoesToAnotherDay() async throws {
+        let (mac, store, phone) = try await pair(), next = today.adding(1, calendar)
+        XCTAssertEqual(phone.lastDay, today.adding(13, calendar))
+        store.update { a in
+            _ = a.save(BlockPlan(start: at(17), length: 3600, tasks: ["luz"]), now: clock, calendar); a.setDue("luz", today)
+            _ = a.save(BlockPlan(title: "Otra", start: next.at(minutes: 17 * 60, calendar), length: 3600), now: clock, calendar)
+        }
+        try await settle(mac, store, phone)
+        let before = store.read(), id = before.blocks.first { $0.tasks == ["luz"] }!.id, other = before.blocks.first { $0.title == "Otra" }!.id
+        store.update { $0.move(id, to: next.at(minutes: 17 * 60, calendar), now: clock, calendar) }
+        let after = store.read(); await phone.sync()
+        let orders = try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }
+        XCTAssertEqual(orders.count, 1)
+        XCTAssertEqual(orders.first?.ops.filter { if case .changeBlock = $0 { true } else { false } }.flatMap(\.touches).sorted(), [id, other].sorted())
+        XCTAssertTrue(orders.first?.ops.contains { if case let .setDue(task, _, to) = $0 { task == "luz" && to?.day == next.description } else { false } } == true)
+        try await settle(mac, store, phone)
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, next.at(minutes: 17 * 60, calendar)); XCTAssertEqual(mac.picture.blocks.first { $0.id == other }?.span.start, next.at(minutes: 18 * 60, calendar))
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0) }; try await settle(mac, store, phone)
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, at(17)); XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.due?.day, today.description); XCTAssertTrue(phone.failures.isEmpty)
+    }
     func testEditsReachTheMac() async throws {
         let (mac, store, phone) = try await pair()
         store.update { $0.rename("luz", "  Pagar la  factura "); $0.setPriority("luz", 1) }; try await settle(mac, store, phone)

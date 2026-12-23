@@ -107,6 +107,7 @@ import WidgetKit
         failures = connection?.failures ?? []
         // What is waiting for the Mac cannot be read: nothing would leave, and nobody would say it.
         problem = connection == nil ? "Lo que haces aquí no está saliendo hacia el Mac: cierra Deep Work y ábrelo otra vez, o libera espacio" : connection?.trouble
+        known = connection?.lastDay ?? known
     }
 
     // MARK: Clock and file
@@ -257,7 +258,7 @@ import WidgetKit
             return pushed ?? (start == nil ? "Hasta las \(new.end.clock)" : "A las \(new.start.clock)")
         }
         change(said(), letGo: letGo) { a in
-            let before = a; defer { pushed = a.pushed(since: before, by: id, calendar) }
+            let before = a; defer { pushed = a.taken(id, since: before, now: now, calendar) ?? a.pushed(since: before, by: id, calendar) }
             if let start { others = a.move(id, to: start, now: now, calendar) } else if let end { others = a.resize(id, to: end, now: now, calendar) }
         }
         Haptic.settle()
@@ -320,7 +321,25 @@ import WidgetKit
         guard sheet == nil else { return }
         // Something else took its place (a notice, «Apuntar»): what was written is still to be saved or thrown away.
         if planTouched { return sheet = .plan }
-        if plan?.id != nil { askIfAhead() }; plan = nil
+        if plan?.id != nil { askIfAhead() }
+        // The day behind went along with a day that was not saved: back to where the block is.
+        let block = plan?.id.flatMap { saved.block($0) }
+        together(nil) { if let came, let block, Day(block.start, calendar) == came { day = came }; plan = nil }
+        came = nil
+    }
+    /// The day the block's sheet was came on, once another is chosen in it. Never drawn.
+    private var came: Day?
+    /// Up to where a block can be taken: the days the Mac knows.
+    var lastDay: Day { max(today, known ?? today.adding(13, calendar)) }
+    @Shown private var known: Day?
+    /// The hours behind follow the day chosen, to see where it falls.
+    func replan(_ start: Date) {
+        together(nil) {
+            plan?.start = start
+            guard Day(start, calendar) != day else { return }
+            if came == nil { came = day }
+            day = Day(start, calendar); target = Target(day: day, hour: start.hour, animated: false)
+        }
     }
     @discardableResult func done(_ task: TaskEntry) -> Bool { leave(task); return change("Hecha") { $0.complete(task.id, true) } }
     /// From its circle in a list: kept at once, whatever happens to the app next. What waits is only the drawing.
@@ -368,6 +387,8 @@ import WidgetKit
         // Saved already, all of it: there is nothing half written.
         if draft.plan == draft.opened, draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return Place.shared?.removeObject(forKey: Self.planKey) ?? () }
         plan = draft.plan; opened = draft.opened; planText = draft.text; day = Day(draft.plan.start, calendar); sheet = .plan
+        // Another day was chosen in it: thrown away, back to where the block is.
+        if let block = draft.plan.id.flatMap({ saved.block($0) }), Day(block.start, calendar) != day { came = Day(block.start, calendar) }
     }
     /// Before an action of the sheet: what is written in it goes first. False: it could not be saved, and the sheet says why.
     func planSaved() -> Bool { !planTouched || savePlan() }
@@ -445,7 +466,7 @@ import WidgetKit
         let kept = change(made == nil ? nil : said(), animation: Move.entry, failed: "No se ha podido guardar. Lo que has escrito sigue en la ficha") {
             let before = $0; var mine = plan
             if let block = plan.id.flatMap({ before.block($0) }) { mine = plan.over(before.plan(for: block), from: opened) } else { mine.id = nil }
-            made = $0.save(mine, now: now, calendar); pushed = made.flatMap { [after = $0] made in after.pushed(since: before, by: made.id, calendar) } }
+            made = $0.save(mine, now: now, calendar); pushed = made.flatMap { [after = $0] made in after.taken(made.id, since: before, now: now, calendar) ?? after.pushed(since: before, by: made.id, calendar) } }
         guard kept, let made else {
             keepPlan(); failed = self.plan; planProblem = kept ? "Ahí no cabe: cambia la hora o la duración" : "No se ha podido guardar"
             return false

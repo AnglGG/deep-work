@@ -244,6 +244,9 @@ import SyncDomain
         }
     }
 
+    /// The last day the Mac's picture covers. nil: none has come.
+    public var lastDay: Day? { client.photoAt == nil ? nil : Day(client.picture.days.end.addingTimeInterval(-1), calendar) }
+
     // MARK: Out
 
     /// The changes that lead from one agenda to the other, over the Mac's picture the first came from.
