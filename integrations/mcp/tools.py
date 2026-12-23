@@ -70,7 +70,7 @@ TOOLS = [
              "fecha": {"type": "string", "description": "AAAA-MM-DD, «hoy» o «mañana»."},
              "hora": hour("HH:MM en 24 h: lo pone en el calendario."),
              "duracion_min": {"type": "integer", "minimum": 5, "maximum": 720, "description": "Con hora, 60 si no se dice."},
-             "proyecto": {"type": "string", "description": "Nombre de un proyecto de Ángel. Si no existe, el error dice cuáles hay."},
+             "proyecto": {"type": "string", "description": "Nombre de un proyecto que ya tiene Ángel; aquí no se crean. Si esta conversación va claramente de uno, ponlo aunque no lo diga, y dile cuál has puesto: así se sabrá en qué se le fue el tiempo. Si dudas, déjalo vacío. Si no existe, no se apunta nada y el error dice cuáles hay: no elijas el más parecido."},
              "prioridad": {"type": "integer", "minimum": 1, "maximum": 4, "description": "1 urgente … 4 ninguna."},
              "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere dos iguales: lo mismo en diez minutos se escribe una vez."},
          })),
