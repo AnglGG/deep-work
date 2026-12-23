@@ -50,7 +50,7 @@ def main():
                 shutil.copy2(DATA / name, folder / 'data' / name)
         use_google_ids(folder / 'data')
         report = folder / 'report.json'
-        process = subprocess.Popen([str(binary), str(folder / 'data'), str(report)], stdout=subprocess.PIPE, text=True, env={**os.environ,
+        process = subprocess.Popen([str(binary), str(folder / 'data'), str(report)], stdout=subprocess.PIPE, text=True, env={**os.environ, 'CHECKS_LIMIT': '3600',
             'BENCH_IDLE': str(options.idle), 'BENCH_GESTURES': '0' if options.no_gestures else '1', 'BENCH_HOLD': str(options.hold or (60 if options.map else 0))})
         sampler = subprocess.Popen(['sample', str(process.pid), '25', '1', '-mayDie', '-file', str(folder / 'sample.txt')], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) if options.sample else None
         try:

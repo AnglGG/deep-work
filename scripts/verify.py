@@ -24,7 +24,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 CHECKS = PROJECT / 'build/checks'
 UNIT = ['scripts/tests', *sorted(str(p.relative_to(PROJECT)) for p in PROJECT.glob('integrations/*/tests'))]
 LONGEST = ['swift-desktop', 'swift-calendar-adapter', 'swift-sync-domain', 'app', 'swift-planner-ui']  # They start first, so none is left alone at the end.
-TOOLS = {'scripts/swift_targets.py', 'scripts/verify.py'}
+TOOLS = {'scripts/swift_targets.py', 'scripts/verify.py', 'scripts/sin_ventanas.m', 'scripts/avance.swift'}
 
 
 def suites(modules):

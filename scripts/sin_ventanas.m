@@ -19,6 +19,21 @@ static void forbid(Class owner, SEL selector, NSString *what) {
     if (method) class_replaceMethod(owner, selector, imp_implementationWithBlock(^(id self) { refuse(what); }), method_getTypeEncoding(method));
 }
 
+// Poner una ventana delante o detrás la enseña; quitarla (`orderOut`) pasa por el mismo sitio y sí se puede.
+static void forbidShowing(void) {
+    SEL order = @selector(orderWindow:relativeTo:), visible = @selector(setIsVisible:);
+    void (*move)(id, SEL, NSWindowOrderingMode, NSInteger) = (void *)class_getMethodImplementation(NSWindow.class, order);
+    void (*show)(id, SEL, BOOL) = (void *)class_getMethodImplementation(NSWindow.class, visible);
+    method_setImplementation(class_getInstanceMethod(NSWindow.class, order), imp_implementationWithBlock(^(id self, NSWindowOrderingMode place, NSInteger other) {
+        if (place != NSWindowOut) refuse(@"una ventana");
+        move(self, order, place, other);
+    }));
+    method_setImplementation(class_getInstanceMethod(NSWindow.class, visible), imp_implementationWithBlock(^(id self, BOOL on) {
+        if (on) refuse(@"una ventana");
+        show(self, visible, on);
+    }));
+}
+
 __attribute__((constructor)) static void install(void) {
     const char *asked = getenv("CHECKS_LIMIT");
     unsigned limit = asked ? (unsigned)atoi(asked) : 90;
@@ -36,9 +51,17 @@ __attribute__((constructor)) static void install(void) {
         forbid(NSWindow.class, @selector(beginCriticalSheet:completionHandler:), @"una hoja");
         forbid(NSAlert.class, @selector(runModal), @"un aviso");
         forbid(NSAlert.class, @selector(beginSheetModalForWindow:completionHandler:), @"un aviso");
-        forbid(NSSavePanel.class, @selector(runModal), @"un panel de archivos");
-        forbid(NSSavePanel.class, @selector(beginWithCompletionHandler:), @"un panel de archivos");
+        for (Class panel in @[NSSavePanel.class, NSOpenPanel.class]) {
+            forbid(panel, @selector(runModal), @"un panel de archivos");
+            forbid(panel, @selector(beginWithCompletionHandler:), @"un panel de archivos");
+        }
         forbid(NSApplication.class, @selector(runModalForWindow:), @"un panel");
+        forbid(NSApplication.class, @selector(beginModalSessionForWindow:), @"un panel");
         forbid(NSApplication.class, @selector(activateIgnoringOtherApps:), @"la app (delante de las demás)");
+        forbid(NSApplication.class, @selector(activate), @"la app (delante de las demás)");
+        for (NSString *name in @[@"openURL:", @"openURL:configuration:completionHandler:", @"openURLs:withApplicationAtURL:configuration:completionHandler:",
+                                 @"openApplicationAtURL:configuration:completionHandler:", @"selectFile:inFileViewerRootedAtPath:", @"activateFileViewerSelectingURLs:"])
+            forbid(NSWorkspace.class, NSSelectorFromString(name), @"otra app");
+        forbidShowing();
     }
 }
