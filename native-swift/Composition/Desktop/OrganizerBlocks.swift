@@ -543,7 +543,8 @@ extension DesktopOrganizer {
                 var offered: UUID?
                 let answered: (Error?) -> Void = { [weak self] error in
                     guard let self, let error else { return }
-                    dropUndo(offered); restore(id); render(); shell?.notify(error.localizedDescription)
+                    // Brought back meanwhile, its tasks are already in it (`keep`).
+                    dropUndo(offered); if state.held[id]?.refused != true { restore(id) }; render(); shell?.notify(error.localizedDescription)
                 }
                 // Refused at once (validation, no access): the tasks never leave the block.
                 do {

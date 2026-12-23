@@ -87,6 +87,27 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     block.eventID = ""; block.seriesID = ""; block.originalStart = ""; block = try CalendarAsker.$instead.withValue("ev1") { try t.story.backend.createInBackground(block) { _ in } }!
     try t.move(block, 20)
     try checks.check("Moved after bringing it back, that is not lost", try t.there("Bloque 1") == [10, 20])
+    /// «Deshacer» of a removal.
+    func bring(_ event: CalendarEvent, _ id: String) throws -> CalendarEvent {
+        var back = event; back.eventID = ""; back.seriesID = ""; back.originalStart = ""
+        return try CalendarAsker.$instead.withValue(id) { try t.story.backend.createInBackground(back) { [t] in if case .failure(let error) = $0 { t.note(error) } } }!
+    }
+    // The same with what is not seen in the day, and with the app closed behind the change.
+    for closed in [false, true] {
+        t = try Table(root); block = t.onScreen("Bloque 1")!; try t.remove(block); try t.net(.lost); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Bloque 1")
+        block = try bring(block, "ev1"); if closed { try t.story.die(arrived: false); block = t.onScreen("Bloque 1")! }
+        var noted = block; noted.reminderMinutes = 15; t.story.backend.saveInBackground(noted, replacing: block) { [t] in if case .failure(let error) = $0 { t.note(error) } }; try t.story.rest()
+        let hours = try t.there("Bloque 1"), kept = t.story.google.rawByCal["cal"]![block.eventID]
+        try checks.check("Nor a reminder put in it\(closed ? ", closed in between" : "")", hours == [10, 10] && kept?.deleted == false && t.story.shown().contains { $0.eventID == block.eventID && $0.reminderMinutes == 15 })
+    }
+    // Moved, taken away and brought back behind another change: the hour it had is only in the copy.
+    t = try Table(root); try t.move(t.onScreen("Bloque 0")!, 8); try t.move(t.onScreen("Bloque 1")!, 21); block = t.onScreen("Bloque 1")!; try t.remove(block)
+    t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Bloque 1"); _ = try bring(block, "ev1")
+    try checks.check("Nor the hour it had been moved to", try t.there("Bloque 1") == [10, 21])
+    // Twice.
+    t = try Table(root); block = t.onScreen("Bloque 1")!; try t.remove(block); try t.net(.lost); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Bloque 1")
+    let once = try bring(block, "ev1"); try t.remove(once); _ = try bring(once, once.eventID)
+    try checks.check("Taken away and brought back twice, it is one", try t.there("Bloque 1") == [10] && t.onScreen("Bloque 1")?.eventID == "ev1" && t.story.shown().filter { $0.title == "Bloque 1" }.count == 1)
     t = try Table(root); block = t.onScreen("Bloque 1")!; try t.remove(block); try t.net(.lost)
     block.eventID = ""; block.seriesID = ""; block.originalStart = ""; _ = try CalendarAsker.$instead.withValue("ev1") { try t.story.backend.createInBackground(block) { _ in } }
     try checks.check("Removed there after all, it is brought back", try t.there("Bloque 1") == [10] && t.onScreen("Bloque 1").map { $0.eventID != "ev1" } == true)

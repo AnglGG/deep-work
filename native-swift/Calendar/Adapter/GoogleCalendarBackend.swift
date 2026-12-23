@@ -1432,7 +1432,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     var refusals: [CalendarRefusal] {
         outbox.untold.filter { orphans.contains($0.opID) && !unread.contains($0.calendarID) }.map { op in
             let change: CalendarRefusal.Change = switch op.kind { case .create: .create; case .patch, .saveSeries: .change; case .delete, .deleteSeries: .remove }
-            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""])
+            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""], copies: op.copies ?? [])
         }
     }
     func keepRefusal(_ id: String, for steps: [String]) { outbox.keepRefusal(id, for: steps) }

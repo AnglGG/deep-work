@@ -32,8 +32,10 @@ public struct CalendarRefusal: Equatable, Sendable {
     public let reason: String
     /// Whom to tell, as `CalendarAsker` said.
     public let steps: [String]
-    public init(id: String, change: Change, event: CalendarEvent, before: CalendarEvent?, reason: String, steps: [String]) {
-        self.id = id; self.change = change; self.event = event; self.before = before; self.reason = reason; self.steps = steps
+    /// The ids of the events that were bringing it back and were not made (`CalendarAsker.instead`).
+    public let copies: [String]
+    public init(id: String, change: Change, event: CalendarEvent, before: CalendarEvent?, reason: String, steps: [String], copies: [String] = []) {
+        self.id = id; self.change = change; self.event = event; self.before = before; self.reason = reason; self.steps = steps; self.copies = copies
     }
 }
 /// What keeps this Mac's calendars from being named: macOS does not answer (for a while), or it gives none (until he does something).

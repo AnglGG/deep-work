@@ -457,16 +457,20 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try check("…but not over a list changed since", list("block2").map(\.taskID) == [task(2), task(3)] && called("Bloque 2") == ["block2"])
     try check("and a block Ángel took away and Google kept has its tasks again", left && list("block3") == own && shown("block3") == hour(19))
 
-    // Taken away with Google not answering and brought back with «Deshacer»; then Google, where it had changed, says no to the first.
-    try begin("undone"); story.google.fate = { nil }; story.google.tokens = true; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
-    fill("block1", 1); let itsList = list("block1"); story.google.fate = busy
-    story.organizer.deleteBlock("block1"); spin(timeout: 0.2) { false }; let went = shown("block1") == nil
-    story.app.shell.undoLast(); spin(timeout: 0.2) { false }
-    let twins = story.organizer.reading.events.filter { $0.title == "Bloque 1" }.map(\.eventID)
-    story.google.edit("block1") { $0["location"] = "Aula" }; story.google.fate = { nil }
-    spin(timeout: 5) { called("Bloque 1") == ["block1"] && shown("block1") == hour(13) && list("block1") == itsList }; spin(timeout: 0.5) { false }
-    try check("a block brought back while its removal waited is one, the same, with its tasks, if Google kept it", went && twins.count == 1 && twins != ["block1"]
-        && called("Bloque 1") == ["block1"] && shown("block1") == hour(13) && list("block1") == itsList && story.organizer.reading.events.filter { $0.title == "Bloque 1" }.count == 1)
+    // Taken away with Google not answering and brought back with «Deshacer», with another task; then Google, where it had changed, says no to the first.
+    for closed in [false, true] {
+        try begin("undone-\(closed)"); story.google.fate = { nil }; story.google.tokens = true; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
+        fill("block1", 1); story.google.fate = busy
+        story.organizer.deleteBlock("block1"); spin(timeout: 0.2) { false }; let went = shown("block1") == nil
+        story.app.shell.undoLast(); spin(timeout: 0.2) { false }
+        func twins() -> [String] { story.organizer.reading.events.filter { $0.title == "Bloque 1" }.map(\.eventID) }
+        let copy = twins(); if let copy = copy.first { fill(copy, 2) }; let filled = list(copy.first ?? "").map(\.taskID) == [task(2)]
+        story.google.edit("block1") { $0["location"] = "Aula" }
+        if closed { try reopen({ nil }, looking: false) } else { story.google.fate = { nil } }
+        spin(timeout: 5) { called("Bloque 1") == ["block1"] && twins() == ["block1"] && list("block1").map(\.taskID) == [task(2)] }; spin(timeout: 0.5) { false }
+        try check("a block brought back while its removal waited is one, the same, with what was put in it since, if Google kept it\(closed ? ", also after reopening" : "")",
+            went && filled && copy.count == 1 && copy != ["block1"] && called("Bloque 1") == ["block1"] && twins() == ["block1"] && shown("block1") == hour(13) && list("block1").map(\.taskID) == [task(2)])
+    }
 
     try begin("claude")
     try story.run("Claude") { _ = try? await story.organizer.orders().desk.submit([.changeBlock(id: "block1", from: span(13), to: span(16))], id: "plan", title: "Organizar la tarde") }
