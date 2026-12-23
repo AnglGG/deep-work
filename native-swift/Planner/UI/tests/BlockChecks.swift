@@ -211,7 +211,22 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     let spoken=(strip.accessibilityChildren() ?? []).compactMap{$0 as? NSAccessibilityElement}
     try checks.check("VoiceOver has each one as a button that opens it",spoken.map{$0.accessibilityLabel()}==["Viaje Avalon, todo el día","Feria, todo el día"]
         && spoken.allSatisfy{$0.accessibilityRole() == .button && !$0.accessibilityFrame().isEmpty} && spoken[1].accessibilityPerformPress() && opened.last=="allday2")
-    strip.onOpen=opensDetail
+    // More than three: none is kept out without saying it.
+    withAllDay.allDay+=[PlannerItem(id:"allday3",kind:.event,title:"Puente",start:at(0),end:at(24))]
+    view.update(withAllDay);view.layoutSubtreeIfNeeded()
+    try checks.check("three all-day events have a row each",strip.pills.map(\.title)==["Viaje Avalon","Feria","Puente"])
+    let tall=strip.frame.height
+    withAllDay.allDay+=[PlannerItem(id:"allday4",kind:.block,title:"Mudanza",start:at(0),end:at(24),editable:true)]
+    view.update(withAllDay);view.layoutSubtreeIfNeeded()
+    try checks.check("with four, the last row says how many more, in the same height",strip.pills.map(\.title)==["Viaje Avalon","Feria","+2 más"] && strip.frame.height==tall)
+    var listed:[String]=[];let shows=strip.popUp;strip.popUp={menu,_ in listed=menu.items.map(\.title);(menu.items.last as? PlannerMenuItem)?.run()}
+    _=window.makeFirstResponder(strip);strip.keyDown(with:key(125,window:window));strip.keyDown(with:key(125,window:window));strip.keyDown(with:key(36,window:window))
+    try checks.check("⏎ there lists them and opens the one chosen",listed==["Puente","Mudanza"] && opened.last=="allday4")
+    let overflow=(strip.accessibilityChildren() ?? []).last as? NSAccessibilityElement
+    listed=[]
+    try checks.check("VoiceOver hears which ones and opens the same list",overflow?.accessibilityLabel()=="2 más, todo el día: Puente, Mudanza" && overflow?.accessibilityPerformPress()==true && listed.count==2)
+    try checks.check("a card of one in the list comes out of its row",strip.rect(for:"allday4")==strip.pills.last?.rect)
+    strip.popUp=shows;strip.onOpen=opensDetail
     withAllDay.allDay=[];view.update(withAllDay);view.layoutSubtreeIfNeeded()
     try checks.check("with none, ⇥ goes straight to the hours",view.keyStops.first===view.grid)
 
