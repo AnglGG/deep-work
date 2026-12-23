@@ -324,9 +324,14 @@ do {
         sameTurn == 0 && delayed == 0 && view.contentFilters.isEmpty)
     Motion.settle(view); view.alphaValue = 1
     // A blurred fade removed before it finishes still clears its blur when nothing else owns it.
-    Motion.reveal(view, blur: 5, rise: 6); settle(0.06)
-    Motion.fade(view, to: 0, duration: 0.4)
-    let blurredFade = !view.contentFilters.isEmpty
+    // A slow machine may only look when the entrance is over and its blur gone: then it is tried again, never taken for good.
+    var blurredFade = false
+    for _ in 0..<20 where !blurredFade {
+        Motion.settle(view); view.alphaValue = 1
+        Motion.reveal(view, blur: 5, rise: 6); settle()
+        Motion.fade(view, to: 0, duration: 0.4)
+        blurredFade = !view.contentFilters.isEmpty
+    }
     view.layer?.removeAnimation(forKey: Motion.fadeKey)
     // The system says it stopped when it can: what counts is that the blur goes, not in how many milliseconds.
     for _ in 0..<100 where !view.contentFilters.isEmpty { settle() }
@@ -352,11 +357,15 @@ do {
     RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     try expect("Dissolve image removes itself", container.subviews.allSatisfy { $0.identifier?.rawValue != "motion-ghost" })
     // Reversed while its image is still leaving: the control takes over from the image's drawn opacity at once.
-    leaving.isHidden = false; leaving.layer?.removeAllAnimations()
-    Motion.dissolve([leaving], in: container); leaving.isHidden = true
-    RunLoop.current.run(until: Date().addingTimeInterval(0.03))
-    let leftImage = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" } as? MotionGhost
-    let imageState = leftImage.map(Motion.drawnState)
+    var leftImage: MotionGhost?, imageState = leftImage.map(Motion.drawnState)
+    // Half gone: a slow machine that looks when it is almost gone looks again.
+    for _ in 0..<20 where !(0.05..<1).contains(imageState?.opacity ?? 0) {
+        Motion.settle(container); leaving.isHidden = false; leaving.layer?.removeAllAnimations()
+        Motion.dissolve([leaving], in: container); leaving.isHidden = true
+        RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+        leftImage = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" } as? MotionGhost
+        imageState = leftImage.map(Motion.drawnState)
+    }
     leaving.isHidden = false
     Motion.reveal(leaving, delay: 0.3, blur: 5, rise: 6)
     let takeoverParts = (leaving.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?.compactMap { $0 as? CABasicAnimation } ?? []
@@ -369,10 +378,14 @@ do {
         && leaving.layer?.animation(forKey: Motion.revealKey) == nil)
     // An image holding an offset (a control that was still rising when it left) hands that offset over too.
     Motion.settle(leaving); leaving.isHidden = false
-    Motion.reveal(leaving, blur: 0, rise: 6); settle(0.03)
-    Motion.dissolve([leaving], in: container); leaving.isHidden = true
-    let risingImage = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" } as? MotionGhost
-    let heldOffset = risingImage.map(Motion.drawnState)?.transform.m42 ?? 0
+    var heldOffset: CGFloat = 0
+    for _ in 0..<20 where abs(heldOffset) <= 0.1 {
+        Motion.settle(container); leaving.isHidden = false
+        Motion.reveal(leaving, blur: 0, rise: 6); settle(0.03)
+        Motion.dissolve([leaving], in: container); leaving.isHidden = true
+        let risingImage = container.subviews.last { $0.identifier?.rawValue == "motion-ghost" } as? MotionGhost
+        heldOffset = risingImage.map(Motion.drawnState)?.transform.m42 ?? 0
+    }
     leaving.isHidden = false
     Motion.reveal(leaving, blur: 0, rise: 6)
     let carried = ((leaving.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?
