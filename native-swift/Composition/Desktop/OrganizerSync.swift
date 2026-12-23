@@ -201,7 +201,8 @@ extension DesktopOrganizer {
     private func task(_ item: TaskItem, later: Bool = false) -> SyncTask {
         SyncTask(id: item.id, title: item.title, project: project(item), due: Self.due(item.due), priority: item.priority, done: item.completed, later: later,
                  // A file is of this Mac: on the phone it opens nothing.
-                 link: item.link.flatMap(TaskLink.clean).flatMap { $0.lowercased().hasPrefix("file:") ? nil : $0 })
+                 link: item.link.flatMap(TaskLink.clean).flatMap { $0.lowercased().hasPrefix("file:") ? nil : $0 },
+                 repeats: item.repeats != nil && item.origin == .todoist ? true : nil)
     }
 
     private func drawn(_ full: OrganizerReading, now: Date) -> (blocks: [SyncBlock], withGuests: Set<String>) {

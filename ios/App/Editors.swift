@@ -114,7 +114,14 @@ struct BlockSheet: View {
             ToolbarItem(placement: .bottomBar) { Button("Terminar") { add(); let written = written; first { model.finish(written: written) } }.accessibilityIdentifier("ficha-Terminar") }
         } else {
             ToolbarSpacer(.flexible, placement: .bottomBar)
-            if phase == .missed { ToolbarItem(placement: .bottomBar) { Button("Lo hice") { add(); let written = written; model.planAtItsHour(); first { model.didIt(block.id, written: written) } }.accessibilityIdentifier("ficha-Lo hice") } }
+            if phase == .missed {
+                if let to = model.saved.later(block, now: model.now, model.calendar) {
+                    // What is half changed here is kept with the tick, never lost to a move.
+                    ToolbarItem(placement: .bottomBar) { Button(Spanish.move(block, to: to, now: model.now, model.calendar)) { model.moveLater(block.id, to: to) }.disabled(model.planTouched).accessibilityLabel(Spanish.move(block, to: to, now: model.now, model.calendar, whole: true)).accessibilityIdentifier("ficha-Mover") }
+                    ToolbarSpacer(.fixed, placement: .bottomBar)
+                }
+                ToolbarItem(placement: .bottomBar) { Button("Lo hice") { add(); let written = written; model.planAtItsHour(); first { model.didIt(block.id, written: written) } }.accessibilityIdentifier("ficha-Lo hice") }
+            }
             else { ToolbarItem(placement: .bottomBar) { Button("Empezar") { add(); model.savePlan(starting: true) }.accessibilityIdentifier("ficha-Empezar") } }
         }
     }

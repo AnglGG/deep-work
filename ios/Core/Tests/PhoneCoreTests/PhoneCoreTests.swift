@@ -87,6 +87,27 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(a.blocks, before.blocks)
         XCTAssertEqual(a.tasks.map(\.id), ["siri"] + before.tasks.map(\.id), "undo keeps what was written meanwhile")
     }
+    /// The rule is `DayGaps.later`, with its own checks: here, that the phone feeds it well, moves only that and can go back.
+    func testAMissedBlockGoesWhereItsButtonSaid() {
+        let late = at(18.2), before = Agenda(tasks: [TaskEntry(id: "t", title: "T", due: today), TaskEntry(id: "u", title: "U", due: today.adding(5, calendar)), TaskEntry(id: "w", title: "W", due: today, repeats: true)], blocks: [
+            Block(id: "x", title: "X", start: at(8), end: at(9)), Block(id: "largo", title: "Largo", start: at(9), end: at(13), tasks: ["t", "u", "w"]), Block(id: "hecho", title: "H", start: at(13), end: at(14), work: Work(start: at(13), end: at(14))),
+            Block(id: "a", title: "A", start: at(20), end: at(21)), Block(id: "b", title: "B", start: at(20.5), end: at(22)), Block(id: "r", title: "R", start: at(18), end: at(18.9), isEvent: true)])
+        var a = before
+        func says(_ id: String) -> String? { a.later(a.block(id)!, now: late, calendar).map { Spanish.move(a.block(id)!, to: $0, now: late, calendar, whole: true) } }
+        XCTAssertEqual(says("x"), "Mover a 19:00"); XCTAssertEqual(says("largo"), "Mover a mañana a las 9:00")
+        a.complete("t", true); XCTAssertNotNil(says("largo")); a.complete("u", true); a.complete("w", true); XCTAssertNil(says("largo"), "all of it done"); a = before
+        XCTAssertNil(says("hecho")); XCTAssertNil(says("a")); XCTAssertNil(says("r"))
+        a.blocks[0].join = URL(string: "https://meet.example.com/x"); XCTAssertNil(says("x"), "a call has somebody waiting in it"); a = before
+        XCTAssertTrue(a.moveLater("x", to: at(19), now: late.addingTimeInterval(30), calendar))
+        XCTAssertEqual(hours(a, "x"), [19, 20]); XCTAssertEqual(a.blocks.filter { $0.id != "x" }, before.blocks.filter { $0.id != "x" }, "nobody else moves")
+        XCTAssertTrue(a.moveLater("largo", to: at(9, 1), now: late, calendar))
+        XCTAssertEqual(a.block("largo")!.end, at(13, 1)); XCTAssertEqual(["t", "u", "w"].map { a.task($0)?.due }, [today.adding(1, calendar), today.adding(5, calendar), today], "one that repeats stays: Todoist would refuse all of it")
+        let undo = AgendaUndo(before: before, after: a); var changed = a; changed.blocks[1].end = at(12, 1); undo.apply(to: &changed)
+        XCTAssertEqual(changed.block("x"), before.block("x")); XCTAssertEqual(hours(changed, "largo"), [9, 12]); XCTAssertEqual(changed.task("t")?.due, today.adding(1, calendar), "with the block that stays")
+        XCTAssertNil(undo.apply(to: &a)); XCTAssertEqual(a, before)
+        a.blocks.append(Block(id: "nueva", title: "N", start: at(19), end: at(19.25), isEvent: true)); let taken = a
+        XCTAssertFalse(a.moveLater("x", to: at(19), now: late, calendar)); XCTAssertEqual(a, taken, "never to an hour it did not say")
+    }
     /// Found by the stories: the app closed when a block started late came over an earlier one of the file with no room after it.
     func testStartingLateWithTheDayFullDoesNotCrash() {
         var a = Agenda(blocks: [Block(id: "b", title: "B", start: at(23), end: at(23.75)), Block(id: "a", title: "A", start: at(20), end: at(21.5))])
