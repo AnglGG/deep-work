@@ -23,6 +23,8 @@ NAMES = {'testCaptura': 'Apuntar', 'testTerminar': 'Terminar un bloque', 'testPe
          'testCompletar': 'Completar', 'testZAbrir': 'Abrir la app'}
 # Bands of the screen, in rows of HEIGHT. What is in the first never empties on the way from one still picture to the next.
 CONTENT = (60, 240)
+# Above this a picture is another one: a clock that ticks or a glow that goes out stay under it, a line of text that changes is twenty times it.
+MOVES = 0.3
 # What is written there changes at once: fading, two texts are read together.
 AT_ONCE = {'testTerminar': {'los avisos de arriba': (88, 96)}}
 
@@ -36,22 +38,28 @@ def ink(frame, band):
     return count
 
 
-def stills(series, least=int(0.25 * RATE), slack=0.04):
+def moves(pictures, band):
+    """How much each picture of `band` differs from the one before, 0…255."""
+    first, last = band[0] * WIDTH, band[1] * WIDTH; found = [0]
+    for one, other in zip(pictures, pictures[1:]):
+        found.append(0 if one == other else sum(abs(a - b) for a, b in zip(one[first:last:3], other[first:last:3])) / len(one[first:last:3]))
+    return found
+
+
+def stills(moving, least=int(0.25 * RATE)):
     """Where the picture stays: [(first, last)]. A caret or a clock that ticks is still."""
     found, start = [], 0
-    for index in range(1, len(series) + 1):
-        window = series[start:index + 1]
-        if index == len(series) or max(window) - min(window) > slack * max(max(window), 100):
+    for index in range(1, len(moving) + 1):
+        if index == len(moving) or moving[index] > MOVES:
             if index - start >= least: found.append((start, index - 1))
             start = index
     return found
 
 
-def holes(series, longest=int(1.1 * RATE)):
+def holes(series, pictures, longest=int(1.1 * RATE)):
     """Between two still pictures, the frames where most of both is gone: [(first, last)]. The hole may stay still too, up to `longest`: the films
     rest longer than that on what is meant to be there. All but empty is a hole however long it lasts."""
-    found, pictures = [], stills(series)
-    bare = 0.12 * max((series[a] for a, _ in pictures), default=0)
+    found, bare = [], 0.12 * max((series[a] for a, _ in pictures), default=0)
     for index, value in enumerate(series):
         if value < bare:
             if found and found[-1][1] == index - 1: found[-1] = (found[-1][0], index)
@@ -65,23 +73,22 @@ def holes(series, longest=int(1.1 * RATE)):
     return found
 
 
-def arrives(series, most=int(0.6 * RATE)):
+def arrives(series, pictures, most=int(0.6 * RATE)):
     """The app comes in: from the end of its dark first picture to all it has, in `most` frames, and nothing goes away after."""
-    pictures = stills(series)
     if not pictures: return [(0, len(series) - 1)]
     last = series[pictures[-1][0]]; dark = next((index for index in range(pictures[-1][0]) if series[index] < 0.3 * last), None)
     if dark is None: return []
     lit = next(index for index in range(dark, len(series)) if series[index] >= 0.3 * last)
     whole = next(index for index in range(lit, len(series)) if series[index] >= 0.9 * last)
     late = [(lit, whole)] if whole - lit > most else []
-    return late + [(first + whole, end + whole) for first, end in holes(series[whole:])]
+    return late + [(first + whole, end + whole) for first, end in holes(series[whole:], [(max(a - whole, 0), b - whole) for a, b in pictures if b >= whole])]
 
 
-def slow(series, most=3):
-    """Between two still pictures that are not the same, more frames than `most` in between."""
+def slow(moving, most=3):
+    """Between two still pictures, more than `most` frames that move."""
     found = []
-    for (_, a), (b, _) in zip(stills(series), stills(series)[1:]):
-        if abs(series[a] - series[b]) > 0.1 * max(series[a], series[b]) and b - a > most: found.append((a, b))
+    for (_, a), (b, _) in zip(stills(moving), stills(moving)[1:]):
+        if sum(value > MOVES for value in moving[a + 1:b + 1]) > most: found.append((a, b))
     return found
 
 
@@ -117,15 +124,15 @@ def wrong(test, pictures, ready=None, end=None):
     if stop is None or stop <= skip: return ['no se ve la pantalla del final']
     pictures = pictures[skip:stop]
     def when(span): return f'del segundo {(span[0] + skip) / RATE:.2f} al {(span[1] + skip) / RATE:.2f}'.replace('.', ',')
-    content = inks(pictures, CONTENT)
-    if len(stills(content)) < 2: return ['no pasa nada, o la imagen no llega a quedarse quieta']
+    content, quiet = inks(pictures, CONTENT), stills(moves(pictures, CONTENT))
+    if len(quiet) < 2: return ['no pasa nada, o la imagen no llega a quedarse quieta']
     # Opening, the dark picture between iOS and the app is iOS's.
-    if test == 'testZAbrir': return [f'la app tarda en aparecer entera {when(span)}' for span in arrives(content)]
-    found = [f'el contenido desaparece {when(span)}' for span in holes(content)]
+    if test == 'testZAbrir': return [f'la app tarda en aparecer entera {when(span)}' for span in arrives(content, quiet)]
+    found = [f'el contenido desaparece {when(span)}' for span in holes(content, quiet)]
     for what, band in AT_ONCE.get(test, {}).items():
-        series = inks(pictures, band)
-        if min(series[a] for a, _ in stills(series) or [(0, 0)]) < 30: found.append(f'{what}: ahí ya no hay texto, la franja que se mira hay que moverla')
-        found += [f'{what}: un texto se funde con otro {when(span)}' for span in slow(series)]
+        series, moving = inks(pictures, band), moves(pictures, band)
+        if min(series[a] for a, _ in stills(moving) or [(0, 0)]) < 30: found.append(f'{what}: ahí ya no hay texto, la franja que se mira hay que moverla')
+        found += [f'{what}: un texto se funde con otro {when(span)}' for span in slow(moving)]
     return found
 
 
