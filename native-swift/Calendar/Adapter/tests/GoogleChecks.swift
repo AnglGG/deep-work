@@ -33,9 +33,13 @@ final class FakeGoogle:GoogleTransport{
     /// Calendars whose event list fails, and ones that answer late; requests may come from two threads at once.
     var brokenCalendars:Set<String>=[],lateCalendars:Set<String>=[]
     private let lock=NSLock()
+    /// PATCHes that have left, answered or not: a change made before is folded into the one that has not.
+    private var left=0
+    var patchesLeft:Int{lock.withLock{left}}
     func send(_ request:URLRequest)throws->GoogleResponse{
         let listed=request.url!.path.components(separatedBy:"/calendars/").last?.components(separatedBy:"/events").first ?? ""
         if lateCalendars.contains(listed){Thread.sleep(forTimeInterval:0.3)}
+        if request.httpMethod=="PATCH"{lock.withLock{left+=1}}
         if request.httpMethod=="PATCH",patchDelay>0{Thread.sleep(forTimeInterval:patchDelay)}
         if request.httpMethod=="PATCH",let refusedStart,start(request)==refusedStart{_ = refuse.wait(timeout:.now()+20)}
         return try lock.withLock{try answer(request)}
