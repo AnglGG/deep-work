@@ -15,13 +15,18 @@ SwiftUI, iOS 26, solo iPhone, siempre en oscuro. Diseño y reglas: `docs/design-
 - **Sin leer no es vacío:** si `agenda.json` no se puede leer no hay `DayModel` ni agenda (`nil`), y con `Agenda.alone` el Mac aún no ha mandado nada: en ninguno de los dos se dice «Nada» ni «libre». Los widgets preguntan a `Glance`.
 - **Todo cambio** es una función de `Agenda` y pasa por `DayModel.change` (disco, pantalla, bloqueo, avisos, envío). Se deshace con `AgendaUndo`.
 - **Enlaces:** los limpia `TaskLink` (de `Tasks/Domain`). «Abrir» es el de la tarea; «Unirse», el de la reunión, desde 5 minutos antes.
+- **Avisos** (`NoticePlan`, puro; `Notices` lo lleva al sistema): un bloque tuyo, a su hora; una reunión con enlace, un minuto antes; el resto del calendario, nada.
+  Se rehacen con cada cambio, cada foto y cada botón de la pantalla de bloqueo. Si la foto dice que el Mac se queda uno, el del iPhone espera 2 minutos por si acaso. Lo entregado que ya no es verdad se retira.
+  Límite conocido: si un temporizador del Mac sigue pasado su final, la foto no lo dice y aquí cuenta como acabado. Un bloque con invitados llega como cita: sin enlace no avisa.
+  Lo que iOS rechaza no se da por puesto: se repite, y si falla dos veces seguidas con la app abierta, el día lo dice (`NoticeDesk`).
 - **Un bloque solo mide si se empieza.** Llega a su hora: «Empezar». Se pasó sin medir: «Lo hice». Al llegar a su final se cierra solo.
 
 ```sh
 zsh scripts/turno.sh swift test --package-path ios/Core --scratch-path build/ios-core   # reglas, sin simulador
 zsh scripts/turno.sh zsh ios/build.sh                                                   # app para el simulador, sin certificado
 DESTINO='platform=iOS Simulator,name=iPhone 17' zsh scripts/turno.sh zsh ios/build.sh test   # recorridos de interfaz
+zsh scripts/turno.sh zsh ios/upgrade.sh 8ef28ba0   # la app nueva encima de una anterior, con su permiso y sus avisos
 ```
 
-Solo en Debug: `-datos ejemplo|vacio|nuevo|ilegible` (nuevo: el Mac no ha mandado nada; ilegible: el archivo no se puede leer), `-ahora 2026-12-21T11:42:00` y `-sinPermisos YES`.
+Solo en Debug: `-datos ejemplo|vacio|nuevo|ilegible` (nuevo: el Mac no ha mandado nada; ilegible: el archivo no se puede leer), `-ahora 2026-12-21T11:42:00`, `-sinPermisos YES`, `-preguntar YES` (la pregunta de los avisos, aunque ya se respondiera) y `-verAvisos YES` (lo que iOS tiene programado).
 En el iPhone de Ángel: `zsh scripts/turno.sh zsh ios/device.sh install`, solo si él lo pide ([iCloud](../docs/SYNC-CLOUDKIT.md)).

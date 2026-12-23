@@ -5,6 +5,7 @@ import SwiftUI
 /// The day by hours. Its scroll stays the system's: a block is only picked up after holding it.
 struct HoursView: View {
     @Environment(DayModel.self) private var model
+    @Environment(\.openURL) private var open
     @ScaledMetric(relativeTo: .body) private var type: CGFloat = 1
     @State private var position = ScrollPosition()
     @State private var scroll = ScrollHandle()
@@ -68,9 +69,13 @@ struct HoursView: View {
     /// Always in sight, like the all-day events of Calendar: what did not reach the Mac, birthdays and dates.
     @ViewBuilder private var pinned: some View {
         let all = dayNotices, dates = all.filter { model.agenda.task($0.id) == nil }, due = all.filter { model.agenda.task($0.id) != nil }
-        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil {
+        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil || NoticeState.shared.failing {
             VStack(alignment: .leading, spacing: 0) {
                 if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6).padding(.horizontal, 20) }
+                if NoticeState.shared.failing {
+                    HStack { Label("Los avisos no están saliendo.", systemImage: "bell.slash").foregroundStyle(.orange); Spacer(); Button("Ajustes") { open(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
+                        .font(.subheadline).padding(.vertical, 6).padding(.horizontal, 20).accessibilityIdentifier("avisos-fallan")
+                }
                 ForEach(model.failures) { f in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(f.title).font(.subheadline.weight(.semibold))

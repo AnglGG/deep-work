@@ -1,0 +1,25 @@
+import Foundation
+
+/// What he answers to a block's notice, and in what order. What could not be written throws, and nothing else is done.
+@MainActor public struct NoticeReply {
+    private let store: any AgendaStore, now: () -> Date, calendar: Calendar, sync: () -> Task<Void, Never>
+    /// `sync`: to the Mac and back. It goes on by itself, whoever waits for it or not.
+    public init(_ store: any AgendaStore, now: @escaping () -> Date, _ calendar: Calendar, sync: @escaping () -> Task<Void, Never>) { self.store = store; self.now = now; self.calendar = calendar; self.sync = sync }
+
+    /// «Empezar» opens the app: first, what the Mac may have done with it meanwhile, if it is known within two seconds.
+    public func start(_ notice: BlockNotice, saved: () async -> Void) async throws {
+        let first = sync(); var over = false
+        Task { await first.value; over = true }
+        for _ in 0..<20 where !over { try? await Task.sleep(for: .milliseconds(100)) }
+        try store.update { $0.start(notice, now: now(), calendar) }
+        await saved(); _ = sync()
+    }
+    /// «En 15 min» does not open it: he puts the phone away, and iOS may stop the app as soon as this ends, or before. So it is in the file before anything else,
+    /// then its new notice, and the Mac is told without waiting for it. Gives the day back if the block, that still waits, did not fit later.
+    public func later(_ notice: BlockNotice, saved: () async -> Void) async throws -> Agenda? {
+        var fits = true
+        let agenda = try store.update { fits = $0.postpone(notice, now: now(), calendar) }
+        _ = sync(); await saved()
+        return !fits && agenda.stands(notice, now: now()) ? agenda : nil
+    }
+}
