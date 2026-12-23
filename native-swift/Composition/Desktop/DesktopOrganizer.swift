@@ -824,7 +824,7 @@ struct OrganizerState: Codable, Equatable {
     /// `undo`: the operation's one «Deshacer», for the notch to offer as well.
     /// `settled` gets the refusal's reason (nil when the write got to its origin or is queued for it) and whether it
     /// is only queued (accepted here, to reach the origin later).
-    func complete(_ id: String, inBlock block: String? = nil, settled: ((_ refusal: String?, _ queued: Bool) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
+    func complete(_ id: String, inBlock block: String? = nil, unit: String = UUID().uuidString, settled: ((_ refusal: String?, _ queued: Bool) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
                   offer: Bool = true) {
         guard let item = tasks.item(id: id) else { settled?("La tarea ya no está", false); return }
         let change: TaskChange = item.completed ? .uncomplete : .complete
@@ -855,7 +855,7 @@ struct OrganizerState: Codable, Equatable {
             if state.tasksDone.removeValue(forKey: id) != nil { saveState(); scheduleLog() }
             clearOutcome(id)
         }
-        write(TaskWriteUnit(title: item.title, writes: [TaskWrite(change, taskID: id)]),
+        write(TaskWriteUnit(id: unit, title: item.title, writes: [TaskWrite(change, taskID: id)]),
             notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).",
             after: { [weak self] stored in
                 if self?.completing.remove(id) != nil { self?.render() }

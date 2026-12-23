@@ -247,7 +247,7 @@ extension DesktopOrganizer {
         return find(organizer.read(organizer.visibleRange(mode: .day, anchor: day)).events)
     }
     func moving(_ task: String) -> Bool {
-        organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
+        organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
     }
     func task(_ id: String) -> SyncTask? { organizer.tasks.item(id: id).map { task($0) } }
     func block(_ id: String, near: Date?) -> SyncBlock? {
@@ -259,7 +259,45 @@ extension DesktopOrganizer {
 
     // MARK: Doing them
 
+    func waits(_ step: String) -> Bool { organizer.tasks.moving.contains { $0.id == step } }
+    func withdraw(_ step: String) async -> SyncResult? {
+        guard waits(step), let unit = await organizer.tasks.undo(unitID: step) else { return nil }
+        defer { organizer.render() }
+        guard unit.status == .undone || unit.status == .undoing else { return nil }
+        for write in unit.writes {
+            // It was only going to be done, or to exist.
+            if write.change == .complete { organizer.state.tasksDone[write.taskID] = nil; organizer.saveState(); organizer.clearOutcome(write.taskID) }
+            if case .create = write.change { leaveBlocks(write.taskID) }
+        }
+        return unit.status == .undone ? .done : .later("\(unit.writes.first.flatMap { organizer.tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "El origen") no responde")
+    }
+    /// The iPhone's «Deshacer» is the opposite change, one more order: over one that has not left yet, that one goes no further.
+    private func takeBack(_ op: SyncOp) async -> SyncResult? {
+        let task: String, change: TaskChange
+        switch op {
+        case let .completeTask(id, done): (task, change) = (id, done ? .complete : .uncomplete)
+        case let .setDue(id, _, to): (task, change) = (id, .setDue(Self.due(to)))
+        case let .setTitle(id, _, to): (task, change) = (id, .setTitle(to))
+        case let .setPriority(id, _, _, to): (task, change) = (id, .setPriority(to))
+        case let .deleteTask(id, _, _): (task, change) = (id, .delete)
+        case let .createTask(id, title, due, _): (task, change) = (id, .create(title: title, due: Self.due(due), origin: .todoist, parent: nil))
+        default: return nil
+        }
+        guard let units = TaskSyncEngine.takenBack(by: change, of: task, in: organizer.tasks.units) else { return nil }
+        for unit in units {
+            guard let gone = await withdraw(unit) else { return nil }
+            if gone != .done { return gone }
+        }
+        return .done
+    }
     func perform(_ step: SyncStep) async -> SyncResult {
+        // What the Mac itself is sending now counts as well. Blocks and sessions never wait for Todoist.
+        switch step.op {
+        case .createTask, .completeTask, .setDue, .setTitle, .setPriority, .deleteTask, .addReminder, .removeReminder: await organizer.tasks.landed()
+        default: break
+        }
+        if let undone = step.undoes, let withdrawn = await withdraw(undone) { return withdrawn }
+        if let withdrawn = await takeBack(step.op) { return withdrawn }
         let result: SyncResult
         switch step.op {
         case let .createTask(id, title, due, detail):
@@ -279,7 +317,7 @@ extension DesktopOrganizer {
                 if waits, case .later = made { made = .done }
             }
             result = made
-        case let .completeTask(id, done): result = await complete(id, done)
+        case let .completeTask(id, done): result = await complete(id, done, step)
         case let .setDue(id, _, to):
             guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
             // Back to a day already past is a refusal for a new write, not for the undo of one.
@@ -356,15 +394,16 @@ extension DesktopOrganizer {
         guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
         return await confirm(step.id, item.title, [TaskWrite(change, taskID: id)], OrganizerText.source(item))
     }
-    private func complete(_ id: String, _ done: Bool) async -> SyncResult {
+    private func complete(_ id: String, _ done: Bool, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: id) else { return done ? .done : .refused("La tarea ya no existe") }
         let source = OrganizerText.source(item), change: TaskChange = done ? .complete : .uncomplete
         // Asked for before and still on its way: the engine sends it by itself.
         func queued() -> Bool { organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == id && $0.change == change } } }
         if queued() { return .later("\(source) no responde") }
-        guard item.completed != done else { return .done }
+        // As asked only on the face of it: the opposite is on its way, so this goes behind it.
+        guard item.completed != done else { return moving(id) ? await confirm(step.id, item.title, [TaskWrite(change, taskID: id)], source) : .done }
         let refusal = await withCheckedContinuation { (answer: CheckedContinuation<String?, Never>) in
-            organizer.complete(id, settled: { reason, _ in answer.resume(returning: reason) }, offer: false)
+            organizer.complete(id, unit: step.id, settled: { reason, _ in answer.resume(returning: reason) }, offer: false)
         }
         if queued() { return .later("\(source) no responde") }
         if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
@@ -374,11 +413,14 @@ extension DesktopOrganizer {
     private func made(_ id: String, by step: SyncStep) -> Bool {
         organizer.tasks.units.contains { unit in unit.id == step.undoes && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }
     }
+    private func leaveBlocks(_ id: String) {
+        for block in organizer.state.blockTasks.keys { organizer.state.blockTasks[block]?.removeAll { $0.taskID == id } }
+        organizer.state.blockTasks = organizer.state.blockTasks.filter { !$0.value.isEmpty }; organizer.saveState()
+    }
     /// The undo of a creation. In the origin it is a discard; edited since, the usual delete.
     private func delete(_ id: String, _ step: SyncStep) async -> SyncResult {
         let title = organizer.tasks.item(id: id)?.title ?? "", source = organizer.tasks.item(id: id).map(OrganizerText.source) ?? ""
-        for block in organizer.state.blockTasks.keys { organizer.state.blockTasks[block]?.removeAll { $0.taskID == id } }
-        organizer.state.blockTasks = organizer.state.blockTasks.filter { !$0.value.isEmpty }; organizer.saveState()
+        leaveBlocks(id)
         if let undone = step.undoes, let unit = await organizer.tasks.undo(unitID: undone) {
             if unit.status == .undone || organizer.tasks.item(id: id) == nil { return .done }
             if unit.status == .undoing { return .later("\(source) no responde") }
@@ -704,7 +746,7 @@ extension DesktopOrganizer {
     /// «Que no se te olvide» lives in the «Deep Work» list of Apple Reminders, as the birthdays noted in the window.
     private func keep(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
         // «Deshacer» of a delivery's «Hecho»: the same task, open again.
-        if let known = organizer.tasks.item(id: reminder.id) { return known.completed || moving(reminder.id) ? await complete(reminder.id, false) : .done }
+        if let known = organizer.tasks.item(id: reminder.id) { return known.completed || moving(reminder.id) ? await complete(reminder.id, false, step) : .done }
         guard organizer.services.destinations.contains(where: { $0.origin == .reminders }) else { return .refused("Da a Deep Work acceso a Recordatorios en el Mac") }
         return await create(reminder.id, reminder.title, reminder.due, DesktopOrganizer.remindersDestination, reminder.yearly ? TaskRepeat.yearly : nil, nil, step.id)
     }
@@ -712,6 +754,6 @@ extension DesktopOrganizer {
     /// an order can also have opened it again, and then it was there before.
     private func settle(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: reminder.id) else { return .done }
-        return item.repeats == TaskRepeat.yearly || made(reminder.id, by: step) ? await delete(reminder.id, step) : await complete(reminder.id, true)
+        return item.repeats == TaskRepeat.yearly || made(reminder.id, by: step) ? await delete(reminder.id, step) : await complete(reminder.id, true, step)
     }
 }

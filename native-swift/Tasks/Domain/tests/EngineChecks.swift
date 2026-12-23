@@ -81,6 +81,42 @@ private func sameFieldChecks(_ checks: Checks, _ root: URL) async throws {
                      h.source.remote["d"]!.title == "dos" && h.engine.units.suffix(2).allSatisfy { $0.status == .applied })
     await h.engine.undo(unitID: h.engine.units.last!.id)
     try checks.check("…and undoing it goes back to the first", h.source.remote["d"]!.title == "uno")
+    // The first one left and its answer was lost, whether it got there or not: the second is still Deep Work's own.
+    for got in [false, true] {
+        for title in ["tres", "cuatro"] {
+            h.now += 60; if got { h.source.lostResponses = offline } else { h.source.applyErrors = offline }
+            await h.engine.confirm(units: [unit(title, [TaskWrite(.setTitle(title), taskID: h.local("d").id)])])
+        }
+        h.now += 60; h.source.lostResponses = []; h.source.applyErrors = []; await h.engine.resume()
+        try checks.check("Two changes of one field with the first answer lost (\(got ? "it got there" : "it did not")): the last one stays",
+                         h.source.remote["d"]!.title == "cuatro" && h.engine.units.suffix(2).allSatisfy { $0.status == .applied })
+        h.now += 60; await h.engine.confirm(units: [unit("uno", [TaskWrite(.setTitle("uno"), taskID: h.local("d").id)])])
+    }
+    // Reopened and not heard, and the origin back before anything else is asked: done again, it goes behind and it ends done.
+    h.now += 60; await h.engine.confirm(units: [unit("hecha", [TaskWrite(.complete, taskID: h.local("d").id)])])
+    h.now += 60; h.source.applyErrors = [.network("500"), .network("500"), .network("500")]
+    await h.engine.confirm(units: [unit("reabrir", [TaskWrite(.uncomplete, taskID: h.local("d").id)])])
+    h.now += 60; h.source.applyErrors = []
+    await h.engine.confirm(units: [unit("otra vez", [TaskWrite(.complete, taskID: h.local("d").id)])]); await h.engine.resume()
+    try checks.check("Reopened with no answer and done again once the origin is back: it ends done",
+                     h.source.remote["d"]!.completed && h.engine.units.suffix(2).allSatisfy { $0.status == .applied })
+    h.now += 60; await h.engine.confirm(units: [unit("abierta", [TaskWrite(.uncomplete, taskID: h.local("d").id)])])
+    // Made with no connection, and renamed and done before it was there: it ends as asked, once.
+    h.now += 60; h.source.applyErrors = offline
+    let made = TaskWrite(.create(title: "nueva", due: nil, origin: .todoist, parent: nil))
+    await h.engine.confirm(units: [unit("nueva", [made])])
+    for change in [TaskChange.setTitle("nueva y otra"), .complete] { h.now += 60; h.source.applyErrors = offline; await h.engine.confirm(units: [unit("más", [TaskWrite(change, taskID: made.taskID)])]) }
+    h.now += 60; h.source.applyErrors = []; await h.engine.resume()
+    let there = h.source.remote.values.filter { $0.title.hasPrefix("nueva") }
+    try checks.check("What is said of a task made offline goes behind it (\(h.engine.units.suffix(3).map { "\($0.status)" }))", there.map(\.title) == ["nueva y otra"] && there.first?.completed == true)
+    // What only takes back changes still on their way is known as such; anything else is a change of its own.
+    let item = h.local("d").id
+    h.now += 60; h.source.readErrors = offline; await h.engine.confirm(units: [unit("cinco", [TaskWrite(.setTitle("cinco"), taskID: item)])])
+    let going = h.engine.units
+    try checks.check("The opposite of a change on its way takes it back; another change does not",
+                     TaskSyncEngine.takenBack(by: .setTitle("uno"), of: item, in: going) == [going.last!.id] && TaskSyncEngine.takenBack(by: .setTitle("seis"), of: item, in: going) == nil
+                         && TaskSyncEngine.takenBack(by: .setPriority(4), of: item, in: going) == nil && TaskSyncEngine.takenBack(by: .delete, of: item, in: going) == nil)
+    await h.engine.undo(unitID: going.last!.id); h.source.readErrors = []
     // The phone put back a value an old change of this Mac had left: it is the phone's now.
     let wednesday = TaskDue(date: "2026-11-11"), friday = TaskDue(date: "2026-11-13")
     h.now += 60; await h.engine.confirm(units: [unit("Miércoles", [TaskWrite(.setDue(wednesday), taskID: h.local("d").id)])])
@@ -170,16 +206,21 @@ private func stopChecks(_ checks: Checks, _ root: URL) async throws {
     }
     let call = born("Llamar"), offline = [TaskSourceError.network("x"), .network("x"), .network("x")]
     h.source.applyErrors = offline
-    _ = await h.engine.confirm(units: [call.made]); let queued = await h.engine.confirm(units: [call.urgent])
+    _ = await h.engine.confirm(units: [call.made]); h.source.applyErrors = offline; let queued = await h.engine.confirm(units: [call.urgent])
     _ = try h.restart()
     let kept = h.engine.status(of: call.urgent.id) == .waiting(on: [call.made.id])
     await h.engine.resume()
     try checks.check("The priority of a task still to be created waits behind it, survives a restart and goes with it",
         queued[0].status == .waiting(on: [call.made.id]) && kept && h.source.remote.values.filter { $0.title == "Llamar" }.map(\.priority) == [1] && h.engine.pending.isEmpty)
+    // The network back when something is said of it: both go at once, the task first.
+    let soon = born("Pronto"); h.source.applyErrors = offline
+    _ = await h.engine.confirm(units: [soon.made]); let together = await h.engine.confirm(units: [soon.urgent])
+    try checks.check("With the network back, what is said of a waiting task takes it along, in order",
+        together[0].status == .applied && h.engine.status(of: soon.made.id) == .applied && h.source.remote.values.filter { $0.title == "Pronto" }.map(\.priority) == [1])
     // Todoist refuses the task: nothing is left waiting for it.
     let spam = born("Rechazada")
     h.source.applyErrors = offline
-    _ = await h.engine.confirm(units: [spam.made]); _ = await h.engine.confirm(units: [spam.urgent])
+    _ = await h.engine.confirm(units: [spam.made]); h.source.applyErrors = offline; _ = await h.engine.confirm(units: [spam.urgent])
     h.source.applyErrors = [.rejected(status: 403, message: "forbidden")]
     await h.engine.resume(); await h.engine.resume()
     try checks.check("A refused creation takes what waited behind it along, and nothing stays pending for ever",

@@ -35,6 +35,8 @@ public struct TaskWrite: Codable, Hashable {
     public var change: TaskChange
     /// Field value seen at confirmation.
     public var before: TaskFieldValue?
+    /// The earlier writes of the same field, or the one that makes the task, still on their way at confirmation: what they leave is Deep Work's own.
+    public var behind: [String]?
     public var state: TaskWriteState = .pending
     /// Origin id of the task, recorded for creates once known.
     public var originID: String?
