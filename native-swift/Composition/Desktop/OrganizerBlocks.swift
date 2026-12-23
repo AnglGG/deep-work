@@ -278,6 +278,8 @@ extension DesktopOrganizer {
         let kept = Dictionary((base?.attendees ?? []).map { ($0.email.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
         let own = base?.attendees.filter(\.isSelf) ?? []
         fields.attendees = own + draft.guests.map { kept[$0.email.lowercased()] ?? CalendarAttendee(email: $0.email, name: $0.name) }
+        // Known from here on, not when Google answers: nothing moves it meanwhile.
+        fields.hasOtherAttendees = !draft.guests.isEmpty
         let linked = base.flatMap { OrganizerPlan.taskID(url: $0.url) }
         if draft.task?.id != linked { fields.url = draft.task.map { OrganizerPlan.blockURL(taskID: $0.id) } ?? "" }
         return fields

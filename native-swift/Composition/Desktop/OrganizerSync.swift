@@ -48,6 +48,8 @@ extension DesktopOrganizer {
     private unowned let organizer: DesktopOrganizer
     private(set) var desk: SyncDesk!
     private var memory = Memory(), store: SyncFile, blocks: [SyncBlock]?, allDay: [SyncReminder] = []
+    /// Tasks of the blocks that go to the clients as events: there they are in the list.
+    private var withGuests: Set<String> = []
     private let local: [FolderSyncTransport]
     private var pending = false, timer: Timer?, stopped = false
     /// Google's answers still to come, by order.
@@ -105,10 +107,10 @@ extension DesktopOrganizer {
         // Without an answer from Google the last blocks stay: an empty day would be a lie.
         if blocks == nil || !["loading", "error"].contains(status) {
             let reading = organizer.read(range)
-            blocks = drawn(reading, now: now); allDay = Self.allDay(reading, calendar)
+            let day = drawn(reading, now: now); blocks = day.blocks; withGuests = day.withGuests; allDay = Self.allDay(reading, calendar)
         }
         let blocks = blocks ?? [], items = organizer.tasks.items, ids = Set(items.map(\.id))
-        let inBlocks = Set(blocks.flatMap { $0.tasks.map(\.id) }), planned = organizer.columnContext(now: now).planned
+        let inBlocks = Set(blocks.flatMap { $0.tasks.map(\.id) }), planned = organizer.columnContext(now: now).planned.subtracting(withGuests)
         let open = organizer.workTasks.filter { !$0.completed && $0.repeats != TaskRepeat.yearly && !($0.parentID.map(ids.contains) ?? false) }
         let today = DateInterval(start: range.start, end: calendar.date(byAdding: .day, value: 1, to: range.start)!)
         let done = items.compactMap { item -> SyncDone? in
@@ -129,7 +131,7 @@ extension DesktopOrganizer {
                  link: item.link.flatMap(TaskLink.clean).flatMap { $0.lowercased().hasPrefix("file:") ? nil : $0 })
     }
 
-    private func drawn(_ full: OrganizerReading, now: Date) -> [SyncBlock] {
+    private func drawn(_ full: OrganizerReading, now: Date) -> (blocks: [SyncBlock], withGuests: Set<String>) {
         var reading = full
         // Old sessions say nothing about these days.
         reading.records = full.records.filter { record in
@@ -145,15 +147,18 @@ extension DesktopOrganizer {
             worked[id, default: (0, nil)].seconds += own.seconds
             worked[id]!.until = [worked[id]!.until, own.until].compactMap { $0 }.max()
         }
-        return OrganizerPlan.items(reading, now: now).compactMap { item -> SyncBlock? in
+        // A block with guests goes as an event: the iPhone, also one installed before this, neither moves nor pushes those.
+        var withGuests: Set<String> = []
+        let blocks = OrganizerPlan.items(reading, now: now).compactMap { item -> SyncBlock? in
             // Work with no block of the calendar: it is drawn, and stays where it was.
             guard let event = events[item.id] else {
                 guard item.kind == .session, item.end > item.start, item.end <= now.addingTimeInterval(-1) else { return nil }
                 return SyncBlock(id: item.id, title: item.title, span: SyncSpan(start: item.start, end: item.end), movable: false,
                                  worked: item.realMinutes * 60, workedUntil: item.end, finished: true)
             }
-            let own = item.kind == .block, real = worked[item.id], linked = OrganizerPlan.taskID(url: event.url)
+            let real = worked[item.id], own = item.kind == .block && (!item.guests || item.active || (real?.seconds ?? 0) > 0), linked = OrganizerPlan.taskID(url: event.url)
             let list = organizer.state.blockTasks[item.id].flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+            if !own, item.guests { withGuests.formUnion(list.map(\.taskID)) }
             let entries = own ? list.compactMap { entry -> SyncBlockTask? in
                 organizer.tasks.item(id: entry.taskID).map { SyncBlockTask(id: $0.id, title: $0.title, done: DesktopOrganizer.effectiveOutcome(entry, $0) == .complete) }
             } : []
@@ -161,9 +166,10 @@ extension DesktopOrganizer {
             // «Lo hice» leaves no session of its own: hours worked in a block already over close it too.
             let finished = own && !item.active && (item.finished || (item.end <= now && (real?.seconds ?? 0) > 0))
             return SyncBlock(id: clientID(event), title: DesktopOrganizer.blockName(event, organizer.tasks), project: name, span: SyncSpan(start: item.start, end: item.end),
-                own: own, movable: own && event.ownedEditable, worked: Int(real?.seconds ?? 0), workedUntil: finished ? real?.until : nil, finished: finished, tasks: entries,
+                own: own, movable: own && (!item.guests || item.active) && event.ownedEditable, worked: Int(real?.seconds ?? 0), workedUntil: finished ? real?.until : nil, finished: finished, tasks: entries,
                 meet: CalendarMeeting.link(event)?.absoluteString)
         }.sorted { ($0.span.start, $0.id) < ($1.span.start, $1.id) }
+        return (blocks, withGuests)
     }
     /// Seconds in the stretches of a session that have ended, and when the last one did.
     private static func closed(_ record: SessionRecord) -> (seconds: Double, until: Date?) {
@@ -210,7 +216,7 @@ extension DesktopOrganizer {
     func picture(of span: SyncSpan) -> SyncPicture {
         let day = DateInterval(start: span.start, end: span.end)
         var picture = SyncPicture(days: span, tasks: organizer.tasks.items.filter { !$0.completed }.map { task($0) }, work: work())
-        picture.blocks = drawn(organizer.read(day), now: now).filter { $0.span.end > span.start && $0.span.start < span.end }
+        picture.blocks = drawn(organizer.read(day), now: now).blocks.filter { $0.span.end > span.start && $0.span.start < span.end }
         return picture
     }
     func unready(for ops: [SyncOp]) -> String? {
@@ -241,8 +247,9 @@ extension DesktopOrganizer {
     func task(_ id: String) -> SyncTask? { organizer.tasks.item(id: id).map { task($0) } }
     func block(_ id: String, near: Date?) -> SyncBlock? {
         guard let event = event(id, near: near), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
-        let own = OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event))
-        return SyncBlock(id: id, title: DesktopOrganizer.blockName(event, organizer.tasks), span: SyncSpan(start: start, end: end), own: own, movable: own && event.ownedEditable)
+        let running = organizer.runningBlock?.eventID == event.eventID
+        let own = OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) && (!event.hasOtherAttendees || running || worked(event) > 0)
+        return SyncBlock(id: id, title: DesktopOrganizer.blockName(event, organizer.tasks), span: SyncSpan(start: start, end: end), own: own, movable: own && (!event.hasOtherAttendees || running) && event.ownedEditable)
     }
 
     // MARK: Doing them
@@ -460,6 +467,13 @@ extension DesktopOrganizer {
     private func change(_ id: String, _ from: SyncSpan, _ to: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: from.start) else { return .refused("El bloque ya no existe") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: from.start)), runtime = organizer.runtime
+        if event.hasOtherAttendees {
+            // Its hours in Google stay, so what comes is how much longer: «+15 min» twice are thirty.
+            let more = Int(to.end.timeIntervalSince(from.end) / 60)
+            guard more > 0, to.start == from.start, organizer.runningBlock?.eventID == event.eventID else { return .refused("Tiene invitados: cámbialo en el Mac") }
+            do { try runtime.commands.addTime(minutes: more) } catch { return .refused(Self.words(error)) }
+            organizer.scheduleEndWarning(); return .done
+        }
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
         var fields = event; fields.start = CalendarDates.text(to.start); fields.end = CalendarDates.text(to.end)
         let day = organizer.state.blockDays[event.eventID]
@@ -489,8 +503,9 @@ extension DesktopOrganizer {
         let now = old.flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
         let list = to.merged(into: now.map { SyncBlockTask(id: $0.taskID, title: "") }, from: from).map { entry in now.first { $0.taskID == entry.id } ?? BlockTask(taskID: entry.id, minutes: 0) }
         var fields = event
+        if event.hasOtherAttendees, from.title != to.title { return .refused("Tiene invitados: cámbiale el nombre en el Mac") }
         if from.title != to.title { fields.title = to.title }
-        if let linked, !list.contains(where: { $0.taskID == linked }), !worked || list.isEmpty { fields.url = list.first.map { OrganizerPlan.taskURL + $0.taskID + "/" + id } ?? Self.blockURL + id }
+        if !event.hasOtherAttendees, let linked, !list.contains(where: { $0.taskID == linked }), !worked || list.isEmpty { fields.url = list.first.map { OrganizerPlan.taskURL + $0.taskID + "/" + id } ?? Self.blockURL + id }
         func keep(_ tasks: [BlockTask]?, _ day: String?) {
             organizer.state.blockTasks[key] = tasks; organizer.state.blockDays[key] = day; organizer.saveState()
         }
@@ -511,6 +526,7 @@ extension DesktopOrganizer {
 
     private func remove(_ id: String, _ span: SyncSpan, _ step: SyncStep) -> SyncResult {
         guard let event = event(id, near: span.start) else { return .done }
+        guard !event.hasOtherAttendees else { return .refused("Tiene invitados: bórralo en el Mac") }
         let reading = organizer.read(organizer.visibleRange(mode: .day, anchor: span.start)), runtime = organizer.runtime
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }
         guard reading.worked[event.eventID] == nil else { return .refused("Ya guarda tiempo trabajado: quítalo desde el Historial del Mac") }
@@ -571,7 +587,9 @@ extension DesktopOrganizer {
         let left = end.timeIntervalSince(start) - before - stretch, stop = before > 0 || step.until != nil ? (step.until == nil ? from : now).addingTimeInterval(left) : end
         // It arrived when the block was already over: its hours count, and there is nothing left to start.
         if max(end, stop) <= now { return max(end, stop) > from ? record(title, from, step.until ?? max(end, stop), event, step.id) : .done }
-        if stop.timeIntervalSince(end) > Self.slack {
+        // With guests its end stays: each of them would get an email.
+        if event.hasOtherAttendees, end <= now { return step.until.map { record(title, from, $0, event, step.id) } ?? .refused("«\(title)» ya había terminado") }
+        if stop.timeIntervalSince(end) > Self.slack, !event.hasOtherAttendees {
             let longer = change(id, SyncSpan(start: start, end: end), SyncSpan(start: start, end: stop), step)
             guard longer == .done, let moved = self.event(id), let new = CalendarDates.parse(moved.end), new > now else { return longer == .done ? .refused("«\(title)» ya había terminado") : longer }
             event = moved; end = new

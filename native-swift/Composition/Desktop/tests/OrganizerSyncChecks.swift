@@ -225,6 +225,30 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try again.undo(kept.id); pass()
     try check("sync: a birthday is a yearly reminder, apart from the list, and can be taken back", shown && !listed && yearly == TaskRepeat.yearly && memos.items.isEmpty && again.notices.isEmpty)
 
+    // Somebody is invited: Google would write to them. An older iPhone does not know, so the Mac gives it as an event and refuses the order.
+    var invited = fixture.event("Con Ana", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")), guests: true)
+    invited.attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]
+    service.events.append(invited); organizer.render(); pass()
+    let held = again.picture.blocks.first { $0.title == "Con Ana" }!
+    let shove = try again.perform([.changeBlock(id: held.id, from: held.span, to: span(35, 36))]); pass()
+    try check("sync: a block with guests is never moved from the iPhone", !held.own && !held.movable && again.outcome(of: shove.id)?.reason != nil && google("Con Ana").first.flatMap { CalendarDates.parse($0.start) } == hour(34) && service.told.isEmpty)
+    try again.dismiss(shove.id)
+    try check("sync: its task is in the iPhone's list, not hidden with it", again.picture.tasks.first { $0.id == fixture.taskID("t4") }?.later == false)
+    // Begun late on the iPhone, with pauses the Mac slept through: the timer follows, its hours in Google do not.
+    stand(at: 34.5)
+    try again.perform([.startWork(block: held.id, at: hour(34))]); pass()
+    let begun = organizer.openSession != nil
+    try again.perform([.pauseWork(block: held.id, title: "Con Ana", since: hour(34), at: hour(34.25)), .startWork(block: held.id, at: hour(34.5))]); pass()
+    try check("sync: working in it from the iPhone writes nothing its guests would get", begun && service.told.isEmpty && google("Con Ana").first.flatMap { CalendarDates.parse($0.end) } == hour(35))
+    let left = organizer.openSession.map { organizer.secondsLeft($0) } ?? 0
+    for _ in 0..<2 { try again.perform([.changeBlock(id: held.id, from: held.span, to: span(34, 35.25))]); pass() }
+    let taken = try again.perform([.removeBlock(id: held.id, title: "Con Ana", span: held.span, tasks: [])]); pass()
+    try check("sync: «+15 min» twice from the iPhone are thirty of the timer, and it cannot take the event away", left > 0 && organizer.openSession.map { organizer.secondsLeft($0) } == left + 1800
+        && again.outcome(of: taken.id)?.reason != nil && google("Con Ana").count == 1 && service.told.isEmpty)
+    try again.dismiss(taken.id)
+    organizer.finishOpen(); stand(at: 22.2)
+    service.events.removeAll { $0.title == "Con Ana" }; organizer.render(); pass()
+
     // Deliveries. The iPhone's «Hecho» goes as `removeReminder`, also from one still queued by an older app.
     let board = TaskOrigin.notion(workspace: "w", database: "d"), soon = TaskDue(date: OrganizerFixture.day(hour(9), 2))
     let pages = TaskSourceFake(origin: board, key: "notion/w", items: [TaskItem(origin: board, originID: "n1", title: "Entregar la memoria", labels: ["entrega"], due: soon, version: "v1")])

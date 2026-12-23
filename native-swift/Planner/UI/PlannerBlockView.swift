@@ -34,7 +34,7 @@ final class PlannerItemView: NSView {
     } : nil
     /// «Lo hice» on a block whose time passed with nothing measured, and «Reajustar» on one a meeting landed on.
     private(set) lazy var didIt: PlannerPill? = item.kind == .block ? add(.didIt, PlannerPill("Lo hice", style: .bare)) { view in
-        view.handler = { [weak self] in self.map { $0.clashes ? $0.onReadjust($0.item.id) : $0.onDidIt($0.item.id) } }
+        view.handler = { [weak self] in self.map { $0.readjustable ? $0.onReadjust($0.item.id) : $0.onDidIt($0.item.id) } }
     } : nil
     /// +15 min · Pausar · Terminar on the block in progress, where it has room.
     private(set) lazy var extend: PlannerPill? = item.kind == .block ? add(.extend, PlannerPill("+15 min", style: .quiet)) { view in
@@ -96,10 +96,12 @@ final class PlannerItemView: NSView {
     /// «Lo hice»: an own block whose hours passed with no session.
     var canClaim: Bool { look == .unmeasured && item.editable && !item.done }
 
-    /// A meeting landed on it and it has not begun: «Reajustar» pushes the day around it.
+    /// A meeting landed on it and it has not begun.
     var clashes: Bool { item.clash && look == .planned && item.editable }
+    /// «Reajustar» pushes the day around it; not one with guests, that nothing moves.
+    var readjustable: Bool { clashes && !item.guests }
     /// The block's own small action, if any.
-    var offersAction: Bool { canClaim || clashes }
+    var offersAction: Bool { canClaim || readjustable }
 
     init(_ placement: PlannerPlacement, palette: PlannerPalette, now: Date, calendar: Calendar) {
         self.placement = placement; self.palette = palette; self.now = now; self.calendar = calendar
@@ -181,12 +183,12 @@ final class PlannerItemView: NSView {
     /// do not fit; a finished one, ↻ on hover while it can go on.
     func refreshControls() {
         let pills = largePills || smallPills
-        if let play = control(.play, \.play, shown: !(draft != nil || leaving || clashes || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || restsVisible)))) {
+        if let play = control(.play, \.play, shown: !(draft != nil || leaving || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || restsVisible)))) {
             play.resting = !hovered; play.mode = finishable ? .finish : finishedBlock ? .resume : .start
             play.setAccessibilityLabel(play.label + " «\(item.title)»")
         }
         if let didIt = control(.didIt, \.didIt, shown: offersAction && !leaving && visibleWidth >= 260) {
-            didIt.title = clashes ? "Reajustar" : "Lo hice"; didIt.setAccessibilityLabel(didIt.title + ": «\(item.title)»")
+            didIt.title = readjustable ? "Reajustar" : "Lo hice"; didIt.setAccessibilityLabel(didIt.title + ": «\(item.title)»")
         }
         control(.join, \.join, shown: item.joinURL != nil && draft == nil && !leaving && !narrow)?.setAccessibilityLabel("Unirse a «\(item.title)»")
         _ = control(.extend, \.extend, shown: largePills); _ = control(.pause, \.pause, shown: pills); _ = control(.end, \.end, shown: pills)
@@ -290,7 +292,7 @@ final class PlannerItemView: NSView {
         }
         if resumable { list.append(action(PlannerStartButton.resumeLabel) { $0.resume() }) }
         if canClaim { list.append(action("Lo hice") { $0.onDidIt($0.item.id) }) }
-        if clashes { list.append(action("Reajustar") { $0.onReadjust($0.item.id) }) }
+        if readjustable { list.append(action("Reajustar") { $0.onReadjust($0.item.id) }) }
         if item.kind == .block, item.editable || item.active {
             for part in item.parts { list.append(action((part.done ? "Desmarcar " : "Completar ") + part.title) { $0.onPart(part.id, part.done) }) }
         }

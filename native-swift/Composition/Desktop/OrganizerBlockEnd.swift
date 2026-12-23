@@ -52,7 +52,8 @@ extension DesktopOrganizer {
         let left = secondsLeft(open), target = now().addingTimeInterval(left > 0 ? left : 0)
         do { try runtime.commands.addTime(minutes: minutes) } catch { shell?.notify("No se pudo alargar el bloque."); return }
         if endNoticeShown == open.id { endNoticeShown = nil }
-        if let block, block.ownedEditable, !block.recurrent, let end = CalendarDates.parse(block.end) {
+        // With guests only the timer grows: its new end would be an email to each of them.
+        if let block, block.ownedEditable, !block.hasOtherAttendees, !block.recurrent, let end = CalendarDates.parse(block.end) {
             var fields = block
             // From the last end asked for (a refused or pending «+15» still counts): two presses always add 30 minutes.
             let effective = extendedEnds[block.eventID].flatMap { CalendarDates.parse($0.to) }.map { max($0, end) } ?? end
@@ -88,9 +89,11 @@ extension DesktopOrganizer {
             clearEndNotice()
             showExtendNotice("+\(minutes) min")
         }
+        let reached = target.addingTimeInterval(TimeInterval(minutes * 60))
+        if let wall = shared(from: target, to: reached) { shell?.notify("Pisa «\(wall.title)»: tiene invitados y no se mueve.") }
         scheduleEndWarning()
         render()
-        if let block, let end = CalendarDates.parse(block.end), let plan = pushAfterRunning(from: end, until: target.addingTimeInterval(TimeInterval(minutes * 60))) {
+        if let block, let end = CalendarDates.parse(block.end), let plan = pushAfterRunning(from: end, until: reached) {
             rearrange(plan, notice: "+\(minutes) min.") { [weak self] in self?.shrinkRunningBlock(block, target: target) }
         } else if let step = shell?.holdUndo() {
             shell?.fillUndo(step, "+\(minutes) min.") { [weak self] in
@@ -108,7 +111,7 @@ extension DesktopOrganizer {
         if let current = event(before.eventID) ?? knownEvents.first(where: { $0.eventID == before.eventID }) {
             var fields = current; fields.end = before.end
             _ = replanSessions(from: current, to: fields, syncActive: false)
-            if reading.worked[before.eventID] == nil, todayReading.worked[before.eventID] == nil {
+            if !current.hasOtherAttendees, reading.worked[before.eventID] == nil, todayReading.worked[before.eventID] == nil {
                 let done: (Error?) -> Void = { [weak self] error in if let error { self?.shell?.notify(error.localizedDescription) }; self?.render() }
                 do { if try !runtime.calendar.updateInBackground(current, to: fields, done: done) { try runtime.calendar.update(current, to: fields) } } catch { done(error) }
             }

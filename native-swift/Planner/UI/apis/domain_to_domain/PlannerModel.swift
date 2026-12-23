@@ -76,6 +76,8 @@ public struct PlannerItem: Equatable {
     public var joinURL: String?
     /// Own planned block a meeting landed on (it came from Google): marked, with «Reajustar» on it. Nothing moves alone.
     public var clash = false
+    /// Somebody else is invited: Google writes to them when its hours change, so nothing pushes it.
+    public var guests = false
     /// Its time was noted by hand («Lo hice»), not measured: said on the block, its help tag and VoiceOver.
     public var manual = false
     /// Running block only: its session is paused («Seguir» instead of «Pausar») and what its big countdown reads.

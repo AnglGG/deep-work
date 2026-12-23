@@ -13,6 +13,8 @@ final class CalendarServiceFake: CalendarService {
     var onChange: (CalendarChange) -> Void = { _ in }
     var events: [CalendarEvent] = [], fails = false, requests = 0
     var rejectedCreates: Set<String> = [], rejectedMoves: Set<String> = []
+    /// Titles of the events with guests that were written: Google writes to each guest.
+    var told: [String] = []
     func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { requests += 1; if permission == .unknown { permission = .fullAccess }; completion(permission) }
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     /// A read still on its way, as the first one after launch.
@@ -38,6 +40,7 @@ final class CalendarServiceFake: CalendarService {
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
         if writeDelay > 0 { Thread.sleep(forTimeInterval: writeDelay) }
         if fails || (expected == nil && rejectedCreates.contains(fields.title)) { throw CocoaError(.fileWriteUnknown) }
+        if expected?.hasOtherAttendees == true { told.append(fields.title) }
         var value = fields; value.eventID = expected?.eventID ?? UUID().uuidString
         events.removeAll { $0.eventID == value.eventID }; events.append(value); return value
     }
@@ -54,6 +57,7 @@ final class CalendarServiceFake: CalendarService {
             DispatchQueue.main.async { done(.failure(CalendarFailure.conflict("Conflicto: la ocurrencia cambió. Revísala antes de editar."))) }
             return
         }
+        if expected.hasOtherAttendees { told.append(fields.title) }
         if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
         let delay = writeDelay, failing = fails || rejectedMoves.contains(expected.title)
         DispatchQueue.global().async {

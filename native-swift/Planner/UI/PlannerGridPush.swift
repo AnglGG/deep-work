@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 
 /// «Mover o estirar empuja» (`DayPush`): own planned blocks step aside; meetings, someone else's events and worked time
-/// never move. The arrangement is computed at every step of the drag, so what is seen is what will be written.
+/// never move, nor does a block with guests, that Google would write to. The arrangement is computed at every step of the drag, so what is seen is what will be written.
 extension PlannerGrid {
     /// What moving (or stretching) block `id` does to its day. nil: it fits nowhere. A block of the past, or one taken
     /// to a past day, only corrects what is written there: it pushes nothing.
@@ -27,7 +27,7 @@ extension PlannerGrid {
             if item.id == id { return DaySlot(id: id, start: item.start, end: item.end) }
             // What already overlaps the block being stretched is no wall for it.
             if resizing, meets(item, moved) { return nil }
-            let free = item.kind == .block && item.editable && !item.active && item.session == nil && editable(item)
+            let free = item.kind == .block && item.editable && !item.guests && !item.active && item.session == nil && editable(item)
                 && (clashes && item.clash || !day.contains { $0.id != id && $0.kind != .session && meets($0, item) })
             return DaySlot(id: item.id, start: item.start, end: item.occupiedEnd, fixed: !free)
         }
