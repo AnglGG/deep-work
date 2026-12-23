@@ -32,6 +32,8 @@ struct GoogleOutboxOp: Codable, Equatable {
     var tells: Bool?
     /// Where the whole series started when this change of it was about to leave for the first time: tried again, it aims at the same hours.
     var seriesStart: String?
+    /// The one it brings back (`CalendarAsker.instead`): it waits behind its removal, and does not go if Google kept it.
+    var instead: String?
 }
 
 /// Thread-safe, crash-durable persistent outbox with coalescing rules:
@@ -155,7 +157,7 @@ final class GoogleCalendarOutbox {
             var events = Set<String>(), series = Set<String>(), days = Set<String>()
             if let readyIndex = ops.firstIndex(where: { op in
                 let whole = op.kind == .saveSeries || op.kind == .deleteSeries, of = op.expected?.seriesID ?? op.event.seriesID
-                let behind = events.contains(op.eventID) || series.contains(of) || whole && days.contains(of)
+                let behind = events.contains(op.eventID) || op.instead.map(events.contains) == true || series.contains(of) || whole && days.contains(of)
                 if op.nextRetryAt.map({ $0 <= now }) ?? true, !behind { return true }
                 events.insert(op.eventID)
                 if !of.isEmpty { if whole { series.insert(of) } else { days.insert(of) } }
@@ -190,11 +192,23 @@ final class GoogleCalendarOutbox {
     }
 
     /// Out of the queue and kept as refused in the same write to disk: closing the app now cannot lose either.
-    func refuseInFlight(_ opID: String, reason: String) {
+    /// Returns what goes with it: a removal refused leaves the event there, so the copy that was to bring it back is not made.
+    @discardableResult func refuseInFlight(_ opID: String, reason: String) -> [GoogleOutboxOp] {
         lock.withLock {
-            guard var op = inFlight, op.opID == opID else { return }
+            guard var op = inFlight, op.opID == opID else { return [] }
             op.refused = reason; refused.append(op); inFlight = nil
+            var spared: [GoogleOutboxOp] = []
+            if op.kind == .delete {
+                // Changed since it was brought back, that is only in the copy: it stays.
+                func same(_ copy: CalendarEvent) -> Bool {
+                    copy.title == op.event.title && copy.notes == op.event.notes && copy.location == op.event.location && copy.colorID == op.event.colorID
+                        && copy.calendarID == op.event.calendarID && CalendarDates.same(copy.start, op.event.start) && CalendarDates.same(copy.end, op.event.end)
+                }
+                spared = ops.filter { $0.instead == op.eventID && $0.attempts == 0 && same($0.event) }
+                ops.removeAll { copy in spared.contains { $0.opID == copy.opID } }
+            }
             persistLocked()
+            return spared
         }
     }
     /// The refused ones nobody has been told of. One of an order with more changes on their way waits for them: it is taken back whole.

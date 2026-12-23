@@ -593,10 +593,11 @@ extension DesktopOrganizer {
             organizer.render()
         }
         return google(step) { answered in
-            guard let shown = try CalendarAsker.$step.withValue(step.id, operation: { try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
+            let write = { try runtime.calendar.createInBackground(fields, kind: kind, done: { [weak self] error in
                 if error != nil, let made { self?.drop(made) }
                 answered(error); self?.organizer.render()
-            }) }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
+            }) }
+            guard let shown = try CalendarAsker.$step.withValue(step.id, operation: { try CalendarAsker.$instead.withValue(kept?.event.eventID, operation: write) }) else { note(try runtime.calendar.create(fields, kind: kind)); return false }
             note(shown); return true
         }
     }

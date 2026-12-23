@@ -303,7 +303,12 @@ extension CalendarController {
         }
         if let restore = receipt.restore {
             var fields = restore; fields.eventID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false
-            if let shown = try service.createInBackground(fields, completion: { answered($0.failure) }) { restoredEventID = shown.eventID }
+            let shown = try CalendarAsker.$instead.withValue(restore.eventID) { try service.createInBackground(fields) { [weak self] result in
+                // The calendar never let it go: it goes on being the same one.
+                if case .success(let event) = result, event.eventID == restore.eventID { self?.restoredAs[restore.eventID] = nil }
+                answered(result.failure)
+            } }
+            if let shown { restoredEventID = shown.eventID }
             else { restoredEventID = try service.save(fields, replacing: nil).eventID }
         } else if let before = receipt.before, let after = receipt.after {
             service.saveInBackground(before, replacing: after) { answered($0.failure) }

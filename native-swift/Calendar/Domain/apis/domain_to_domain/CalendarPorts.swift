@@ -18,6 +18,9 @@ public enum CalendarFailure: Error, LocalizedError {
 /// window. It goes to disk with the change, so a refusal finds who asked for it also after the app has been closed.
 public enum CalendarAsker {
     @TaskLocal public static var step = ""
+    /// What is being created is an event taken away, brought back: its id. While its removal is on its way it waits, and if the calendar kept it
+    /// nothing is created: that one answers instead.
+    @TaskLocal public static var instead: String?
     public static func order(_ step: String) -> String { String(step.prefix { $0 != "/" }) }
 }
 /// A change Google refused when whoever asked for it was no longer waiting (the app had been closed). Kept until it is told.
