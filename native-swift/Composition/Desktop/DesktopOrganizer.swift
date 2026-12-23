@@ -73,6 +73,8 @@ struct OrganizerState: Codable, Equatable {
     var todayEvents: [CalendarEvent] { todayReading.events }
     /// The Google pill of the bar («Reconectar Google», «Abriendo Google…»), when Google needs Ángel.
     var googleNotice: OrganizerNotice?
+    /// Deliveries being marked done from «Que no se te olvide», and those their origin refused.
+    var memoCompleting: [String: TaskMemoState] = [:]
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
@@ -495,7 +497,7 @@ struct OrganizerState: Codable, Equatable {
         var context = TaskColumnContext()
         let open = openSession
         if let open { context.activeID = focusTask(open.id); context.switching = runningBlock != nil }
-        context.today = todayColumn(); context.memos = columnMemos(now)
+        context.today = todayColumn(); context.memos = columnMemos(now); context.memoStates = memoStates(context.memos)
         var known: [String: CalendarEvent] = [:]
         for event in googleCache + todayEvents + reading.events { known[event.eventID] = event }
         let running = open.flatMap(sessionBlock)
@@ -634,6 +636,7 @@ struct OrganizerState: Codable, Equatable {
         column.onPlan = { [weak self] task in self?.coalescingRenders { self?.planTask(task) } }
         column.onAddToBlock = { [weak self] task, block in self?.coalescingRenders { self?.addToBlock(task, block) } }
         column.onComplete = { [weak self] id in self?.coalescingRenders { self?.complete(id) } }
+        column.onCompleteMemo = { [weak self] id in self?.completeMemo(id) }
         column.onEdit = { [weak self] id, changes in self?.coalescingRenders { self?.edit(id, changes) } }
         column.onKeepMine = { [weak self] id in self?.keepMine(id) }
         column.onStart = { [weak self] id in self?.coalescingRenders { self?.startTask(id, minutes: nil) } }

@@ -48,7 +48,7 @@ public struct TaskMemo: Equatable, Identifiable {
     /// Its next day, "yyyy-MM-dd", and the days left (negative: a deadline that has passed).
     public var day: String
     public var daysLeft: Int
-    /// A birthday comes back every year: it is never done.
+    /// It comes back every year: it is never done here.
     public var yearly: Bool
     public init(id: String, title: String, day: String, daysLeft: Int, yearly: Bool = false) {
         self.id = id; self.title = title; self.day = day; self.daysLeft = daysLeft; self.yearly = yearly
@@ -70,6 +70,7 @@ public struct TaskMemo: Equatable, Identifiable {
 }
 
 extension TaskRepeat {
+    public static func isBirthday(_ title: String) -> Bool { title.range(of: "\\bcumple", options: [.regularExpression, .caseInsensitive]) != nil }
     /// The next anniversary of `day` from today on; 29 February waits for its leap year, as EventKit repeats it.
     public static func next(_ day: String, from now: Date, calendar: Calendar) -> String? {
         let today = TaskDates.day(now, calendar: calendar), monthDay = String(day.suffix(5)), year = calendar.component(.year, from: now)

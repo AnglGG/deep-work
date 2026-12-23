@@ -117,16 +117,22 @@ func columnChecks(_ checks: Checks) throws {
         && column.rows.values.allSatisfy { $0.frame.maxY < memo.frame.minY })
 
     try checks.check("A birthday comes back every year: it has no circle", memo.checkbox == nil && memo.menu(for: NSApp.currentEvent ?? NSEvent())?.items.map(\.title) == ["Abrir", "Eliminar"])
-    context.memos = [TaskMemo(id: "gym", title: "Entregar la memoria", day: "2026-11-10", daysLeft: 1), TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true)]
-    column.update(items: dayItems(), today: today, states: dayStates, context: context); recorder.completed = []; recorder.edits = []; opened = []
-    let delivery = column.memoRows[0]
-    delivery.checkbox?.performClick(nil); delivery.checkbox?.performClick(nil)
-    let ticked = delivery.checkbox?.accessibilityValue() as? Int == 1
-    column.update(items: dayItems(), today: today, states: dayStates.merging(["gym": .failed("sin conexión")]) { $1 }, context: context)
-    try checks.check("A delivery is done with its circle, never deleted; refused, it opens again and says why", ticked && recorder.completed == ["gym"] && recorder.edits.isEmpty && opened.isEmpty
-        && column.memoRows[0] === delivery && delivery.checkbox?.accessibilityValue() as? Int == 0 && delivery.toolTip?.contains("sin conexión") == true)
+    context.memos = [TaskMemo(id: "gym", title: "Entregar la memoria", day: "2026-11-10", daysLeft: 1), TaskMemo(id: "seguro", title: "Renovar el seguro", day: "2026-11-11", daysLeft: 2), context.memos[0]]
+    func show(_ states: [String: TaskMemoState]) { context.memoStates = states; column.update(items: dayItems(), today: today, states: dayStates, context: context) }
+    var asked: [String] = []; column.onCompleteMemo = { asked.append($0) }; recorder.edits = []; opened = []
+    show([:])
+    let delivery = column.memoRows[0], other = column.memoRows[1]
+    func ticked(_ row: TaskMemoRow) -> Bool { row.checkbox?.accessibilityValue() as? Int == 1 }
+    delivery.checkbox?.performClick(nil); let alone = ticked(delivery)
+    show(["gym": .saving]); delivery.checkbox?.performClick(nil); key(delivery, 49, " ")
+    try checks.check("A delivery's circle asks once and shows only what became of it; it never deletes nor opens", !alone && ticked(delivery) && asked == ["gym"] && recorder.edits.isEmpty && opened.isEmpty)
+    show(["gym": .refused("Todoist no lo admite")]); let refused = !ticked(delivery) && delivery.toolTip == "Entregar la memoria\nTodoist no lo admite"
     key(delivery, 49, " ")
-    try checks.check("Space completes it, as any task", recorder.completed == ["gym", "gym"])
+    try checks.check("Refused, it is open, says why and can be asked again, with Space too", refused && asked == ["gym", "gym"])
+    show(["gym": .waiting, "seguro": .saving]); window.makeFirstResponder(other)
+    let waiting = ticked(delivery) && delivery.toolTip?.contains("Pendiente") == true
+    context.memos.removeFirst(); show(["seguro": .saving])
+    try checks.check("One leaving takes neither the circle nor the keyboard from the next", waiting && column.memoRows.first === other && ticked(other) && window.firstResponder === other && delivery.superview == nil)
 
     // The project filter, at the foot.
     var filters: [Set<String>] = [], adding = false; column.onFilterProjects = { filters.append($0) }
