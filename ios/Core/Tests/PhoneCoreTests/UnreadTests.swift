@@ -48,10 +48,12 @@ import XCTest
         XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
         try store.update { $0.tasks.append(TaskEntry(id: "a", title: "Comprar pan")) }; await phone.sync(); try store.update { $0.complete("a", true) }; await phone.sync()
         XCTAssertNil(try store.read().lost); XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
+        XCTAssertFalse(try store.read().gone("en marcha"), "its card on the lock screen stays: nobody has said that it ended")
         let day = Day(now, calendar), picture = SyncPicture(days: SyncSpan(start: day.start(calendar), end: day.end(calendar)))
         try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: 1, takenAt: now, picture: picture, answers: [])))
         await phone.sync()
         XCTAssertEqual(Glance(try store.read(), at: now, calendar), .free(pending: 0)); XCTAssertNil(phone.trouble)
+        XCTAssertTrue(try store.read().gone("en marcha"), "the Mac does not have it either")
     }
     func testWhatAWidgetSays() {
         let sample = Agenda.sample(now: now, calendar), block = sample.running(at: now)!

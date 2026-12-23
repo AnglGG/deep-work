@@ -35,7 +35,7 @@ struct BlockActivity: ActivityAttributes {
                 _ = try? Activity.request(attributes: BlockActivity(block: running.id), content: content)
             }
         }
-        // A file that began again does not say that what was running has ended.
-        for card in live where agenda.lost != true || agenda.block(card.attributes.block) != nil { await card.end(nil, dismissalPolicy: .immediate) }
+        // A file that began again does not say that what was running has ended, not until the Mac's day arrives.
+        for card in live where agenda.block(card.attributes.block) != nil || agenda.gone(card.attributes.block) { await card.end(nil, dismissalPolicy: .immediate) }
     }
 }
