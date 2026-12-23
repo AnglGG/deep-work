@@ -4,34 +4,35 @@ import PhoneCore
 import SwiftUI
 
 /// What the screen shows and every action on it. The rules are in PhoneCore; this only applies them and saves.
-@MainActor @Observable final class DayModel {
+/// What a view reads is `@Shown`, never `@Observable`: that one may leave it drawn a change behind.
+@MainActor final class DayModel: Observable {
     enum Tab: Hashable { case day, tasks, capture }
     enum Sheet: Identifiable, Hashable { case capture, task(String), plan; var id: Self { self } }
     struct Toast: Equatable { var id = UUID(); var text: String; var undo: AgendaUndo? }
 
     private let store: AgendaStore
-    @ObservationIgnored private let connection: Connection?
+    private let connection: Connection?
     /// What the Mac could not do. Shown until answered: what was written is in there.
-    private(set) var failures: [Connection.Failure] = []
+    @Shown private(set) var failures: [Connection.Failure] = []
 
     /// Why the day may not be what the Mac has.
-    private(set) var trouble: String?
+    @Shown private(set) var trouble: String?
 
-    private(set) var saved: Agenda
+    @Shown private(set) var saved: Agenda
     /// While a finger holds a block: how the day would stay.
-    private(set) var draft: Agenda?
-    private(set) var held: String?
-    private(set) var now: Date
-    private(set) var toast: Toast?
-    var tab: Tab = .day
-    var sheet: Sheet?
+    @Shown private(set) var draft: Agenda?
+    @Shown private(set) var held: String?
+    @Shown private(set) var now: Date
+    @Shown private(set) var toast: Toast?
+    @Shown var tab: Tab = .day
+    @Shown var sheet: Sheet?
     /// The system's undo: shaking the phone, or three fingers to the left.
-    @ObservationIgnored weak var system: UndoManager?
+    weak var system: UndoManager?
     /// The block being made or edited, while its panel is open.
-    var plan: BlockPlan?
-    var day: Day
+    @Shown var plan: BlockPlan?
+    @Shown var day: Day
     /// Asks the hours to scroll there.
-    private(set) var target: Target?
+    @Shown private(set) var target: Target?
     struct Target: Equatable { var id = UUID(); var day: Day; var hour: Double; var animated = true }
 
     var agenda: Agenda { draft ?? saved }
@@ -39,9 +40,9 @@ import SwiftUI
     /// The time of now is written over this one in the column of hours, which leaves it out.
     func nowCovers(_ date: Date) -> Bool { abs(date.timeIntervalSince(now)) < 21 * 60 && Day(date, calendar) == today }
     let calendar = Place.calendar
-    @ObservationIgnored private var lastSync = Date.distantPast
-    @ObservationIgnored private var ticking: Task<Void, Never>?
-    @ObservationIgnored private var hiding: Task<Void, Never>?
+    private var lastSync = Date.distantPast
+    private var ticking: Task<Void, Never>?
+    private var hiding: Task<Void, Never>?
 
     init(store: AgendaStore) {
         self.store = store; let now = Place.now
@@ -84,7 +85,7 @@ import SwiftUI
                 try? await Task.sleep(for: .seconds(max(0.2, min(10, next.timeIntervalSince(Place.now) + 0.05))))
                 if Task.isCancelled { return }
                 let was = saved.running(at: now)?.id, before = today
-                withAnimation(Move.smooth) {
+                together {
                     self.now = Place.now
                     // Midnight with the app open: who was looking at today goes on looking at today.
                     if day == before { day = today }
@@ -97,26 +98,31 @@ import SwiftUI
     }
     private func reload() {
         if let fresh = try? store.update({ $0.settle(now: Place.now, calendar) }), fresh != saved {
-            withAnimation(Move.smooth) { now = Place.now; saved = fresh }
+            together { now = Place.now; saved = fresh }
         }
         if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }
         let agenda = saved; Task { await BlockActivity.sync(agenda) }
     }
     /// Every change goes through here: disk first, then the screen, the lock screen and the notifications.
     @discardableResult private func change(_ text: @autoclosure () -> String? = nil, undoable: Bool = true, animation: Animation?? = .none, failed: String = "No se ha podido guardar", _ body: (inout Agenda) -> Void) -> Bool {
-        now = Place.now
-        var before = saved
-        let result: Agenda
-        do { result = try store.update { $0.settle(now: now, calendar); before = $0; body(&$0) } } catch {
-            say(failed, undo: nil); return false
+        var before = saved, result: Agenda?, said: String?
+        together(animation ?? Move.smooth) {
+            now = Place.now
+            result = try? store.update { $0.settle(now: now, calendar); before = $0; body(&$0) }
+            if let result { saved = result; said = text() }
+            // Not saved: it goes back to where it was, never drawn where it is not.
+            draft = nil; held = nil
+            // A change that says nothing takes the last notice with it: its «Deshacer» would not be about this.
+            if undoable, said == nil, let result, result != before { toast = nil }
         }
-        withAnimation(animation ?? Move.smooth) { saved = result; draft = nil }
-        // A change that says nothing takes the last notice with it: its «Deshacer» would not be about this.
-        if undoable, result != before { toast = nil }
-        if let text = text() { say(text, undo: undoable && result != before ? AgendaUndo(before: before, after: result) : nil) }
+        guard let result else { say(failed, undo: nil); return false }
+        if let said { say(said, undo: undoable && result != before ? AgendaUndo(before: before, after: result) : nil) }
         if result != before { published(result) }
         return true
     }
+    /// All of it is there before any view hears of it, and they hear of it with that animation.
+    private func together(_ body: () -> Void) { together(Move.smooth, body) }
+    private func together(_ animation: Animation?, _ body: () -> Void) { Telling.together({ tell in withAnimation(animation) { tell() } }, body) }
     private func published(_ agenda: Agenda) {
         Task { await BlockActivity.sync(agenda); await Notices.shared.schedule(agenda) }
         Place.changed(); sync(); tick()
@@ -136,8 +142,8 @@ import SwiftUI
         if system?.canUndo == true { system?.undo() } else { self.undo(undo) }
     }
     private func undo(_ undo: AgendaUndo) {
-        hiding?.cancel(); withAnimation(Move.smooth) { toast = nil }
-        change(undoable: false) { undo.apply(to: &$0) }
+        hiding?.cancel()
+        together { toast = nil; change(undoable: false) { undo.apply(to: &$0) } }
         Haptic.settle()
     }
 
@@ -165,18 +171,17 @@ import SwiftUI
 
     // MARK: Moving
 
-    func hold(_ id: String) { held = id; draft = saved; Haptic.pick() }
+    func hold(_ id: String) { together(nil) { held = id; draft = saved }; Haptic.pick() }
     func drag(_ id: String, start: Date? = nil, end: Date? = nil) {
         var copy = saved
         let fits = start.map { copy.move(id, to: $0, now: now, calendar) } ?? end.map { copy.resize(id, to: $0, now: now, calendar) } ?? nil
         if fits != nil, copy != draft { withAnimation(Move.smooth) { draft = copy } }
     }
     func drop(_ id: String, start: Date? = nil, end: Date? = nil) {
-        withAnimation(Move.smooth) { held = nil }
-        guard start != nil || end != nil, draft != saved else { withAnimation(Move.smooth) { draft = nil }; return }
+        guard start != nil || end != nil, draft != saved else { return cancelHold() }
         move(id, start: start, end: end)
     }
-    func cancelHold() { withAnimation(Move.smooth) { held = nil; draft = nil } }
+    func cancelHold() { together { held = nil; draft = nil } }
     /// The whole move at once: a drop, or a VoiceOver action.
     func move(_ id: String, start: Date? = nil, end: Date? = nil) {
         var others: Int?, pushed: String?
