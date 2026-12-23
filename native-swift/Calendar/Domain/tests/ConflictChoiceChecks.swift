@@ -200,4 +200,18 @@ func conflictChoiceChecks(_ checks: Checks) throws {
         try checks.check("Resolved, it is written and not asked again", service.refusals.isEmpty && calendar.syncConflicts.isEmpty && service.events.count == 1
             && CalendarDates.same(service.events[0].end, asked.end) && sessions.records()[0].calendarSync?.values["calendarPending"] == .bool(false))
     }
+    // A planned block whose hours Google refused: it has nobody's, so another session of it may give them.
+    do {
+        var asked = plan; asked.start = stamp(10); asked.end = stamp(40); asked.notes = "Previsto\ndeepwork-session:primera"
+        let wrote: [String: Any] = ["calendarPending": false, "calendarEvent": ["eventID": plan.eventID, "calendarID": "work", "separate": "false",
+            "writtenStart": asked.start, "writtenEnd": asked.end, "writtenTitle": asked.title, "writtenNotes": asked.notes]]
+        let (calendar, service, _, _, sessions) = try planned([try record("primera", 10, 40, wrote), try record("siguiente", 45, 60, [:])], [plan])
+        service.refusals = [CalendarRefusal(id: "no", change: .change, event: asked, before: plan, reason: "Google rechazó el cambio (400)", steps: [""])]
+        service.onChange(.storeChanged)
+        let found = calendar.syncConflicts
+        try checks.check("A planned block refused says why, and nothing changed in it", found.map(\.sessionID) == ["primera"] && found[0].finding == .there && found[0].changes.isEmpty)
+        var next = sessions.records().first { $0.id == "siguiente" }!.calendarSync!.values; next["calendarPending"] = .bool(true)
+        try sessions.updateCalendarMetadata(sessionID: "siguiente", segmentIndex: nil, fields: CalendarSyncFields(next)); try calendar.synchronize()
+        try checks.check("…and is free for another session", service.events.count == 1 && CalendarDates.same(service.events[0].start, stamp(45)))
+    }
 }

@@ -1025,7 +1025,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         }) else { return }
         throw Self.stillGoing
     }
-    private static let stillGoing = CalendarFailure.invalid("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
+    private static let stillGoing = CalendarFailure.unavailable("El cambio anterior de esta serie aún no ha llegado a Google. Repite este cuando llegue.")
     /// A day that a «Este y los siguientes» on its way takes out of its series, or removes: a change of it alone would go where it no longer is.
     private func splitAway(_ day: CalendarEvent) -> Bool {
         func first(_ event: CalendarEvent) -> Date? { CalendarDates.parse(event.originalStart.isEmpty ? event.start : event.originalStart) }
@@ -1230,7 +1230,9 @@ final class GoogleCalendarBackend: CalendarBackend {
                 }
 
             case .permanentFailure(let error):
-                let spared = outbox.refuseInFlight(op.opID, reason: error.localizedDescription)
+                // It is kept to be read later, when «Sin permiso» would send him to macOS, that has nothing to do with it.
+                let reason = if case CalendarFailure.permission = error { "Google no deja escribir en ese calendario." } else { error.localizedDescription }
+                let spared = outbox.refuseInFlight(op.opID, reason: reason)
                 DispatchQueue.main.async { [weak self] in
                     self?.finishOutboxOpFailure(op, error: error, spared: spared)
                 }

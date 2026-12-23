@@ -14,9 +14,9 @@ extension CalendarController {
                           && late.before.map { !matchesWritten($0, reference: written) } ?? true }) else { continue }
                 var fields = item.fields
                 let separate = written["separate"]?.string == "true"
-                // A block as it was planned has nobody's hours.
+                // A block as it was planned has nobody's hours. Noted empty and not taken out: the record keeps a copy, that would come back.
                 let planned = plannedEvent(item).flatMap { plan in refusal.before.map { sameContent($0, plan) } } == true
-                fields["calendarEvent"] = planned ? nil : refusal.before.map { reference($0, separate: separate) } ?? .object(["separate": .string(separate ? "true" : "false")])
+                fields["calendarEvent"] = refusal.before.flatMap { planned ? nil : reference($0, separate: separate) } ?? .object(["separate": .string(separate ? "true" : "false")])
                 fields["calendarPending"] = .bool(true); fields["calendarConflict"] = .string(refusal.reason)
                 fields.removeValue(forKey: "calendarAttempt")
                 do { try writeMetadata(item, fields: fields); try updateRecordPending(record.id) } catch { onFailure(error) }
