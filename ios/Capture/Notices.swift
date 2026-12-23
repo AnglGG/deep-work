@@ -40,7 +40,14 @@ import UserNotifications
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == "si", let data = response.notification.request.content.userInfo["tarea"] as? Data,
               let task = try? JSONDecoder().decode(TaskEntry.self, from: data) else { return }
-        _ = try? Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
-        Place.changed()
+        do {
+            _ = try Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
+            Place.changed()
+        } catch {
+            // Not kept: it is said, with the same button to try again, or the task would be lost in silence.
+            guard let content = response.notification.request.content.mutableCopy() as? UNMutableNotificationContent else { return }
+            content.title = "No se ha podido apuntar"; content.body = task.title
+            try? await center.add(UNNotificationRequest(identifier: response.notification.request.identifier, content: content, trigger: nil))
+        }
     }
 }

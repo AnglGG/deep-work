@@ -45,6 +45,8 @@ enum Place {
         case "vacio": _ = try? store.update { $0 = Agenda() }
         case "nuevo": _ = try? store.update { $0 = Agenda(); $0.alone = true }
         case "ilegible": chmod(file.path, 0)
+        // As a file that was locked and no longer is.
+        case "ilegible-un-rato": chmod(file.path, 0); DispatchQueue.main.asyncAfter(deadline: .now() + 8) { chmod(file.path, 0o600) }
         default: break
         }
     }

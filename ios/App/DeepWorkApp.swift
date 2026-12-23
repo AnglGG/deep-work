@@ -30,7 +30,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
         return true
     }
     /// The first unlock since the phone was switched on: a notice of the Mac may have opened the app before it.
-    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) { Opening.shared.open() }
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) { if Opening.shared.model == nil { Opening.shared.wake() } }
     /// The Mac published.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
         guard Connection.isSync(userInfo), let model = Opening.shared.model else { return done(.noData) }
