@@ -35,10 +35,18 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
             changes.contains(.delete) ? onAnswer { onEdit(item.id, changes) } : onEdit(item.id, changes)
         }
     }
-    func showActions() { rowMenu().popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self) }
+    func showActions() { menu()?.popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self) }
     public override func menu(for event: NSEvent) -> NSMenu? { menu() }
     /// `bar`: for the menu bar, where «Fecha…» shows its key (a line with a submenu shows none) and opens the days on the row.
-    func menu(bar: Bool = false) -> NSMenu? { editor != nil || actions.isEmpty ? nil : rowMenu(bar: bar) }
+    func menu(bar: Bool = false) -> NSMenu? {
+        guard editor == nil, !actions.isEmpty else { return nil }
+        guard look.filling else { return rowMenu(bar: bar) }
+        // «¿Qué haces a las 13:00?»: every part of the row answers, so that is all there is to do.
+        let menu = NSMenu(title: "Tarea"); menu.autoenablesItems = false
+        let choose = TaskMenuAction(title: "Poner en el hueco", keyEquivalent: "\r") { [weak self] in self?.onClick() }
+        choose.keyEquivalentModifierMask = []; menu.addItem(choose)
+        return menu
+    }
 
     /// The actions, with «Fecha ▸» and «Añadir a un bloque ▸» (each block not ended yet).
     func rowMenu(bar: Bool = false) -> NSMenu {

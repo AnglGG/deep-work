@@ -107,12 +107,13 @@ extension PlannerGrid {
 
     /// Abrir, Editar, Duplicar, Copiar, Pegar · Empezar ahora, Color · Eliminar; on free time Pegar (and, on past free
     /// time, «Apuntar trabajo aquí…»).
-    func contextMenu(for item: PlannerItem?) -> NSMenu {
+    /// `bar`: from the menu bar, where the pointer is nowhere on the day: «Pegar» goes after the block.
+    func contextMenu(for item: PlannerItem?, bar: Bool = false) -> NSMenu {
         let menu = NSMenu(); menu.autoenablesItems = false
         func add(_ title: String, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, enabled: Bool = true, _ run: @escaping () -> Void) {
             let entry = PlannerMenuItem(title, key: key, modifiers: modifiers, run: run); entry.isEnabled = enabled; menu.addItem(entry)
         }
-        let time = pointerTime
+        let time = bar ? item?.end : pointerTime
         guard let item else {
             add("Pegar", "v", enabled: canPaste() && time != nil) { [weak self] in if let time { self?.onPaste(time) } }
             // Past free time can be noted as work.

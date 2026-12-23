@@ -382,7 +382,9 @@ public final class TaskColumnView: NSView {
         let row = window?.firstResponder as? TaskRowView, menu = row.flatMap { $0.menu(bar: true) } ?? NSMenu()
         menu.autoenablesItems = false
         if let row, !menu.items.isEmpty {
-            menu.insertItem(TaskMenuAction(title: row.item.completed ? "Marcar como pendiente" : "Completar", keyEquivalent: " ") { [weak row] in row?.toggleComplete() }, at: 0)
+            let done = row.item.completed
+            // As it was when the menu opened: completed meanwhile somewhere else, it is not opened again.
+            if filling == nil { menu.insertItem(TaskMenuAction(title: done ? "Marcar como pendiente" : "Completar", keyEquivalent: " ") { [weak row] in if row?.item.completed == done { row?.toggleComplete() } }, at: 0) }
         } else {
             menu.removeAllItems()
             let hint = NSMenuItem(title: "Elige una tarea para ver qué puedes hacer", action: nil, keyEquivalent: ""); hint.isEnabled = false; menu.addItem(hint)

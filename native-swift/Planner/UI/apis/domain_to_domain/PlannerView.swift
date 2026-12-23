@@ -158,7 +158,7 @@ public final class PlannerView: NSView {
     public func select(_ id: String?) { grid.select(id) }
     /// «Bloque» in the menu bar: what the right click offers for the chosen block, with its keys, and making a new one.
     public func blockMenu() -> NSMenu {
-        let menu = grid.selectedItem.map { grid.contextMenu(for: $0) } ?? NSMenu()
+        let menu = grid.selectedItem.map { grid.contextMenu(for: $0, bar: true) } ?? NSMenu()
         menu.autoenablesItems = false
         if menu.items.isEmpty {
             let hint = NSMenuItem(title: "Elige un bloque para ver qué puedes hacer", action: nil, keyEquivalent: ""); hint.isEnabled = false; menu.addItem(hint)

@@ -204,12 +204,19 @@ func fillingChecks(_ checks: Checks) throws {
     column.update(items: dayItems().filter { $0.due == nil }, today: today)
     try checks.check("With no near date there is no suggestion", column.listing.sections.first?.title == "Sin fecha")
     key(column.rows["gift"]!, 53, "\u{1b}")
+    window.makeFirstResponder(column.rows["gift"]!); picked = []
+    let asking = column.taskMenu().items.filter { !$0.isSeparatorItem }
+    (asking.last as? TaskMenuAction)?.runAction()
+    try checks.check("«Tarea» offers only to put it in the gap, and does it", asking.map(\.title) == ["Nueva tarea", "Poner en el hueco"] && picked == ["gift"] && recorder.completed.isEmpty)
     column.filling = nil
     try checks.check("Esc leaves the gap and the list is itself again", cancelled == 1 && column.rows["gift"]?.look.filling == false)
     column.update(items: dayItems(), today: today)
     let again = column.orderedRows.first { !$0.childBoxes.isEmpty }!
     try checks.check("…and to VoiceOver a box and a menu again", again.checkbox.accessibilityRole() == .checkBox && again.childBoxes[0].accessibilityRole() == .checkBox
         && again.dateButton.accessibilityRole() == .popUpButton && again.childBoxes[0].accessibilityLabel()?.hasPrefix("Poner") == false)
+    column.update(items: dayItems(), today: today); window.makeFirstResponder(column.rows["gift"]!)
+    let usual = column.taskMenu().items; (usual.first { $0.title == "Completar" } as? TaskMenuAction)?.runAction()
+    try checks.check("…and «Tarea» completes it again", recorder.completed == ["gift"] && usual.contains { $0.title == "Fecha…" })
 }
 
 func editorChecks(_ checks: Checks) throws {
