@@ -24,8 +24,8 @@ struct GoogleOutboxOp: Codable, Equatable {
     var attempts: Int = 0
     var nextRetryAt: Date?
     var createdAt: Date
-    /// The orders it answers for (`CalendarAsker`), "" for Ángel's own gesture; folded changes keep them all.
-    var orders: [String]?
+    /// The steps it answers for (`CalendarAsker`), "" for Ángel's own gesture; folded changes keep them all.
+    var steps: [String]?
     /// Google said no to it and nobody has been told yet: kept beside the queue, never sent again.
     var refused: String?
 }
@@ -101,12 +101,12 @@ final class GoogleCalendarOutbox {
             // Only over one that never left: Google may already have the other, with its answer lost, and folding this into it would change or remove
             // something it does not know was made.
             if let idx = ops.lastIndex(where: { $0.eventID == op.eventID && $0.kind != .saveSeries && $0.kind != .deleteSeries }), ops[idx].attempts == 0 {
-                let prev = ops[idx], both = (prev.orders ?? []) + (op.orders ?? []).filter { prev.orders?.contains($0) != true }
+                let prev = ops[idx], both = (prev.steps ?? []) + (op.steps ?? []).filter { prev.steps?.contains($0) != true }
                 switch (prev.kind, op.kind) {
                 case (.create, .patch) where prev.calendarID == op.event.calendarID:
                     var merged = prev
                     merged.event = op.event
-                    merged.generation = op.generation; merged.orders = both
+                    merged.generation = op.generation; merged.steps = both
                     ops[idx] = merged
                     persistLocked()
                     return .coalesced(merged, replacedOpID: prev.opID)
@@ -117,13 +117,13 @@ final class GoogleCalendarOutbox {
                 case (.patch, .patch):
                     var merged = prev
                     merged.event = op.event
-                    merged.generation = op.generation; merged.orders = both
+                    merged.generation = op.generation; merged.steps = both
                     ops[idx] = merged
                     persistLocked()
                     return .coalesced(merged, replacedOpID: prev.opID)
                 case (.patch, .delete):
                     var replacement = op
-                    replacement.orders = both
+                    replacement.steps = both
                     replacement.expected = prev.expected ?? op.expected
                     replacement.expectedEtag = prev.expectedEtag ?? op.expectedEtag
                     ops[idx] = replacement
@@ -186,15 +186,17 @@ final class GoogleCalendarOutbox {
     /// The refused ones nobody has been told of. One of an order with more changes on their way waits for them: it is taken back whole.
     var untold: [GoogleOutboxOp] {
         lock.withLock {
-            let waiting = Set(((inFlight.map { [$0] } ?? []) + ops).flatMap { $0.orders ?? [] }).subtracting([""])
-            return refused.filter { waiting.isDisjoint(with: $0.orders ?? []) }
+            let waiting = Set(((inFlight.map { [$0] } ?? []) + ops).flatMap { $0.steps ?? [] }.map(CalendarAsker.order)).subtracting([""])
+            return refused.filter { waiting.isDisjoint(with: ($0.steps ?? []).map(CalendarAsker.order)) }
         }
     }
+    /// All of them, told or waiting to be.
+    var allRefused: [GoogleOutboxOp] { lock.withLock { refused } }
     /// Who is still to be told of a refusal; nobody: forgotten.
-    func keepRefusal(_ opID: String, for orders: [String]) {
+    func keepRefusal(_ opID: String, for steps: [String]) {
         lock.withLock {
             guard let index = refused.firstIndex(where: { $0.opID == opID }) else { return }
-            if orders.isEmpty { refused.remove(at: index) } else { refused[index].orders = orders }
+            if steps.isEmpty { refused.remove(at: index) } else { refused[index].steps = steps }
             persistLocked()
         }
     }

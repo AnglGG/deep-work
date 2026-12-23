@@ -23,6 +23,8 @@ final class OutboxGate: GoogleTransport {
     let google: SyncTokenGoogleDouble
     private let turn = NSCondition()
     private var waiting: URLRequest?, end: End?, closed = false
+    /// Nothing can be read, though what is written gets there.
+    var blind = false
     private(set) var passed = 0
     init(_ google: SyncTokenGoogleDouble) { self.google = google }
     var knocking: Bool { turn.lock(); defer { turn.unlock() }; return waiting != nil }
@@ -31,7 +33,9 @@ final class OutboxGate: GoogleTransport {
     func close(arrived: Bool) { turn.lock(); let last = waiting; closed = true; turn.broadcast(); turn.unlock(); if arrived, let last { _ = try? google.send(last) } }
     func send(_ request: URLRequest) throws -> GoogleResponse {
         guard request.url?.host != "oauth2.googleapis.com", request.httpMethod != "GET" else {
-            turn.lock(); defer { turn.unlock() }; if closed { throw CalendarFailure.invalid("muerta") }; return try google.send(request)
+            turn.lock(); defer { turn.unlock() }; if closed { throw CalendarFailure.invalid("muerta") }
+            if blind, request.url?.path.hasSuffix("/events") == true { throw CalendarFailure.unavailable("sin red") }
+            return try google.send(request)
         }
         turn.lock()
         guard !closed else { turn.unlock(); throw CalendarFailure.invalid("muerta") }

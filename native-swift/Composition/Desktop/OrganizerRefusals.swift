@@ -3,14 +3,24 @@ import Foundation
 import PlannerUI
 import SyncDomain
 
+/// The list of a block that a change alters or takes away, as it was: it never goes to Google, that may still say no after the app has been closed.
+struct HeldList: Codable, Equatable {
+    var event: String, before: [BlockTask]?, day: String?, after: [BlockTask]?, at: Date
+    /// Google said no: the list has gone back, and a block that was to go is still there.
+    var refused: Bool?
+}
+
 /// What was refused with nobody waiting for the answer any more: Google's «no» after the app was closed and opened again, and the late one of an
 /// order of the Mac itself (Claude's). It stays on disk until Ángel has read it here. An iPhone's goes to the iPhone, that says it.
 extension DesktopOrganizer {
     /// `old`: the notice there was the last time, that has been read by now and can go.
     func tellRefusals(over old: String = "") {
-        for refusal in runtime.calendar.refusals where refusal.orders != [""] { sendBack(refusal) }
+        for refusal in runtime.calendar.refusals {
+            if refusal.change == .remove, refusal.steps.contains("") { comeBack(refusal.event) }
+            if refusal.steps != [""] { sendBack(refusal) }
+        }
         guard !tellingRefusal, let shell, shell.windowVisible, shell.applicationActive else { return }
-        let late = sync?.desk.unheard, refusal = late == nil ? runtime.calendar.refusals.first(where: { $0.orders == [""] }) : nil
+        let late = sync?.desk.unheard, refusal = late == nil ? runtime.calendar.refusals.first(where: { $0.steps == [""] }) : nil
         guard let text = late.map({ Self.words(order: $0.order, title: $0.title, reason: $0.reason) }) ?? refusal.map({ Self.words($0, when: sinceText) }) else { return }
         tellingRefusal = true
         let free = shell.notice.isEmpty || shell.notice == text || shell.notice == old && !shell.offers
@@ -33,10 +43,35 @@ extension DesktopOrganizer {
     /// Its order goes back whole and is told as any late refusal (`SyncDesk.refuse`); one nobody remembers is told here as a gesture of his.
     private func sendBack(_ refusal: CalendarRefusal) {
         guard stateLoaded, tasks.refreshedAt != nil else { return }
-        let asked = refusal.orders.filter { !$0.isEmpty }, desk = try? orders().desk
-        let unknown = asked.filter { (try? desk?.refuse($0, reason: refusal.reason)) != true }
-        runtime.calendar.keepRefusal(refusal.id, for: unknown.isEmpty && !refusal.orders.contains("") ? [] : [""])
+        let asked = refusal.steps.filter { !$0.isEmpty }, desk = try? orders().desk
+        // The newest first: each finds the list as it left it.
+        for step in asked.reversed() { putListBack(step) }
+        let unknown = asked.filter { step in (try? desk?.refuse(CalendarAsker.order(step), reason: refusal.reason, back: step.hasSuffix("/back"))) != true }
+        runtime.calendar.keepRefusal(refusal.id, for: unknown.isEmpty && !refusal.steps.contains("") ? [] : [""])
         if let sync { Task { await sync.desk.sync() } }
+    }
+    /// A block Ángel took away and Google kept: with the tasks it had, as when Google says no with the app open.
+    private func comeBack(_ event: CalendarEvent) {
+        guard let held = state.held[event.eventID], held.refused != true, let start = CalendarDates.parse(event.start),
+              read(visibleRange(mode: .day, anchor: start)).events.contains(where: { $0.eventID == event.eventID }) else { return }
+        putListBack(event.eventID)
+    }
+    /// Before `event`'s list changes to `after` along with something Google has to accept. Whoever changes it saves the state.
+    func hold(_ key: String, _ event: String, after: [BlockTask]?) {
+        state.held = state.held.filter { $0.value.at > now().addingTimeInterval(-30 * 86400) }
+        state.held[key] = HeldList(event: event, before: state.blockTasks[event], day: state.blockDays[event], after: after, at: now())
+    }
+    /// Google did not accept it: the list goes back too, unless somebody has changed it since.
+    func putListBack(_ key: String) {
+        guard let held = state.held[key], held.refused != true else { return }
+        state.held[key]!.refused = true
+        let there = state.blockTasks[held.event] ?? []
+        if there.map(\.taskID) == (held.after ?? []).map(\.taskID) {
+            // One done meanwhile is still done.
+            state.blockTasks[held.event] = held.before.map { list in list.map { task in there.first { $0.taskID == task.taskID } ?? task } }
+            state.blockDays[held.event] = held.day
+        }
+        saveState(); renderSoon()
     }
 
     private static func moved(_ refusal: CalendarRefusal) -> Bool {

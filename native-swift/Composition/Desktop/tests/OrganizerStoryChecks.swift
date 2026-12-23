@@ -38,6 +38,8 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
     /// For each write, in order: nil, it goes well.
     var fate: () -> (applied: Bool, status: Int)? = { nil }
     var events: [String: [String: Any]] { lock.withLock { kept } }
+    /// `tokens`: it tells only what changed since the last time, as Google does. `blind`: nothing can be read, though what is written gets there.
+    var tokens = false, blind = false
     /// Every event it was told to delete, by the id its client gave it.
     private var gone: [String] = []
     var removed: [String] { lock.withLock { gone } }
@@ -53,6 +55,15 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
             if url.host == "oauth2.googleapis.com" { return reply(200, ["access_token": "t", "expires_in": 3600]) }
             if path.hasSuffix("/calendarList") { return reply(200, ["items": [["id": "work", "summary": "Trabajo", "accessRole": "owner", "primary": true]]]) }
             let id = path.components(separatedBy: "/events").last!.replacingOccurrences(of: "/", with: "")
+            if method == "GET", id.isEmpty, blind { return reply(503, [:]) }
+            if method == "GET", id.isEmpty, tokens {
+                let since = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "syncToken" }?.value.flatMap(Int.init)
+                let items = kept.values.filter { event -> Bool in
+                    guard let since else { return event["status"] as? String != "cancelled" }
+                    return Int((event["etag"] as? String ?? "").filter(\.isNumber)) ?? 0 > since
+                }
+                return reply(200, ["items": items, "nextSyncToken": "\(version)"])
+            }
             if method == "GET" { return id.isEmpty ? reply(200, ["items": kept.values.filter { $0["status"] as? String != "cancelled" }]) : kept[id].map { reply(200, $0) } ?? reply(404, [:]) }
             func apply() -> GoogleResponse {
                 let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
@@ -161,7 +172,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         wished.tasks = organizer.sync!.picture().tasks
     }
     /// The app opens over what is on disk.
-    func open(signedIn: Bool = true) throws {
+    /// `atOnce`: iCloud with the window, as the app itself; otherwise once all is read, as the seeds were told.
+    func open(signedIn: Bool = true, atOnce: Bool = false) throws {
         line = Line(google)
         let service = makeGoogleCalendarService(store: keys, transport: line, local: { nil }, pollInterval: nil, background: true, cacheDirectory: root.appendingPathComponent("Calendar"))
         runtime = try NativeRuntime(directory: root, clock: clock, service: service)
@@ -170,9 +182,10 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
         let pulse = Pulse(); app = try DesktopApplication(runtime: runtime, clock: clock, factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
         organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: [todoist], now: organizer.now, calendar: organizer.calendar, sleep: { _ in }))
-        try app.start(); try wait("arrancar") { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
+        try app.start(); if atOnce { try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3 }
+        try wait("arrancar") { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
         _ = organizer.read(range); if signedIn { try wait("Google") { runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status == "ready" } }
-        try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3
+        if !atOnce { try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3 }
     }
     var range: DateInterval { let start = Calendar.current.startOfDay(for: now); return DateInterval(start: start.addingTimeInterval(-86400), duration: 15 * 86400) }
     func wait(_ what: String, _ done: () -> Bool) throws { try need(spin(timeout: 10, until: done), "se queda esperando: \(what)\n\(log.suffix(10).joined(separator: "\n"))") }
@@ -360,7 +373,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     /// Killed and opened again; `looking`: with the window in front of Ángel.
     func reopen(_ fate: @escaping () -> (applied: Bool, status: Int)?, looking: Bool = true, signedIn: Bool = true) throws {
         spin(timeout: 0.1) { false }; story.line.cut(); story.close(); story.google.fate = fate
-        try story.open(signedIn: signedIn); story.organizer.refusalSeconds = 60
+        try story.open(signedIn: signedIn, atOnce: true); story.organizer.refusalSeconds = 60
         if looking { look() }
     }
     func look() { story.app.shell.windowVisible = true; story.app.shell.applicationActive = true; story.organizer.render() }
@@ -386,7 +399,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try begin("read")
     let id = try story.runtime.calendar.createInBackground(CalendarEvent(calendarID: "work", title: "Cena", start: CalendarDates.text(hour(20)), end: CalendarDates.text(hour(21))), done: { _ in })!.eventID
     _ = try story.runtime.calendar.removeInBackground(story.organizer.event("block2")!, done: { _ in })
-    try reopen(no, looking: false); spin(timeout: 3) { shown(id) == nil && shown("block2") != nil }
+    try reopen(no, looking: false); spin(timeout: 3) { shown(id) == nil && shown("block2") != nil && story.runtime.calendar.refusals.count == 2 }
     story.organizer.refusalSeconds = 0.2; look(); let first = notice(); spin(timeout: 3) { !notice().isEmpty && notice() != first }; let second = notice(); spin(timeout: 3) { notice().isEmpty }
     try check("several, one after the other, each until it has been read", [first, second].sorted().map { $0.components(separatedBy: ":")[0] } == ["Google no creó «Cena» (hoy a las 20", "Google no quitó «Bloque 2» (hoy a las 16"] && notice().isEmpty)
     try reopen({ nil }); spin(timeout: 0.3) { false }
@@ -401,6 +414,45 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
               believed && story.phone.notices.map(\.id) == [lot.id] && there("block1") == hour(13) && there("block2") == hour(16) && notice().isEmpty)
     try story.phone.dismiss(lot.id); try reopen({ nil }); try round()
     try check("nor is it said again once seen there", story.phone.notices.isEmpty && notice().isEmpty)
+
+    // The list of a block is only here: it goes back with what Google did not accept.
+    func task(_ n: Int) -> String { story.organizer.tasks.items.first { $0.originID == "t\(n)" }!.id }
+    func fill(_ block: String, _ n: Int) { story.organizer.state.blockTasks[block] = [BlockTask(taskID: task(n), minutes: 25)]; story.organizer.saveState(); story.organizer.render() }
+    func list(_ block: String) -> [BlockTask] { story.organizer.state.blockTasks[block] ?? [] }
+    func text(_ title: String, _ n: Int) -> SyncBlockText { SyncBlockText(title: title, tasks: [SyncBlockTask(id: task(n), title: "Tarea \(n)")]) }
+    func called(_ title: String) -> [String] { story.google.live.filter { $0["summary"] as? String == title }.compactMap { $0["id"] as? String } }
+    for closed in [false, true] {
+        // As Google does: what has not changed there is not told again.
+        try begin("twice-\(closed)"); story.google.fate = { nil }; story.google.tokens = true; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
+        fill("block1", 1); let before = list("block1"); try round()
+        if closed { story.google.fate = busy; story.organizer.sync!.patience = 0.05 }
+        story.google.edit("block1") { $0["location"] = "Aula" }; story.google.blind = !closed
+        let swap = try story.ask([.removeBlock(id: "block1", title: "Bloque 1", span: span(13), tasks: text("", 1).tasks), .changeBlock(id: "block2", from: span(16), to: span(20))]); try round()
+        var waits = true
+        if closed {
+            // On disk without the block, and then nothing can be read.
+            spin(timeout: 0.8) { false }; story.google.blind = true
+            try reopen({ nil }, looking: false); spin(timeout: 5) { there("block2") == hour(20) }; spin(timeout: 0.5) { false }; try round()
+            waits = there("block2") == hour(20) && called("Bloque 1") == ["block1"] && story.phone.notices.isEmpty
+            story.google.blind = false; try reopen({ nil }, looking: false)
+        }
+        spin(timeout: 5) { there("block2") == hour(16) }; try round(); spin(timeout: 0.3) { false }
+        try check("Google keeps a block that was to go\(closed ? ", and says so after reopening" : ""): it is one, the same, with its list, and the rest of the order goes back once that is known",
+                  waits && called("Bloque 1") == ["block1"] && there("block2") == hour(16) && list("block1") == before && story.phone.notices.map(\.id) == [swap.id])
+    }
+
+    try begin("lists"); fill("block1", 1); fill("block2", 1); fill("block3", 4); try round()
+    let own = list("block3"), had = list("block1")
+    try story.ask([.editBlock(id: "block1", at: hour(13), from: text("Bloque 1", 1), to: text("Estudiar", 2))])
+    try story.ask([.editBlock(id: "block2", at: hour(16), from: text("Bloque 2", 1), to: text("Leer", 2))]); try round()
+    let changed = list("block1").map(\.taskID) == [task(2)] && list("block2").map(\.taskID) == [task(2)]
+    story.organizer.state.blockTasks["block2"]!.append(BlockTask(taskID: task(3), minutes: 0)); story.organizer.saveState()
+    story.organizer.deleteBlock("block3"); let left = list("block3").isEmpty
+    for block in ["block1", "block2", "block3"] { story.google.edit(block) { $0["location"] = "Aula" } }
+    try reopen({ nil }, looking: false); spin(timeout: 5) { list("block1") == had && list("block3") == own }; try round()
+    try check("a name refused after reopening takes the block's tasks back with it", changed && list("block1") == had && called("Bloque 1") == ["block1"])
+    try check("…but not over a list changed since", list("block2").map(\.taskID) == [task(2), task(3)] && called("Bloque 2") == ["block2"])
+    try check("and a block Ángel took away and Google kept has its tasks again", left && list("block3") == own && shown("block3") == hour(19))
 
     try begin("claude")
     try story.run("Claude") { _ = try? await story.organizer.orders().desk.submit([.changeBlock(id: "block1", from: span(13), to: span(16))], id: "plan", title: "Organizar la tarde") }

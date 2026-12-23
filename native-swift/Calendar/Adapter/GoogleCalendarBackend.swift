@@ -76,6 +76,13 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
     /// Events whose DELETE is on its way, out of their window until Google answers.
     var deleting: [String: CalendarEvent] = [:]
+    /// Theirs in the copy the days are drawn from: Google says no and they are there again at once.
+    private var deletingRecords: [String: GoogleRawRecord] = [:]
+    /// Calendars to be read whole. Google refused something that this copy no longer has, or was closed without knowing: Google only tells what
+    /// changes from now on, and what it kept as it was would never come back.
+    private var unread: Set<String> = []
+    /// Refused with nobody waiting for the answer, by `opID`.
+    private var orphans: Set<String> = []
 
     /// Durable persistent outbox + coalescing queue (disk-backed when `cacheDirectory != nil` or `durableOutbox == true`).
     var outbox: GoogleCalendarOutbox
@@ -163,6 +170,15 @@ final class GoogleCalendarBackend: CalendarBackend {
             applyOutboxOverlayToWindows()
             scheduleOutboxDrain(delay: 0)
         }
+        // The copy on disk may be from before the refusal was known.
+        let refused = outbox.allRefused
+        orphans = Set(refused.map(\.opID))
+        for id in Set(refused.map(\.calendarID)) { readWhole(id) }
+    }
+    private func readWhole(_ id: String) {
+        unread.insert(id); syncTokens[id] = nil
+        guard loadsInBackground else { windows[id] = nil; rawByCalendar[id] = nil; return }
+        refreshCalendarInBackground(id)
     }
 
     func persist() {
@@ -249,6 +265,8 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     private func triggerSyncCycle() {
         guard !polling else { return }
+        // Asked for before, and it did not come.
+        if loadsInBackground { for id in unread { refreshCalendarInBackground(id) } }
         let calIDs = Set(windows.keys).union(rawByCalendar.keys).filter { !windowsLoading.contains($0) }
         guard !calIDs.isEmpty else { return }
         polling = true
@@ -651,6 +669,11 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     /// `since`: the own writes there were when it began.
     private func applyFetchResult(_ id: String, _ result: FetchResult, range: CalendarRange, checked: Date, since: Int) {
+        if unread.contains(id) {
+            // One that asked only for what changed: it does not know what is missing here.
+            guard result.began == nil else { syncTokens[id] = nil; refreshCalendarInBackground(id); return }
+            unread.remove(id)
+        }
         var putBack = false
         // One with nothing new says so from where it asked: over a copy left further back by another, that token would skip what is missing.
         if let token = result.syncToken, result.changed || result.began == syncTokens[id] { syncTokens[id] = token }
@@ -957,6 +980,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         stateLock.withLock { eventGeneration[id] = gen }
         deleting[id] = windows[value.calendarID]?.events.first { $0.eventID == id } ?? value
         windows[value.calendarID]?.events.removeAll { $0.eventID == id }
+        deletingRecords[id] = rawByCalendar[value.calendarID]?[id]
         rawByCalendar[value.calendarID]?[id] = nil
 
         let op = GoogleOutboxOp(opID: UUID().uuidString, kind: .delete, calendarID: value.calendarID, eventID: id,
@@ -1052,7 +1076,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     private func enqueueOutboxOp(_ op: GoogleOutboxOp, delay: TimeInterval,
                                  callback: @escaping (Result<CalendarEvent?, Error>) -> Void) {
         // Over the version of an answer that has just come: it goes to disk with it.
-        var op = op; op.orders = [CalendarAsker.order]
+        var op = op; op.steps = [CalendarAsker.step]
         stateLock.withLock { if let own = ownTags[op.eventID], op.expectedEtag.map(own.contains) ?? true { op.expectedEtag = own.last } }
         let outcome = outbox.enqueue(op)
         switch outcome {
@@ -1071,7 +1095,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         case .cancelled(let cancelledID):
             // Queued create + delete cancelled before hitting network: 0 HTTP calls!
             let prior = opCallbacks.removeValue(forKey: cancelledID) ?? []
-            deleting.removeValue(forKey: op.eventID)
+            deleting.removeValue(forKey: op.eventID); deletingRecords[op.eventID] = nil
             pendingWrites[op.eventID] = nil
             etags[op.eventID] = nil
             DispatchQueue.main.async {
@@ -1319,7 +1343,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 store(event, etag: newTag)
             }
         case .delete:
-            deleting.removeValue(forKey: op.eventID)
+            deleting.removeValue(forKey: op.eventID); deletingRecords[op.eventID] = nil
             // A move folded into its removal never gets an answer of its own: kept, the block came back to the screen.
             pendingWrites[op.eventID] = nil; etags[op.eventID] = nil
         case .saveSeries, .deleteSeries:
@@ -1335,14 +1359,15 @@ final class GoogleCalendarBackend: CalendarBackend {
         onChange()
     }
 
-    /// What Google refused with nobody left to answer: the app was closed since it was asked.
+    /// What Google refused with nobody left to answer: the app was closed since it was asked. While its calendar has not been read again nobody
+    /// hears of it: what is taken back with it is looked for here, and made again if it is missing.
     var refusals: [CalendarRefusal] {
-        outbox.untold.filter { opCallbacks[$0.opID] == nil }.map { op in
+        outbox.untold.filter { orphans.contains($0.opID) && !unread.contains($0.calendarID) }.map { op in
             let change: CalendarRefusal.Change = switch op.kind { case .create: .create; case .patch, .saveSeries: .change; case .delete, .deleteSeries: .remove }
-            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", orders: op.orders ?? [""])
+            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""])
         }
     }
-    func keepRefusal(_ id: String, for orders: [String]) { outbox.keepRefusal(id, for: orders) }
+    func keepRefusal(_ id: String, for steps: [String]) { outbox.keepRefusal(id, for: steps) }
 
     private func finishOutboxOpFailure(_ op: GoogleOutboxOp, error: Error) {
         let callbacks = opCallbacks.removeValue(forKey: op.opID) ?? []
@@ -1355,21 +1380,22 @@ final class GoogleCalendarBackend: CalendarBackend {
                     windows[op.event.calendarID]?.events.removeAll { $0.eventID == op.eventID }
                 }
                 settle(op.eventID, pending, calendarID: op.expected?.calendarID ?? op.calendarID)
-            } else {
-                // Asked for before the app was closed: how it was is only in Google now.
-                refreshCalendarInBackground(op.calendarID)
             }
         case .delete:
             // Back as Google has it: a move folded into the removal did not happen either.
             let removed = deleting.removeValue(forKey: op.eventID), pending = pendingWrites.removeValue(forKey: op.eventID)
             if let back = pending?.settled ?? removed, pending != nil || etags[op.eventID] != nil { store(back, etag: pending?.settledTag ?? etags[op.eventID]) }
-            // It had already gone from the copy the days are drawn from, and Google only tells what changes from now on: everything is read again.
-            syncTokens[op.calendarID] = nil
-            refreshCalendarInBackground(op.calendarID)
-        case .saveSeries, .deleteSeries:
+            if let record = deletingRecords.removeValue(forKey: op.eventID), rawByCalendar[op.calendarID] != nil, rawByCalendar[op.calendarID]?[op.eventID] == nil {
+                rawByCalendar[op.calendarID]?[op.eventID] = record
+            }
+            readWhole(op.calendarID)
+        case .deleteSeries: readWhole(op.calendarID)
+        case .saveSeries:
             // Re-sync the calendar cleanly in background to restore server state.
             refreshCalendarInBackground(op.calendarID)
         }
+        // Asked for before the app was closed: how it was is only in Google now.
+        if callbacks.isEmpty { orphans.insert(op.opID); readWhole(op.calendarID) }
         callbacks.forEach { $0(.failure(error)) }
         onChange()
     }

@@ -480,6 +480,7 @@ extension DesktopOrganizer {
             do {
                 let running = openSession.map { self.sessionBlock($0) == id } == true
                 // Its tasks leave with it (they are back in the bandeja); kept to come back with the block.
+                hold(id, id, after: nil)
                 let released = (tasks: state.blockTasks.removeValue(forKey: id), day: state.blockDays.removeValue(forKey: id))
                 saveState()
                 // Back on the block's id, or on the copy «Deshacer» recreates (a delete is undone by creating it again).
