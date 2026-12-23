@@ -92,7 +92,8 @@ public final class TaskSyncEngine {
         }
         persist()
     }
-    /// A task whose creation still waits to go, as it will be: what is said of it meanwhile (its priority) goes behind.
+    /// A task whose creation still waits to go, as it will be: what is said of it meanwhile (its priority, how long)
+    /// goes behind. Not for completing it or its state: Notion gives a new page a state of its own, not known until it is made.
     private func beingMade(_ id: String, among units: [String]) -> TaskItem? {
         store.units.filter { units.contains($0.id) && $0.status.isPending }.flatMap(\.writes).lazy.compactMap { write -> TaskItem? in
             guard write.taskID == id, case let .create(title, due, origin, _, _, _) = write.change else { return nil }
