@@ -33,7 +33,7 @@ struct HoursView: View {
                     if isToday { nowLine(blocks, first) }
                 }
                 .frame(height: CGFloat(24 - first) * hour + 8).padding(.leading, gutter).padding(.trailing, 16).padding(.top, 10)
-            }.padding(.bottom, model.sheet == .plan ? 460 : 150).accessibilityHidden(model.day != day) // The days at the sides are loaded, not read.
+            }.padding(.bottom, model.sheet == .plan ? max(460, foot + 40) : 150).accessibilityHidden(model.day != day) // The days at the sides are loaded, not read.
         }
         .scrollIndicators(.hidden).scrollEdgeEffectHidden(true, for: .top).scrollPosition($position).scrollDisabled(model.held != nil).scrollClipDisabled(false)
         // Under the bar and under a sheet the day goes out, or its words and colours would show through the glass.
