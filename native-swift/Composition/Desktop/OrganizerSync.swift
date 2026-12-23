@@ -725,11 +725,11 @@ extension DesktopOrganizer {
         guard (last.end.flatMap(CalendarDates.parse) ?? now).timeIntervalSince(start) > 5 else { return false }
         return until.timeIntervalSince(start) < 60
     }
-    /// What it counted past `until` goes: the end of its last stretch, or all of it.
+    /// What it counted past `until` goes: the end of its last stretch, or all but a second of it. Not the session: that it is paused or ended is told by it.
     private func cut(_ id: String, _ until: Date) {
-        guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), idle(record, until), let index = record.segments?.lastIndex(where: { $0.removed != true }) else { return trim(id, until) }
-        let runtime = organizer.runtime
-        if record.segments!.filter({ $0.removed != true }).count == 1 { _ = try? runtime.history.delete(id: id) } else { _ = try? runtime.history.deleteSegment(id: id, index: index, expected: record) }
+        guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), idle(record, until), let index = record.segments?.lastIndex(where: { $0.removed != true }),
+              let segment = record.segments?[index], let start = CalendarDates.parse(segment.start) else { return trim(id, until) }
+        _ = try? organizer.runtime.history.editSegment(id: id, index: index, expected: record, start: segment.start, end: CalendarDates.text(start.addingTimeInterval(1)), objective: record.objective)
     }
     private func trim(_ id: String, _ until: Date) {
         guard let record = organizer.runtime.sessions.records().first(where: { $0.id == id }), let index = record.segments?.lastIndex(where: { $0.removed != true }),
@@ -738,24 +738,24 @@ extension DesktopOrganizer {
         _ = try? organizer.runtime.history.editSegment(id: id, index: index, expected: record, start: segment.start, end: CalendarDates.text(until), objective: record.objective)
     }
 
-    /// «Lo hice»: he says what those hours were. A session left running past its time does not keep them; and if another has them, he is told.
+    /// «Lo hice»: the minutes nobody else has, and he is told of those another one does. Never at the cost of a session: it may be what he is doing now.
     private func logWork(_ title: String, _ span: SyncSpan, _ event: CalendarEvent?, _ id: String) -> SyncResult {
-        let commands = organizer.runtime.commands
-        if let open = organizer.openSession, open.phase == "running", let planned = open.overtimeFromMs ?? (open.mode == "timer" ? open.targetMs : nil) {
-            let beyond = OrganizerPlan.worked(open, start: now, end: now, now: now).reduce(0) { $0 + $1.duration } - planned / 1000, over = now.addingTimeInterval(-beyond)
-            if beyond > 0, span.end > over, span.start < now {
-                do { try commands.finish() } catch { return .refused(Self.words(error)) }
-                trim(open.id, max(span.start, over))
-                organizer.shell?.notify("«\(open.objective)» ha terminado: lo siguiente lo has apuntado en «\(title)».")
-            }
+        let result = record(title, span.start, span.end, event, id)
+        guard result == .done else { return result }
+        var made = 0.0, held = 0.0, holder: String?
+        for record in organizer.runtime.sessions.records() + (organizer.openSession.map { [$0] } ?? []) {
+            guard let start = CalendarDates.parse(record.startedAt) else { continue }
+            let there = OrganizerPlan.worked(record, start: start, end: max(start, record.endedAt.flatMap(CalendarDates.parse) ?? now), now: now)
+                .reduce(0) { $0 + max(0, min($1.end, span.end).timeIntervalSince(max($1.start, span.start))) }
+            if record.id.hasPrefix(id + "@") { made += there; continue }
+            // Its own hours, measured or written down before: they are in their block.
+            if let event, let plan = PlannedEvents.event(record), plan.planKey == event.planKey || plan.eventID == event.eventID { made += there; continue }
+            held += there; if there > 0, holder == nil { holder = record.objective }
         }
-        let result = record(title, span.start, span.end, event, id), records = organizer.runtime.sessions.records() + (organizer.openSession.map { [$0] } ?? [])
-        guard result == .done, !records.contains(where: { $0.id.hasPrefix(id + "@") }) else { return result }
-        let holder = records.first { record in
-            guard let start = CalendarDates.parse(record.startedAt) else { return false }
-            return OrganizerPlan.worked(record, start: start, end: max(start, record.endedAt.flatMap(CalendarDates.parse) ?? now), now: now).contains { $0.start < span.end && $0.end > span.start }
-        }
-        return holder.map { .refused("Esas horas ya están contadas en «\($0.objective)»") } ?? .done
+        guard let holder, held > Self.slack || made == 0 else { return .done }
+        if made == 0 { return .refused("Esas horas ya están contadas en «\(holder)»") }
+        organizer.shell?.notify("De «\(title)» se han apuntado \(Int((made / 60).rounded())) min: lo demás ya está contado en «\(holder)».")
+        return .done
     }
 
     /// Records the minutes of `start…end` that no session has, linked to their block. Asked again, there is nothing left to record.

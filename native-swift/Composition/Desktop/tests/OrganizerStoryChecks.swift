@@ -233,6 +233,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         clock.now += Double(dice.chance(5) ? 3600 * (1 + dice.roll(8)) : 30 + dice.roll(900)) * 1000
         switch dice.roll(12) {
         case 0...4:
+            // Its time over, the iPhone closes the block by itself as soon as it is looked at, before he can ask for anything else.
+            if let going = running, going.from.addingTimeInterval(going.left) <= now { let end = stop(); try phone.perform([.finishWork(block: lastBlock, title: "", since: going.from, at: end)]); undoable = nil; note("el iPhone cierra \(lastBlock)") }
             let ops = gesture(); guard !ops.isEmpty else { return }
             let before = wished, order = try phone.perform(ops); order.ops.forEach { wished.apply($0, at: now) }
             // The newest only: under it, the others would no longer be as they left them.

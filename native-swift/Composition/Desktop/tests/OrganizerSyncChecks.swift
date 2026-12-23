@@ -276,18 +276,36 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 30); try again.perform([.finishWork(block: "tardia", title: "Tardía", since: hour(29), at: hour(29.2))]); pass()
     let tardy = again.picture.blocks.first { $0.id == "tardia" }
     try check("sync: also when the start comes after the end (\(tardy?.worked ?? -1) s)", tardy.map { abs($0.worked - 720) <= 3 && $0.finished } == true && organizer.openSession == nil)
-    // A session left running past its time, and «Lo hice» in another block: its hours are written down, and none twice.
-    stand(at: 31); try again.perform([.createBlock(id: "larga", title: "Larga", span: span(31, 31.5), tasks: []), .createBlock(id: "otra", title: "Otra", span: span(32, 33), tasks: [])]); pass()
+    // A session past its time that may be what he is doing, and «Lo hice» in another block: it is not touched, and he is told whose the hours are.
+    stand(at: 31); try again.perform([.createBlock(id: "larga", title: "Larga", span: span(31, 31.5), tasks: []), .createBlock(id: "otra", title: "Otra", span: span(32, 33), tasks: []), .createBlock(id: "roza", title: "Roza", span: span(31.25, 31.75), tasks: [])]); pass()
     try again.perform([.startWork(block: "larga", at: hour(31))]); pass()
-    stand(at: 34); try again.perform([.logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    func hours(_ id: String) -> Int { again.picture.blocks.first { $0.id == id }?.worked ?? -1 }
+    stand(at: 34); let early = try again.perform([.logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    let whose = again.notices.first?.reason; if let told = again.notices.first { try again.dismiss(told.id) }
+    try again.perform([.unlogWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    let going = organizer.openSession.map { OrganizerPlan.worked($0, start: hour(31), end: hour(34), now: hour(34)).reduce(0) { $0 + $1.duration } } ?? 0
+    try check("sync: «Lo hice» takes nothing from a session going on, nor does its undo (\(Int(going)) s, \(whose ?? "-"))", again.outcome(of: early.id) != .done && whose == "Esas horas ya están contadas en «Larga»"
+        && organizer.openSession?.phase == "running" && abs(going - 10800) <= 3 && hours("otra") == 0)
+    // Of the very block going on, there is nothing to write down nor to refuse.
+    try again.perform([.logWork(block: "larga", title: "Larga", span: span(31, 31.5))]); pass()
+    try check("sync: nor from its own block", organizer.openSession?.phase == "running" && again.notices.isEmpty)
+    // Its end known, those hours are free.
     try again.perform([.finishWork(block: "larga", title: "Larga", since: hour(31), at: hour(31.5))]); pass()
-    let hours = ["larga", "otra"].map { id in again.picture.blocks.first { $0.id == id }?.worked ?? -1 }
-    try check("sync: «Lo hice» while another session had been left running keeps its hours (\(hours))", abs(hours[0] - 1800) <= 3 && hours[1] == 3600 && again.notices.isEmpty)
+    try again.perform([.logWork(block: "otra", title: "Otra", span: span(32, 33))]); pass()
+    try check("sync: once that one ends, «Lo hice» has its hours (\(hours("larga")), \(hours("otra")))", abs(hours("larga") - 1800) <= 3 && hours("otra") == 3600 && again.notices.isEmpty)
+    try again.perform([.logWork(block: "roza", title: "Roza", span: span(31.25, 31.75))]); pass()
+    try check("sync: of hours half taken, the free ones, and it is said (\(hours("roza")), \(barNotice(fixture)))", abs(hours("roza") - 900) <= 3 && again.notices.isEmpty && barNotice(fixture).contains("ya está contado en «Larga»"))
     // Asked for hours that another one does have: he is told.
     try again.perform([.createBlock(id: "encima", title: "Encima", span: span(32.25, 32.75), tasks: [])]); pass()
     try again.perform([.logWork(block: "encima", title: "Encima", span: span(32.25, 32.75))]); pass()
     try check("sync: hours already counted are not taken in silence", again.notices.first?.reason == "Esas horas ya están contadas en «Otra»")
     if let told = again.notices.first { try again.dismiss(told.id) }
+    // A pause told after the Mac had heard late of its start: what it counted goes, and the block is still paused.
+    stand(at: 35); try again.perform([.createBlock(id: "pausada", title: "Pausada", span: span(35, 36), tasks: [])]); pass()
+    try again.perform([.startWork(block: "pausada", at: hour(35))]); stand(at: 35.4); pass()
+    stand(at: 35.7); try again.perform([.pauseWork(block: "pausada", title: "Pausada", since: hour(35), at: hour(35.3))]); pass()
+    try check("sync: a late pause leaves the block paused with its minutes (\(hours("pausada")) s, \(organizer.openSession?.phase ?? "-"))", abs(hours("pausada") - 1080) <= 4 && again.picture.work?.block == "pausada" && again.picture.work?.running == false)
+    if organizer.openSession != nil { try fixture.runtime.commands.finish() }
     stand(at: 23.9)
 
     // Deleted on the iPhone and undone there: the whole task again, not only what the iPhone knew of it.

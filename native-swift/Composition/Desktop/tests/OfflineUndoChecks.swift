@@ -112,3 +112,6 @@ private enum Outage: String, CaseIterable { case gone = "sin red", unheard = "si
     if door != .batch, change != .reopen, organizer.state.tasksDone[id] != nil || organizer.state.blockTasks.values.contains(where: { $0.contains { $0.outcome != nil } }) { return "sigue apuntada como hecha" }
     return nil
 }
+
+/// What the bar is saying.
+@MainActor func barNotice(_ fixture: OrganizerFixture) -> String { fixture.app.shell.view.notice.stringValue }
