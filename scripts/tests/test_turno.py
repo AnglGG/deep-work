@@ -64,9 +64,9 @@ class TestTurn(unittest.TestCase):
             def run_nice(): return subprocess.run([sys.executable, '-c', f"""import sys; sys.path.insert(0, {str(PROJECT / 'scripts')!r}); import turno
 turno.room = lambda running=1: True
 sys.exit(turno.main(['9', 'sh', '-c', 'exit $(ps -o nice= -p $$)']))"""], env=env).returncode
-            usual = os.nice(0); self.assertEqual(run_nice(), usual + 10)
+            usual = os.nice(0); self.assertEqual(run_nice(), min(19, usual + 10))  # 19 is as far as it goes: these checks may be beside another themselves.
             with open(Path(folder) / turno.LANES[0], 'a') as first:
-                turno.fcntl.flock(first, turno.fcntl.LOCK_EX); self.assertEqual(run_nice(), usual + 15)
+                turno.fcntl.flock(first, turno.fcntl.LOCK_EX); self.assertEqual(run_nice(), min(19, usual + 15))
             self.assertEqual([json.loads(line)['orden'][:5] for line in Path(folder, 'x').read_text().splitlines()], ['sh -c'] * 2)
 
     def test_what_was_asked_for_a_turn_is_not_passed_on(self):
