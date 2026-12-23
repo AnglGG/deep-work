@@ -10,6 +10,8 @@ public final class ShellNotchView: NSView {
     var leaving: Leaving?
     /// The fade under way is of an opening that began folded and at rest.
     var fromFolded = false
+    /// Where its controls are: it draws nothing, and is what grows with the panel.
+    let stage = NotchStage()
     /// Set by the surface that steps it.
     var fades = false
     /// What the tabs show. Equal feeds change nothing; a new one updates only the tab that shows it.
@@ -66,6 +68,7 @@ public final class ShellNotchView: NSView {
         self.state = state; self.action = action
         super.init(frame: NSRect(x: 0, y: 0, width: state.width, height: state.height))
         wantsLayer = true
+        stage.frame = bounds; stage.autoresizingMask = [.width, .height]; addSubview(stage)
         // Always black: the theme tokens resolve to their dark values here.
         appearance = NSAppearance(named: .darkAqua)
         buildControls()
@@ -204,7 +207,7 @@ public final class ShellNotchView: NSView {
         NSColor.black.setFill(); path.fill()
         guard state.shown || state.isOpen else { return }
         if let reach = fade?.reach, reach < 1, let context = NSGraphicsContext.current?.cgContext {
-            // What it draws itself, as its layers: smaller around the middle of the top.
+            // What it draws itself, as its controls: smaller around the middle of the top.
             context.translateBy(x: bounds.width / 2 * (1 - reach), y: 0); context.scaleBy(x: reach, y: reach)
         }
         let p = state.presentation

@@ -1,5 +1,11 @@
 import AppKit
 
+/// The notch's controls, over what it draws itself. A press between them is the notch's.
+final class NotchStage: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { let hit = super.hitTest(point); return hit === self ? nil : hit }
+}
+
 /// What the notch shows while it opens or folds: what was seen gives way to what comes, as much of one as is missing of the
 /// other, so no frame is dark. Opening, what comes is the notch itself, there from the start and as wide as the panel is at each
 /// moment; folding, what leaves shrinks with it: nothing is cut at the sides. The notch is always pure black: a black veil is a fade.
@@ -11,7 +17,7 @@ final class NotchFade {
     private(set) var elapsed = 0.0
     /// How much shows of what comes; the rest is of what leaves.
     private(set) var coming: Double
-    /// How big what comes is, of what it will be: opening, its layers and its own drawing shrink around the middle of the top.
+    /// How big what comes is, of what it will be: opening, its controls and its own drawing shrink around the middle of the top.
     private(set) var reach = 1.0
     /// What comes is still smaller than it will be: its circles are not yet where they are seen.
     var small: Bool { reach < 0.95 }
@@ -30,8 +36,8 @@ final class NotchFade {
         veil.backgroundColor = Theme.black.cgColor; ghost.contents = picture; ghost.contentsScale = scale; ghost.bounds.size = size
         cover.addSublayer(veil); cover.addSublayer(ghost)
     }
-    /// Laid over `host` (flipped: it hangs from the top) at `seconds`; false once it is over: all has come, and at its size.
-    func step(_ seconds: Double, in bounds: NSRect, host: CALayer?, outline: CGPath) -> Bool {
+    /// Laid over `bounds` (flipped: it hangs from the top), with the controls of `stage`, at `seconds`; false once it is over: all has come, and at its size.
+    func step(_ seconds: Double, in bounds: NSRect, stage: CALayer?, outline: CGPath) -> Bool {
         elapsed = seconds
         coming = max(coming, min(1, start + seconds / Self.length))
         reach = opening ? min(1, bounds.width / width) : 1
@@ -39,11 +45,9 @@ final class NotchFade {
         shape.frame = bounds; shape.path = outline
         for layer in [cover, veil] { layer.bounds = CGRect(origin: .zero, size: bounds.size) }
         for layer in [cover, veil, ghost] { layer.position = CGPoint(x: bounds.width / 2, y: 0) }
-        if let host {
-            let anchor = CGPoint(x: host.anchorPoint.x * bounds.width, y: host.anchorPoint.y * bounds.height), rest = 1 - reach
-            host.sublayerTransform = CATransform3DMakeAffineTransform(CGAffineTransform(a: reach, b: 0, c: 0, d: reach, tx: (bounds.width / 2 - anchor.x) * rest, ty: -anchor.y * rest))
-            // One more of its layers, and it is not to shrink.
-            cover.transform = CATransform3DMakeScale(1 / reach, 1 / reach, 1)
+        if let stage {
+            let anchor = CGPoint(x: stage.anchorPoint.x * bounds.width, y: stage.anchorPoint.y * bounds.height), rest = 1 - reach
+            stage.sublayerTransform = CATransform3DMakeAffineTransform(CGAffineTransform(a: reach, b: 0, c: 0, d: reach, tx: (bounds.width / 2 - anchor.x) * rest, ty: -anchor.y * rest))
         }
         let shrink = shrinks ? min(1, bounds.width / max(1, size.width)) : 1; ghost.transform = CATransform3DMakeScale(shrink, shrink, 1)
         veil.opacity = Float(1 - coming); ghost.opacity = Float(1 - coming)
@@ -99,12 +103,12 @@ extension ShellNotchView {
     }
     func stepFade(_ seconds: Double) {
         guard let fade else { return }
-        if !fade.step(seconds, in: bounds, host: layer, outline: outline.cgPath) { endFade() }
+        if !fade.step(seconds, in: bounds, stage: stage.layer, outline: outline.cgPath) { endFade() }
     }
     func endFade() {
         guard let fade else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        fade.cover.removeFromSuperlayer(); layer?.sublayerTransform = CATransform3DIdentity; if layer?.mask === fade.shape { layer?.mask = nil }
+        fade.cover.removeFromSuperlayer(); stage.layer?.sublayerTransform = CATransform3DIdentity; if layer?.mask === fade.shape { layer?.mask = nil }
         CATransaction.commit(); self.fade = nil; needsDisplay = true
     }
 }
