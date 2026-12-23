@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import signal
 import statistics
@@ -24,94 +25,108 @@ KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool')),
 
 
 FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
-# The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other.
+# The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other. A simulator only goes there,
+# so there are never two, whoever starts them.
 LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock')
-PHONE = 'deep-work-simulador.lock'
 SIMULATOR = 'iPhone 17e'
+PHONE = ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')
+ALONE = ('bench.py', 'xctrace')
 
 
-def said(command):
-    """The command and the text of the scripts it names: what it is going to do is written there."""
-    text = [' '.join(command)]
-    for word in command:
-        try:
-            path = Path(word)
-            if path.is_file() and path.stat().st_size < 200_000: text.append(path.read_text(errors='ignore'))
-        except (OSError, ValueError): pass
+def said(command, folder=None):
+    """The command and the text of the scripts it names, and of those they name: what it is going to do is written there."""
+    folder, text, seen, pending = Path(folder or Path.cwd()), [], set(), [(' '.join(command), 0)]
+    while pending:
+        words, depth = pending.pop(); text.append(words)
+        if depth > 4 or len(seen) > 60: continue
+        for word in set(re.findall(r'[\w./~$@{}+-]+\.(?:z?sh|py|bash)\b', words)) | (set(command) if depth == 0 else set()):
+            try:
+                path = Path(os.path.expandvars(os.path.expanduser(word)))
+                path = (path if path.is_absolute() else folder / path).resolve()
+                # What every checkout has says of itself what it is: only these start a simulator or measure.
+                if path in seen or path.name in ('turno.py', 'turno.sh', 'test_turno.py') or not path.is_file() or path.stat().st_size > 200_000: continue
+                seen.add(path); pending.append((path.read_text(errors='ignore'), depth + 1))
+            except (OSError, ValueError): pass
     return '\n'.join(text)
 
 
 def needs(command):
     text = said(command)
-    return {'phone': any(sign in text for sign in ('simctl', 'xcodebuild', 'ios/build.sh', 'ios/device.sh')),
-            'alone': os.environ.get('TURNO_SOLO') == '1' or any(sign in text for sign in ('bench.py', 'xctrace'))}
+    return {'phone': os.environ.get('TURNO_IPHONE') == '1' or any(sign in text for sign in PHONE),
+            'alone': os.environ.get('TURNO_SOLO') == '1' or any(sign in text for sign in ALONE)}
+
+
+def read(*command, seconds=5): return subprocess.run(command, capture_output=True, text=True, timeout=seconds).stdout
 
 
 def room():
     """Whether a second job fits now without getting in anyone's way."""
-    def read(*command): return subprocess.run(command, capture_output=True, text=True, timeout=5).stdout
     try:
+        power = read('pmset', '-g', 'batt')
+        if 'Battery Power' in power and int(re.search(r'(\d+)%', power)[1]) < 40: return False
         # The load average counts who waits, and a simulator is a crowd that does little: what is left of the processor, over a second.
         free, spare = int(read('sysctl', '-n', 'kern.memorystatus_level')), int(read('iostat', '-n', '0', '-c', '2', '-w', '1').split()[-4])
         idle = next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
-        if 'Battery Power' in read('pmset', '-g', 'batt'): return False
-    except (OSError, ValueError, IndexError, subprocess.SubprocessError): return False
+    except (OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError): return False
     return free >= 30 and spare >= 10 if idle > 300 else free >= 40 and spare >= 30
 
 
-def take(name):
+def take(path):
     """That lock, or None if someone has it."""
-    file = open(FOLDER / name, 'a')
+    file = open(path, 'a')
     try: fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: file.close(); return None
     return file
 
 
-def queue():
-    """Who waits, in order: (ticket, what it needs). One whose process is gone does not count."""
+def queue(own=None):
+    """What those who wait need, in order. Each keeps its ticket locked while it lives: one that can be locked is nobody's."""
     waiting = []
     for path in (FOLDER / 'deep-work-cola').glob('*.json'):
+        if path == own: continue
         try:
-            ticket = json.loads(path.read_text()); os.kill(ticket['pid'], 0); waiting.append((path, ticket))
-        except ProcessLookupError: path.unlink(missing_ok=True)
+            orphan = take(path)
+            if orphan: path.unlink(missing_ok=True); orphan.close(); continue
+            waiting.append(json.loads(path.read_text()))
         except (OSError, ValueError): pass
-    return sorted(waiting, key=lambda each: each[1]['since'])
+    return sorted(waiting, key=lambda ticket: ticket['since'])
 
 
 def turn(command, since, room=room, every=1.0):
-    """Waits for its lane. Returns the locks it holds; the lane is freed when they close, also if this process dies."""
-    own, folder = needs(command), FOLDER / 'deep-work-cola'
+    """Waits for its lane. Returns what it needs and the locks it holds; the lane is freed when they close, also if this process dies."""
+    folder = FOLDER / 'deep-work-cola'
     folder.mkdir(exist_ok=True)
-    ticket = folder / f'{os.getpid()}.json'
-    ticket.write_text(json.dumps({'pid': os.getpid(), 'since': since, **own}))
+    path = folder / f'{os.getpid()}-{time.time_ns()}.json'
+    ticket = open(path, 'a+'); fcntl.flock(ticket, fcntl.LOCK_EX)
     try:
+        said_before = None
         while True:
-            held = grant(own, [each for path, each in queue() if path != ticket and each['since'] < since], room)
-            if held: return held
+            own = needs(command)  # Each time: its script may change while it waits.
+            if own != said_before:
+                ticket.seek(0); ticket.truncate(); ticket.write(json.dumps({'since': since, **own})); ticket.flush(); said_before = own
+            held = grant(own, [each for each in queue(path) if each['since'] < since], room)
+            if held and needs(command) == own: return own, held
+            for file in held or []: file.close()
             time.sleep(every)
-    finally: ticket.unlink(missing_ok=True)
+    finally: path.unlink(missing_ok=True); ticket.close()
 
 
 def grant(own, before, room):
-    """The locks to go now, or None. Whoever came before goes before, except one that waits for the simulator while another has it."""
-    held = []
-    def refuse():
-        for file in held: file.close()
-    if own['phone']:
-        if not (phone := take(PHONE)): return None
-        held.append(phone)
-    elif any(each['phone'] for each in before):
-        free = take(PHONE)
-        if free: free.close()
-        else: before = [each for each in before if not each['phone']]
-    if before: return refuse()
-    first = take(LANES[0])
-    if first: held.append(first)
-    if own['alone'] or not first:
-        if own['alone'] and not first or not own['alone'] and not room(): return refuse()
-        if not (second := take(LANES[1])): return refuse()
-        held.append(second)
-    return held
+    """The locks to go now, or None. The first lane is for whoever came first; the second, for the first of those without a simulator."""
+    if not before and (first := take(FOLDER / LANES[0])):
+        if not own['alone']: return [first]
+        if second := take(FOLDER / LANES[1]): return [first, second]
+        first.close(); return None
+    if own['phone'] or own['alone'] or any(not each['phone'] for each in before) or not room(): return None
+    second = take(FOLDER / LANES[1])
+    return [second] if second else None
+
+
+def quiet_phone():
+    """Starting the simulator is the dearest thing there is: it stays for the next one that waits, and only then."""
+    try:
+        if not any(ticket['phone'] for ticket in queue()) and read('pgrep', '-x', 'launchd_sim'): read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
+    except (OSError, subprocess.SubprocessError): pass
 
 
 def family(root):
@@ -140,17 +155,20 @@ def doing(root):
     return next((kind for kind, signs in KINDS if any(sign in command for command in commands for sign in signs)), 'otro')
 
 
-def run(command, seconds, grace=10, spent=None, every=2):
-    """`spent`: a counter that gets the seconds of each kind of work, looked at `every` so many."""
+def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
+    """`spent`: a counter that gets the seconds of each kind of work, looked at `every` so many. `forbidden`: a kind that ends it."""
     process, end = subprocess.Popen(command), time.monotonic() + seconds
     while (left := end - time.monotonic()) > 0:
         begun = time.monotonic()
         try: return process.wait(min(left, every))
         except subprocess.TimeoutExpired: pass
         if spent is None: continue
-        try: spent[doing(process.pid)] += time.monotonic() - begun
+        try:
+            kind = doing(process.pid); spent[kind] += time.monotonic() - begun
+            if kind == forbidden: why = 'usa el simulador sin decirlo: lánzalo con TURNO_IPHONE=1'; break
         except (OSError, subprocess.SubprocessError, ValueError): pass  # Only the account is lost.
-    print(f'turno.sh: más de {seconds / 60:.0f} minutos; se para y se suelta el turno: {" ".join(command)}', file=sys.stderr, flush=True)
+    else: why = f'más de {seconds / 60:.0f} minutos'
+    print(f'turno.sh: {why}; se para y se suelta el turno: {" ".join(command)}', file=sys.stderr, flush=True)
     pids = family(process.pid)
     stop(pids, signal.SIGTERM)
     try: process.wait(grace)
@@ -191,22 +209,21 @@ def main(arguments):
     command, begun, spent = arguments[1:], time.time(), collections.Counter()
     try: queued = float(os.environ.pop('TURNO_DESDE').replace(',', '.'))
     except (KeyError, ValueError): queued = begun
-    held = turn(command, queued)
-    lane = 'los dos' if needs(command)['alone'] else '1' if any(file.name.endswith(LANES[0]) for file in held) else '2'
+    own, held = turn(command, queued)
+    lane = 'los dos' if own['alone'] else '1' if held[0].name.endswith(LANES[0]) else '2'
+    begun = time.time()
     def leave(number, _):
         # Stopped from outside: nothing it started goes on without a turn.
-        stop([pid for pid in family(os.getpid()) if pid != os.getpid()], signal.SIGTERM); sys.exit(128 + number)
+        rest = [pid for pid in family(os.getpid()) if pid != os.getpid()]
+        stop(rest, signal.SIGTERM); time.sleep(1); stop(rest, signal.SIGKILL); sys.exit(128 + number)
     for number in (signal.SIGTERM, signal.SIGHUP): signal.signal(number, leave)
-    begun = time.time()
     # Two at once make each slower: only what runs alone is judged by the clock.
-    if needs(command)['alone']: os.environ.pop('DEEPWORK_TIMES', None)
+    if own['alone']: os.environ.pop('DEEPWORK_TIMES', None)
     else: os.environ['DEEPWORK_TIMES'] = 'off'
     os.nice(10)
-    try: code = run(command, float(arguments[0]), spent=spent)
+    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if lane == '2' else None)
     finally:
-        if needs(command)['phone'] and not any(ticket['phone'] for _, ticket in queue()):
-            # Starting it is the dearest thing there is: it stays for the next one that waits, and only then.
-            subprocess.run(['xcrun', 'simctl', 'shutdown', SIMULATOR], capture_output=True)
+        if lane != '2': quiet_phone()
         for file in held: file.close()
     code = code if code >= 0 else 128 - code  # Ended by a signal: as a shell says it.
     used = resource.getrusage(resource.RUSAGE_CHILDREN)

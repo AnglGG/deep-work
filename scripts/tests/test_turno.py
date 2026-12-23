@@ -88,42 +88,50 @@ class TestLanes(unittest.TestCase):
         self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
         self.leave(first); self.assertTrue(self.go(self.MAC, room=False))
 
-    def test_one_simulator_and_the_rest_do_not_wait_for_it(self):
-        self.assertTrue(self.go(self.PHONE)); self.assertIsNone(self.go(self.PHONE))
-        self.assertTrue(self.go(self.MAC, before=[self.PHONE]))
+    def test_a_simulator_only_in_the_first_lane_so_never_two(self):
+        first = self.go(self.MAC); self.assertIsNone(self.go(self.PHONE))
+        self.leave(first); self.assertTrue(self.go(self.PHONE)); self.assertIsNone(self.go(self.PHONE)); self.assertTrue(self.go(self.MAC))
 
     def test_first_come_first_served(self):
-        self.assertIsNone(self.go(self.MAC, before=[self.MAC])); self.assertIsNone(self.go(self.MAC, before=[self.PHONE]))
-        self.assertTrue(self.go(self.MAC))
+        self.assertIsNone(self.go(self.MAC, before=[self.MAC])); self.assertIsNone(self.go(self.PHONE, before=[self.MAC]))
+        # The one that waits for the simulator's lane is not overtaken in it; in the other, that it cannot use, it loses nothing.
+        second = self.go(self.MAC, before=[self.PHONE]); self.assertTrue(second[0].name.endswith(turno.LANES[1]))
+        self.assertTrue(self.go(self.PHONE))
 
-    def test_what_measures_runs_alone(self):
-        first = self.go(self.MAC); self.assertIsNone(self.go(self.ALONE))
+    def test_what_measures_runs_alone_and_nobody_slips_in_before_it(self):
+        first = self.go(self.MAC); self.assertIsNone(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC, before=[self.ALONE]))
         self.leave(first); self.assertTrue(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC))
 
     def test_a_refusal_keeps_no_lock(self):
-        first, second = self.go(self.MAC), self.go(self.MAC)
-        self.assertIsNone(self.go(self.PHONE)); self.leave(second)
-        self.assertTrue(self.go(self.PHONE))
+        second = self.go(self.MAC, before=[self.PHONE]); self.assertIsNone(self.go(self.ALONE))
+        self.assertTrue(self.go(self.PHONE)); self.leave(second); self.assertTrue(self.go(self.MAC))
 
     def test_it_respects_the_old_script(self):
         old = subprocess.Popen(['/usr/bin/lockf', '-k', str(turno.FOLDER / turno.LANES[0]), 'sleep', '5'])
         self.addCleanup(lambda: (old.terminate(), old.wait()))
         for _ in range(100):
-            probe = turno.take(turno.LANES[0])
+            probe = turno.take(turno.FOLDER / turno.LANES[0])
             if not probe: break
             probe.close(); time.sleep(0.02)
-        self.assertIsNone(self.go(self.MAC, room=False))
+        self.assertIsNone(self.go(self.MAC, room=False)); self.assertIsNone(self.go(self.PHONE)); self.assertTrue(self.go(self.MAC))
 
-    def test_what_it_needs_is_read_in_the_script(self):
-        script = turno.FOLDER / 'x.sh'; script.write_text('zsh ios/build.sh test')
-        self.assertEqual(turno.needs(['zsh', str(script)]), self.PHONE); self.assertEqual(turno.needs(['zsh', 'scripts/check.sh', '--all']), self.MAC)
-        self.assertEqual(turno.needs(['python3', 'scripts/bench.py']), self.ALONE)
+    def test_what_it_needs_is_read_in_the_scripts_it_calls_too(self):
+        inner, outer = turno.FOLDER / 'inner.sh', turno.FOLDER / 'outer.zsh'
+        inner.write_text('zsh ios/build.sh test'); outer.write_text(f'cd x\nzsh "{inner}"')
+        self.assertEqual(turno.needs(['zsh', str(outer)]), self.PHONE); self.assertEqual(turno.needs(['python3', 'scripts/bench.py']), self.ALONE)
+        self.assertEqual(turno.needs(['zsh', str(PROJECT / 'scripts/check.sh'), '--all']), self.MAC)
+        with mock.patch.dict(os.environ, {'TURNO_IPHONE': '1'}): self.assertEqual(turno.needs(['true']), self.PHONE)
 
-    def test_one_that_died_waiting_holds_nobody(self):
-        dead = subprocess.Popen(['true']); dead.wait()
+    def test_a_ticket_left_behind_holds_nobody_even_if_its_number_is_someone_else_now(self):
         folder = turno.FOLDER / 'deep-work-cola'; folder.mkdir()
-        (folder / 'x.json').write_text(json.dumps({'pid': dead.pid, 'since': 0, **self.MAC}))
-        self.assertEqual(turno.queue(), []); self.held.append(turno.turn(['true'], 1, room=lambda: True)); self.assertEqual(len(self.held[0]), 1)
+        (folder / f'{os.getpid()}-1.json').write_text(json.dumps({'since': 0, **self.MAC}))
+        own, locks = turno.turn(['true'], 1, room=lambda: True); self.held.append(locks)
+        self.assertEqual((own, len(locks), list(folder.iterdir())), (self.MAC, 1, []))
+
+    def test_one_that_starts_a_simulator_in_the_second_lane_is_stopped(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(run(['sh', '-c', 'exec -a simctl sleep 20'], 30, grace=0.2, spent=collections.Counter(), every=0.1, forbidden='simulador'), 124)
+        self.assertIn('TURNO_IPHONE=1', said.getvalue())
 
 
 if __name__ == '__main__': unittest.main()
