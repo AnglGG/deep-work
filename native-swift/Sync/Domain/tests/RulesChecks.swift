@@ -76,6 +76,16 @@ import Foundation
     let backAgain = try p.phone.perform([.createBlock(id: "z", title: "Danza", span: span(15, 16), tasks: []), .deleteTask(id: "t-z", title: "Danza", due: SyncDue(day: "2026-12-21"))]); await p.round()
     try checks.check("a task turned back into a block that Google does not take is there again", p.world.blocks["z"] == nil && p.world.tasks["t-z"]?.title == "Danza" && p.world.tasks["t-z"]?.due?.day == "2026-12-21"
         && p.phone.outcome(of: backAgain.id) == .refused("Google rechazó el cambio"))
+    // From one block to another; Google refuses the second long after, or at once.
+    for late in [true, false] {
+        p = try Pair(); await p.desk.sync(); await p.phone.sync(); p.world.open = SyncWork(block: "x", title: "Redes", since: at(8), target: 3600)
+        let end = late ? at(8.5) : at(8.99)
+        let passed = try p.phone.perform([.finishWork(block: "x", title: "Redes", since: at(8), at: end), .changeBlock(id: "y", from: span(12, 13), to: span(9, 10)), .startWork(block: "y", at: at(9))]); await p.round()
+        let went = p.phone.outcome(of: passed.id) == .done; p.world.open = nil
+        try p.desk.refuse(passed.id, reason: "Google rechazó el cambio"); await p.round()
+        try checks.check(late ? "refused late, what had ended does not begin to count again by itself" : "refused at once, it goes on as if it had not stopped", went && p.world.blocks["y"]?.span == span(12, 13)
+            && (late ? p.world.open == nil : p.world.open?.block == "x"))
+    }
     // One of its changes was already so when it came; refused later, that one is not taken back.
     p = try Pair(); await p.desk.sync(); await p.phone.sync(); p.world.tasks["a"] = nil
     let partly = try p.phone.perform([.deleteTask(id: "a", title: "Pagar", due: SyncDue(day: "2026-12-24")), .changeBlock(id: "x", from: span(10, 11), to: span(12, 13)), .setTitle(task: "b", from: "Leer", to: "Leer más")]); await p.round()

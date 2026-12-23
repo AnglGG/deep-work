@@ -68,7 +68,7 @@ let r = try await sync.desk.submit(cambios, id: idDelPlan, reading: [leido], tit
 
 ## Lotes (iguales para todos)
 
-- **Entero o nada**: se comprueba todo antes de tocar nada; si algo se rechaza a mitad, al final o **más tarde**, el Mac deshace el resto.
+- **Entero o nada**: se comprueba todo antes de tocar nada; si algo se rechaza a mitad, al final o **más tarde**, el Mac deshace el resto. Menos una sesión que se paró o terminó hace más de dos minutos: no vuelve a contar sola, y se dice.
 - **Google, una sola espera**: todos los cambios salen seguidos y se espera a la vez.
 - **Un solo «Deshacer»** (`client.undo(id)`, o las órdenes de `SyncOrder.undoing` con `undoes:`), que **no pisa lo que Ángel cambió después**: si algo del
   lote ya no está como quedó, no se deshace nada y se dice.

@@ -67,9 +67,10 @@ extension CalendarController {
     /// One, as he chose it. Nothing is done if what he was looking at is no longer what there is.
     public func resolveSyncConflict(_ seen: CalendarSyncConflict, _ choice: CalendarSyncConflict.Choice) throws {
         guard let now = syncConflicts.first(where: { $0.id == seen.id }) else { throw CalendarFailure.conflict("Ya no está por resolver.") }
-        if choice == .leave { try resolveSyncConflict(now, keepCalendar: true); return }
+        if choice == .leave { try resolveSyncConflict(now, keepCalendar: true); forgetRefusals(of: now.sessionID); return }
         let same = now.event.map { event in seen.event.map { $0.eventID == event.eventID && sameContent($0, event) } == true } ?? (seen.event == nil)
         guard now.finding == seen.finding, now.choices.contains(choice), same else { throw CalendarFailure.conflict("Ha cambiado mientras lo mirabas. No se ha tocado nada.") }
+        defer { forgetRefusals(of: now.sessionID) }
         guard choice == .apart else { try resolveSyncConflict(now, keepCalendar: false); return }
         guard let record = reading.records().first(where: { $0.id == now.sessionID }) ?? reading.snapshot().active,
               record.id == now.sessionID, let item = ledgerItems(record).first(where: { $0.index == now.index }) else { throw CalendarFailure.conflict("La sesión ya no está.") }

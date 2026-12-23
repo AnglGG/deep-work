@@ -180,4 +180,24 @@ func conflictChoiceChecks(_ checks: Checks) throws {
         settings.queue = [try JSONDecoder().decode(StoredValue.self, from: JSONSerialization.data(withJSONObject: entry))]
         try checks.check("A stretch he did not delete is not offered to delete", calendar.syncConflicts.map(\.index) == [1])
     }
+    // Written with the app closed before Google answered: on opening it was seen as written, and then Google said no.
+    for created in [false, true] {
+        let (calendar, service, _, reading, sessions) = try edited("tarde"), asked = service.events[0]
+        var before = asked; before.end = before.start
+        // As Google has it, without what was asked.
+        if created { service.events = [] } else { service.events[0] = before }
+        try reconcileSessions(calendar, reading)
+        try checks.check("Seen as written, nothing is waiting", calendar.syncConflicts.isEmpty)
+        service.refusals = [CalendarRefusal(id: "no", change: created ? .create : .change, event: asked, before: created ? nil : before, reason: "Google rechazó el cambio (400)", steps: [""])]
+        service.onChange(.storeChanged); service.onChange(.storeChanged)
+        let found = calendar.syncConflicts
+        try checks.check("What Google refuses later of a session\(created ? " it was creating" : "") is for him to resolve, once", found.count == 1 && found[0].finding == (created ? .gone : .there)
+            && found[0].choices == [.leave, created ? .apart : .replace] && found[0].message == "Google rechazó el cambio (400)" && service.refusals.count == 1)
+        let writes = service.writes
+        try reconcileSessions(calendar, reading)
+        try checks.check("It is not sent again without him", service.writes == writes && calendar.syncConflicts.count == 1)
+        try calendar.resolveSyncConflict(found[0], found[0].choices[1]); try reconcileSessions(calendar, reading); service.onChange(.storeChanged)
+        try checks.check("Resolved, it is written and not asked again", service.refusals.isEmpty && calendar.syncConflicts.isEmpty && service.events.count == 1
+            && CalendarDates.same(service.events[0].end, asked.end) && sessions.records()[0].calendarSync?.values["calendarPending"] == .bool(false))
+    }
 }
