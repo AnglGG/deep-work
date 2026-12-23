@@ -16,6 +16,7 @@ import TasksDomain
     try claimed(root.appendingPathComponent("claim"), check)
     try picked(root.appendingPathComponent("pick"), root, check)
     try runningGrows(root.appendingPathComponent("running"), check)
+    try pastMidnight(root.appendingPathComponent("midnight"), check)
     try guestsStay(root.appendingPathComponent("guests"), check)
     try joined(root.appendingPathComponent("join"), root, check)
 }
@@ -195,6 +196,22 @@ import TasksDomain
     try check("overtime: a block whose hours passed whole stays there, and one it has not reached too", spin { day.hours(after) == [14.5, 15.5] } && day.hours(next) == [13, 14])
     day.setClock(14 + 31 / 60.0); organizer.render()
     try check("overtime: each quarter moves only what it reaches", spin { day.hours(after) == [14.75, 15.75] } && day.hours(next) == [13, 14])
+}
+
+/// Nothing leaves the calendar for going on past midnight, nor by the app itself.
+@MainActor private func pastMidnight(_ state: URL, _ check: (String, Bool) throws -> Void) throws {
+    let day = try Day(state, hour: 20), organizer = day.organizer, service = day.fixture.service
+    let run = day.add("Conectar pagos", 20, 21), next = day.add("Correos", 21, 21.5), late = day.add("Repaso", 21.5, 23.9)
+    let night = day.fixture.event("Guardia", day.at(23.5).addingTimeInterval(86400), day.at(23.5).addingTimeInterval(86400 + 7200)); service.events.append(night)
+    organizer.render(); day.planner.onStart(run)
+    day.setClock(21 + 2 / 60.0); organizer.render()
+    try check("midnight: working past its end moves what has room and takes nothing out", spin { day.hours(next) == [21.25, 21.75] } && !spin(timeout: 0.3) { day.hours(late) != [21.5, 23.9] })
+    // The next day, a block that ends in the one after.
+    let first = day.fixture.event("Primero", day.at(9).addingTimeInterval(86400), day.at(10).addingTimeInterval(86400)); service.events.append(first)
+    let second = day.fixture.event("Segundo", day.at(10).addingTimeInterval(86400), day.at(11).addingTimeInterval(86400)); service.events.append(second)
+    organizer.anchor = day.fixture.today.addingTimeInterval(86400); organizer.render()
+    day.drag(first.eventID, by: 0.5)
+    try check("midnight: moving another block does not take away one that goes on past it", spin { day.hours(second.eventID) == [34.5, 35.5] } && !spin(timeout: 0.3) { day.hours(night.eventID) != [47.5, 49.5] })
 }
 
 /// A task's block somebody is invited to: Google would write to them, so nothing takes it along.
