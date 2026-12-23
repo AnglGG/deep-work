@@ -121,9 +121,13 @@ private final class TodoistDouble: TaskSource, @unchecked Sendable {
     /// Nothing gets there, not even to read.
     var deaf: () -> Bool = { false }
     /// It takes what is sent and does not answer until this is over.
-    @MainActor var mute = false
-    private func hear() async { while await mute { try? await Task.sleep(nanoseconds: 3_000_000) } }
-    func pull(cursor: String?) async throws -> TaskPull { if deaf() { throw TaskSourceError.network("sin red") }; return TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true) }
+    @MainActor final class Ear { var shut = false }
+    @MainActor var ear = Ear()
+    /// Neither what is read.
+    @MainActor var blank = false
+    @MainActor var mute: Bool { get { ear.shut } set { ear.shut = newValue } }
+    private func hear() async { let ear = await ear; while await ear.shut { try? await Task.sleep(nanoseconds: 3_000_000) } }
+    func pull(cursor: String?) async throws -> TaskPull { while await blank { try? await Task.sleep(nanoseconds: 3_000_000) }; if deaf() { throw TaskSourceError.network("sin red") }; return TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true) }
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if deaf() { throw TaskSourceError.network("sin red") }; return items[originID] }
     func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
     func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws { try lock.withLock { let fate = fate(); if let fate, !fate.applied { throw fate.error }; kept[originID] = nil; if let fate { throw fate.error } } }
@@ -189,7 +193,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     }
     /// The app opens over what is on disk.
     /// `atOnce`: iCloud with the window, as the app itself; otherwise once all is read, as the seeds were told.
-    func open(signedIn: Bool = true, atOnce: Bool = false) throws {
+    /// `blank`: Todoist does not even answer to the first reading.
+    func open(signedIn: Bool = true, atOnce: Bool = false, blank: Bool = false) throws {
         line = Line(google)
         let service = makeGoogleCalendarService(store: keys, transport: line, local: { nil }, pollInterval: nil, background: true, cacheDirectory: root.appendingPathComponent("Calendar"))
         runtime = try NativeRuntime(directory: root, clock: clock, service: service)
@@ -199,7 +204,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         let pulse = Pulse(); app = try DesktopApplication(runtime: runtime, clock: clock, factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
         organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: [todoist], now: organizer.now, calendar: organizer.calendar, sleep: { _ in }))
         try app.start(); if atOnce { try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3 }
-        try wait("arrancar") { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
+        if !blank { try wait("arrancar") { organizer.tasks.refreshedAt != nil && !organizer.refreshing } }
         _ = organizer.read(range); if signedIn { try wait("Google") { runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status == "ready" } }
         if !atOnce { try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3 }
     }
@@ -581,7 +586,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     var orders = try ask(), from = Date(); try round()
     let took = Date().timeIntervalSince(from), first = waiting(orders), why = story.phone.waiting
     try check("lists: a silent one holds nobody else: the blocks are in Google and the iPhone knows it (\(Int(took * 1000)) ms, \(first), \(why.values.sorted()))",
-              took < 3 && first == [true, true, false, true] && starts("Nueva") == [span(22).start] && starts("Bloque 3") == [span(20).start] && [0, 1, 3].allSatisfy { why[orders[$0].id] == list })
+              inTime(took, under: 3) && first == [true, true, false, true] && starts("Nueva") == [span(22).start] && starts("Bloque 3") == [span(20).start] && [0, 1, 3].allSatisfy { why[orders[$0].id] == list })
     from = Date(); try round(); try round()
     try check("lists: …nor is anything given as done for asking again (\(Int(Date().timeIntervalSince(from) * 1000)) ms)", waiting(orders) == first && story.phone.notices.isEmpty && there("Nueva").isEmpty)
     story.todoist.mute = false
@@ -605,9 +610,34 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try check("lists: taken back while it was silent, in the end there is none and nobody is told off (\(story.phone.notices.map(\.reason)))",
               held && waiting([made, back]) == [false, false] && story.phone.notices.isEmpty && there("Ida").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Ida" })
 
-    // Closed meanwhile: it was on disk, and what the first one sent may still get there.
-    try begin("closed"); story.todoist.mute = true; orders = try ask(); try round()
-    story.close(); story.todoist.mute = false; try story.open(); story.organizer.sync!.listPatience = 0.3
+    // Undone while it still waited behind a change of the Mac: it was written nowhere, and it is not made afterwards.
+    try begin("behind"); story.todoist.mute = true; let one = task(1)
+    story.organizer.edit(one.id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }
+    let moved = try story.ask([.setDue(task: one.id, from: one.due, to: SyncDue(day: OrganizerFixture.day(story.now, 4)))]); try round()
+    let unmoved = try story.ask([.setDue(task: one.id, from: SyncDue(day: OrganizerFixture.day(story.now, 4)), to: one.due)]); try round()
+    let kept = waiting([moved, unmoved]); story.todoist.mute = false
+    spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; try round(); spin(timeout: 0.2) { false }
+    try check("lists: undone behind a change of the Mac, it ends as it was (\(kept), \(there("Otro nombre").first?.due?.date ?? "-"), \(story.phone.notices.map(\.reason)))",
+              kept == [true, true] && waiting([moved, unmoved]) == [false, false] && there("Otro nombre").count == 1 && there("Otro nombre").first?.due == nil && story.phone.notices.isEmpty)
+
+    // Deleted on the Mac while its creation waited: it does not come back when the order is looked at again.
+    try begin("deleted"); story.todoist.mute = true
+    let brief = try story.ask([.createTask(id: "breve", title: "Breve", due: nil)]); try round()
+    let seen = story.organizer.tasks.item(id: "breve") != nil; story.organizer.edit("breve", [.delete]); story.todoist.mute = false
+    spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; try round(); spin(timeout: 5) { there("Breve").isEmpty }; try round(); spin(timeout: 0.2) { false }
+    try check("lists: deleted on the Mac meanwhile, it does not come back (\(there("Breve").count), \(story.phone.notices.map(\.reason)))",
+              seen && waiting([brief]) == [false] && there("Breve").isEmpty && story.organizer.tasks.item(id: "breve") == nil && story.phone.notices.isEmpty)
+
+    // Opened with it silent from the first reading: the tasks of the last time are there, and the blocks go on.
+    try begin("opened"); story.close(); story.todoist.blank = true; try story.open(blank: true); story.organizer.sync!.listPatience = 0.3; from = Date()
+    let block = try story.ask([.changeBlock(id: "block3", from: SyncSpan(start: span(19).start, end: span(20).end), to: SyncSpan(start: span(20).start, end: span(21).end))])
+    let went = spin(timeout: 5) { try? round(); return waiting([block]) == [false] }
+    try check("lists: silent since the app opened, a block is moved all the same (\(Int(Date().timeIntervalSince(from) * 1000)) ms)", went && starts("Bloque 3") == [span(20).start] && story.phone.picture.tasks.count == 5)
+    story.todoist.blank = false; try story.wait("leer") { story.organizer.tasks.refreshedAt != nil && !story.organizer.refreshing }
+
+    // Closed meanwhile, with its request never answered: it was on disk.
+    try begin("closed"); story.todoist.mute = true; let lost = story.todoist.ear; defer { lost.shut = false }; orders = try ask(); try round()
+    story.close(); story.todoist.ear = .init(); try story.open(); story.organizer.sync!.listPatience = 0.3
     for _ in 0..<3 { try round() }
     try check("lists: closed while it was silent, nothing is lost nor twice (\(waiting(orders)), \(there("Nueva").count), \(story.phone.notices.map(\.reason)))", whole(orders))
 }

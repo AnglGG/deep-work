@@ -174,7 +174,7 @@ import TasksUI
         // Read: what was left to send goes now, and nobody waits for it to know what there is.
         refreshedAt = now
         onChange()
-        await run { engine in await engine.resume() }
+        if units.contains(where: \.status.isPending) { await run { engine in await engine.resume() } }
     }
 
     func confirm(_ unit: TaskWriteUnit) async -> TaskWriteUnit? {

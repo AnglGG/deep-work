@@ -161,7 +161,8 @@ extension DesktopOrganizer {
         return DateInterval(start: start, end: calendar.date(byAdding: .day, value: Self.days, to: start)!)
     }
     var unready: String? {
-        guard organizer.stateLoaded, organizer.tasks.refreshedAt != nil else { return "Deep Work está arrancando en el Mac" }
+        // With the first reading stuck, the tasks of the last time are what there is. With none kept there would be an empty list.
+        guard organizer.stateLoaded, organizer.tasks.refreshedAt != nil || !organizer.tasks.items.isEmpty && organizer.tasks.stuck(for: listPatience) else { return "Deep Work está arrancando en el Mac" }
         let status = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status
         return blocks == nil && ["loading", "error"].contains(status) ? "El Mac está leyendo Google Calendar" : nil
     }
@@ -339,7 +340,8 @@ extension DesktopOrganizer {
     func waits(_ step: String) -> Bool { organizer.tasks.moving.contains { $0.id == step } }
     func withdraw(_ step: String) async -> SyncResult? {
         if let late = taken.removeValue(forKey: step) { return late }
-        guard waits(step) else { return nil }
+        // Asked for and not written anywhere yet, behind another change of its task: it cannot be taken back until it is.
+        guard waits(step) else { return asking.contains(step) ? .later(Self.slow) : nil }
         guard let result = await soon(Self.undo + step, { await self.retract(step) }, late: { self.taken[step] = $0 }) else { return .later(Self.slow) }
         return result
     }
@@ -394,7 +396,10 @@ extension DesktopOrganizer {
     private var asking: Set<String> = [], taken: [String: SyncResult] = [:]
     func sending(_ order: String) -> String? {
         let own = order + "/"
-        return asking.contains { $0.hasPrefix(own) || $0.hasPrefix(Self.undo + own) } || taken.keys.contains { $0.hasPrefix(own) } ? Self.slow : nil
+        return asking.contains { $0.hasPrefix(own) || $0.hasPrefix(Self.undo + own) } ? Self.slow : nil
+    }
+    func has(_ step: String, detail: Bool) -> Bool {
+        organizer.tasks.units.contains { $0.id == step && $0.status == .applied } && (!detail || organizer.tasks.units.contains { $0.id == step + "/detail" })
     }
     @MainActor private final class Race<T> {
         private var waiting: CheckedContinuation<T?, Never>?
@@ -442,7 +447,7 @@ extension DesktopOrganizer {
             var made = await create(id, title, due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id)
             // The length goes last: a base with nowhere to keep it (Notion) stops there.
             let more = [detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }, detail?.minutes.map { TaskChange.setEstimate($0) }].compactMap { $0 }
-            if made == .done, !more.isEmpty {
+            if made == .done, !more.isEmpty, organizer.tasks.item(id: id) != nil {
                 // The task may still wait to go (seen here, not yet in its origin): this goes behind it, by itself, and the rest of
                 // the order (its block) does not wait for it.
                 let waits = organizer.tasks.units.contains { $0.id == step.id && $0.status.isPending }
@@ -509,6 +514,8 @@ extension DesktopOrganizer {
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
         let units = organizer.tasks.units
+        // Made already, and deleted since by him.
+        if units.contains(where: { $0.id == step && $0.status == .applied }) { return .done }
         // An earlier one of it may have got there and is still being taken back: that one first, or there would be two.
         if units.contains(where: { unit in unit.id != step && unit.status == .undoing && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }) { return .later("\(destination.label) no responde") }
         // Deleted from here before: it comes back whole, with what the client never saw of it.
