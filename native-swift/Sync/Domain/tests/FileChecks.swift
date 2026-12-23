@@ -72,7 +72,7 @@ import Foundation
     let result = ["photoBytes": Double(bytes), "gestureMsMedian": tap[20], "gestureMsWorst": tap[39], "deskPassMsMedian": apply[20], "deskPassMsWorst": apply[39], "logBytesAfterAMonth": Double(log)]
     print("measures", result)
     try checks.check("the photo of a real-sized fortnight is far from CloudKit's 1 MB", bytes < 200_000 && bytes > 40_000)
-    try checks.check("a gesture is on disk and drawn within a frame or two", tap[20] < 33)
-    try checks.check("the Mac applies an order and publishes in under 100 ms", apply[20] < 100)
+    try checks.check("a gesture is on disk and drawn within a frame or two", inTime(tap[20], under: 33))
+    try checks.check("the Mac applies an order and publishes in under 100 ms", inTime(apply[20], under: 100))
     return result
 }

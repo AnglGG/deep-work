@@ -366,5 +366,5 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     var times: [Double] = []
     for _ in 0..<15 { let from = DispatchTime.now().uptimeNanoseconds; _ = organizer.sync!.picture(); times.append(Double(DispatchTime.now().uptimeNanoseconds - from) / 1e6) }
     print("sync: photo of 255 tasks and 130 blocks, median ms", times.sorted()[7])
-    try check("sync: taking the photo costs under 50 ms", times.sorted()[7] < 50)
+    try check("sync: taking the photo costs under 50 ms", inTime(times.sorted()[7], under: 50))
 }

@@ -168,7 +168,7 @@ func keyboardChecks(_ checks: Checks) throws {
     let started = Date()
     for count in 1...text.count { type(String(text.prefix(count)), into: realView); realView.layoutSubtreeIfNeeded() }
     let perKey = Date().timeIntervalSince(started) / Double(text.count)
-    try checks.check("3000 rows: \(String(format: "%.1f", perKey * 1000)) ms per keystroke, under 16 ms", perKey < 0.016)
+    try checks.check("3000 rows: \(String(format: "%.1f", perKey * 1000)) ms per keystroke, under 16 ms", inTime(perKey, under: 0.016))
     _ = hides
     try checks.check("tests never activate the app or show a window", !NSApp.isActive && !panel.isVisible && !realPanel.isVisible)
 }

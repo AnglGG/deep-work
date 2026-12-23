@@ -20,6 +20,7 @@ zsh scripts/turno.sh python3 scripts/bench.py        # memoria, CPU en reposo y 
   No apagues tú el simulador: se queda si otro lo espera. `zsh scripts/turno.sh --resumen [horas]` dice en qué se fue el tiempo.
 - Solo se recompila lo que cambió: tocar el cuerpo de una función recompila ese módulo; tocar lo que otros ven, también a ellos.
   Lo que un checkout compiló, los demás lo copian de `~/Library/Caches/deep-work-swift` (se borra sin miedo; `DEEPWORK_SWIFT_CACHE=off` la apaga).
+- Un límite de milisegundos en una prueba se escribe `inTime(ms, under: 16)`: con `DEEPWORK_TIMES=off` (GitHub, o dos trabajos a la vez) es diez veces mayor.
 - Informes, registros y PNG de cada grupo: `build/checks/<grupo>/`. Mira los PNG antes de decir que algo se ve bien.
 - Mientras corriges, usa el grupo del módulo. `--all` una vez, al terminar o antes de integrar o instalar.
 - Una prueba nueva va en `tests/` de su módulo, por su interfaz y solo si detecta un fallo real: datos perdidos o duplicados,

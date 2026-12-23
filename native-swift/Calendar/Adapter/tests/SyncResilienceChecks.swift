@@ -309,7 +309,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     let farCalls = google.snapshotCalls()
     try checks.check("Navigating +200d outside window issues 0 events.list calls, 0 main-thread blocks, and stays under 16 ms (\(String(format: "%.1f", navMs)) ms)",
-        farCalls.filter { $0.path.hasSuffix("/events") }.isEmpty && !farCalls.contains(where: \.onMain) && navMs < 16)
+        farCalls.filter { $0.path.hasSuffix("/events") }.isEmpty && !farCalls.contains(where: \.onMain) && inTime(navMs, under: 16))
 
     // 3. Incremental delta sync (1 external single edit + 1 master edit -> syncToken delta only, no full refetch)
     google.externalEdit(calID: "cal", eventID: "ev0", summary: "Editado externamente")
@@ -431,7 +431,7 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     let p95 = sortedMain[min(sortedMain.count - 1, Int(Double(sortedMain.count - 1) * 0.95))]
     let anyMainNet = google.snapshotCalls().contains(where: \.onMain)
     try checks.check("0 main-thread network blocks and p95 < 16 ms at 250 ms RTT (p95=\(String(format: "%.2f", p95)) ms)",
-        !anyMainNet && p95 < 16)
+        !anyMainNet && inTime(p95, under: 16))
 
     // 6. Deterministic fault injection & process restart durability (fast RTT = 0.02 s)
     google.rtt = 0.02
