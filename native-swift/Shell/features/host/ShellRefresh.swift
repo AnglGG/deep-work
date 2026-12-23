@@ -76,6 +76,8 @@ extension ShellHost {
         undoSteps.removeAll { $0.id == id }
         if noticeStep == id { notify("") }
     }
+    /// The notice on screen is that change's, and not one that came after.
+    public func shows(_ id: UUID?) -> Bool { id != nil && noticeStep == id }
     /// Something changed elsewhere, or a change could not be taken back: ⌘Z never jumps over it to an older one.
     public func forgetUndo() {
         lateSteps.formUnion(undoSteps.map(\.id)); undoSteps = []; if noticeUndoes { notify("") }

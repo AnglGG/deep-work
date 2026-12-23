@@ -16,7 +16,10 @@ struct TasksScreen: View {
                 if !soon.isEmpty { Section("Que no se te olvide") { ForEach(soon, id: \.reminder.id) { reminder($0.reminder, $0.day) } } }
             }
             .listStyle(.plain).scrollContentBackground(.hidden).background(.black)
-            .overlay { if tasks.isEmpty && soon.isEmpty { ContentUnavailableView("Nada pendiente", systemImage: "checkmark.circle", description: Text("Lo que apuntes con + sale aquí.")) } }
+            .overlay { if tasks.isEmpty && soon.isEmpty {
+                if model.agenda.alone == true { ContentUnavailableView("Aún no ha llegado nada del Mac", systemImage: "icloud", description: Text("Abre Deep Work en el Mac para ver aquí tus tareas.")) }
+                else { ContentUnavailableView("Nada pendiente", systemImage: "checkmark.circle", description: Text("Lo que apuntes con + sale aquí.")) }
+            } }
             .navigationTitle("Tareas").toolbarTitleDisplayMode(.inlineLarge)
         }
     }

@@ -61,6 +61,7 @@ extension ShellNotchView {
             view.canDelete = { [weak self] in self?.events.delete != nil }
             view.reshaped = { [weak self] in self?.fitContent() }
             view.undo = { [weak self] in self?.events.undo() }
+            view.nothing = feed.nothing
             view.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
             view.undoNotice = feed.undo
         }

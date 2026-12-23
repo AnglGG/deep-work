@@ -16,6 +16,8 @@ struct OrganizerReading {
     var sessionTasks: [String: String] = [:]
     /// Google needs signing in again: `events` are the last ones read, shown «sin actualizar» and read-only.
     var stale = false
+    /// Google has given every calendar of the range: without it, what looks free may not be.
+    var ready = false
     /// Blocks whose session rewrote them in Google (the block became what was worked; later stretches are their own
     /// events): event id → the event as Google has it. `events` shows them as planned, so the block keeps its place,
     /// tasks, ↻ and attribution; writes to them are refused (`DesktopOrganizer.refusesWorked`).

@@ -23,8 +23,11 @@ import UserNotifications
     func schedule(_ agenda: Agenda) async {
         guard await center.notificationSettings().authorizationStatus == .authorized else { return }
         let plan = NoticePlan.make(agenda, now: Place.now, Place.calendar), wanted = Set(plan.map(\.id))
-        let stale = await center.pendingNotificationRequests().map(\.identifier).filter { !wanted.contains($0) }
-        center.removePendingNotificationRequests(withIdentifiers: stale)
+        // A file that began again does not know the notices there were: it adds its own and takes none away.
+        if agenda.lost != true {
+            let stale = await center.pendingNotificationRequests().map(\.identifier).filter { !wanted.contains($0) }
+            center.removePendingNotificationRequests(withIdentifiers: stale)
+        }
         for notice in plan {
             let content = UNMutableNotificationContent()
             content.title = notice.title; content.body = notice.body; content.sound = .default
@@ -37,7 +40,14 @@ import UserNotifications
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == "si", let data = response.notification.request.content.userInfo["tarea"] as? Data,
               let task = try? JSONDecoder().decode(TaskEntry.self, from: data) else { return }
-        _ = try? Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
-        Place.changed()
+        do {
+            _ = try Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
+            Place.changed()
+        } catch {
+            // Not kept: it is said, with the same button to try again, or the task would be lost in silence.
+            guard let content = response.notification.request.content.mutableCopy() as? UNMutableNotificationContent else { return }
+            content.title = "No se ha podido apuntar"; content.body = task.title
+            try? await center.add(UNNotificationRequest(identifier: response.notification.request.identifier, content: content, trigger: nil))
+        }
     }
 }

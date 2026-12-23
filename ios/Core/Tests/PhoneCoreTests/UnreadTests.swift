@@ -1,0 +1,64 @@
+import SyncDomain
+import XCTest
+@testable import PhoneCore
+
+/// «No leído» y «vacío» nunca son lo mismo, y no poder leer nunca escribe.
+@MainActor final class UnreadTests: XCTestCase {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), manager = FileManager.default
+    private var url: URL { folder.appendingPathComponent("agenda.json") }
+    private var calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Madrid")!; return c }()
+    private var now: Date { Day(year: 2026, month: 12, day: 21).at(minutes: 11 * 60 + 42, calendar) }
+    private func mode(_ mode: Int, _ url: URL) throws { try manager.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path) }
+    override func tearDown() async throws { try? mode(0o700, folder); try? manager.removeItem(at: folder) }
+
+    /// Without permission, as with the file still encrypted: the system refuses to open it.
+    func testAFileThatCannotBeReadIsNeitherEmptyNorWrittenOver() throws {
+        let store = FileAgendaStore(url: url), sample = Agenda.sample(now: now, calendar)
+        try store.update { $0 = sample }
+        let kept = try Data(contentsOf: url); try mode(0, url)
+        XCTAssertThrowsError(try store.read()); XCTAssertThrowsError(try store.opened(now: now, calendar))
+        XCTAssertEqual(Glance(try? store.read(), at: now, calendar), .unread)
+        // The app, «Pausar» and «Terminar», and Siri.
+        XCTAssertThrowsError(try store.update { $0.settle(now: now, calendar) }); XCTAssertThrowsError(try store.update { $0.pause(now: now, calendar) })
+        XCTAssertThrowsError(try store.update { $0.finish(now: now, calendar) }); XCTAssertThrowsError(try store.update { $0.tasks.append(TaskEntry(title: "Comprar pan")) })
+        try mode(0o600, url); XCTAssertEqual(try Data(contentsOf: url), kept); XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).sorted(), ["agenda.json", "agenda.json.lock"])
+    }
+    /// A folder that takes no more files, as a full disk: the block that ended is closed on the screen, and the file stays whole.
+    func testWithoutRoomToWriteItIsStillRead() throws {
+        let store = FileAgendaStore(url: url), sample = Agenda.sample(now: now, calendar), night = now.addingTimeInterval(9 * 3600)
+        try store.update { $0 = sample }
+        let kept = try Data(contentsOf: url); try mode(0o500, folder)
+        XCTAssertThrowsError(try store.update { $0.settle(now: night, calendar) })
+        let shown = try store.opened(now: night, calendar)
+        XCTAssertEqual(shown.tasks, sample.tasks); XCTAssertNil(shown.running(at: night)); XCTAssertNotEqual(shown.blocks, sample.blocks)
+        XCTAssertEqual(try Data(contentsOf: url), kept)
+    }
+    /// Damaged: set aside, and what begins again says that it does not know.
+    func testADamagedFileDoesNotSayThatNothingIsLeft() throws {
+        let store = FileAgendaStore(url: url)
+        try store.update { $0 = .sample(now: now, calendar) }; try Data("{".utf8).write(to: url)
+        XCTAssertEqual(Glance(try? store.read(), at: now, calendar), .alone)
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).filter { $0.contains("ilegible") }.count, 1)
+    }
+    /// Until the Mac's day arrives, what was written here does not make the list whole; its picture does, also an empty one.
+    func testOnlyTheMacsPictureMakesNothingTrue() async throws {
+        let store = FileAgendaStore(url: url), transport = MemorySyncTransport()
+        let phone = try Connection(store: store, transport: transport, folder: folder.appendingPathComponent("Sync"), calendar: calendar) { [now] in now }
+        XCTAssertNotNil(phone.trouble, "said before the first sync")
+        XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
+        try store.update { $0.tasks.append(TaskEntry(id: "a", title: "Comprar pan")) }; await phone.sync(); try store.update { $0.complete("a", true) }; await phone.sync()
+        XCTAssertNil(try store.read().lost); XCTAssertEqual(Glance(try store.read(), at: now, calendar), .alone)
+        let day = Day(now, calendar), picture = SyncPicture(days: SyncSpan(start: day.start(calendar), end: day.end(calendar)))
+        try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: 1, takenAt: now, picture: picture, answers: [])))
+        await phone.sync()
+        XCTAssertEqual(Glance(try store.read(), at: now, calendar), .free(pending: 0)); XCTAssertNil(phone.trouble)
+    }
+    func testWhatAWidgetSays() {
+        let sample = Agenda.sample(now: now, calendar), block = sample.running(at: now)!
+        guard case .now(block, let next?) = Glance(sample, at: now, calendar) else { return XCTFail("the running block") }
+        XCTAssertGreaterThanOrEqual(next.start, block.end)
+        var alone = Agenda(blocks: [next]); alone.alone = true
+        XCTAssertEqual(Glance(alone, at: now, calendar), .next(next), "what was written here is known")
+        XCTAssertEqual(Glance(Agenda(tasks: [TaskEntry(title: "Comprar pan")]), at: now, calendar), .free(pending: 1))
+    }
+}

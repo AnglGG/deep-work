@@ -18,6 +18,9 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
     public var recurrence: [String] = []
     /// Minutes before the start of its first popup reminder, when it has one.
     public var reminderMinutes: Int?
+    /// Only on a write: Ángel has seen that this change writes to its guests. Never kept: it is taken off at the door
+    /// (`GoogleCalendarBackend.agreed`) and not read back from disk, so it is no good for the next change.
+    public var tellsGuests = false
     public init(eventID: String = "", calendarID: String, title: String, start: String, end: String) {
         self.eventID = eventID; self.calendarID = calendarID; self.title = title
         self.start = start; self.end = end
@@ -33,6 +36,27 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
     public var ownedWithoutGuests: Bool { isOwn && editable && !staysPut && !cancelled && !declined }
     /// Own and writable, guests or not: what the organizer's blocks may change (Google sends the invitations).
     public var ownedEditable: Bool { isOwn && editable && !cancelled && !declined }
+    /// The other people in it: neither him nor a room.
+    var others: Set<String> { Set(attendees.filter { !$0.isSelf }.map { $0.email.lowercased() }) }
+    public var shared: Bool { hasOtherAttendees || !others.isEmpty }
+    /// Who they are is known, and not only that there are some.
+    public var guestsListed: Bool { !others.isEmpty }
+    /// Somebody is in it who was not in `seen`.
+    public func newcomers(since seen: CalendarEvent) -> Bool { shared && !seen.shared || !others.isSubset(of: seen.others) }
+    /// How many people Google would write to if this replaced `before` (nil: a new event): the ones in it before or after, when it
+    /// changes what an email is for. 0 for what only Ángel has (a colour, the linked task, a reminder) and for the description: they do
+    /// see it there, but it is no news. «Este y los siguientes» makes another series, and with it another link. At least 1: how many
+    /// may not be known (`guestsListed`).
+    public func guestsTold(over before: CalendarEvent?, scope: CalendarScope = .this) -> Int {
+        guard shared || before?.shared == true else { return 0 }
+        if let before {
+            func when(_ event: CalendarEvent) -> [Date?] { [CalendarDates.parse(event.start), CalendarDates.parse(event.end)] }
+            guard when(self) != when(before) || allDay != before.allDay || title != before.title || location != before.location || others != before.others
+                    || meetURL != before.meetURL || addMeet && !before.addMeet || calendarID != before.calendarID
+                    || scope == .following && before.recurrent && !before.meetURL.isEmpty || recurrence != before.recurrence else { return 0 }
+        }
+        return max(1, others.union(before?.others ?? []).count)
+    }
     public var isSegment: Bool { url.hasPrefix("deepwork://session/") || notes.contains("deepwork-session:") }
     public var fingerprint: String {
         let fields = [start, end, title, notes, url, lastModified, String(ownedWithoutGuests), String(recurrent)]
