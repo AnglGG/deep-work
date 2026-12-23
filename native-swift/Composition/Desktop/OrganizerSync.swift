@@ -272,7 +272,8 @@ extension DesktopOrganizer {
             result = await confirm(step.id, item.title, [TaskWrite(.setDue(Self.due(to)), taskID: id)], OrganizerText.source(item))
         case let .setTitle(id, _, to): result = await edit(id, .setTitle(to), step)
         case let .setPriority(id, _, _, to): result = await edit(id, .setPriority(to), step)
-        case let .deleteTask(id, _, _): result = await delete(id, step)
+        // Taking back an order that found the task already there: it was not that order's, it stays.
+        case let .deleteTask(id, _, _): result = step.undoes != nil && !made(id, by: step) ? .done : await delete(id, step)
         case let .createBlock(id, title, span, tasks): result = create(id, title, span, tasks, step)
         case let .changeBlock(id, from, to): result = change(id, from, to, step)
         case let .editBlock(id, at, from, to): result = edit(id, at, from, to, step)
@@ -350,6 +351,10 @@ extension DesktopOrganizer {
         if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
         if queued() { return .later("\(source) no responde") }
         return refusal.map(SyncResult.refused) ?? .done
+    }
+    /// Whether the order this step undoes is the one that wrote the task down.
+    private func made(_ id: String, by step: SyncStep) -> Bool {
+        organizer.tasks.units.contains { unit in unit.id == step.undoes && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }
     }
     /// The undo of a creation. In the origin it is a discard; edited since, the usual delete.
     private func delete(_ id: String, _ step: SyncStep) async -> SyncResult {
@@ -674,7 +679,6 @@ extension DesktopOrganizer {
     /// an order can also have opened it again, and then it was there before.
     private func settle(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: reminder.id) else { return .done }
-        let made = organizer.tasks.units.contains { unit in unit.id == step.undoes && unit.writes.contains { if case .create = $0.change { $0.taskID == item.id } else { false } } }
-        return item.repeats == TaskRepeat.yearly || made ? await delete(reminder.id, step) : await complete(reminder.id, true)
+        return item.repeats == TaskRepeat.yearly || made(reminder.id, by: step) ? await delete(reminder.id, step) : await complete(reminder.id, true)
     }
 }
