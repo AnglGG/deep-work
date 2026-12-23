@@ -16,6 +16,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 LOG = Path(os.environ.get('TURNO_LOG') or Path.home() / 'Library/Logs/deep-work-turno.jsonl')
@@ -133,7 +134,8 @@ def grant(own, before, room):
             held.append(more)
         os.utime(first.fileno())
         return held
-    if own['phone'] or own['alone'] or any(each['alone'] or not each['phone'] for each in before): return None
+    # One that runs alone closes the other lanes only once it is the next: behind others, it would leave them empty all that time.
+    if own['phone'] or own['alone'] or any(place == 0 if each['alone'] else not each['phone'] for place, each in enumerate(before)): return None
     # How many run says how much has to be left, not which lane is free: the second may empty before the third.
     running, free = [], None
     for name in LANES:
@@ -207,6 +209,29 @@ def run(command, seconds, grace=10, spent=None, every=2, forbidden=None):
     return 124
 
 
+class Watch:
+    """How much of this Mac was left while a turn worked, every few seconds: without it nobody knows whether a failure was the load."""
+    def __init__(self, seconds=10):
+        self.memory, self.seconds = [], seconds
+        try: self.process = subprocess.Popen(['iostat', '-n', '0', '-w', str(seconds)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError: self.process = None
+        threading.Thread(target=self.look, daemon=True).start()
+
+    def look(self):
+        while self.memory is not None:
+            try: self.memory.append(int(read('sysctl', '-n', 'kern.memorystatus_level')))
+            except (AttributeError, OSError, ValueError, subprocess.SubprocessError): pass
+            time.sleep(self.seconds)
+
+    def end(self):
+        memory, self.memory, idle = self.memory, None, []
+        if self.process:
+            self.process.terminate()
+            rows = [line.split() for line in self.process.communicate()[0].splitlines()]
+            idle = [int(row[2]) for row in rows if len(row) == 6 and row[2].isdigit()][1:]  # The first is since the Mac started.
+        return {**({'memoria': min(memory)} if memory else {}), **({'procesador': [round(statistics.mean(idle)), min(idle)]} if idle else {})}
+
+
 def note(line, log=LOG):
     """One write: two turns never mix. Without it the turn goes on the same."""
     try:
@@ -250,16 +275,20 @@ def main(arguments):
     # Two at once make each slower: only what runs alone is judged by the clock.
     if own['alone']: os.environ.pop('DEEPWORK_TIMES', None)
     else: os.environ['DEEPWORK_TIMES'] = 'off'
-    os.nice(10)
-    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if lane in ('2', '3') else None)
+    # The simulator and who is at the Mac go before what works beside them, also for the disk.
+    beside = lane in ('2', '3')
+    os.nice(15 if beside else 10)
+    command = ['/usr/sbin/taskpolicy', '-d', 'utility', *command] if beside else command
+    watch = Watch()
+    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if beside else None)
     finally:
-        if lane not in ('2', '3'): quiet_phone()
+        if not beside: quiet_phone()
         for file in held: file.close()
     code = code if code >= 0 else 128 - code  # Ended by a signal: as a shell says it.
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     ended = time.time()
     note({'fin': round(ended), 'espera': round(begun - queued, 1), 'trabajo': round(ended - begun, 1), 'cpu': round(used.ru_utime + used.ru_stime, 1),
-          'en': {kind: round(value, 1) for kind, value in spent.items()}, 'codigo': code, 'carril': lane, 'carpeta': Path.cwd().name, 'orden': ' '.join(command)[:300]})
+          'en': {kind: round(value, 1) for kind, value in spent.items()}, 'codigo': code, 'carril': lane, 'libre': watch.end(), 'carpeta': Path.cwd().name, 'orden': ' '.join(arguments[1:])[:300]})
     return code
 
 

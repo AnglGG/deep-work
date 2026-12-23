@@ -300,11 +300,11 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     }
 }
 
-@MainActor func organizerStoryChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+@MainActor func organizerStoryChecks(_ root: URL, _ check: (String, Bool) throws -> Void, _ kinds: [(calm: Bool, undoing: Bool)] = [(true, false), (false, false), (true, true)]) throws {
     let environment = ProcessInfo.processInfo.environment, seeds = environment["SYNC_SEEDS"].flatMap(Int.init) ?? 8, from = environment["SYNC_FROM"].flatMap(Int.init) ?? 0
-    for (calm, undoing) in [(true, false), (false, false), (true, true)] {
+    for (calm, undoing) in kinds {
         var failures: [String] = [], stats: [String: Int] = [:]
-        for seed in from..<from + seeds { advanced()
+        for seed in from..<from + seeds { advanced("historia \(seed)")
             do {
                 let story = try MacStory(seed, root, calm: calm, undoing: undoing); defer { story.close() }
                 for _ in 0..<30 { try story.step() }

@@ -15,6 +15,7 @@
   "tests": {
     "group": "swift-calendar-adapter",
     "harness": "native-swift/Calendar/Adapter/tests",
+    "processes": 4,
     "dependencies": [
       "Infrastructure",
       "Contracts",

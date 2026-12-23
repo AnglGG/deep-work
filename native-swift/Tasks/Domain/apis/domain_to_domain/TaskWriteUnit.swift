@@ -37,6 +37,8 @@ public struct TaskWrite: Codable, Hashable {
     public var before: TaskFieldValue?
     /// The earlier writes of the same field, or the one that makes the task, still on their way at confirmation: what they leave is Deep Work's own.
     public var behind: [String]?
+    /// Completing one that repeats: the date it was asked for. Later by the time it leaves, somebody else has done it or put it off.
+    public var asked: TaskDue?
     public var state: TaskWriteState = .pending
     /// Origin id of the task, recorded for creates once known.
     public var originID: String?
@@ -83,6 +85,10 @@ public struct TaskWriteUnit: Codable, Hashable, Identifiable {
         self.id = id; self.title = title; self.writes = writes; self.dependsOn = dependsOn
     }
 
+    /// It completed `task`, which repeats: open again on its next date, and that does not go back.
+    public func movedOn(_ task: String) -> Bool {
+        writes.contains { $0.taskID == task && $0.change == .complete && $0.state == .applied && $0.sentFrom?.repeats != nil }
+    }
     public var status: TaskUnitStatus {
         if !undoBlockedBy.isEmpty { return .undoBlocked(by: undoBlockedBy) }
         let undos = writes.compactMap(\.undo)

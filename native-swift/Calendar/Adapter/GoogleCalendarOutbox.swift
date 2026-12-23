@@ -138,11 +138,15 @@ final class GoogleCalendarOutbox {
     func claimNext(now: Date) -> (op: GoogleOutboxOp?, nextWait: TimeInterval?) {
         lock.withLock {
             guard inFlight == nil, !ops.isEmpty else { return (nil, nil) }
-            // A change waits behind an earlier one of the same event.
-            var waiting = Set<String>()
+            // A change waits behind an earlier one of the same event, one of a series behind any of its days, and one of its days behind the series.
+            var events = Set<String>(), series = Set<String>(), days = Set<String>()
             if let readyIndex = ops.firstIndex(where: { op in
-                if op.nextRetryAt.map({ $0 <= now }) ?? true, !waiting.contains(op.eventID) { return true }
-                waiting.insert(op.eventID); return false
+                let whole = op.kind == .saveSeries || op.kind == .deleteSeries, of = op.expected?.seriesID ?? op.event.seriesID
+                let behind = events.contains(op.eventID) || series.contains(of) || whole && days.contains(of)
+                if op.nextRetryAt.map({ $0 <= now }) ?? true, !behind { return true }
+                events.insert(op.eventID)
+                if !of.isEmpty { if whole { series.insert(of) } else { days.insert(of) } }
+                return false
             }) {
                 let op = ops.remove(at: readyIndex)
                 inFlight = op
