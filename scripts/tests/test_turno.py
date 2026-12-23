@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -119,6 +120,16 @@ class TestLanes(unittest.TestCase):
     def test_beside_a_simulator_only_one_more(self):
         phone = self.go(self.PHONE); self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
         self.leave(phone); self.assertTrue(self.go(self.MAC)); self.assertTrue(self.go(self.MAC))
+
+    def test_a_simulator_waits_with_its_lane_until_only_one_is_beside(self):
+        first, second, third = (self.go(self.MAC) for _ in range(3)); self.leave(first); got = []
+        phone = threading.Thread(target=lambda: got.append(turno.grant(self.PHONE, [], lambda running: True, every=0.02))); phone.start()
+        for _ in range(100):
+            if not turno.empty(turno.LANES[0]): break
+            time.sleep(0.01)
+        time.sleep(0.1); self.assertEqual(got, []); self.assertIsNone(self.go(self.MAC))
+        self.leave(second); phone.join(5); self.assertTrue(got and got[0]); self.held.append(got[0])
+        self.assertIsNone(self.go(self.MAC)); self.leave(third); self.assertTrue(self.go(self.MAC))
 
     def test_the_third_waits_until_the_last_one_has_taken_its_memory(self):
         with mock.patch.object(turno, 'SETTLE', 20):
