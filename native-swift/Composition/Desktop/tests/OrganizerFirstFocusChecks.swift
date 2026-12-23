@@ -37,6 +37,16 @@ import AppKit
     try check("Any task is the same stop: one ⇥ leaves the list", window.firstResponder === screen.column.newTask)
     press("\t", 48, .shift); press("\t", 48, .shift); press("\t", 48, .shift)
     try check("⇧⇥ goes back the same way", window.firstResponder === grid)
+
+    let second = rows[1], third = rows[2]
+    window.makeFirstResponder(second); window.makeFirstResponder(grid); press("\t", 48); press("\t", 48)
+    try check("⇥ comes back to the last task that had the keyboard", window.firstResponder === second)
+    screen.column.update(items: screen.column.items.filter { $0.id != second.item.id }, today: fixture.today)
+    try check("Its task gone, the keyboard goes on with the next one", window.firstResponder === third)
+    screen.planner.select(.week); screen.layoutSubtreeIfNeeded()
+    try check("In the week the calendar has the keyboard", window.firstResponder === grid)
+    screen.planner.select(.day); screen.layoutSubtreeIfNeeded(); press("\t", 48); press("\t", 48)
+    try check("Back in the day, ⇥ finds the same task", window.firstResponder === third)
     try check("The date's ring goes around the whole view, with room for the text inside",
         screen.title.focusRingType != .none && screen.title.focusRingMaskBounds == screen.title.bounds && screen.title.shownSize == OrganizerTitle.size)
     fixture.app.shell.onHide()
