@@ -5,6 +5,8 @@ import io
 import json
 import os
 from pathlib import Path
+import plistlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -252,7 +254,7 @@ class TestLanes(unittest.TestCase):
         first = turno.FOLDER / turno.LANES[0]
         def off(waiting=(), text='', later=False):
             first.write_text(text); os.utime(first, (time.time() + (60 if later else -60),) * 2)
-            with mock.patch.object(turno, 'read') as said, mock.patch.object(turno, 'queue', return_value=list(waiting)): turno.cool(0)
+            with mock.patch.object(turno, 'read') as said, mock.patch.object(turno, 'queue', return_value=list(waiting)), mock.patch.object(turno, 'carried', return_value=False): turno.cool(0)
             return said.called
         self.assertTrue(off()); self.assertTrue(off(text='simulador')); self.assertTrue(off(later=True)); self.assertTrue(off(waiting=[self.MAC]))
         self.assertFalse(off(waiting=[self.PHONE])); self.assertFalse(off(text='simulador', later=True))
@@ -271,6 +273,79 @@ class TestLanes(unittest.TestCase):
         with mock.patch.object(turno, 'KINDS', [('simulador', ('de-mentira',))]), contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(run(['sh', '-c', 'exec -a de-mentira sleep 20'], 30, grace=0.2, spent=collections.Counter(), every=0.1, forbidden='simulador'), 124)
         self.assertIn('TURNO_IPHONE=1', said.getvalue())
+
+
+class TestPower(unittest.TestCase):
+    MAC, PHONE = TestLanes.MAC, TestLanes.PHONE
+
+    def test_who_comes_in_with_each_power(self):
+        for now, own, busy, comes in (((False, 10, True), self.PHONE, True, True), ((True, 90, True), self.MAC, False, False), ((True, 39, False), self.MAC, False, False),
+                                      ((True, 40, False), self.MAC, False, True), ((True, 40, False), self.MAC, True, False), ((True, 90, False), self.PHONE, False, False), (None, self.MAC, False, False)):
+            with self.subTest(now=now, own=own, busy=busy): self.assertEqual(turno.unpowered(own, now, busy) is None, comes)
+
+    def test_the_power_is_read_from_what_macos_says(self):
+        battery, plugged = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t25%; discharging;", "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged;"
+        for said, lid, now in ((battery, '"AppleClamshellState" = Yes', (True, 25, True)), (battery, '"AppleClamshellState" = No\n"AppleClamshellCausesSleep" = Yes', (True, 25, False)),
+                               (plugged, '"AppleClamshellState" = Yes', (False, 100, True)), ("Now drawing from 'AC Power'", '', (False, 100, False)), ('', '', None)):
+            with self.subTest(now), mock.patch.object(turno, 'read', lambda name, *_: said if name == 'pmset' else lid):
+                self.assertEqual(turno.power(), now); self.assertEqual(turno.carried(), bool(now and now[0] and now[2]))
+        with mock.patch.object(turno, 'read', side_effect=subprocess.TimeoutExpired('pmset', 5)): self.assertIsNone(turno.power()); self.assertFalse(turno.carried())
+
+    def test_in_the_real_queue_it_waits_for_the_plug_and_on_battery_the_phone_holds_nobody(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as said, mock.patch.object(turno, 'FOLDER', Path(folder)), mock.patch.object(turno, 'LOOK', 0.01), \
+                mock.patch.object(turno, 'real', return_value=True), mock.patch.object(turno, 'newborn', return_value=False), mock.patch.object(turno, 'queue', return_value=[{'since': 0, **self.PHONE}]), \
+                mock.patch.object(turno, 'power', side_effect=[(True, 80, True), (True, 80, True), (True, 30, False), (True, 80, False)]) as asked:
+            held = turno.turn(['true'], 1, room=lambda running: False, every=0.01)[1]
+            self.assertTrue(held[0].name.endswith(turno.LANES[0])); self.assertEqual(asked.call_count, 4); [file.close() for file in held]
+        self.assertEqual(said.getvalue().count('cerrado y con batería'), 1)
+
+    def test_on_battery_there_is_no_room_beside_another(self):
+        with mock.patch.object(turno, 'read', return_value="Now drawing from 'Battery Power' 99%"): self.assertFalse(turno.room(1))
+
+    def state(self, pid): return subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()[:1]
+
+    def test_closed_on_battery_all_of_it_stays_still_and_that_time_does_not_count(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as said:
+            pids, seen, spent, other = Path(folder) / 'pids', [], collections.Counter(), subprocess.Popen(['sleep', '30']); self.addCleanup(lambda: (other.kill(), other.wait()))
+            def halt():
+                if not pids.exists() or len(pids.read_text().split()) < 2: return False
+                seen.append([self.state(pid) for pid in (*pids.read_text().split(), other.pid)])
+                return len(seen) < 12
+            # The grandchild has a group of its own: stopping the one of the turn would leave it going.
+            script = f'import os,subprocess,time; c=subprocess.Popen(["sleep","0.6"],start_new_session=True); open({str(pids)!r},"w").write(f"{{os.getpid()}} {{c.pid}}"); raise SystemExit(c.wait()+7)'
+            self.assertEqual(run([sys.executable, '-c', script], 2, spent=spent, every=0.05, halt=halt, others=lambda: [other.pid], look=0.2), 7)
+            self.assertEqual(seen[2:12], [['T', 'T', 'T']] * 10); self.assertGreater(spent['parado'], 1.8); self.assertNotEqual(self.state(other.pid), 'T')
+        self.assertIn('se queda parado', said.getvalue())
+
+    def test_one_that_is_ended_while_frozen_ends_and_leaves_nothing_frozen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pid = Path(folder) / 'pid'
+            turn = subprocess.Popen([sys.executable, '-c', f"""import sys; sys.path.insert(0, {str(PROJECT / 'scripts')!r}); import turno; from pathlib import Path
+whole = turno.run
+turno.run = lambda *a, **k: whole(*a, **{{**k, 'halt': lambda: Path({str(pid)!r}).exists(), 'look': 0.1, 'every': 0.05}})
+sys.exit(turno.main(['60', 'sh', '-c', 'echo $$ > {pid}; sleep 60']))"""], env={**os.environ, 'TURNO_LOG': folder + '/x', 'TURNO_CARPETA': folder}, stderr=subprocess.DEVNULL)
+            self.addCleanup(lambda: (turn.kill(), turn.wait()))
+            for _ in range(200):
+                if pid.exists() and pid.read_text().strip() and self.state(pid.read_text().strip()) == 'T': break
+                time.sleep(0.05)
+            self.assertEqual(self.state(pid.read_text().strip()), 'T'); turn.send_signal(signal.SIGTERM)
+            self.assertEqual(turn.wait(15), 128 + signal.SIGTERM); self.assertIn(self.state(pid.read_text().strip()), ('', 'Z'))
+
+    def test_the_simulator_of_the_queue_and_no_other_is_frozen_with_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ours, theirs = 'A' * 8 + '-1111-1111-1111-' + 'A' * 12, 'B' * 8 + '-1111-1111-1111-' + 'B' * 12
+            for udid, name in ((ours, turno.SIMULATOR), (theirs, 'iPhone 18 Pro')): (Path(folder) / udid).mkdir(); (Path(folder) / udid / 'device.plist').write_bytes(plistlib.dumps({'name': name}))
+            listing = f'  11 launchd_sim /x/Devices/{theirs}/data/a.plist\n  12 launchd_sim /x/Devices/{ours}/data/a.plist\n  13 grep launchd_sim /x/Devices/{ours}/\n'
+            with mock.patch.object(turno.subprocess, 'check_output', return_value=listing), mock.patch.object(turno, 'family', side_effect=lambda root: [root, 99]): self.assertEqual(turno.simulated(Path(folder)), [12, 99])
+            with mock.patch.object(turno.subprocess, 'check_output', return_value='1 launchd\n'): self.assertEqual(turno.simulated(Path(folder)), [])
+
+    def test_closed_on_battery_the_simulator_goes_off_at_once_even_if_another_waits(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(turno, 'FOLDER', Path(folder)), mock.patch.object(turno, 'LOOK', 0.01), mock.patch.object(turno, 'queue', return_value=[self.PHONE]):
+            first = Path(folder) / turno.LANES[0]; first.write_text(''); os.utime(first, (1, 1))
+            with mock.patch.object(turno, 'read') as said, mock.patch.object(turno, 'carried', side_effect=[False, False, True]): turno.cool(600)
+            self.assertIn('shutdown', said.call_args.args)
+            with mock.patch.object(turno, 'read') as said, mock.patch.object(turno, 'carried', return_value=False): turno.cool(0.03)
+            said.assert_not_called()
 
 
 if __name__ == '__main__': unittest.main()
