@@ -36,6 +36,24 @@ func googleBlockChecks(_ checks:Checks)throws{
         && patch["location"] as? String=="" && (patch["attendees"] as? [Any])?.isEmpty==true
         && patch["conferenceData"] is NSNull && ((patch["reminders"] as? [String:Any])?["overrides"] as? [Any])?.isEmpty==true && cleared.colorID.isEmpty)
 
+    // A booked room is not a guest here, so it is never sent: neither may it be taken away.
+    let guest:[String:Any]=["email":"ana@example.com","displayName":"Ana","responseStatus":"accepted"],room:[String:Any]=["email":"sala@resource.calendar.google.com","displayName":"Sala 2","resource":true]
+    func rooms(_ id:String)->[String]{(google.events[id]?["attendees"] as? [[String:Any]] ?? []).filter{$0["resource"] as? Bool==true}.compactMap{$0["email"] as? String}}
+    google.store("sala",["summary":"Con sala","start":["dateTime":CalendarDates.text(start)],"end":["dateTime":CalendarDates.text(start.addingTimeInterval(3600))],"attendees":[guest,room]])
+    let booked=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.eventID=="sala"}!
+    var later=booked;later.start=CalendarDates.text(start.addingTimeInterval(1800));later.end=CalendarDates.text(start.addingTimeInterval(5400))
+    let put=try service.save(later,replacing:booked),asked=google.requests.last!
+    try checks.check("Moving an event keeps its room and its guests' answers, and Google still tells them",rooms("sala").count==1 && sentBody(asked)["attendees"]==nil
+        && put.attendees.first?.status=="accepted" && asked.url!.query!.contains("sendUpdates=all"))
+    google.store("serie",["summary":"Serie con sala","start":["dateTime":CalendarDates.text(first)],"end":["dateTime":CalendarDates.text(first.addingTimeInterval(1800))],"recurrence":rule,"attendees":[guest,room]])
+    var one=occurrence(start);one["recurringEventId"]="serie";one["summary"]="Serie con sala";one["attendees"]=[guest,room];google.store("serie_\(Int(start.timeIntervalSince1970))",one)
+    let inSeries=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="serie"}!
+    var onwards=inSeries;onwards.title="Con sala desde hoy"
+    let continued=try service.saveSeries(onwards,occurrence:inSeries,scope:.following)
+    try checks.check("«Este y los siguientes» keeps the room in both halves",rooms("serie").count==1 && rooms(continued.eventID).count==1
+        && (google.events[continued.eventID]?["attendees"] as? [[String:Any]])?.count==2)
+    for id in ["sala","serie","serie_\(Int(start.timeIntervalSince1970))",continued.eventID]{google.events[id]=nil}
+
     let read=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])
     guard let weekly=read.first(where:{$0.seriesID=="ser"}) else{throw NSError(domain:"Recurring occurrence read",code:1)}
     try checks.check("Occurrences carry the series rule read from its first event",weekly.recurrent && weekly.recurrence==rule)

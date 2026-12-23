@@ -769,7 +769,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         else if expected?.url.isEmpty == false { body["extendedProperties"] = ["private": ["deepworkURL": NSNull()]] }
         if !value.colorID.isEmpty { body["colorId"] = value.colorID } else if expected?.colorID.isEmpty == false { body["colorId"] = NSNull() }
         if !value.location.isEmpty || expected?.location.isEmpty == false { body["location"] = value.location }
-        if !value.attendees.isEmpty || expected?.attendees.isEmpty == false {
+        // Only when they change: Google takes the list whole, and the booked rooms, which are not guests here, would leave with it.
+        if value.attendees != expected?.attendees ?? [] {
             body["attendees"] = value.attendees.map { guest -> [String: Any] in
                 var entry: [String: Any] = ["email": guest.email]
                 if !guest.name.isEmpty { entry["displayName"] = guest.name }
@@ -1505,6 +1506,11 @@ final class GoogleCalendarBackend: CalendarBackend {
             var nextBody = self.body(next, replacing: nil, rule: next.recurrence.isEmpty ? nil : next.recurrence)
             let contID = makeID()
             nextBody["id"] = contID
+            // The rooms of the series go on in its continuation.
+            let rooms = (json["attendees"] as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool == true }
+            if !rooms.isEmpty {
+                nextBody["attendees"] = (nextBody["attendees"] as? [[String: Any]] ?? []) + rooms.compactMap { room in (room["email"] as? String).map { ["email": $0, "resource": true] } }
+            }
             nextBody["reminders"] = Self.reminders(next.reminderMinutes)
             let contJSON = try createIdempotent(calendarID: next.calendarID, body: nextBody, query: self.query(next, replacing: nil))
             guard let continuation = snapshot(contJSON, calendarID: next.calendarID) else {
