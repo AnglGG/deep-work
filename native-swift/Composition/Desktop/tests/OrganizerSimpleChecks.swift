@@ -308,6 +308,18 @@ import TasksDomain
     try check("Continuity: reopening from the row clears the block's «hecha» (reopened \(reopened), mark \(mark))",
         reopened && mark == "nil")
 
+    // While the origin has not answered the reopening, the task is open here: pressing it again completes it.
+    organizer.complete(call); _ = spin { organizer.tasks.item(id: call)?.completed == true }
+    fixture.source.silent = ["t3"]
+    organizer.edit(call, [.uncomplete])
+    try check("Continuity: a task reopened is open at once, with the origin still to answer",
+        spin { organizer.tasks.item(id: call)?.completed == false } && fixture.source.items["t3"]?.completed == true)
+    surface.view.events.complete(call); fixture.source.silent = []
+    try check("Continuity: pressed again before the answer it ends done, and the notch says so (\(surface.view.feed.undo?.text ?? "no notice"))",
+        spin { surface.view.feed.undo?.text == "hecha" } && fixture.source.items["t3"]?.completed == true && organizer.tasks.item(id: call)?.completed == true)
+    surface.view.events.undo()
+    _ = spin { fixture.source.items["t3"]?.completed == false && organizer.tasks.item(id: call)?.completed == false }
+
     // 7. A drop keeps the hour chosen: at 14:02, 14:45 is a block at 14:45, not «ahora».
     try fixture.runtime.commands.finish(); organizer.sessionChanged()
     setClock(fixture.at(14, 2)); organizer.render()
@@ -318,9 +330,12 @@ import TasksDomain
     setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14)); organizer.render()
     guard let running = organizer.runningBlock else { try check("Continuity: a second block runs", false); return }
     planner.onDropTaskInBlock(call, running.eventID); organizer.render()
+    let before = organizer.tasks.item(id: call)?.completed, marked = surface.view.feed.blockTasks.first { $0.id == call }?.done
     surface.view.events.complete(call)
     _ = spin { surface.view.feed.undo?.text == "hecha" }
-    try check("Continuity: the notch says «… · hecha» with its «Deshacer»", surface.view.feed.undo == ShellNotchUndoNotice(text: "hecha", detail: "Llamar al gestor"))
+    // Were it ever to fail: what the press found, and where it stopped.
+    let press = "done before \(before as Any), marked \(marked as Any); after: \(surface.view.feed.undo?.text ?? "no notice"), origin \(fixture.source.items["t3"]?.completed as Any), \(organizer.tasks.units.suffix(3).map { "\($0.writes.map(\.change)) \($0.status)" })"
+    try check("Continuity: the notch says «… · hecha» with its «Deshacer» (\(press))", surface.view.feed.undo == ShellNotchUndoNotice(text: "hecha", detail: "Llamar al gestor"))
     surface.view.events.undo()
     try check("Continuity: the notch's «Deshacer» reopens the task, its block mark and the notch agree",
         spin { fixture.source.items["t3"]?.completed == false && organizer.state.blockTasks[running.eventID]?.first { $0.taskID == call }?.outcome == nil }

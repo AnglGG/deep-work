@@ -355,16 +355,16 @@ extension DesktopOrganizer {
     }
     private func complete(_ id: String, _ done: Bool) async -> SyncResult {
         guard let item = organizer.tasks.item(id: id) else { return done ? .done : .refused("La tarea ya no existe") }
-        guard item.completed != done else { return .done }
         let source = OrganizerText.source(item), change: TaskChange = done ? .complete : .uncomplete
         // Asked for before and still on its way: the engine sends it by itself.
         func queued() -> Bool { organizer.tasks.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == id && $0.change == change } } }
         if queued() { return .later("\(source) no responde") }
+        guard item.completed != done else { return .done }
         let refusal = await withCheckedContinuation { (answer: CheckedContinuation<String?, Never>) in
             organizer.complete(id, settled: { reason, _ in answer.resume(returning: reason) }, offer: false)
         }
-        if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
         if queued() { return .later("\(source) no responde") }
+        if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
         return refusal.map(SyncResult.refused) ?? .done
     }
     /// Whether the order this step undoes is the one that wrote the task down.

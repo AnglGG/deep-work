@@ -145,6 +145,8 @@ import TasksUI
             case let .setPriority(priority): items[index].priority = priority
             case let .setEstimate(minutes): items[index].estimateMinutes = minutes
             case .delete: items.remove(at: index)
+            // Open again at once: were it still done, the next press would reopen it instead of completing it.
+            case .uncomplete: items[index].completed = false
             default: break
             }
         }

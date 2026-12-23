@@ -16,6 +16,9 @@ final class TaskSourceFake: TaskSource {
     private var kept: (items: [String: TaskItem], writes: [TaskSourceWrite]) = ([:], [])
     var items: [String: TaskItem] { get { lock.withLock { kept.items } } set { lock.withLock { kept.items = newValue } } }
     var writes: [TaskSourceWrite] { get { lock.withLock { kept.writes } } set { lock.withLock { kept.writes = newValue } } }
+    /// Takes the write and does not answer until it is taken out of here.
+    private var held: Set<String> = []
+    var silent: Set<String> { get { lock.withLock { held } } set { lock.withLock { held = newValue } } }
     var failPull = false, pulls = 0
     var rejected: Set<String> = []
     var offline: Set<String> = []
@@ -41,6 +44,7 @@ final class TaskSourceFake: TaskSource {
     func apply(_ write: TaskSourceWrite) async throws -> String? {
         if down { throw TaskSourceError.network("offline") }
         writes.append(write)
+        while let id = write.originID, silent.contains(id) { try await Task.sleep(nanoseconds: 2_000_000) }
         // Todoist answers a command id it has already seen with what it answered then, and makes nothing.
         if let id = write.originID, offline.contains(id) || rejected.contains(id) {} else if let done = lock.withLock({ answered[write.operationID] }) { return done }
         let id = try make(write)
