@@ -73,6 +73,11 @@ import XCTest
         a.complete("Luz", true); await place(a, 9.4); XCTAssertEqual(centre.list.map(\.title), ["Gas", "a", "b"]); XCTAssertEqual(centre.sounded.count, 3, "and nothing sounds again")
         a.start("a", now: at(9.5), calendar); a.complete("Gas", true); await place(a, 9.5); XCTAssertFalse(centre.list.contains { ["Gas", "a"].contains($0.title) }, "one that is no longer so is not lifted")
     }
+    /// Given with «Mañana», and then the Mac says that it repeats: pressed, it would do nothing.
+    func testItsButtonsFollowToo() async {
+        var a = Agenda(tasks: [TaskEntry(id: "Luz", title: "Luz", due: today)]); await place(a, 8); await place(a, 9.1); XCTAssertEqual(centre.list.map(\.buttons), ["vence"])
+        a.tasks[0].repeats = true; await place(a, 9.2); XCTAssertEqual(centre.list.map(\.buttons), ["entrega"]); XCTAssertEqual(centre.sounded, ["Luz"])
+    }
     /// Done or put off on the Mac: the photo no longer brings it for today, and what was given goes.
     func testWhatIsSettledOnTheMacGoes() async {
         func photo(_ tasks: [SyncTask]) -> Agenda { Connection.agenda(SyncPicture(days: SyncSpan(start: at(0), end: at(24)), tasks: tasks), over: Agenda(), now: at(8), calendar) }

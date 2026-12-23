@@ -1,6 +1,6 @@
 import Foundation
 
-/// What he answers to a block's notice, and in what order. What could not be written throws, and nothing else is done.
+/// What he answers to a notice, and in what order. What could not be written throws, and nothing else is done.
 @MainActor public struct NoticeReply {
     private let store: any AgendaStore, now: () -> Date, calendar: Calendar, sync: () -> Task<Void, Never>
     /// `sync`: to the Mac and back. It goes on by itself, whoever waits for it or not.
@@ -27,5 +27,11 @@ import Foundation
         _ = sync(); guard agenda.knows(notice.id) else { throw Unknown() }
         await saved()
         return !fits && agenda.stands(notice, now: now()) ? agenda : nil
+    }
+    /// «Hecha» and «Mañana» do not open it either.
+    public func settle(_ thing: DueThing, _ answer: DueAnswer, saved: () async -> Void) async throws {
+        let agenda = try store.update { $0.answer(thing, answer, now: now(), calendar) }
+        _ = sync(); guard agenda.knows(thing.id) else { throw Unknown() }
+        await saved()
     }
 }

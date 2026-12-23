@@ -24,6 +24,8 @@ public struct PlannedNotice: Equatable, Sendable {
     /// How iOS piles them up. The day's, put right, goes on top again: in one pile it hid the block's, that is the one with «Empezar».
     public var pile: String { block == nil ? "dia" : Self.blocks }
     public static let blocks = "bloques"
+    /// The only thing it speaks of, that its buttons can settle.
+    public var alone: DueThing?
 }
 
 /// The dates (`DateNotices`) and the hour of each block. Nothing else ever notifies.
