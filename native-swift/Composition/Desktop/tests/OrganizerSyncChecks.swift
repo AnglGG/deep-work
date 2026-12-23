@@ -277,7 +277,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let tardy = again.picture.blocks.first { $0.id == "tardia" }
     try check("sync: also when the start comes after the end (\(tardy?.worked ?? -1) s)", tardy.map { abs($0.worked - 720) <= 3 && $0.finished } == true && organizer.openSession == nil)
     let there = service.events.first { $0.title == "Tardía" }.flatMap { event in CalendarDates.parse(event.start).flatMap { from in CalendarDates.parse(event.end).map { $0.timeIntervalSince(from) } } } ?? 0
-    try check("sync: and its block in Google is not left at the hour the Mac heard of it (\(Int(there)) s)", there >= 700)
+    try check("sync: and its block in Google is not left at the hour the Mac heard of it (\(Int(there)) s, \(organizer.runtime.calendar.syncError))", there >= 700 && organizer.runtime.calendar.syncConflicts.isEmpty)
     // A session past its time that may be what he is doing, and «Lo hice» in another block: it is not touched, and he is told whose the hours are.
     stand(at: 31); try again.perform([.createBlock(id: "larga", title: "Larga", span: span(31, 31.5), tasks: []), .createBlock(id: "otra", title: "Otra", span: span(32, 33), tasks: []), .createBlock(id: "roza", title: "Roza", span: span(31.25, 31.75), tasks: [])]); pass()
     try again.perform([.startWork(block: "larga", at: hour(31))]); pass()
@@ -306,7 +306,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 35); try again.perform([.createBlock(id: "pausada", title: "Pausada", span: span(35, 36), tasks: [])]); pass()
     try again.perform([.startWork(block: "pausada", at: hour(35))]); stand(at: 35.4); pass()
     stand(at: 35.7); try again.perform([.pauseWork(block: "pausada", title: "Pausada", since: hour(35), at: hour(35.3))]); pass()
-    try check("sync: a late pause leaves the block paused with its minutes (\(hours("pausada")) s, \(organizer.openSession?.phase ?? "-"))", abs(hours("pausada") - 1080) <= 4 && again.picture.work?.block == "pausada" && again.picture.work?.running == false)
+    try check("sync: a late pause leaves the block paused with its minutes (\(hours("pausada")) s, \(organizer.openSession?.phase ?? "-"))", abs(hours("pausada") - 1080) <= 4 && again.picture.work?.block == "pausada" && again.picture.work?.running == false && organizer.runtime.calendar.syncConflicts.isEmpty)
     if organizer.openSession != nil { try fixture.runtime.commands.finish() }
     stand(at: 23.9)
 
