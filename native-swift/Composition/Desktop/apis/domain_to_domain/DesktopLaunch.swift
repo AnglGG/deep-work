@@ -1,6 +1,7 @@
 import AppKit
 import AppShell
 import os
+import UserNotifications
 
 /// Shared launch lifecycle; verification injects a composed app and a hidden window.
 @MainActor public final class DesktopLaunch: NSObject, NSApplicationDelegate {
@@ -28,7 +29,9 @@ import os
         onReady()
         NSApp.mainMenu = application.shell.makeMenu()
         marks.append(("con menú", Self.sinceBorn()))
-        window.show(); window.window.displayIfNeeded(); CATransaction.flush()
+        // Opened by macOS only to tell that a notice left by a crash was thrown away: he has not asked for it. The Dock brings the window.
+        let thrown = (notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] as? UNNotificationResponse)?.actionIdentifier == UNNotificationDismissActionIdentifier
+        if !thrown { window.show(); window.window.displayIfNeeded(); CATransaction.flush() }
         if window.window.isVisible { Self.note(marks) }
         // iCloud, the notch and the updates: nothing of them is in the window, and they made it wait.
         onLaunch()

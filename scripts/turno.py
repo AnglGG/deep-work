@@ -284,14 +284,13 @@ def simulated(devices=Path.home() / 'Library/Developer/CoreSimulator/Devices'):
     return []
 
 
-def freeze(everyone):
-    """Stops all that `everyone()` says, and what they started meanwhile. Whoever starts others first: it does not see them stop."""
-    frozen = []
+def freeze(everyone, frozen):
+    """Stops all that `everyone()` says and is not in `frozen` yet, and what they started meanwhile; there it leaves them, also if it fails halfway.
+    Whoever starts others first: it does not see them stop."""
     for _ in range(20):
         new = [pid for pid in everyone() if pid not in frozen]
         if not new: break
-        stop(new, signal.SIGSTOP); frozen += new
-    return frozen
+        frozen += new; stop(new, signal.SIGSTOP)
 
 
 def kind(commands):
@@ -310,9 +309,13 @@ def still(process, halt, others, look):
     """Everything of the turn stays as it is until `halt` says no, or someone ends it. Whatever happens, nothing is left frozen."""
     frozen = []
     try:
-        frozen = freeze(lambda: family(process.pid) + others())
-        print('turno.sh: el Mac está cerrado y con batería; el trabajo se queda parado hasta que se enchufe o se abra.', file=sys.stderr, flush=True)
-        while process.poll() is None and halt(): time.sleep(look)
+        while process.poll() is None:
+            if not frozen: print('turno.sh: el Mac está cerrado y con batería; el trabajo se queda parado hasta que se enchufe o se abra.', file=sys.stderr, flush=True)
+            # Again each time: a simulator that was starting is born from launchd, after the rest has stopped.
+            try: freeze(lambda: family(process.pid) + others(), frozen)
+            except (OSError, ValueError, subprocess.SubprocessError): pass
+            time.sleep(look)
+            if not halt(): break
     finally: stop(reversed(frozen), signal.SIGCONT)
 
 
@@ -328,6 +331,8 @@ def run(command, seconds, grace=10, spent=None, every=2, forbidden=None, halt=No
                 still(process, halt, others, look)
                 end += time.monotonic() - begun
                 if spent is not None: spent['parado'] += time.monotonic() - begun
+                # It had ended before it could be frozen: asked again, it would be frozen and let go for as long as the lid is closed.
+                if process.poll() is not None: return process.returncode
                 continue
         try: return process.wait(min(left, every))
         except subprocess.TimeoutExpired: pass

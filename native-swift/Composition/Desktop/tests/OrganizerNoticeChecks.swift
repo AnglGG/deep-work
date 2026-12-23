@@ -10,6 +10,7 @@ import SyncDomain
     func ask() { asked += 1 }
     func show(_ notice: HourNotice, done: @escaping @MainActor (Bool) -> Void) { if !refuses { on.append(notice); total += 1 }; done(!refuses) }
     func keep(_ ids: Set<String>) { on.removeAll { !ids.contains($0.id) } }
+    func clear() { on = [] }
 }
 private final class Shelf: SyncStore { var data: Data?; func load() throws -> Data? { data }; func save(_ new: Data) throws { data = new } }
 
@@ -40,7 +41,13 @@ private final class Shelf: SyncStore { var data: Data?; func load() throws -> Da
     try check("notice: at the Mac, it tells the iPhone that this one is its own", photo() == [SyncAlert(block: pay, start: hour(10))] && board.on.isEmpty)
     stand(at: 10)
     try check("notice: on the hour, once, with its name, its hours and its two buttons", board.on.map(\.title) == ["Conectar pagos"] && board.on[0].body == "10:00 – 11:00" && !board.on[0].join && board.on[0].later
-        && photo() == [SyncAlert(block: pay, start: hour(10), given: true)])
+        && photo() == [SyncAlert(block: pay, start: hour(10))])
+    // Seen only if he touches the Mac afterwards. Until then it looks, without a render.
+    func after(_ seconds: Double) { fixture.clock.now += seconds * 1000 }
+    after(4); notices.glance(); let before = photo(); after(2); board.idle = 60; notices.glance()
+    try check("notice: on screen it is not given: what he typed until then does not count", before == [SyncAlert(block: pay, start: hour(10))] && photo() == before && notices.watch != nil)
+    board.idle = 1; notices.glance()
+    try check("notice: he goes on typing: given, said at once, and it looks no more", spin { photo() == [SyncAlert(block: pay, start: hour(10), given: true)] } && notices.watch == nil); board.idle = 5
     organizer.render(); stand(at: 10 + minute)
     try check("notice: never twice", board.total == 1)
 
@@ -68,7 +75,9 @@ private final class Shelf: SyncStore { var data: Data?; func load() throws -> Da
     try check("notice: working, nothing is shown, and it is not taken for given", board.total == 1 && photo()?.contains(SyncAlert(block: post, start: next)) == true)
     // A pause left open does not keep the day quiet.
     fixture.clock.now = next.addingTimeInterval(300).timeIntervalSince1970 * 1000; organizer.pauseBlock(pay)
-    try check("notice: it comes when he stops working, five minutes late", board.on.map(\.title) == ["Correos"] && board.total == 2 && photo()?.contains(SyncAlert(block: post, start: next, given: true)) == true)
+    try check("notice: it comes when he stops working, five minutes late", board.on.map(\.title) == ["Correos"] && board.total == 2 && { let late = photo()?.first { $0.block == post }; return late?.given == false && late?.since == next.addingTimeInterval(300) }())
+    notices.answer(.close, post, next)
+    try check("notice: closed by him, it is seen", spin { photo()?.contains(SyncAlert(block: post, start: next, given: true)) == true })
     let last = add("Danza", 14, 15); stand(at: 14 - 5 * minute); stand(at: 14)
     try check("notice: other people's events say nothing; with a pause open his block does", board.on.map(\.title) == ["Danza"] && !board.on.contains { $0.event == lunch })
     // The app closed and opened with it on screen: first without having read the day.
@@ -89,8 +98,8 @@ private final class Shelf: SyncStore { var data: Data?; func load() throws -> Da
 
     // Meetings.
     var links: [String] = []; organizer.openURL = { links.append($0.absoluteString) }
-    stand(at: 16 - 6 * minute); stand(at: 16 - 2 * minute); let before = board.total; stand(at: 16 - minute)
-    try check("notice: a meeting with a link, a minute before and with «Unirse»", before == 3 && board.on.last?.title == "Daily" && board.on.last?.join == true && links.isEmpty)
+    stand(at: 16 - 6 * minute); stand(at: 16 - 2 * minute); let had = board.total; stand(at: 16 - minute)
+    try check("notice: a meeting with a link, a minute before and with «Unirse»", had == 3 && board.on.last?.title == "Daily" && board.on.last?.join == true && links.isEmpty)
     notices.answer(.join, call, hour(16))
     try check("notice: «Unirse» opens it", links == ["https://meet.google.com/abc-defg-hij"])
     stand(at: 16.5)
@@ -114,6 +123,10 @@ private final class Shelf: SyncStore { var data: Data?; func load() throws -> Da
     try check("notice: nor is one with a room", board.on.last { $0.event == room }?.later == false && hours(room) == [20, 21])
     service.events.removeAll { [room, ana].contains($0.eventID) }; stand(at: 19.5); board.total = 3
 
+    // Nobody comes back: two minutes later it stops looking, says nothing, and the notice stays.
+    let gone = add("Nadie", 19.75, 19.9); stand(at: 19.75 - 5 * minute); board.idle = 30; stand(at: 19.75); after(121); board.idle = 151; notices.glance()
+    try check("notice: nobody there: not given, and it stops looking", photo()?.first { $0.block == gone }?.given == false && notices.watch == nil && board.on.last?.event == gone)
+    service.events.removeAll { $0.eventID == gone }; board.idle = 5; stand(at: 19.95); board.total = 3
     // The Mac cannot, sleeps or is refused.
     let night = add("Memoria", 20, 21); stand(at: 20 - 5 * minute); _ = photo()
     // While a pass is already on its way: it is said in the next one.
@@ -140,6 +153,9 @@ private final class Shelf: SyncStore { var data: Data?; func load() throws -> Da
     var asked = 0, answers: [Bool] = []; Task { answers = [await BlockNoticeCenter.give({ false }) { asked += 1 }, await BlockNoticeCenter.give({ true }) { asked += 1 }, await BlockNoticeCenter.give({ true }) { throw NSError(domain: "no", code: 1) }] }
     try check("notice: what he would not see is not given, nor asked for", spin { answers == [false, true, false] } && asked == 1
         && [BlockNoticeCenter.visible(.authorized, .enabled, .banner), BlockNoticeCenter.visible(.authorized, .enabled, .none), BlockNoticeCenter.visible(.authorized, .disabled, .banner), BlockNoticeCenter.visible(.denied, .enabled, .alert)] == [true, false, false, false])
+    // Closed with one on screen that nobody has seen: it goes with the app, and the iPhone has its own back.
+    let left = add("Cierre", 23.05, 23.2); stand(at: 23.02); stand(at: 23.05); let onScreen = board.on.contains { $0.event == left } && photo()?.contains { $0.block == left } == true; notices.close()
+    try check("notice: closing, none is left behind", onScreen && board.on.isEmpty && spin { photo()?.contains { $0.block == left } != true }); service.events.removeAll { $0.eventID == left }
     board.asked = 0; notices.gesture(); try check("notice: nothing ahead, nothing to ask", board.asked == 0)
     _ = add("Lectura", 23.25, 23.5); organizer.render(); organizer.offerUndo("Bloque movido.") {}
     try check("notice: after a gesture of his, with one ahead, it asks", board.asked == 1)
