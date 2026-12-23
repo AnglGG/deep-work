@@ -219,6 +219,8 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     withAllDay.allDay+=[PlannerItem(id:"allday4",kind:.block,title:"Mudanza",start:at(0),end:at(24),editable:true)]
     view.update(withAllDay);view.layoutSubtreeIfNeeded()
     try checks.check("with four, the last row says how many more, in the same height",strip.pills.map(\.title)==["Viaje Avalon","Feria","+2 más"] && strip.frame.height==tall)
+    try checks.check("the help tag says the whole title, and all of them in the last row",
+        strip.pills.map{helpTag(strip,at:$0.rect)}==["Todo el día · Viaje Avalon","Todo el día · Feria","Todo el día · Puente · Mudanza"])
     var listed:[String]=[];let shows=strip.popUp;strip.popUp={menu,_ in listed=menu.items.map(\.title);(menu.items.last as? PlannerMenuItem)?.run()}
     _=window.makeFirstResponder(strip);strip.keyDown(with:key(125,window:window));strip.keyDown(with:key(125,window:window));strip.keyDown(with:key(36,window:window))
     try checks.check("⏎ there lists them and opens the one chosen",listed==["Puente","Mudanza"] && opened.last=="allday4")
@@ -233,6 +235,12 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("blocks views hidden",!window.isVisible && !editorWindow.isVisible && !NSApp.isActive)
 
     try blockRenders(root,checks)
+}
+
+/// The text of a help tag, asked to its owner as AppKit does: later, once the pool of the drawing has been emptied.
+func helpTag(_ owner:NSView & NSViewToolTipOwner,at rect:NSRect)->String{
+    autoreleasepool{owner.needsDisplay=true;owner.layoutSubtreeIfNeeded()}
+    return owner.view(owner,stringForToolTip:0,point:NSPoint(x:rect.midX,y:rect.midY),userData:nil)
 }
 
 func key(_ code:UInt16,chars:String="",flags:NSEvent.ModifierFlags=[],window:NSWindow)->NSEvent{

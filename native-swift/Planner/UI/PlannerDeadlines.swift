@@ -3,7 +3,7 @@ import AppKit
 /// Deadline flags under the day titles, above the grid: one compact flag per day,
 /// «⚑ título · vence · origen» (+N when there are more; the help tag lists them all). Read-only: not a block,
 /// no hours, nothing to drag. A click reveals its task in the organizer.
-final class PlannerDeadlineFlags: NSView {
+final class PlannerDeadlineFlags: NSView, NSViewToolTipOwner {
     static let top: CGFloat = 6, height: CGFloat = 22, inset: CGFloat = 0, minimumTitle: CGFloat = 40
     static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold), font = NSFont.systemFont(ofSize: 12)
     static let flag = "⚑ "
@@ -50,7 +50,8 @@ final class PlannerDeadlineFlags: NSView {
             flags.append(Flag(rect: rect, first: first, all: due))
         }
         removeAllToolTips()
-        for flag in flags { addToolTip(flag.rect, owner: flag.all.map { "Vence: " + Self.describe($0) }.joined(separator: "\n") as NSString, userData: nil) }
+        // AppKit does not keep the owner: a text made here would be gone when the pointer asks for it.
+        for flag in flags { addToolTip(flag.rect, owner: self, userData: nil) }
         setAccessibilityElement(!flags.isEmpty); setAccessibilityRole(.staticText)
         setAccessibilityLabel(flags.isEmpty ? nil : "Fechas límite: " + flags.flatMap(\.all).map(Self.describe).joined(separator: "; "))
         setAccessibilityCustomActions(flags.flatMap(\.all).filter { !$0.id.isEmpty }.map { task in
@@ -60,6 +61,9 @@ final class PlannerDeadlineFlags: NSView {
         needsDisplay = true
     }
 
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        flags.first { $0.rect.contains(point) }?.all.map { "Vence: " + Self.describe($0) }.joined(separator: "\n") ?? ""
+    }
     var onOpen: (String) -> Void = { _ in }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
