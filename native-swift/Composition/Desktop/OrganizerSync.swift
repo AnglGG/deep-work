@@ -382,7 +382,7 @@ extension DesktopOrganizer {
         case let .completeTask(id, done): result = await complete(id, done, step)
         case let .setDue(id, _, to):
             guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
-            // Back to a day already past is a refusal for a new write, not for the undo of one.
+            // Taken back by what it wrote: if something else changed it since, that stays.
             if let undone = step.undoes, let unit = await organizer.tasks.undo(unitID: undone) {
                 if unit.status == .undone { result = .done; break }
                 if unit.status == .undoing { result = .later("\(OrganizerText.source(item)) no responde"); break }
@@ -430,8 +430,11 @@ extension DesktopOrganizer {
         var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link))
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
+        let units = organizer.tasks.units
+        // An earlier one of it may have got there and is still being taken back: that one first, or there would be two.
+        if units.contains(where: { unit in unit.id != step && unit.status == .undoing && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }) { return .later("\(destination.label) no responde") }
         // Deleted from here before: it comes back whole, with what the client never saw of it.
-        let units = organizer.tasks.units, before = units.last { unit in unit.id != step && unit.writes.contains { $0.taskID == id && $0.change == .delete && $0.state == .applied && $0.undo != .undone } }
+        let before = units.last { unit in unit.id != step && unit.writes.contains { $0.taskID == id && $0.change == .delete && $0.state == .applied && $0.undo != .undone } }
         if let before, let unit = await organizer.tasks.undo(unitID: before.id) {
             if unit.status == .undone { return .done }
             if unit.status == .undoing { return .later("\(destination.label) no responde") }

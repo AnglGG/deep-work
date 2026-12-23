@@ -145,6 +145,28 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         all("Dentista").map(\.priority) == [1] && all("Llamar al seguro").map(\.priority) == [1] && all("Otra").isEmpty && phone.outcome(of: dated.id) == .done && phone.notices.isEmpty)
     try phone.undo(dated.id); wait { await organizer.undoUnits(mac!.1) }; round()
     try check("sync: and undoing takes each away whole", all("Dentista").isEmpty && all("Llamar al seguro").isEmpty && !service.events.contains { $0.title == "Dentista" })
+    // Written down, deleted and brought back before Todoist had it: it is there once.
+    source.down = true
+    let vaiven = SyncOp.createTask(id: "vaiven", title: "Vaivén", due: nil)
+    try phone.perform([vaiven]); round(); round()
+    try phone.perform([.deleteTask(id: "vaiven", title: "Vaivén", due: nil)]); try phone.perform([vaiven]); round(); round()
+    source.down = false; for _ in 0..<2 { wait { await organizer.refresh() }; round() }
+    try check("sync: a task deleted before it left and brought back is not lost (\(all("Vaivén").count), \(phone.pending.count) waiting, \(phone.notices.map(\.reason)))", all("Vaivén").count == 1 && phone.pending.isEmpty && phone.notices.isEmpty)
+    // Brought back when Todoist is there again but nobody has read it yet: once, not also the one that was being taken back.
+    source.down = true
+    let otra = SyncOp.createTask(id: "vaiven2", title: "Ida y vuelta", due: nil)
+    try phone.perform([otra]); round(); round()
+    try phone.perform([.deleteTask(id: "vaiven2", title: "Ida y vuelta", due: nil)]); round()
+    source.down = false; try phone.perform([otra]); round(); for _ in 0..<2 { wait { await organizer.refresh() }; round() }
+    try check("sync: brought back before Todoist is read again, it is there once (\(all("Ida y vuelta").count), \(phone.pending.count) waiting, \(phone.notices.map(\.reason)))", all("Ida y vuelta").count == 1 && phone.pending.isEmpty && phone.notices.isEmpty)
+    // Put off and taken back to the day it had, already past.
+    source.items["tarde"] = TaskItem(origin: .todoist, originID: "tarde", title: "Con retraso", due: TaskDue(date: "2026-01-02"), version: "v1"); wait { await organizer.refresh() }; round()
+    let overdue = fixture.taskID("tarde"), was = SyncDue(day: "2026-01-02")
+    try phone.perform([.setDue(task: overdue, from: was, to: SyncDue(day: day))]); round()
+    let off = source.items["tarde"]?.due?.date
+    try phone.perform([.setDue(task: overdue, from: SyncDue(day: day), to: was)]); round()
+    try check("sync: a task put off goes back to its day, though it is past (\(phone.notices.map(\.reason)))", off == day && source.items["tarde"]?.due?.date == "2026-01-02" && phone.notices.isEmpty)
+    source.items["tarde"] = nil; source.items = source.items.filter { !["Vaivén", "Ida y vuelta"].contains($0.value.title) }; wait { await organizer.refresh() }; round()
     // One that repeats is never read as done: the order knows it did it, and the date moves once.
     source.items["rep"] = TaskItem(origin: .todoist, originID: "rep", title: "Regar", due: TaskDue(date: day), version: "v1"); source.items["rep"]!.repeats = "every day"
     wait { await organizer.refresh() }; round()

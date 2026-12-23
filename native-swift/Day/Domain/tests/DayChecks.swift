@@ -34,6 +34,11 @@ func dayChecks(_ checks: Checks) throws {
     try checks.check("a block that fits nowhere does not move", move("redes", 23.5) == nil)
     try checks.check("fixed and unknown are refused", move("comer", 16) == nil && move("nadie", 16) == nil)
     try checks.check("order given is kept", pushed?.slots.map(\.id) == today.map(\.id))
+    // One that goes on past midnight.
+    let night = today + [slot("noche", 23.5, 25.5)]
+    let far = DayPush.move("redes", to: at(16.75), in: night, now: at(11.7), dayEnd: at(24)), near = DayPush.move("tfg", to: at(22.25), in: night, now: at(11.7), dayEnd: at(24))
+    try checks.check("a block past midnight that nobody touches stays", far?.overflow == [] && hours(far, "noche") == [23.5, 25.5] && far?.pushed == ["gestor"])
+    try checks.check("…and steps aside as the others do", near?.overflow == [] && hours(near, "noche") == [23.75, 25.75] && near?.pushed == ["noche"])
     let longer = DayPush.resize("pagos", to: at(13.5), in: today, now: at(11.7), dayEnd: at(24))
     try checks.check("the running block stretches", hours(longer, "pagos") == [10, 13.5])
     try checks.check("it stops at the next meeting", hours(DayPush.resize("pagos", to: at(16), in: today, now: at(11.7), dayEnd: at(24)), "pagos") == [10, 14])

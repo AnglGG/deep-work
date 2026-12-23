@@ -45,6 +45,8 @@ final class TaskSourceFake: TaskSource {
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { if gone { throw TaskSourceError.network("offline") }; return items[originID] }
     /// No write gets there, not even a create, though it can be read; `gone`: nothing at all, no network.
     var down = false, gone = false
+    /// It takes the next write, and its answer never comes.
+    var losesNext = false
     /// While down, nothing even leaves this Mac.
     var unsent = false
     func apply(_ write: TaskSourceWrite) async throws -> String? {
@@ -58,6 +60,7 @@ final class TaskSourceFake: TaskSource {
         // Todoist answers a command id it has already seen with what it answered then, and makes nothing.
         if let id = write.originID, offline.contains(id) || rejected.contains(id) {} else if let done = lock.withLock({ answered[write.operationID] }) { return done }
         let id = try make(write)
+        if losesNext { losesNext = false; throw TaskSourceError.network("lost") }
         if let id { lock.withLock { answered[write.operationID] = id } }
         return id
     }

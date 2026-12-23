@@ -90,7 +90,7 @@ TOOLS = [
          "Si Ángel dice la tarea por su nombre, encuéntrala antes con ver_dia o buscar; si hay varias parecidas, pregúntale cuál.",
          schema({"tareas": {"type": "array", "minItems": 1, "maxItems": 30, "items": {"type": "string"}, "description": TASK},
                  "hecha": {"type": "boolean", "description": "false para reabrirlas. Sin él, true."},
-                 "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere completar también la siguiente fecha de una que se repite y se acaba de completar."}}, ["tareas"]), idempotent=True),
+                 "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere completar también la siguiente fecha de una que se repite y se acaba de completar."}}, ["tareas"])),
     tool("bloque_en_marcha", "assistant_work", "Empezar, pausar o terminar",
          "Controla el bloque que Ángel está trabajando ahora, con su cuenta atrás. empezar: un «bloque» de hoy, una «tarea» o un «titulo» (abre un bloque desde ahora). "
          "pausar, seguir y terminar: el que está en marcha. Solo hay uno a la vez. Para alargarlo usa organizar con estirar. Hazlo solo si Ángel lo pide.",

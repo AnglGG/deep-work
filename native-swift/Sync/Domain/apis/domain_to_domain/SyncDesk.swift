@@ -325,7 +325,10 @@ public enum SyncResult: Equatable, Sendable {
         guard !log.inbox.contains(where: { $0.back != nil && $0.header.device == item.header.device && !things.isDisjoint(with: $0.header.touches) }) else { return nil }
         guard let before = log.inbox.last(where: { $0.header.device == item.header.device && $0.header.number < item.header.number && !things.isDisjoint(with: $0.header.touches) }),
               waiting[before.parcel.id] != nil, let was = try? SyncCoding.decode(SyncOrder.self, before.parcel.data), let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { return nil }
-        if case let .deleteTask(id, _, _)? = was.ops.first, case .createTask(id, _, _, _)? = order.ops.first, was.ops.count == 1, order.ops.count == 1 { return was.id }
+        if case let .deleteTask(id, _, _)? = was.ops.first, case .createTask(id, _, _, _)? = order.ops.first, was.ops.count == 1, order.ops.count == 1 {
+            // Begun with nothing of its own on its way, it is taking back the creation of the task: without it there would be none. This one makes it again, after.
+            return before.steps.isEmpty || host.waits(was.id + "/0") ? was.id : nil
+        }
         // The same changes the other way round, in whatever order they are said.
         guard let back = was.undoing(at: order.at), back.count == order.ops.count else { return nil }
         return Set(back) == Set(order.ops) ? was.id : nil
