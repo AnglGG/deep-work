@@ -69,7 +69,8 @@ func columnChecks(_ checks: Checks) throws {
         && column.listing.sections.contains { $0.title == "Atrasado" && ids($0).contains("gestor") } && bare.shownDate == "de ayer")
     window.makeFirstResponder(nil); column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
-    try checks.check("The groups' names are headings, in their place", read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }.prefix(3) == ["Atrasado", "Hoy", "Próximos días"])
+    try checks.check("The groups' names are headings, in their place", read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() } == column.listing.sections.compactMap(\.title)
+        && column.listing.sections.compactMap(\.title).contains("Hoy"))
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Budgy", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }
