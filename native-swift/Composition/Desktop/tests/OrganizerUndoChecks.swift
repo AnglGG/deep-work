@@ -203,6 +203,18 @@ import TasksDomain
     made.wait(); made.undo()
     try check("Undoing a new task deletes it although its length cannot be taken back (\(made.notice))", spin { !bread() })
 
+    // A block saved as a task in a list that refuses its length: the task is there, and it is the last thing done.
+    let fence = try UndoDay(root.appendingPathComponent("fence"))
+    fence.fixture.source.refusesLength = true
+    fence.move(18)
+    var draft = PlannerBlockDraft(title: "Pintar la valla", start: fence.fixture.at(20), end: fence.fixture.at(21), calendarID: "work", calendars: []); draft.destination = "todoist"
+    fence.organizer.saveBlockAsTask(draft)
+    func painted() -> Bool { fence.fixture.source.items.values.contains { $0.title == "Pintar la valla" } }
+    spin { fence.notice.hasPrefix("Guardado") }
+    try check("A task made without its length is said to be there (\(fence.notice))", painted() && fence.notice == "Guardado en Todoist como tarea, sin su duración.")
+    fence.wait(); fence.undo()
+    try check("…and ⌘Z takes it away, not the block moved before", spin(timeout: 2) { !painted() } && fence.hour == fence.fixture.at(18))
+
     // Google refuses later, when the change already had its place: it leaves the order and the one before is next.
     for (name, act) in [("colour", { (day: UndoDay) in day.organizer.recolorBlock(day.block.eventID, "9") }), ("delete", { (day: UndoDay) in day.organizer.deleteBlock(day.block.eventID) })] {
         let late = try UndoDay(root.appendingPathComponent("late-" + name), delay: 0.05)

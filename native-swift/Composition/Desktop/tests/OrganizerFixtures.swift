@@ -22,6 +22,8 @@ final class TaskSourceFake: TaskSource {
     private var created = 0
     /// A list with no room for a length, as Reminders: it takes the write and keeps nothing.
     var ignoresLength = false
+    /// A Notion base without a property for the length: it refuses it.
+    var refusesLength = false
     var idempotentCreates: Bool { true }
     init(origin: TaskOrigin = .todoist, key: String = "todoist", items: [TaskItem]) {
         self.origin = origin; cursorKey = key
@@ -70,6 +72,7 @@ final class TaskSourceFake: TaskSource {
         case let .setTitle(title): item.title = title
         case let .setEstimate(minutes):
             if ignoresLength { return nil }
+            if refusesLength { throw TaskSourceError.rejected(status: 400, message: "length") }
             item.estimateMinutes = minutes
         case let .setPriority(value): item.priority = value
         case let .setLabel(label, add): item.labels = add ? item.labels + [label] : item.labels.filter { $0 != label }
