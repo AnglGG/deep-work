@@ -35,7 +35,7 @@ private func planner(_ state:PlannerState,width:CGFloat=1068,height:CGFloat=820)
 func cieloChecks(_ root:URL,_ checks:Checks)throws{
     let folder=root.appendingPathComponent("cielo");try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
     try lookChecks(folder,checks);try levelChecks(folder,checks);try pushChecks(folder,checks);try keyMoveChecks(checks);try gapChecks(folder,checks)
-    try lowChecks(folder,checks);try joinChecks(folder,checks);try lateChecks(folder,checks);try shortChecks(folder,checks)
+    try lowChecks(folder,checks);try joinChecks(folder,checks);try lateChecks(folder,checks);try shortChecks(folder,checks);try hourChecks(folder,checks)
 }
 
 private func lookChecks(_ folder:URL,_ checks:Checks)throws{
@@ -360,4 +360,31 @@ private func shortChecks(_ folder:URL,_ checks:Checks)throws{
         try snapshot(view,folder.appendingPathComponent("mover-\(minutes).png"))
     }
     window.close()
+}
+
+/// A title is not cut while its box has a line to spare: the hours go under it. The week's blocks say theirs there too.
+private func hourChecks(_ folder:URL,_ checks:Checks)throws{
+    let long="Historia de la Moda: telas y patrones"
+    let items=[block("largo",long,"Universidad",9,11),block("bajo",long,"Universidad",12,12.5),block("corto","Danza","Universidad",15,17),event("tutor","Tutoría de "+long,18,20)]
+    var state=day(8,items);state.mode = .threeDays
+    let (view,window)=planner(state,width:960),grid=view.grid
+    func texts(_ id:String)->[String]{grid.itemViews[id]!.lines.map(\.text)}
+    try checks.check("three days: a long title is whole and its hours go under it: \(texts("largo"))",texts("largo").dropLast().joined(separator:" ")==long && texts("largo").last=="9:00 – 11:00 · Universidad" && grid.itemViews["largo"]!.trailingShown==nil)
+    try checks.check("a short title keeps its hours beside it: \(texts("corto"))",texts("corto")==["Danza","Universidad"] && grid.itemViews["corto"]!.trailingShown=="15:00 – 17:00")
+    try checks.check("half an hour has one line, hours beside: \(texts("bajo"))",texts("bajo").count==1 && grid.itemViews["bajo"]!.trailingShown=="12:00 – 12:30")
+    try checks.check("an event says its hours under its title too: \(texts("tutor"))",texts("tutor").last=="18:00 – 20:00")
+    state.now=at(23);view.update(state)
+    let claimed=grid.itemViews["largo"]!
+    try checks.check("«Lo hice» keeps clear of the title: \(claimed.didIt?.frame ?? .zero)",claimed.didIt?.isHidden==false && claimed.lines.filter{$0.role == .title}.allSatisfy{$0.x+PlannerText.width($0.text,$0.font)+12<=claimed.didIt!.frame.minX})
+    state.now=at(8);view.update(state)
+    try snapshot(view,folder.appendingPathComponent("tres-dias-horas.png"))
+    state.mode = .week;state.items=[block("w","Danza","Universidad",9,11),block("lleno",long,"Universidad",12,13),worked(block("hecho","Correos","Tienda",15,17))];view.update(state)
+    try checks.check("week: under the title, the hours where they fit: \(texts("w")) \(texts("lleno")) \(texts("hecho"))",
+        texts("w")==["Danza","9:00 – 11:00"] && !texts("lleno").contains{$0.contains("12:00")} && texts("hecho")==["Correos","2 h"])
+    for box in ["w","lleno","hecho"].map({grid.itemViews[$0]!}){try checks.check("week: every line inside its box",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height})}
+    state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
+    try checks.check("week: the widest hours fit in the smallest window: \(texts("w"))",texts("w").count==2)
+    grid.itemViews["w"]!.changing=true
+    try checks.check("week: and while it is dragged: \(texts("w"))",texts("w").last?.hasSuffix("…")==false);grid.itemViews["w"]!.changing=false
+    try snapshot(view,folder.appendingPathComponent("semana-horas.png"));window.close()
 }
