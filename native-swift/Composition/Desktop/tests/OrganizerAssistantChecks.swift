@@ -20,6 +20,7 @@ import TasksDomain
     try workChecks(root.appendingPathComponent("work"), check)
     try regretChecks(root.appendingPathComponent("regret"), check)
     try regretManyChecks(root.appendingPathComponent("many"), check)
+    try regretHalfChecks(root.appendingPathComponent("half"), check)
     try threadChecks(root.appendingPathComponent("threads"), check)
     try alreadyDoneChecks(root.appendingPathComponent("already"), check)
     try dateElsewhereChecks(root.appendingPathComponent("date"), check)
@@ -446,6 +447,21 @@ extension StoredValue {
         try check("Two completed with no network and \(one ? "one" : "both") taken back (\(done.error ?? "ok"), \(back.error ?? "ok"), \(sent))", done.value?["pendiente"]?.text != nil && back.error == nil && back.value?["repetido"] == nil
             && source.items["t1"]?.completed == one && source.items["t2"]?.completed == false && sent == (one ? ["t1"] : []) && door.organizer.sync?.desk.inboxCount == 0)
     }
+}
+
+/// Of two completed, one is already there and the other waits: regretting that one does not touch the first, though it was opened again since.
+@MainActor private func regretHalfChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root, prepare: afternoon), source = door.fixture.source
+    defer { door.mailbox.stop() }
+    source.offline = ["t2"]
+    let done = try door.ask("assistant_complete", ["tareas": [door.fixture.taskID("t1"), door.fixture.taskID("t2")]])
+    let arrived = source.items["t1"]?.completed == true
+    source.items["t1"]?.completed = false; source.items["t1"]?.version = "phone"
+    let back = try door.ask("assistant_complete", ["tareas": [door.fixture.taskID("t2")], "hecha": false])
+    source.offline = []; door.settle(); spin(timeout: 1) { false }; door.settle()
+    let sent = source.writes.filter { $0.change == .complete && $0.originID == "t1" }.count
+    try check("Regretting the one that waits does not ask again for the one that got there (\(done.error ?? "ok"), \(back.error ?? "ok"), \(sent))", arrived && done.value?["pendiente"]?.text != nil && back.error == nil && sent == 1
+        && source.items["t1"]?.completed == false && source.items["t2"]?.completed == false && door.organizer.sync?.desk.inboxCount == 0)
 }
 
 /// Several threads write at once, and Ángel too: each takes back only its own, by its «cambio».
