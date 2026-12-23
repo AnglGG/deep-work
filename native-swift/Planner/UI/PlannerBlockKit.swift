@@ -105,7 +105,7 @@ final class BlockButton: SpokenButton {
         func toggle(_ on: Bool) { setButtonType(.pushOnPushOff); push(); state = on ? .on : .off }
         switch style {
         case .primary, .accent:
-            setButtonType(.momentaryPushIn); push(); tintProminence = .primary; keyEquivalent = "\r"
+            setButtonType(.momentaryPushIn); push(); keyEquivalent = "\r"
             if case .accent = style { keyEquivalentModifierMask = .command }
         case .bordered: setButtonType(.momentaryPushIn); push()
         case let .icon(icon):
@@ -125,8 +125,11 @@ final class BlockButton: SpokenButton {
         if chevron, image == nil { image = ThemeIcon.chevronDown.image(size: 10, weight: .semibold); imagePosition = .imageTrailing }
         // A menu opens on the press, as the system's.
         sendAction(on: chevron ? .leftMouseDown : .leftMouseUp)
-        needsDisplay = true
+        tint(); needsDisplay = true
     }
+    /// Off, it is grey as any other: AppKit dims the words over a full tint until they cannot be read.
+    override var isEnabled: Bool { didSet { tint() } }
+    private func tint() { switch style { case .primary, .accent: tintProminence = isEnabled ? .primary : .none; default: tintProminence = .automatic } }
     private static func disc(_ color: NSColor) -> NSImage {
         NSImage(size: NSSize(width: 10, height: 10), flipped: false) { color.setFill(); NSBezierPath(ovalIn: $0.insetBy(dx: 1, dy: 1)).fill(); return true }
     }
