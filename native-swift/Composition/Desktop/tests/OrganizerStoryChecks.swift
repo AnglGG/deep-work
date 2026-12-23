@@ -268,7 +268,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         let end = min(now, going.from.addingTimeInterval(going.left)); worked.append(DateInterval(start: going.from, end: max(going.from, end))); running = nil
         return end
     }
-    func desk() throws { try run("el Mac") { [self] in await organizer.sync!.desk.sync() } }
+    /// Until it ends, also if the Mac had begun one by itself: joined, it answers at once and with nothing done (1250 and 1251, with the Mac busy).
+    func pass() async { let desk: SyncDesk = organizer.sync!.desk; await desk.sync(); while desk.syncing { try? await Task.sleep(nanoseconds: 1_000_000) } }
+    func desk() throws { try run("el Mac") { [self] in await pass() } }
     func change() throws {
         if fickle.chance(25) { away.toggle(); deaf = fickle.chance(50); note(away ? "sin Todoist" : "vuelve Todoist") }
         guard fickle.chance(35), let (order, before) = undoable else { return }
@@ -322,8 +324,10 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
             if round == 3 { google.slow = 0 }
             try run("releer") { [self] in await organizer.refresh() }
             runtime.calendar.syncNow(force: true); spin(timeout: 0.03) { false }
-            try run("los dos") { [self] in await phone.sync(); await organizer.sync!.desk.sync(); await phone.sync(); await organizer.sync!.desk.sync() }
+            try run("los dos") { [self] in await phone.sync(); await pass(); await phone.sync(); await pass() }
         }
+        // What the last one said.
+        try run("el iPhone") { [self] in await phone.sync() }
     }
     func verify() throws {
         try kept()
