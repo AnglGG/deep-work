@@ -1200,7 +1200,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 guard let occ = op.expected, let scope = op.scope.flatMap(CalendarScope.init(rawValue:)) else {
                     return .permanentFailure(CalendarFailure.invalid("Serie no válida."))
                 }
-                let result = try executeSaveSeriesHTTP(op.event, occurrence: occ, scope: scope)
+                let result = try executeSaveSeriesHTTP(op.event, occurrence: occ, scope: scope, newID: op.opID.lowercased().filter { $0.isHexDigit })
                 let refresh = result.destCalendar != occ.calendarID ? [occ.calendarID, result.destCalendar] : [occ.calendarID]
                 return .done(event: result.event, newTag: result.etag, rawUpdated: [], refreshCalIDs: refresh)
 
@@ -1493,7 +1493,9 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     /// Thread-safe HTTP execution for `.all` and `.following` series edits (used by both sync `saveSeries` and background outbox).
-    private func executeSaveSeriesHTTP(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> (event: CalendarEvent, etag: String?, destCalendar: String) {
+    /// `newID`: the series «Este y los siguientes» makes always has the same id for the same change, kept in the outbox: closed half way or
+    /// with an answer lost, it goes on from where it was instead of making another.
+    private func executeSaveSeriesHTTP(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope, newID: String? = nil) throws -> (event: CalendarEvent, etag: String?, destCalendar: String) {
         let (json, path) = try master(occurrence)
         let rules = json["recurrence"] as? [String] ?? occurrence.recurrence
         let calendarID = occurrence.calendarID
@@ -1528,14 +1530,14 @@ final class GoogleCalendarBackend: CalendarBackend {
             return (event, sent["etag"] as? String, fields.calendarID)
         default:
             var next = fields; next.eventID = ""; next.seriesID = ""; next.originalStart = ""; next.recurrent = false
-            if removed { next.recurrence = [] } else if unchanged || fields.recurrence.isEmpty {
+            let contID = newID ?? makeID(), done = newID.flatMap { try? existing("/calendars/\(escape(next.calendarID))/events/\(escape($0))") }
+            if removed { next.recurrence = [] } else if done == nil, unchanged || fields.recurrence.isEmpty {
                 let counted = rules.contains { $0.hasPrefix("RRULE:") && $0.contains("COUNT=") }
                 next.recurrence = try Self.following(rules, before: counted ? occurrences(of: occurrence, before: oldStart) : 0)
             }
             next.meetURL = ""; next.addMeet = !occurrence.meetURL.isEmpty || fields.addMeet
             next.attendees = fields.attendees.filter { !$0.isSelf }
             var nextBody = self.body(next, replacing: nil, rule: next.recurrence.isEmpty ? nil : next.recurrence)
-            let contID = makeID()
             nextBody["id"] = contID
             nextBody["reminders"] = Self.whole(["reminders": Self.reminders(next.reminderMinutes)], over: json)["reminders"]
             // The new series goes on with what the app does not read of the one it comes from.
@@ -1544,38 +1546,58 @@ final class GoogleCalendarBackend: CalendarBackend {
             let rooms = (json["attendees"] as? [[String: Any]] ?? []).filter { $0["resource"] as? Bool == true && $0["responseStatus"] as? String != "declined" }
             var asking = self.query(next, replacing: nil)
             if nextBody["attachments"] != nil { asking["supportsAttachments"] = "true" }
-            var contJSON = try createIdempotent(calendarID: next.calendarID, body: nextBody, query: asking)
+            var contJSON = try done ?? createIdempotent(calendarID: next.calendarID, body: nextBody, query: asking)
             guard var continuation = snapshot(contJSON, calendarID: next.calendarID) else {
                 throw CalendarFailure.unavailable("Google devolvió un evento no válido.")
             }
             let cut = Self.cut(rules, before: oldStart)
-            do {
-                _ = try writeRaw("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String)
-            } catch {
-                guard (try? get(path, [:]))?["recurrence"] as? [String] == rules else {
+            if rules != cut {
+                do {
+                    _ = try writeRaw("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String)
+                } catch {
+                    let now = (try? get(path, [:]))?["recurrence"] as? [String]
                     // Cut after all: only the answer was lost.
-                    if let booked = book(rooms, in: contJSON, calendarID: next.calendarID), let event = snapshot(booked, calendarID: next.calendarID) { contJSON = booked; continuation = event }
-                    return (continuation, contJSON["etag"] as? String, next.calendarID)
+                    if now != cut {
+                        // It is tried again, with this same new series: nothing is taken back.
+                        if newID != nil, now == nil || Self.passes(error) { throw Self.passes(error) ? error : CalendarFailure.unavailable("Google no está disponible ahora; queda pendiente.") }
+                        guard now != nil else { return (continuation, contJSON["etag"] as? String, next.calendarID) }
+                        _ = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String)
+                        throw error
+                    }
                 }
-                _ = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String)
-                throw error
             }
-            if let booked = book(rooms, in: contJSON, calendarID: next.calendarID), let event = snapshot(booked, calendarID: next.calendarID) { contJSON = booked; continuation = event }
+            do {
+                if let booked = try book(rooms, in: contJSON, calendarID: next.calendarID), let event = snapshot(booked, calendarID: next.calendarID) { contJSON = booked; continuation = event }
+            } catch where newID == nil {}
             return (continuation, contJSON["etag"] as? String, next.calendarID)
         }
     }
 
     /// The rooms are asked for once the old series has let go of those days: before, it would be the one that has them taken. The guests
     /// were told when it was made. Read again first: Google may have touched it meanwhile, to make its Meet.
-    private func book(_ rooms: [[String: Any]], in made: [String: Any], calendarID: String) -> [String: Any]? {
+    private func book(_ rooms: [[String: Any]], in made: [String: Any], calendarID: String) throws -> [String: Any]? {
         guard !rooms.isEmpty, let id = made["id"] as? String else { return nil }
-        let path = "/calendars/\(escape(calendarID))/events/\(escape(id))"
+        let path = "/calendars/\(escape(calendarID))/events/\(escape(id))", asked = rooms.compactMap { $0["email"] as? String }
+        var failure: Error?
         for _ in 0..<3 {
-            guard let there = try? existing(path) else { continue }
-            let all = (there["attendees"] as? [[String: Any]] ?? []) + rooms.compactMap { room in (room["email"] as? String).map { ["email": $0, "resource": true] } }
-            if let booked = try? writeRaw("PATCH", path, ["attendees": all], etag: there["etag"] as? String, query: ["sendUpdates": "none"]) { return booked }
+            do {
+                let there = try existing(path), guests = there["attendees"] as? [[String: Any]] ?? []
+                // Asked for already: only the answer was lost.
+                let missing = asked.filter { room in !guests.contains { $0["email"] as? String == room } }
+                if missing.isEmpty { return there }
+                return try writeRaw("PATCH", path, ["attendees": guests + missing.map { ["email": $0, "resource": true] }], etag: there["etag"] as? String, query: ["sendUpdates": "none"])
+            } catch { failure = error }
         }
+        // Without network it is tried again; a room that Google refuses is not asked for for ever.
+        if let failure, Self.passes(failure) { throw failure }
         return nil
+    }
+    /// It may go well later: Google does not answer, or asks for calm.
+    private static func passes(_ error: Error) -> Bool {
+        switch error {
+        case HTTPError.rateLimited, HTTPError.serverUnavailable, CalendarFailure.unavailable: true
+        default: false
+        }
     }
 
     private func executeDeleteSeriesHTTP(_ occurrence: CalendarEvent, scope: CalendarScope) throws {
