@@ -31,7 +31,7 @@ import XCTest
         final class Broken: AgendaStore { func read() throws -> Agenda { Agenda() }; func update(_ body: (inout Agenda) throws -> Void) throws -> Agenda { throw Full() } }
         var sent = 0, saved = 0; let reply = NoticeReply(Broken(), now: { self.at(10) }, calendar) { sent += 1; return Task {} }, notice = BlockNotice(block("a", 10, 11))
         do { _ = try await reply.later(notice) { saved += 1 }; XCTFail("taken for moved") } catch { XCTAssertTrue(error is Full) }
-        XCTAssertEqual(sent, 0); do { try await reply.start(notice) { saved += 1 }; XCTFail("taken for begun") } catch { XCTAssertTrue(error is Full) }
+        XCTAssertEqual(sent, 0); do { try await reply.start(notice) { _ in saved += 1 }; XCTFail("taken for begun") } catch { XCTAssertTrue(error is Full) }
         XCTAssertEqual(sent, 1, "only what it asked first"); XCTAssertEqual(saved, 0)
     }
     /// Begun again from nothing, its block is not there: it is said, and the Mac is asked for the day. Taken away by him, there is nothing to say.
@@ -39,17 +39,26 @@ import XCTest
         let notice = BlockNotice(block("a", 10, 11)); var a = Agenda(); a.alone = true; let store = MemoryAgendaStore(a); var sent = 0, saved = 0
         let reply = NoticeReply(store, now: { self.at(10) }, calendar) { sent += 1; return Task {} }
         do { _ = try await reply.later(notice) { saved += 1 }; XCTFail("taken for moved") } catch { XCTAssertTrue(error is NoticeReply.Unknown) }
-        do { try await reply.start(notice) { saved += 1 }; XCTFail("taken for begun") } catch { XCTAssertTrue(error is NoticeReply.Unknown) }
+        do { try await reply.start(notice) { _ in saved += 1 }; XCTFail("taken for begun") } catch { XCTAssertTrue(error is NoticeReply.Unknown) }
         XCTAssertEqual(sent, 2); XCTAssertEqual(saved, 0); store.update { $0.blocks = [self.block("a", 10, 11)]; $0.removeBlock("a") }
         let full = try await reply.later(notice) { saved += 1 }; XCTAssertNil(full); XCTAssertEqual(saved, 1)
+    }
+    /// Begun late it pushes the next one, and one with no room stays under it: both are said in the app it opens.
+    func testStartSaysWhatItMoved() async throws {
+        func said(_ blocks: [Block], _ h: Double) async throws -> String? {
+            let store = MemoryAgendaStore(Agenda(blocks: blocks)); var heard: String?
+            try await NoticeReply(store, now: { self.at(h) }, calendar, sync: { Task {} }).start(BlockNotice(blocks[0])) { heard = $0 }; return heard
+        }
+        let late = try await said([block("a", 10, 11), block("b", 12.5, 13.5)], 12), quiet = try await said([block("a", 10, 11), block("b", 11, 12)], 10), full = try await said([block("a", 20, 21), block("b", 23, 24)], 22.5)
+        XCTAssertEqual(late, "b pasa a las 13:00"); XCTAssertNil(quiet); XCTAssertEqual(full, "b no cabe y se queda a las 23:00")
     }
     /// It opens the app: what the Mac did meanwhile is respected, and a Mac that does not answer does not stop it.
     func testStartListensToTheMacForAMoment() async throws {
         let store = MemoryAgendaStore(Agenda(blocks: [block("a", 10, 11)])), notice = BlockNotice(store.read().blocks[0])
-        try await reply(store, { self.silent }).start(notice) { self.order.append("avisos") }
+        try await reply(store, { self.silent }).start(notice) { _ in self.order.append("avisos") }
         XCTAssertNotNil(store.read().running(at: at(10))); XCTAssertEqual(order, ["al Mac con las 10", "avisos", "al Mac con las 10"])
         store.update { $0 = Agenda(blocks: [self.block("a", 10, 11)]) }
-        try await reply(store, { Task { store.update { $0.move("a", to: self.at(12), now: self.at(10), self.calendar) } } }).start(notice) {}
+        try await reply(store, { Task { store.update { $0.move("a", to: self.at(12), now: self.at(10), self.calendar) } } }).start(notice) { _ in }
         XCTAssertNil(store.read().running(at: at(10)), "moved on the Mac")
     }
 }

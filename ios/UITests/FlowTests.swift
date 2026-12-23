@@ -145,7 +145,8 @@ final class FlowTests: XCTestCase {
             throw XCTSkip("this simulator refuses them until it is started again with the permission given")
         }
         XCTAssertFalse(app.staticTexts["Los avisos no están saliendo."].exists)
-        system("label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=15:30:00", "Llamar al gestor=17:30:00", "Preparar la presentación de Estudio=09:00:00")
+        system("label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=15:30:00", "Llamar al gestor=17:30:00", "Entregar la práctica de Historia de la Moda=09:00:00")
+        system("label CONTAINS %@", "Hoy: 2 cosas=09:00:00") // Marta's birthday and what is due that day.
         write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
         let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2)

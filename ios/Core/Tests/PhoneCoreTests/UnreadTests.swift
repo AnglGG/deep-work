@@ -29,7 +29,8 @@ import XCTest
             var pending: [NoticeRecord] = [], touched = 0
             func waiting() async -> [NoticeRecord] { pending }
             func given() async -> [NoticeRecord] { [] }
-            func add(_ n: PlannedNotice, now: Date) async throws { touched += 1; pending.append(NoticeRecord(id: n.id, title: n.title, body: n.body, buttons: n.buttons, block: n.block, next: n.at)) }
+            func add(_ n: PlannedNotice, now: Date) async throws { touched += 1; pending.append(NoticeRecord(id: n.id, title: n.title, body: n.body, buttons: n.buttons, block: n.block, things: n.things.map(\.id), next: n.at)) }
+            func correct(_ n: PlannedNotice) async { touched += 1 }
             func cancel(_ ids: [String]) { touched += ids.count; pending.removeAll { ids.contains($0.id) } }
             func withdraw(_ ids: [String]) { touched += ids.count }
         }
@@ -39,7 +40,7 @@ import XCTest
         try mode(0, url); await desk.place(store, now: now, calendar, counts: true); XCTAssertEqual(centre.pending, there); XCTAssertEqual(centre.touched, asked); XCTAssertEqual(memory.owed, []); XCTAssertEqual(desk.refusals, 0)
         var saved = 0; let reply = NoticeReply(store, now: { [now] in now }, calendar) { Task {} }
         do { _ = try await reply.later(notice) { saved += 1 }; XCTFail("taken for moved") } catch {}
-        do { try await reply.start(notice) { saved += 1 }; XCTFail("taken for begun") } catch {}
+        do { try await reply.start(notice) { _ in saved += 1 }; XCTFail("taken for begun") } catch {}
         XCTAssertEqual(saved, 0)
         // Read again, it goes on from there.
         try mode(0o600, url); await desk.place(store, now: now, calendar, counts: true); XCTAssertEqual(centre.touched, asked); XCTAssertNil(try store.read().block(notice.id)?.work)

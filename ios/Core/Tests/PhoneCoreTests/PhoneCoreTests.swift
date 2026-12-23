@@ -314,9 +314,9 @@ final class PhoneCoreTests: XCTestCase {
 
     func testNoticePlan() {
         let plan = NoticePlan.make(sample, now: at(8), calendar).filter { $0.block == nil }
-        XCTAssertEqual(plan.prefix(2).map(\.id), ["practica-2026-12-21", "vence-b"]); XCTAssertEqual(plan.first?.at, at(9))
+        XCTAssertEqual(plan.first?.id, "hoy-2026-12-21"); XCTAssertEqual(plan.first?.at, at(9))
         let gift = plan.first { $0.offer != nil }
-        XCTAssertEqual(gift?.title, "Marta cumple en 3 días"); XCTAssertEqual(gift?.offer?.title, "Comprar el regalo de Marta")
+        XCTAssertEqual(gift?.title, "Marta cumple el jueves"); XCTAssertEqual(gift?.offer?.title, "Comprar el regalo de Marta")
         var a = sample; a.tasks.append(gift!.offer!)
         XCTAssertNil(NoticePlan.make(a, now: at(8), calendar).first { $0.offer?.id == gift!.offer!.id }, "it does not ask twice")
         let many = Agenda(tasks: (0..<100).map { TaskEntry(title: "\($0)", due: today.adding($0 + 1, calendar)) })
