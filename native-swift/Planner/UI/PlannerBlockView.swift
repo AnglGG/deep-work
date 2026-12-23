@@ -148,7 +148,9 @@ final class PlannerItemView: NSView {
     func hour(_ y: CGFloat) -> Double { placement.topHour + Double(y / max(1, placement.scale)) }
     /// The worked stretches inside the box, in its coordinates.
     var worked: [NSRect] {
-        placement.fills.map { $0.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY).intersection(bounds) }.filter { $0.height > 0 }
+        // A finished box taller than its hours (the least a title needs) is all work: half of it would cut its words.
+        if look == .done, !placement.fills.isEmpty, bounds.height > CGFloat(item.end.timeIntervalSince(item.start) / 3600) * placement.scale - 2.5 { return [bounds] }
+        return placement.fills.map { $0.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY).intersection(bounds) }.filter { $0.height > 0 }
     }
     /// The text at the right of the title: the hours, or the time worked.
     var trailing: String? {
@@ -215,7 +217,7 @@ final class PlannerItemView: NSView {
         func ready<View: NSView>(_ which: Control, _ path: KeyPath<PlannerItemView, View?>) -> View? { made.contains(which) ? self[keyPath: path] : nil }
         let play = ready(.play, \.play), didIt = ready(.didIt, \.didIt), move = ready(.move, \.move), extend = ready(.extend, \.extend), pause = ready(.pause, \.pause), end = ready(.end, \.end), join = ready(.join, \.join)
         let before = [countdown, play, pause, end, join].compactMap { $0 as NSView? }.map { ($0, $0.frame) }
-        defer { clearLevel(from: before) }
+        defer { clearLevel(from: before); for pill in [pause, end, extend, join, didIt].compactMap({ $0 }) { pill.ground(ink(under: pill.frame)) } }
         countdown?.isHidden = look != .running || item.countdown == nil || narrow || draft != nil && !large
         if let countdown, !countdown.isHidden {
             countdown.large = large; countdown.small = trailingFont; countdown.now = max(now, countdown.now); countdown.value = item.countdown
@@ -250,6 +252,10 @@ final class PlannerItemView: NSView {
             join.frame = NSRect(x: edge - join.fittingWidth, y: middle - height / 2, width: join.fittingWidth, height: height)
         }
     }
+    /// The ink of the work under a control; nil on the block's own black.
+    private func ink(under frame: NSRect) -> NSColor? {
+        worked.contains { $0.minY <= frame.midY && $0.maxY >= frame.midY } ? PlannerPalette.ink(on: hour(frame.midY)) : nil
+    }
     /// On a running block of one row, its small time and its controls step aside with the title: the level never cuts them.
     private func clearLevel(from before: [(view: NSView, frame: NSRect)]) {
         guard look == .running, !large else { return }
@@ -258,11 +264,14 @@ final class PlannerItemView: NSView {
             var frame = view.frame; frame.origin.y += shift
             func crossed(_ frame: NSRect) -> ClosedRange<CGFloat>? { edges.first { frame.minY < $0.upperBound - 0.5 && frame.maxY > $0.lowerBound + 0.5 } }
             if view is PlannerPill, let edge = crossed(frame) {
-                // A pill is taller than the words: a little lower, at the side of the edge the title took.
-                let height = min(frame.height, 22), above = frame.midY <= (edge.lowerBound + edge.upperBound) / 2
-                let top = above ? edge.lowerBound - height : edge.upperBound
-                if top >= 1, top + height <= bounds.height - 1 { frame.origin.y = top; frame.size.height = height }
+                // A pill is taller than the words: a little lower, at the side of the edge the title took, or at the other.
+                let over = (CGFloat(1), edge.lowerBound), under = (edge.upperBound, bounds.height - 1), above = frame.midY <= (edge.lowerBound + edge.upperBound) / 2
+                let (near, far) = above ? (over, under) : (under, over)
+                let (top, bottom) = near.1 - near.0 >= min(17, far.1 - far.0) ? near : far, height = max(1, min(frame.height, 22, bottom - top))
+                frame.origin.y = bottom == edge.lowerBound ? bottom - height : top; frame.size.height = height
             }
+            // Never out of its box, however little room the level leaves.
+            if view is PlannerPill { frame.origin.y = max(1, min(frame.minY, bounds.height - 1 - frame.height)) }
             view.frame = frame
             if old.width > 0, old.minY != frame.minY { Motion.move(view, from: NSRect(x: frame.minX, y: old.minY, width: frame.width, height: frame.height)) }
         }
@@ -427,8 +436,8 @@ final class PlannerItemView: NSView {
     }
     private var shifts: [CGFloat] = [], shiftClock = MotionClock()
     private func settledShifts(_ lines: [Line]) -> [CGFloat] {
-        // A task's row carries 2 pt of air at each side of its words.
-        Self.aside(lines.map { $0.isPart ? ($0.top + 2, $0.height - 4) : ($0.top, $0.height) }, edges: edges, bottom: bounds.height - 3)
+        // A task's row carries 2 pt of air at each side of its words. A title alone may lean on the outline: the air is in its line.
+        Self.aside(lines.map { $0.isPart ? ($0.top + 2, $0.height - 4) : ($0.top, $0.height) }, edges: edges, bottom: bounds.height + (lines.count == 1 ? 1 : -3))
     }
     /// The lines glide to their new place when the level reaches one (the spring of «Movimiento»; at once with «Reducir movimiento»).
     private func follow() {
@@ -674,6 +683,12 @@ final class PlannerPill: SpokenButton {
     }
     override var acceptsFirstResponder: Bool { false }
     @objc func invoke() { handler() }
+    /// Over the light hours of the work it is the system's light button: its white words were lost there («Terminar»'s
+    /// too, once the window is not the active one).
+    func ground(_ ink: NSColor?) {
+        let light = ink == Theme.black
+        if light != (appearance != nil) { appearance = light ? NSAppearance(named: .aqua) : nil }
+    }
     var fittingWidth: CGFloat { ceil(intrinsicContentSize.width) }
 }
 
