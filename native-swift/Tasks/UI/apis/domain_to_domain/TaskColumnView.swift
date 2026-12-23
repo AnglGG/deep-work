@@ -175,12 +175,15 @@ public final class TaskColumnView: NSView {
 
     private func renderMemos() {
         let memos = emptyHint == nil && filling == nil ? context.memos : [], words = memos.map { TaskText.memo($0, today: today, calendar: calendar) }
+        // Refused by its origin: open again, and its row says why.
+        defer { for row in memoRows { row.settle(states[row.memo.id], origin: items.first { $0.id == row.memo.id }?.origin ?? .todoist) } }
         guard memoRows.map(\.memo) != memos || memoRows.map(\.when) != words else { return }
         memoRows.forEach { $0.removeFromSuperview() }
         memoRows = zip(memos, words).map { memo, when in
             let row = TaskMemoRow(memo, when: when, style: style)
             row.onOpen = { [weak self] in self?.onOpen(memo.id) }
             row.onDelete = { [weak self] in self?.onEdit(memo.id, [.delete]) }
+            row.onComplete = { [weak self] in self?.onComplete(memo.id) }
             document.addSubview(row)
             return row
         }

@@ -48,7 +48,11 @@ public struct TaskMemo: Equatable, Identifiable {
     /// Its next day, "yyyy-MM-dd", and the days left (negative: a deadline that has passed).
     public var day: String
     public var daysLeft: Int
-    public init(id: String, title: String, day: String, daysLeft: Int) { self.id = id; self.title = title; self.day = day; self.daysLeft = daysLeft }
+    /// A birthday comes back every year: it is never done.
+    public var yearly: Bool
+    public init(id: String, title: String, day: String, daysLeft: Int, yearly: Bool = false) {
+        self.id = id; self.title = title; self.day = day; self.daysLeft = daysLeft; self.yearly = yearly
+    }
 
     /// `deliveries`: tasks whose own date is a deadline. Yearly reminders show a month ahead, deadlines two weeks.
     public static func upcoming(_ items: [TaskItem], deliveries: Set<String> = [], today: Date, calendar: Calendar) -> [TaskMemo] {
@@ -60,7 +64,7 @@ public struct TaskMemo: Equatable, Identifiable {
                 // A deadline on the task's own day is already said in the list.
                 : item.deadline == item.due?.date ? nil : item.deadline
             guard let day, let left = TaskDates.days(from: today, to: day, calendar: calendar), left <= (yearly ? 30 : 14) else { return nil }
-            return TaskMemo(id: item.id, title: item.title, day: day, daysLeft: left)
+            return TaskMemo(id: item.id, title: item.title, day: day, daysLeft: left, yearly: yearly)
         }.sorted { ($0.day, $0.title) < ($1.day, $1.title) }
     }
 }

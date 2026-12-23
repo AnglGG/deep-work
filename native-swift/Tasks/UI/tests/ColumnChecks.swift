@@ -50,7 +50,7 @@ func columnChecks(_ checks: Checks) throws {
     recorder.attach(column)
     var context = TaskColumnContext(activeID: "meeting")
     context.blocks = [TaskBlockOption(id: "b1", label: "Hoy 16:00 · Estudiar")]
-    context.memos = [TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3)]
+    context.memos = [TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true)]
     column.projects = TaskProjects(list: projectList, of: projectOf)
     column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let window = host(column), essay = column.rows["essay"]!, gift = column.rows["gift"]!
@@ -115,6 +115,18 @@ func columnChecks(_ checks: Checks) throws {
     _ = memo.accessibilityPerformPress(); key(memo, 51, "\u{7f}")
     try checks.check("Memos close the list: they open in their origin and can be deleted", memo.when == "en 3 días" && opened == ["cumple"] && recorder.edits.map(\.1) == [[.delete]]
         && column.rows.values.allSatisfy { $0.frame.maxY < memo.frame.minY })
+
+    try checks.check("A birthday comes back every year: it has no circle", memo.checkbox == nil && memo.menu(for: NSApp.currentEvent ?? NSEvent())?.items.map(\.title) == ["Abrir", "Eliminar"])
+    context.memos = [TaskMemo(id: "gym", title: "Entregar la memoria", day: "2026-11-10", daysLeft: 1), TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true)]
+    column.update(items: dayItems(), today: today, states: dayStates, context: context); recorder.completed = []; recorder.edits = []; opened = []
+    let delivery = column.memoRows[0]
+    delivery.checkbox?.performClick(nil); delivery.checkbox?.performClick(nil)
+    let ticked = delivery.checkbox?.accessibilityValue() as? Int == 1
+    column.update(items: dayItems(), today: today, states: dayStates.merging(["gym": .failed("sin conexión")]) { $1 }, context: context)
+    try checks.check("A delivery is done with its circle, never deleted; refused, it opens again and says why", ticked && recorder.completed == ["gym"] && recorder.edits.isEmpty && opened.isEmpty
+        && column.memoRows[0] === delivery && delivery.checkbox?.accessibilityValue() as? Int == 0 && delivery.toolTip?.contains("sin conexión") == true)
+    key(delivery, 49, " ")
+    try checks.check("Space completes it, as any task", recorder.completed == ["gym", "gym"])
 
     // The project filter, at the foot.
     var filters: [Set<String>] = [], adding = false; column.onFilterProjects = { filters.append($0) }
@@ -254,7 +266,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         column.surface = Theme.canvas; column.heading = "Lunes 9"; column.subheading = "noviembre"
         column.projects = TaskProjects(list: projectList, of: projectOf)
         var context = TaskColumnContext()
-        context.memos = [TaskMemo(id: "c", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3), TaskMemo(id: "s", title: "Renovar el seguro del coche", day: "2026-12-04", daysLeft: 25)]
+        context.memos = [TaskMemo(id: "c", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true), TaskMemo(id: "s", title: "Renovar el seguro del coche", day: "2026-12-04", daysLeft: 25)]
         column.update(items: dayItems(), today: today, context: context)
         let window = host(column); window.appearance = NSAppearance(named: .darkAqua)
         prepare(column)
