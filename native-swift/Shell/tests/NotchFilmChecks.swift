@@ -20,27 +20,56 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
     func event(_ type: NSEvent.EventType) -> NSEvent {
         NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: panel.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)!
     }
-    func film(_ name: String, _ begin: () -> Void) throws {
+    /// How much light each picture has, and where it is bright enough to read.
+    func light(_ rep: NSBitmapImageRep) -> (sum: Int, read: [(x: Int, y: Int)]) {
+        var sum = 0, read: [(x: Int, y: Int)] = []; let data = rep.bitmapData!, row = rep.bytesPerRow, step = rep.samplesPerPixel
+        for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide {
+            let at = y * row + x * step; guard data[at + 3] > 200 else { continue }
+            let value = Int(max(data[at], data[at + 1], data[at + 2])); sum += value; if value > 70 { read.append((x, y)) }
+        } }
+        return (sum, read)
+    }
+    /// `back`: the frame where the pointer turns round.
+    func film(_ name: String, watched: Bool = false, back: Int? = nil, _ begin: () -> Void) throws {
         begin()
-        guard let spring = surface.transition else { try checks.expect("\(name) moves", false); return }
+        guard var spring = surface.transition else { try checks.expect("\(name) moves", false); return }
         spring.stop()
-        let count = Int((spring.duration * 60).rounded(.up)); var frames: [NSBitmapImageRep] = [], sizes: [NSSize] = [], fades: [(leaving: Double, coming: Double)] = []
-        for index in 0...count {
+        var frames: [NSBitmapImageRep] = [], index = 0, count = Int((spring.duration * 60).rounded(.up)), turned = false
+        while index <= count {
             spring.currentProgress = Float(index) / Float(count)
             view.layoutSubtreeIfNeeded()
             let size = view.bounds.size
             let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
             rep.size = size; view.cacheDisplay(in: view.bounds, to: rep)
-            if let cover = view.fade?.cover, let context = NSGraphicsContext(bitmapImageRep: rep) {
-                // The render draws the views; the fade is plain layers over them, hung from the top.
+            if let fade = view.fade, let context = NSGraphicsContext(bitmapImageRep: rep) {
+                // The render draws the views; the fade is plain layers over them, hung from the top, and its mask cuts all.
+                try checks.expect("\(name), frame \(frames.count): cut to the notch's shape", view.layer?.mask === fade.shape && fade.shape.path?.boundingBox == view.bounds)
                 NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
-                context.cgContext.translateBy(x: 0, y: size.height); context.cgContext.scaleBy(x: 1, y: -1); cover.render(in: context.cgContext)
-                context.cgContext.setBlendMode(.clear); context.cgContext.addRect(view.bounds); context.cgContext.addPath(view.fade!.shape.path!); context.cgContext.fillPath(using: .evenOdd)
+                context.cgContext.translateBy(x: 0, y: size.height); context.cgContext.scaleBy(x: 1, y: -1); fade.cover.render(in: context.cgContext)
+                context.cgContext.setBlendMode(.clear); context.cgContext.addRect(view.bounds); context.cgContext.addPath(fade.shape.path!); context.cgContext.fillPath(using: .evenOdd)
                 NSGraphicsContext.restoreGraphicsState()
             }
-            frames.append(rep); sizes.append(size); fades.append((view.fade?.leaving ?? 0, view.fade?.coming ?? 1))
+            frames.append(rep)
+            if let back, !turned, index == back {
+                turned = true; view.mouseExited(with: event(.mouseExited))
+                guard let next = surface.transition, next !== spring else { try checks.expect("\(name) turns round", false); return }
+                next.stop(); spring = next; index = 0; count = Int((spring.duration * 60).rounded(.up))
+            } else { index += 1 }
         }
+        try checks.expect("\(name): over, nothing is left on top nor cut", view.fade == nil && view.layer?.mask == nil && view.layer?.sublayers?.contains { $0.zPosition == 1000 } != true)
         surface.update(view.state.presentation)
+        if watched {
+            let lights = frames.map(light), most = lights.map(\.sum).max()!, strip = Int(view.state.notchHeight)
+            // At rest over the camera there is nothing to read: from where there is, or until there is no more.
+            let first = lights.firstIndex { $0.read.count > 60 } ?? 0, last = lights.lastIndex { $0.read.count > 60 } ?? 0
+            for (index, light) in lights.enumerated() {
+                let edge = (light.read.map(\.x).min() ?? 9, frames[index].pixelsWide - 1 - (light.read.map(\.x).max() ?? frames[index].pixelsWide - 10))
+                if index >= first, index <= last { try checks.expect("\(name), frame \(index): something to read, never an empty black (\(light.read.count) lit)", light.read.count > 60) }
+                try checks.expect("\(name), frame \(index): nothing cut at the sides (\(edge) to spare)", edge.0 >= 4 && edge.1 >= 4)
+                if index > 0 { let change = abs(light.sum - lights[index - 1].sum); try checks.expect("\(name), frame \(index): nothing comes or goes at once (\(change * 100 / most) % of its light)", change * 100 < 25 * most) }
+            }
+            if name.hasPrefix("cerrar") || back != nil { try checks.expect("\(name): what is left is beside the camera", lights.last!.read.allSatisfy { $0.y < strip }) }
+        }
         let cell = NSSize(width: 520, height: 300), shown = Array(frames.prefix(24)), columns = 4, rows = (shown.count + columns - 1) / columns
         let sheet = NSImage(size: NSSize(width: cell.width * CGFloat(columns), height: cell.height * CGFloat(rows)), flipped: false) { rect in
             NSColor(white: 0.45, alpha: 1).setFill(); rect.fill()
@@ -53,28 +82,17 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
         }
         let out = NSBitmapImageRep(data: sheet.tiffRepresentation!)!
         try out.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent(name + ".png"))
-        for (index, rep) in frames.enumerated() where name == "abrir" || name == "cerrar" {
-            let lit = light(rep), strip = Int(view.state.notchHeight)
-            try checks.expect("\(name), frame \(index): something to read, never an empty black (\(lit.count) lit)", lit.count > 60)
-            try checks.expect("\(name), frame \(index): nothing cut at the sides (\(lit.map(\.x).min() ?? 0)…\(lit.map(\.x).max() ?? 0) of \(rep.pixelsWide))", lit.allSatisfy { $0.x >= 4 && $0.x < rep.pixelsWide - 4 })
-            // The folded row lives beside the camera: below it, only what the open notch had, leaving.
-            if name == "cerrar", fades[index].leaving == 0 { try checks.expect("cerrar, frame \(index): the task stays beside the camera (lowest \(lit.map(\.y).max() ?? 0))", lit.allSatisfy { $0.y < strip }) }
-            if index > 0 { try checks.expect("\(name), frame \(index): nothing comes or goes at once (\(fades[index - 1]) → \(fades[index]))", abs(fades[index].leaving - fades[index - 1].leaving) < 0.3 && abs(fades[index].coming - fades[index - 1].coming) < 0.3) }
-        }
-        try checks.expect("\(name): over, nothing is left on top", view.fade == nil && view.layer?.mask == nil && view.layer?.sublayers?.contains { $0.zPosition == 1000 } != true)
-        print(name, "fotogramas", frames.count, "tamaños", sizes.prefix(24).map { "\(Int($0.width))×\(Int($0.height))" }.joined(separator: " "))
-    }
-    /// Pixels bright enough to read.
-    func light(_ rep: NSBitmapImageRep) -> [(x: Int, y: Int)] {
-        var found: [(x: Int, y: Int)] = []; let data = rep.bitmapData!, row = rep.bytesPerRow, step = rep.samplesPerPixel
-        for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide { let at = y * row + x * step; if data[at + 3] > 200, max(data[at], data[at + 1], data[at + 2]) > 70 { found.append((x, y)) } } }
-        return found
     }
     surface.update(session("running")); surface.transition?.stop(); surface.transition?.currentProgress = 1; surface.update(session("running"))
-    try film("abrir") { view.mouseEntered(with: event(.mouseEntered)) }
-    try film("cerrar") { view.mouseExited(with: event(.mouseExited)) }
+    try film("abrir", watched: true) { view.mouseEntered(with: event(.mouseEntered)) }
+    try film("cerrar", watched: true) { view.mouseExited(with: event(.mouseExited)) }
+    for turn in [2, 5, 9] { try film("vuelta-\(turn)", watched: true, back: turn) { view.mouseEntered(with: event(.mouseEntered)) } }
     try film("terminar") { surface.update(session("finished")) }
     try film("en-reposo") { surface.update(session("ready")) }
+    if view.state.notchWidth > 0 {
+        try film("abrir-en-reposo", watched: true) { view.mouseEntered(with: event(.mouseEntered)) }
+        try film("cerrar-en-reposo", watched: true) { view.mouseExited(with: event(.mouseExited)) }
+    }
     try film("empezar") { surface.update(session("running")) }
 }
 private final class NotchFilmPreferences: ShellNotchPreferences { var notchEnabled = true }

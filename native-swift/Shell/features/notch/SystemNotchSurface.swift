@@ -198,7 +198,7 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         } else {
             let animation = NotchTransition(panel: panel, destination: frame, alpha: alpha, phaseChange: phaseChange)
             animation.before = gone; animation.stepped = { [weak view] in view?.stepFade($0) }
-            transition = animation; animation.start()
+            view.stepFade(gone); transition = animation; animation.start()
             // Looked at once when it should be over: a paused block has no pulse that would.
             DispatchQueue.main.asyncAfter(deadline: .now() + animation.duration + NotchTransition.grace + 0.1) { [weak self, weak animation] in
                 if let self, let animation, self.transition === animation { self.layout() }
