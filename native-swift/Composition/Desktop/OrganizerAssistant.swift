@@ -741,8 +741,10 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                     "siguiente": late ? Self.onItsWay : "Hecho: aún no había salido y ya no saldrá."]
         }
         let word = done ? "hecha" : "reabierta"
-        let (receipt, waiting) = try await run(left.map { .completeTask(id: $0.id, done: done) },
+        let (receipt, asking) = try await run(left.map { .completeTask(id: $0.id, done: done) },
             title: left.count == 1 ? "«\(left[0].title)» \(word)." : "\(left.count) tareas \(word)s.", about: left.count == 1 ? left[0].title : "\(left.count) tareas", code: "no_guardado")
+        // One of them may be going back still, though the rest is there.
+        let waiting = asking ?? (pending.contains { item in sync.onItsWay(task: item.id) } ? Self.stillGoing : nil)
         return ["tareas": pending.map(\.title), "ya_estaban": some(same), "de_camino": some(asked.map(\.title)), "hecha": done, "cambio": receipt.id, "sigue_pedido": some(still),
                 "pendiente": waiting, "siguiente": waiting != nil ? Self.onItsWay : "Hecho. Para volver atrás, deshacer."]
     }

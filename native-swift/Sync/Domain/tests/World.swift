@@ -59,6 +59,10 @@ final class Disk: SyncStore {
     /// What `finish` answers: Google refusing something it had already shown.
     var ends: (String) -> SyncResult = { _ in .done }
     func finish(_ order: String) async -> SyncResult { ends(order) }
+    /// What does not get there stays here on its way, as in the Mac's queue.
+    var keeps = false, going = Set<String>()
+    func waits(_ step: String) -> Bool { going.contains(step) }
+    func withdraw(_ step: String) async -> SyncResult? { going.remove(step) == nil ? nil : .done }
     func work() -> SyncWork? { open }
     func picture() -> SyncPicture {
         let days = SyncSpan(start: today, end: calendar.date(byAdding: .day, value: 3, to: today)!)
@@ -73,7 +77,8 @@ final class Disk: SyncStore {
     func perform(_ step: SyncStep) async -> SyncResult {
         guard !dead else { return .later("muerta") }
         await Task.yield()
-        if let no = refuses(step.op) { return no }
+        if let no = refuses(step.op) { if keeps { going.insert(step.id) }; return no }
+        going.remove(step.id)
         performed[step.id, default: 0] += 1
         watch(step.op)
         make(step)
