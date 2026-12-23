@@ -70,29 +70,31 @@ struct HoursView: View {
         let all = dayNotices, dates = all.filter { model.agenda.task($0.id) == nil }, due = all.filter { model.agenda.task($0.id) != nil }
         if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil {
             VStack(alignment: .leading, spacing: 0) {
-                if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6) }
+                if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6).padding(.horizontal, 20) }
                 ForEach(model.failures) { f in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(f.title).font(.subheadline.weight(.semibold))
                         Text("No ha llegado al Mac. \(f.reason)").font(.footnote).foregroundStyle(.orange)
                         HStack { Button("Repetir") { model.answer(f, retry: true) }; Button("Descartar") { model.answer(f, retry: false) } }.buttonStyle(.bordered).controlSize(.small).padding(.vertical, 6)
-                    }.padding(.top, 6)
+                    }.padding(.top, 6).padding(.horizontal, 20)
                 }
                 ForEach(dates) { row($0, symbol: $0.urgent ? "gift" : "bell") }
                 // All that is due that day, in one line that opens the list.
                 if let first = due.first {
                     Button { model.tab = .tasks } label: { row(first, symbol: "checklist", detail: due.count > 1 ? "y \(due.count - 1) más" : nil) }.buttonStyle(.plain).accessibilityIdentifier("vencen")
                 }
-            }.padding(.horizontal, 20).padding(.bottom, 4).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 4).dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
     private var dayNotices: [DayNotice] { model.agenda.notices(on: day, now: model.now, model.calendar) }
     private func row(_ n: DayNotice, symbol: String, detail: String? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label(n.title, systemImage: symbol).lineLimit(1)
+        // On the grid of the day under it: the symbol where the hours end and the words where the blocks' words begin.
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: gutter - 10, alignment: .trailing).accessibilityHidden(true)
+            Text(n.title).lineLimit(1).padding(.leading, 24)
             Spacer(minLength: 8)
             Text(detail ?? n.detail).foregroundStyle(n.urgent ? .orange : .secondary).fixedSize()
-        }.font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine)
+        }.padding(.trailing, 30).font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine)
     }
     /// Twenty-four small texts: one tall drawing would keep three megabytes of empty pixels for each day.
     private func labels(_ first: Int) -> some View {

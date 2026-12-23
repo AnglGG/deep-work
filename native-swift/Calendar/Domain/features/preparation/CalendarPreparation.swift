@@ -15,7 +15,7 @@ extension CalendarController {
            let start = CalendarDates.parse(expected.start), let end = CalendarDates.parse(expected.end), end > start {
             source = query(CalendarRange(start: start, end: end))
         }
-        guard source.status == "ready", let current = source.events.first(where: { $0.occurrenceKey == expected.occurrenceKey }),
+        guard source.status == "ready" || source.gap != nil, let current = source.events.first(where: { $0.occurrenceKey == expected.occurrenceKey }),
               [current.eventID, current.externalID, current.calendarID, current.title, current.start, current.end, current.notes]
                 == [expected.eventID, expected.externalID, expected.calendarID, expected.title, expected.start, expected.end, expected.notes],
               eventKind(current) != nil else { throw CalendarFailure.conflict("El evento ha cambiado. Revísalo antes de empezar.") }

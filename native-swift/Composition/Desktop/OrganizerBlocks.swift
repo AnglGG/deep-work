@@ -238,6 +238,8 @@ extension DesktopOrganizer {
 
     func calendarSetup() {
         if calendarQuery.status == "signin" { screen.reconnectOpen = true }
+        // Nothing to set: it ends when macOS answers.
+        else if calendarQuery.gap == .silent, let why = calendarQuery.outdated { shell?.notify("Ahora no se puede poner un bloque: \(why).", expiresAfter: 8) }
         else { screen.onSettings() }
     }
 
