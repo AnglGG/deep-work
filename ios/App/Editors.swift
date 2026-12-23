@@ -15,7 +15,7 @@ struct TaskSheet: View {
             Form {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Button { model.done(task) } label: { Check(on: task.done).font(.title2) }.buttonStyle(.borderless).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
+                        Button { model.done(task) } label: { Check(on: task.done).font(.body).imageScale(.large) }.buttonStyle(.borderless).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
                         TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.headline).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
                         .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); model.rename(task, title) } }
                     }
@@ -33,7 +33,7 @@ struct TaskSheet: View {
                 Section { Button("Poner hora", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }.accessibilityIdentifier("ficha-Poner hora") }
                 Section { Button("Borrar tarea", role: .destructive) { model.remove(task) }.tint(.red).accessibilityIdentifier("ficha-Borrar") }
             }
-            .navigationTitle("Tarea").toolbarTitleDisplayMode(.inline)
+            .labelStyle(RowLabel()).navigationTitle("Tarea").toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Listo", systemImage: "checkmark") { model.close() }.accessibilityIdentifier("listo") }
             }
@@ -79,7 +79,7 @@ struct BlockSheet: View {
                     }
                     if let block, !live { Section { Button("Quitar del día", role: .destructive) { model.remove(block) }.tint(.red).accessibilityIdentifier("ficha-Quitar") } }
                 }
-                .navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
+                .labelStyle(RowLabel()).navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { model.close() }.accessibilityIdentifier("cancelar") }
                     ToolbarItem(placement: .confirmationAction) { Button(plan.id == nil ? "Poner" : "Guardar", systemImage: "checkmark") { add(); model.savePlan() }.accessibilityIdentifier("plan-guardar") }
