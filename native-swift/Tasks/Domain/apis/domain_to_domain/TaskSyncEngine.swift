@@ -82,6 +82,8 @@ public final class TaskSyncEngine {
             for index in unit.writes.indices where !unit.writes[index].isCreate {
                 if let item = store.item(id: unit.writes[index].taskID) {
                     unit.writes[index].before = observed(unit.writes[index].change, item)
+                } else if let made = beingMade(unit.writes[index].taskID, among: unit.dependsOn) {
+                    unit.writes[index].before = observed(unit.writes[index].change, made)
                 } else {
                     unit.writes[index].state = .failed("unknown task")
                 }
@@ -89,6 +91,13 @@ public final class TaskSyncEngine {
             store.units.append(unit)
         }
         persist()
+    }
+    /// A task whose creation still waits to go, as it will be: what is said of it meanwhile (its priority) goes behind.
+    private func beingMade(_ id: String, among units: [String]) -> TaskItem? {
+        store.units.filter { units.contains($0.id) && $0.status.isPending }.flatMap(\.writes).lazy.compactMap { write -> TaskItem? in
+            guard write.taskID == id, case let .create(title, due, origin, _, _, _) = write.change else { return nil }
+            return TaskItem(id: id, origin: origin, originID: "", title: title, due: due, version: "")
+        }.first
     }
     /// Takes back a unit nothing was sent of, at once and on disk; nil: some of it may have left, use `undo`.
     public func withdraw(unitID: String) -> TaskWriteUnit? {
@@ -120,6 +129,11 @@ public final class TaskSyncEngine {
     func process(unitID: String) async {
         guard let unitIndex = index(of: unitID) else { return }
         let unit = store.units[unitIndex]
+        // What it hung from was never made: neither is this.
+        if unit.dependsOn.contains(where: { dependency in [.failed, .expired, .undone].contains(store.units.first { $0.id == dependency }?.status) }) {
+            for index in unit.writes.indices where unit.writes[index].state == .pending { store.units[unitIndex].writes[index].state = .cancelled }
+            store.units[unitIndex].waitingOn = []; persist(); return
+        }
         let waiting = unit.dependsOn.filter { dependency in store.units.first { $0.id == dependency }?.status != .applied }
         store.units[unitIndex].waitingOn = waiting
         persist()
@@ -390,8 +404,10 @@ public final class TaskSyncEngine {
     @discardableResult
     public func undo(unitID: String) async -> TaskWriteUnit? {
         guard let unitIndex = index(of: unitID) else { return nil }
+        // What was only said of a task made here goes with it.
+        let made = Set(store.units[unitIndex].writes.filter(\.isCreate).map(\.taskID))
         let dependents = store.units.filter { other in
-            other.dependsOn.contains(unitID) && other.writes.contains { $0.state == .applied && $0.undo != .undone }
+            other.dependsOn.contains(unitID) && !other.writes.allSatisfy { made.contains($0.taskID) } && other.writes.contains { $0.state == .applied && $0.undo != .undone }
         }.map(\.id)
         store.units[unitIndex].undoBlockedBy = dependents
         persist()

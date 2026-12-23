@@ -68,6 +68,22 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     source.offline = []; wait { await organizer.refresh() }; round()
     try check("sync: and is done when it comes back", organizer.tasks.item(id: fixture.taskID("t5"))?.completed == true && phone.pending.isEmpty && phone.notices.isEmpty)
 
+    // Without Todoist, what is said of a new task waits behind it: on the phone with its hour, and in the Mac's own field.
+    func all(_ title: String) -> [TaskItem] { source.items.values.filter { $0.title == title } }
+    source.down = true
+    let dentist = SyncBlockTask(id: "phone-d", title: "Dentista")
+    let dated = try phone.perform([.createTask(id: "phone-d", title: "Dentista", due: SyncDue(day: day), detail: SyncTaskDetail(priority: 1)), .createBlock(id: "phone-db", title: "Dentista", span: span(20, 21), tasks: [dentist])])
+    round(); round()
+    var mac: (OrganizerWriteResult, [OrganizerUndoStep], String)?, dropped: (OrganizerWriteResult, [OrganizerUndoStep], String)?
+    wait { mac = await organizer.createTask(title: "Llamar al seguro", due: nil, origin: .todoist, minutes: nil, priority: 1); dropped = await organizer.createTask(title: "Otra", due: nil, origin: .todoist, minutes: nil, priority: 2) }
+    wait { await organizer.undoUnits(dropped!.1) }
+    try check("sync: without Todoist the block is made all the same and nothing is refused", service.events.filter { $0.title == "Dentista" }.count == 1 && phone.notices.isEmpty && mac?.0 == .waiting(on: "Todoist"))
+    source.down = false; wait { await organizer.refresh() }; round(); wait { await organizer.refresh() }
+    try check("sync: when it comes back each task is there once, with its priority; the one undone meanwhile is not",
+        all("Dentista").map(\.priority) == [1] && all("Llamar al seguro").map(\.priority) == [1] && all("Otra").isEmpty && phone.outcome(of: dated.id) == .done && phone.notices.isEmpty)
+    try phone.undo(dated.id); wait { await organizer.undoUnits(mac!.1) }; round()
+    try check("sync: and undoing takes each away whole", all("Dentista").isEmpty && all("Llamar al seguro").isEmpty && !service.events.contains { $0.title == "Dentista" })
+
     // Blocks.
     let gym = SyncBlockTask(id: "phone-2", title: "Gimnasio")
     let block = try phone.perform([.createTask(id: "phone-2", title: "Gimnasio", due: nil), .createBlock(id: "phone-block", title: "Gimnasio", span: span(18, 19), tasks: [gym])]); round()

@@ -36,7 +36,10 @@ final class TaskSourceFake: TaskSource {
         return TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true)
     }
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { items[originID] }
+    /// The origin answers nothing at all, not even a create.
+    var down = false
     func apply(_ write: TaskSourceWrite) async throws -> String? {
+        if down { throw TaskSourceError.network("offline") }
         writes.append(write)
         // Todoist answers a command id it has already seen with what it answered then, and makes nothing.
         if let id = write.originID, offline.contains(id) || rejected.contains(id) {} else if let done = lock.withLock({ answered[write.operationID] }) { return done }
@@ -83,7 +86,10 @@ final class TaskSourceFake: TaskSource {
         items[id] = item
         return nil
     }
-    func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws { items[originID] = nil }
+    func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws {
+        if down { throw TaskSourceError.network("offline") }
+        items[originID] = nil
+    }
     func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
 }
 
