@@ -397,7 +397,7 @@ extension DesktopOrganizer {
         case let .startWork(id, at): result = startWork(id, at, step)
         case let .pauseWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: false)
         case let .finishWork(id, title, since, at): result = stopWork(id, title, since, at, step, end: true)
-        case let .logWork(id, title, span): result = logWork(title, span, event(id, near: span.start), step)
+        case let .logWork(id, title, span): result = logWork(id, title, span, event(id, near: span.start), step)
         case .unlogWork:
             for record in organizer.runtime.sessions.records() where step.undoes.map({ record.id.hasPrefix($0 + "@") }) ?? logged(record, step.op) { _ = try? organizer.runtime.history.delete(id: record.id) }
             result = .done
@@ -771,7 +771,7 @@ extension DesktopOrganizer {
         } }
         let result = record(title, from, until, event, step.id)
         // What he worked is always taken; if another session has those hours, it is said.
-        if result == .done, let (made, holder) = short(SyncSpan(start: from, end: until), event, step.id), holder != nil { tell(title, made, holder) }
+        if result == .done, let (made, holder) = short(id, SyncSpan(start: from, end: until), event, step.id), holder != nil { tell(title, made, holder) }
         return result
     }
     /// Its last stretch was already going on then: what follows is of more.
@@ -787,23 +787,23 @@ extension DesktopOrganizer {
     }
 
     /// «Lo hice»: the minutes nobody else has, and he is told of those another one does. Never at the cost of a session: it may be what he is doing now.
-    private func logWork(_ title: String, _ span: SyncSpan, _ event: CalendarEvent?, _ step: SyncStep) -> SyncResult {
+    private func logWork(_ id: String, _ title: String, _ span: SyncSpan, _ event: CalendarEvent?, _ step: SyncStep) -> SyncResult {
         // By this Mac's clock those hours are still going on.
         guard span.end <= now.addingTimeInterval(Self.slack) else { return .later("Esas horas aún no han pasado en el Mac") }
         let result = record(title, span.start, span.end, event, step.id)
-        guard result == .done, let (made, holder) = short(span, event, step.id) else { return result }
+        guard result == .done, let (made, holder) = short(id, span, event, step.id) else { return result }
         // Refused, what came with it in the same order would go back too: an iPhone not updated yet sends its task's «hecha» there.
         if made < 60, !step.others { return .refused(holder.map { "Esas horas ya están contadas en \($0)" } ?? "No se han podido apuntar esas horas") }
         tell(title, made, holder)
         return .done
     }
     /// Of the hours an order gives a block, the seconds that are in it and who has the rest; nil: it has them.
-    private func short(_ span: SyncSpan, _ event: CalendarEvent?, _ step: String) -> (made: Double, holder: String?)? {
+    private func short(_ block: String, _ span: SyncSpan, _ event: CalendarEvent?, _ step: String) -> (made: Double, holder: String?)? {
         var made = 0.0, held: [String: Double] = [:]
         for (record, stretches) in ledger() {
             let there = stretches.reduce(0) { $0 + max(0, min($1.end, span.end).timeIntervalSince(max($1.start, span.start))) }
-            // Its own hours, measured or written down before, are in their block.
-            let own = event.flatMap { event in PlannedEvents.event(record).map { $0.planKey == event.planKey || $0.eventID == event.eventID } } ?? false
+            // Its own hours, measured or written down before, are in their block, though its event is not found; or in their session, that has none.
+            let own = PlannedEvents.event(record).map { plan in memory.names[plan.eventID]?.id == block || event.map { plan.planKey == $0.planKey || plan.eventID == $0.eventID } ?? (plan.eventID == block) } ?? (Self.sessionID(record) == block)
             if own || record.id.hasPrefix(step + "@") { made += there } else if there > 0 { held[record.objective, default: 0] += there }
         }
         guard made < 60 && span.end.timeIntervalSince(span.start) >= 60 || held.values.reduce(0, +) > Self.slack else { return nil }

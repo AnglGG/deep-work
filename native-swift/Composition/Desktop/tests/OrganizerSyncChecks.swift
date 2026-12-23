@@ -326,6 +326,11 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: once that one ends, «Lo hice» has its hours (\(hours("larga")), \(hours("otra")))", abs(hours("larga") - 1800) <= 3 && hours("otra") == 3600 && again.notices.isEmpty)
     try again.perform([.logWork(block: "roza", title: "Roza", span: span(31.25, 31.75))]); pass()
     try check("sync: of hours half taken, the free ones, and it is said (\(hours("roza")), \(barNotice(fixture)))", abs(hours("roza") - 900) <= 3 && again.notices.isEmpty && barNotice(fixture).contains("ya está contado en «Larga»"))
+    // One begun on the Mac without a block and ended on the iPhone: its hours are its own, and nothing is said.
+    try fixture.runtime.commands.start(objective: "Suelta"); organizer.sessionChanged(); pass()
+    let loose = again.picture.work?.block ?? "-"; stand(at: 34.5); fixture.app.shell.notify("")
+    try again.perform([.finishWork(block: loose, title: "Suelta", since: hour(34), at: hour(34.5))]); pass()
+    try check("sync: ending a session without a block says nothing of its hours (\(loose.prefix(8)), \(barNotice(fixture)))", loose.hasPrefix("session:") && organizer.openSession == nil && again.notices.isEmpty && !barNotice(fixture).contains("contadas"))
     // Asked for hours that another one does have: he is told.
     try again.perform([.createBlock(id: "encima", title: "Encima", span: span(32.25, 32.75), tasks: [])]); pass()
     try again.perform([.logWork(block: "encima", title: "Encima", span: span(32.25, 32.75))]); pass()
