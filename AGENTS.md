@@ -15,7 +15,7 @@ zsh scripts/turno.sh python3 scripts/bench.py        # memoria, CPU en reposo y 
 
 - Cómo se ve de verdad (cristal, sombras, menús, foco), que una ventana oculta no enseña: `zsh scripts/visor.sh [escena,…]` abre la app
   con datos de ejemplo en la máquina de GitHub y deja las fotos en `build/visor-fotos`. Escenas: `scripts/visor/main.swift`.
-- `turno.sh` deja un solo trabajo pesado a la vez en este Mac de 16 GB, entre todos los checkouts. Úsalo siempre.
+- `turno.sh` deja un solo trabajo pesado a la vez en este Mac de 16 GB, entre todos los checkouts, y lo para a los 25 minutos. Úsalo siempre.
 - Solo se recompila lo que cambió: tocar el cuerpo de una función recompila ese módulo; tocar lo que otros ven, también a ellos.
   Lo que un checkout compiló, los demás lo copian de `~/Library/Caches/deep-work-swift` (se borra sin miedo; `DEEPWORK_SWIFT_CACHE=off` la apaga).
 - Informes, registros y PNG de cada grupo: `build/checks/<grupo>/`. Mira los PNG antes de decir que algo se ve bien.
