@@ -60,8 +60,9 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
         surface.update(view.state.presentation)
         if watched {
             let lights = frames.map(light), most = lights.map(\.sum).max()!, strip = Int(view.state.notchHeight)
-            // At rest over the camera there is nothing to read: from where there is, or until there is no more.
-            let first = lights.firstIndex { $0.read.count > 60 } ?? 0, last = lights.lastIndex { $0.read.count > 60 } ?? 0
+            // In a session, from the first to the last. At rest over the camera there is nothing to read: from where there is, until there is no more.
+            let rest = name.hasSuffix("en-reposo"), first = rest ? lights.firstIndex { $0.read.count > 60 } ?? 0 : 0, last = rest ? lights.lastIndex { $0.read.count > 60 } ?? 0 : lights.count - 1
+            try checks.expect("\(name): there is something to look at", last > first)
             for (index, light) in lights.enumerated() {
                 let edge = (light.read.map(\.x).min() ?? 9, frames[index].pixelsWide - 1 - (light.read.map(\.x).max() ?? frames[index].pixelsWide - 10))
                 if index >= first, index <= last { try checks.expect("\(name), frame \(index): something to read, never an empty black (\(light.read.count) lit)", light.read.count > 60) }
@@ -69,7 +70,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 if index > 0 { let change = abs(light.sum - lights[index - 1].sum); try checks.expect("\(name), frame \(index): nothing comes or goes at once (\(change * 100 / most) % of its light)", change * 100 < 40 * most) }
             }
             // The folded row does not move from its place: folding, turning round or at rest its first letter is where it ends.
-            if name == "cerrar" || back != nil {
+            if !rest, name == "cerrar" || back != nil {
                 func start(_ index: Int) -> CGFloat? { lights[index].read.filter { $0.y < strip }.map { CGFloat($0.x) }.min().map { $0 - CGFloat(frames[index].pixelsWide) / 2 } }
                 let end = start(frames.count - 1)!
                 for index in lights.indices { if let at = start(index) { try checks.expect("\(name), frame \(index): the task keeps its place beside the camera (\(at) of \(end))", abs(at - end) <= 1.5) } }
@@ -98,6 +99,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
     if view.state.notchWidth > 0 {
         try film("abrir-en-reposo", watched: true) { view.mouseEntered(with: event(.mouseEntered)) }
         try film("cerrar-en-reposo", watched: true) { view.mouseExited(with: event(.mouseExited)) }
+        for turn in [17, 20] { try film("vuelta-\(turn)-en-reposo", watched: true, back: turn) { view.mouseEntered(with: event(.mouseEntered)) } }
     }
     try film("empezar") { surface.update(session("running")) }
 }

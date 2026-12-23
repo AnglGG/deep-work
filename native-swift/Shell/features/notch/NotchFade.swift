@@ -15,7 +15,7 @@ final class NotchFade {
     private var fitsAt: Double?
     static let length = 0.14
     /// `picture`: what is on the screen now, light on nothing.
-    /// `shrinks`: with the panel, as what was open. Turned back half way it does not: its folded row is where the new one comes.
+    /// `shrinks`: with the panel, as what was open. Turned back half way in a session it does not: its folded row is where the new one comes.
     init(_ picture: CGImage?, size: NSSize, scale: CGFloat, opening: Bool, shrinks: Bool) {
         self.opening = opening; self.size = size; self.shrinks = shrinks
         for layer in [cover, veil, ghost] {
@@ -67,7 +67,7 @@ extension ShellNotchView {
     func beginFade(opening: Bool) {
         let rep = seen(), turned = fade != nil; endFade()
         guard let host = layer, let rep else { return }
-        let fade = NotchFade(NotchFade.light(rep), size: bounds.size, scale: window?.backingScaleFactor ?? 2, opening: opening, shrinks: !opening && !turned)
+        let fade = NotchFade(NotchFade.light(rep), size: bounds.size, scale: window?.backingScaleFactor ?? 2, opening: opening, shrinks: !opening && !(turned && state.sessionActive))
         self.fade = fade; host.addSublayer(fade.cover); host.mask = fade.shape
         // Whatever happens to the spring, the notch is never left under the veil.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak fade] in if let self, let fade, self.fade === fade { endFade() } }
