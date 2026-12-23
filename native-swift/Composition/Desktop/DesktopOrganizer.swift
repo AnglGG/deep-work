@@ -297,11 +297,12 @@ struct OrganizerState: Codable, Equatable {
     static func planned(_ events: [CalendarEvent], records: [SessionRecord]) -> ([CalendarEvent], [String: CalendarEvent]) {
         // Matched as the drawing matches a session to its block: by calendar key, or by event id (the session may keep
         // the event under another calendar key).
+        let rewritten = { (event: CalendarEvent) in event.isSegment && !event.url.hasPrefix("deepwork://session/") }
+        guard events.contains(where: rewritten) else { return (events, [:]) }
         var plans: [String: CalendarEvent] = [:], ids: [String: CalendarEvent] = [:], worked: [String: CalendarEvent] = [:]
         for record in records { if let plan = PlannedEvents.event(record) { plans[plan.planKey] = plan; ids[plan.eventID] = plan } }
         let shown = events.map { event -> CalendarEvent in
-            guard event.isSegment, !event.url.hasPrefix("deepwork://session/"),
-                  let plan = plans[event.planKey] ?? ids[event.eventID] else { return event }
+            guard rewritten(event), let plan = plans[event.planKey] ?? ids[event.eventID] else { return event }
             worked[event.eventID] = event
             var view = event
             view.start = plan.start; view.end = plan.end; view.title = plan.title; view.notes = plan.notes
@@ -436,7 +437,7 @@ struct OrganizerState: Codable, Equatable {
         settlePendingUndos()
         readAgain()
         // One attribution per render: the planner, the week figures and today's capacity share these items.
-        let planned = OrganizerPlan.items(reading, now: now)
+        let planned = OrganizerPlan.items(reading, now: now, within: range)
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)), calendar: calendar)
         planner.allDay = OrganizerPlan.allDayItems(reading)
         if !blockWrites.isEmpty {
@@ -455,7 +456,9 @@ struct OrganizerState: Codable, Equatable {
         let flagged = Set(planner.deadlineFlags.map(\.id))
         planner.deadlines.removeAll { flagged.contains($0.id) }
         // Planning while Google asks to sign in again works (the block waits on disk): the empty day says so.
-        screen.planner.emptyAction = canPlan ? Self.firstAction("ready") : Self.firstAction(calendarQuery.status)
+        // Only until there is any history: past sessions of other days are not among these items, and they always hid it.
+        let started = reading.records.contains { record in record.endedAt.map { $0 > record.startedAt } ?? true }
+        screen.planner.emptyAction = started ? nil : canPlan ? Self.firstAction("ready") : Self.firstAction(calendarQuery.status)
         screen.planner.update(planner)
         screen.syncBar(); screen.keepsColumn = resultReturn != nil
         screen.column.emptyHint = services.origins?.contains { $0.off == nil } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
@@ -488,7 +491,7 @@ struct OrganizerState: Codable, Equatable {
     func todayItems(_ now: Date, planned: [PlannerItem]? = nil) -> [PlannerItem] {
         let today = visibleRange(mode: .day, anchor: now)
         if visibleRange().contains(now) { return (planned ?? OrganizerPlan.items(reading, now: now)).filter { $0.end > today.start && $0.start < today.end } }
-        return OrganizerPlan.items(read(today), now: now)
+        return OrganizerPlan.items(read(today), now: now, within: today)
     }
 
     /// What the bandeja needs beyond the tasks: the active task, the tasks of the block in progress («En curso») and
@@ -550,7 +553,11 @@ struct OrganizerState: Codable, Equatable {
     func endedBlocks() -> Set<String> {
         var shown: [String: String] = [:]
         for event in reading.events + todayEvents where shown[event.planKey] == nil { shown[event.planKey] = event.eventID }
-        return Set(runtime.sessions.records().filter { $0.phase == "finished" }.compactMap(PlannedEvents.event).map { shown[$0.planKey] ?? $0.eventID })
+        var ended = Set<String>()
+        for record in runtime.sessions.records() where record.phase == "finished" {
+            if let event = PlannedEvents.event(record) { ended.insert(shown[event.planKey] ?? event.eventID) }
+        }
+        return ended
     }
 
     static func blockName(_ event: CalendarEvent, _ tasks: OrganizerTasks) -> String {
@@ -564,10 +571,13 @@ struct OrganizerState: Codable, Equatable {
         let clock = String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         if calendar.isDate(start, inSameDayAs: now) { return "Hoy " + clock }
         if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(start, inSameDayAs: next) { return "Mañana " + clock }
-        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es_ES"); formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone; formatter.dateFormat = "EEE d"
-        return formatter.string(from: start) + " " + clock
+        return dayNames[calendar, or: {
+            let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es_ES"); formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone; formatter.dateFormat = "EEE d"
+            return formatter
+        }].string(from: start) + " " + clock
     }
+    private static let dayNames = Remembered<Calendar, DateFormatter>(limit: 8)
 
     static func tone(_ status: String) -> OrganizerStatusLine.Tone {
         switch status {

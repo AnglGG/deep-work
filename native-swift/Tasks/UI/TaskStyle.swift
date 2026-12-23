@@ -16,8 +16,7 @@ final class TaskStyle {
     var soft: NSColor { Theme.hover }
     var active: NSColor { Theme.accent }
     /// «del viernes»: coral. «hoy»: amber (the colours of the approved prototype).
-    var overdue: NSColor { Theme.night(0xFF8A6B) }
-    var dueToday: NSColor { Theme.night(0xFFB158) }
+    let overdue = Theme.night(0xFF8A6B), dueToday = Theme.night(0xFFB158)
     /// An open circle's outline (≥ 3:1).
     var control: NSColor { Theme.controlOutline }
     var danger: NSColor { Theme.error }
