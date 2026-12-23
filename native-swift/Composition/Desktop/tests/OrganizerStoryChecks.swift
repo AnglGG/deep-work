@@ -38,6 +38,8 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
     /// For each write, in order: nil, it goes well.
     var fate: () -> (applied: Bool, status: Int)? = { nil }
     var events: [String: [String: Any]] { lock.withLock { kept } }
+    /// `tokens`: it tells only what changed since the last time, as Google does. `blind`: nothing can be read, though what is written gets there.
+    var tokens = false, blind = false
     /// Every event it was told to delete, by the id its client gave it.
     private var gone: [String] = []
     var removed: [String] { lock.withLock { gone } }
@@ -53,6 +55,15 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
             if url.host == "oauth2.googleapis.com" { return reply(200, ["access_token": "t", "expires_in": 3600]) }
             if path.hasSuffix("/calendarList") { return reply(200, ["items": [["id": "work", "summary": "Trabajo", "accessRole": "owner", "primary": true]]]) }
             let id = path.components(separatedBy: "/events").last!.replacingOccurrences(of: "/", with: "")
+            if method == "GET", id.isEmpty, blind { return reply(503, [:]) }
+            if method == "GET", id.isEmpty, tokens {
+                let since = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "syncToken" }?.value.flatMap(Int.init)
+                let items = kept.values.filter { event -> Bool in
+                    guard let since else { return event["status"] as? String != "cancelled" }
+                    return Int((event["etag"] as? String ?? "").filter(\.isNumber)) ?? 0 > since
+                }
+                return reply(200, ["items": items, "nextSyncToken": "\(version)"])
+            }
             if method == "GET" { return id.isEmpty ? reply(200, ["items": kept.values.filter { $0["status"] as? String != "cancelled" }]) : kept[id].map { reply(200, $0) } ?? reply(404, [:]) }
             func apply() -> GoogleResponse {
                 let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
@@ -75,6 +86,16 @@ private final class GoogleDouble: GoogleTransport, @unchecked Sendable {
             if fate.applied { _ = apply() }
             return GoogleResponse(status: fate.status, body: Data("{}".utf8), retryAfter: 0.001)
         }
+    }
+}
+/// One life of the app on the network: once it dies nothing it asked for gets an answer.
+private final class Line: GoogleTransport, @unchecked Sendable {
+    let google: GoogleDouble; private let end = NSCondition(); private var dead = false
+    init(_ google: GoogleDouble) { self.google = google }
+    func cut() { end.lock(); dead = true; end.unlock() }
+    func send(_ request: URLRequest) throws -> GoogleResponse {
+        end.lock(); while dead { end.wait() }; end.unlock()
+        return try google.send(request)
     }
 }
 /// Todoist: a command id asked twice is one, and the answers get lost too.
@@ -115,10 +136,10 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 
 /// The Mac as it is, over its files, with Google and Todoist in memory, and the iPhone's orders arriving.
 @MainActor private final class MacStory {
-    let clock = Clock(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), root: URL, calm: Bool, undoing: Bool
+    let clock = Clock(), keys = Keys(), google = GoogleDouble(), todoist = TodoistDouble(), shelf = MemorySyncTransport(), root: URL, calm: Bool, undoing: Bool
     var dice: Dice, runtime: NativeRuntime!, app: DesktopApplication!, phone: SyncClient!, log: [String] = [], rough = true, serial = 0, stats: [String: Int] = [:]
     /// What the phone wrote, and what somebody took away or renamed on purpose.
-    var lastBlock = "", written: [String] = [], binned = Set<String>()
+    var line: Line!, lastBlock = "", written: [String] = [], binned = Set<String>()
     /// The stretch under way on the iPhone, that closes by itself after `left`.
     var worked: [DateInterval] = [], running: (from: Date, left: TimeInterval)?, logged: [String: SyncSpan] = [:]
     var organizer: DesktopOrganizer { app.organizer! }
@@ -151,17 +172,20 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         wished.tasks = organizer.sync!.picture().tasks
     }
     /// The app opens over what is on disk.
-    func open() throws {
-        let service = makeGoogleCalendarService(store: Keys(), transport: google, local: { nil }, pollInterval: nil, background: true, cacheDirectory: root.appendingPathComponent("Calendar"))
+    /// `atOnce`: iCloud with the window, as the app itself; otherwise once all is read, as the seeds were told.
+    func open(signedIn: Bool = true, atOnce: Bool = false) throws {
+        line = Line(google)
+        let service = makeGoogleCalendarService(store: keys, transport: line, local: { nil }, pollInterval: nil, background: true, cacheDirectory: root.appendingPathComponent("Calendar"))
         runtime = try NativeRuntime(directory: root, clock: clock, service: service)
         try runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
         var services = OrganizerServices(directory: root.appendingPathComponent("Organizer"), sources: [todoist], origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist")], refreshInterval: 3600)
         services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
         let pulse = Pulse(); app = try DesktopApplication(runtime: runtime, clock: clock, factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
         organizer.tasks.replace(TaskSyncEngine(store: organizer.tasks.store, sources: [todoist], now: organizer.now, calendar: organizer.calendar, sleep: { _ in }))
-        try app.start(); try wait("arrancar") { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
-        _ = organizer.read(range); try wait("Google") { runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status == "ready" }
-        try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3
+        try app.start(); if atOnce { try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3 }
+        try wait("arrancar") { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
+        _ = organizer.read(range); if signedIn { try wait("Google") { runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status == "ready" } }
+        if !atOnce { try organizer.startSync(["icloud": shelf]); organizer.sync!.patience = 3 }
     }
     var range: DateInterval { let start = Calendar.current.startOfDay(for: now); return DateInterval(start: start.addingTimeInterval(-86400), duration: 15 * 86400) }
     func wait(_ what: String, _ done: () -> Bool) throws { try need(spin(timeout: 10, until: done), "se queda esperando: \(what)\n\(log.suffix(10).joined(separator: "\n"))") }
@@ -339,6 +363,126 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     }
 }
 
+/// What Google refuses once the app has been closed and opened again: it is said once, on the device that asked, and until it has been read.
+@MainActor func organizerRefusalChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    var story = try MacStory(0, root.appendingPathComponent("start"), calm: true)
+    let day = Calendar.current.startOfDay(for: story.now), no: () -> (applied: Bool, status: Int)? = { (false, 400) }, busy: () -> (applied: Bool, status: Int)? = { (false, 503) }
+    func hour(_ h: Double) -> Date { day.addingTimeInterval(h * 3600) }
+    func span(_ a: Double) -> SyncSpan { SyncSpan(start: hour(a), end: hour(a + 2)) }
+    func begin(_ name: String) throws { story.line.cut(); story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; story.google.fate = busy; story.organizer.sync!.patience = 0.05; story.organizer.render() }
+    /// Killed and opened again; `looking`: with the window in front of Ángel.
+    func reopen(_ fate: @escaping () -> (applied: Bool, status: Int)?, looking: Bool = true, signedIn: Bool = true) throws {
+        spin(timeout: 0.1) { false }; story.line.cut(); story.close(); story.google.fate = fate
+        try story.open(signedIn: signedIn, atOnce: true); story.organizer.refusalSeconds = 60
+        if looking { look() }
+    }
+    func look() { story.app.shell.windowVisible = true; story.app.shell.applicationActive = true; story.organizer.render() }
+    func notice() -> String { story.app.shell.notice }
+    func there(_ id: String) -> Date? { (story.google.events[id]?["start"] as? [String: Any]).flatMap { $0["dateTime"] as? String }.flatMap(CalendarDates.parse) }
+    func shown(_ id: String) -> Date? { story.organizer.event(id).flatMap { CalendarDates.parse($0.start) } }
+    func round() throws { for _ in 0..<2 { try story.run("los dos") { await story.phone.sync(); await story.organizer.sync!.desk.sync(); await story.phone.sync() } } }
+    /// The Mac takes the order back by itself, and a pass asked for meanwhile joins the one under way without waiting for its photo: the iPhone looks
+    /// again until it hears, and once more, for it is said once.
+    func hear() throws { for _ in 0..<40 where story.phone.notices.isEmpty { try round(); spin(timeout: 0.05) { false } }; try round() }
+    let moved = "Google no movió «Bloque 1» (hoy a las 16:00): Google rechazó el cambio (400)."
+
+    try begin("mac"); defer { story.line.cut(); story.close() }
+    story.organizer.changeBlock("block1", start: hour(16), end: hour(18))
+    try reopen(no); spin(timeout: 3) { notice() == moved && shown("block1") == hour(13) }
+    try check("refused after reopening: the notice says which block and what was not saved, and the block is where Google has it", notice() == moved && shown("block1") == hour(13))
+    story.app.shell.view.frame.size = NSSize(width: 1280, height: 800); try snapshot(story.app.shell.view, root.appendingPathComponent("refused-after-reopening.png"))
+    try reopen({ nil }, looking: false); spin(timeout: 0.6) { false }; spin(timeout: 3) { shown("block1") == hour(13) }
+    let unseen = notice(); look()
+    try check("closed without having seen it, it is said the next time, when he is looking", unseen.isEmpty && notice() == moved && there("block1") == hour(13))
+    story.app.shell.undoNotice(); spin(timeout: 3) { there("block1") == hour(16) }
+    try check("«Reintentar» asks for the same hours again", there("block1") == hour(16) && shown("block1") == hour(16))
+    try reopen({ nil }); spin(timeout: 0.6) { false }
+    try check("and it is not said twice", notice().isEmpty)
+
+    try begin("read")
+    let id = try story.runtime.calendar.createInBackground(CalendarEvent(calendarID: "work", title: "Cena", start: CalendarDates.text(hour(20)), end: CalendarDates.text(hour(21))), done: { _ in })!.eventID
+    _ = try story.runtime.calendar.removeInBackground(story.organizer.event("block2")!, done: { _ in })
+    try reopen(no, looking: false); spin(timeout: 3) { shown(id) == nil && shown("block2") != nil && story.runtime.calendar.refusals.count == 2 }
+    story.organizer.refusalSeconds = 0.2; look(); let first = notice(); spin(timeout: 3) { !notice().isEmpty && notice() != first }; let second = notice(); spin(timeout: 3) { notice().isEmpty }
+    try check("several, one after the other, each until it has been read", [first, second].sorted().map { $0.components(separatedBy: ":")[0] } == ["Google no creó «Cena» (hoy a las 20", "Google no quitó «Bloque 2» (hoy a las 16"] && notice().isEmpty)
+    try reopen({ nil }); spin(timeout: 0.3) { false }
+    try check("read, they are gone for good", notice().isEmpty)
+
+    try begin("phone"); try round()
+    let lot = try story.ask([.changeBlock(id: "block1", from: span(13), to: span(17)), .changeBlock(id: "block2", from: span(16), to: span(20))]); try round()
+    let believed = story.phone.outcome(of: lot.id) == .done
+    story.google.edit("block1") { $0["summary"] = "Otro nombre" }
+    try reopen({ nil }); spin(timeout: 3) { there("block2") == hour(20) && shown("block1") == hour(13) }; spin(timeout: 0.5) { false }; try round(); spin(timeout: 3) { there("block2") == hour(16) }; try hear()
+    try check("an order of the iPhone refused after reopening goes back whole, and the iPhone says so once; the Mac does not repeat it",
+              believed && story.phone.notices.map(\.id) == [lot.id] && there("block1") == hour(13) && there("block2") == hour(16) && notice().isEmpty)
+    try story.phone.dismiss(lot.id); try reopen({ nil }); try round()
+    try check("nor is it said again once seen there", story.phone.notices.isEmpty && notice().isEmpty)
+
+    // The list of a block is only here: it goes back with what Google did not accept.
+    func task(_ n: Int) -> String { story.organizer.tasks.items.first { $0.originID == "t\(n)" }!.id }
+    func fill(_ block: String, _ n: Int) { story.organizer.state.blockTasks[block] = [BlockTask(taskID: task(n), minutes: 25)]; story.organizer.saveState(); story.organizer.render() }
+    func list(_ block: String) -> [BlockTask] { story.organizer.state.blockTasks[block] ?? [] }
+    func text(_ title: String, _ n: Int) -> SyncBlockText { SyncBlockText(title: title, tasks: [SyncBlockTask(id: task(n), title: "Tarea \(n)")]) }
+    func called(_ title: String) -> [String] { story.google.live.filter { $0["summary"] as? String == title }.compactMap { $0["id"] as? String } }
+    for closed in [false, true] {
+        // As Google does: what has not changed there is not told again.
+        try begin("twice-\(closed)"); story.google.fate = { nil }; story.google.tokens = true; try reopen({ nil }, looking: false); spin(timeout: 0.8) { false }
+        fill("block1", 1); let before = list("block1"); try round()
+        if closed { story.google.fate = busy; story.organizer.sync!.patience = 0.05 }
+        story.google.edit("block1") { $0["location"] = "Aula" }; story.google.blind = !closed
+        let swap = try story.ask([.removeBlock(id: "block1", title: "Bloque 1", span: span(13), tasks: text("", 1).tasks), .changeBlock(id: "block2", from: span(16), to: span(20))]); try round()
+        var waits = true
+        if closed {
+            // On disk without the block, and then nothing can be read.
+            spin(timeout: 0.8) { false }; story.google.blind = true
+            try reopen({ nil }, looking: false); spin(timeout: 5) { there("block2") == hour(20) }; spin(timeout: 0.5) { false }; try round()
+            waits = there("block2") == hour(20) && called("Bloque 1") == ["block1"] && story.phone.notices.isEmpty
+            story.google.blind = false; try reopen({ nil }, looking: false)
+        }
+        spin(timeout: 5) { there("block2") == hour(16) }; try hear(); spin(timeout: 0.3) { false }
+        try check("Google keeps a block that was to go\(closed ? ", and says so after reopening" : ""): it is one, the same, with its list, and the rest of the order goes back once that is known",
+                  waits && called("Bloque 1") == ["block1"] && there("block2") == hour(16) && list("block1") == before && story.phone.notices.map(\.id) == [swap.id])
+    }
+
+    try begin("lists"); fill("block1", 1); fill("block2", 1); fill("block3", 4); try round()
+    let own = list("block3"), had = list("block1")
+    try story.ask([.editBlock(id: "block1", at: hour(13), from: text("Bloque 1", 1), to: text("Estudiar", 2))])
+    try story.ask([.editBlock(id: "block2", at: hour(16), from: text("Bloque 2", 1), to: text("Leer", 2))]); try round()
+    let changed = list("block1").map(\.taskID) == [task(2)] && list("block2").map(\.taskID) == [task(2)]
+    story.organizer.state.blockTasks["block2"]!.append(BlockTask(taskID: task(3), minutes: 0)); story.organizer.saveState()
+    story.organizer.deleteBlock("block3"); let left = list("block3").isEmpty
+    for block in ["block1", "block2", "block3"] { story.google.edit(block) { $0["location"] = "Aula" } }
+    try reopen({ nil }, looking: false); spin(timeout: 5) { list("block1") == had && list("block3") == own }; try round()
+    try check("a name refused after reopening takes the block's tasks back with it", changed && list("block1") == had && called("Bloque 1") == ["block1"])
+    try check("…but not over a list changed since", list("block2").map(\.taskID) == [task(2), task(3)] && called("Bloque 2") == ["block2"])
+    try check("and a block Ángel took away and Google kept has its tasks again", left && list("block3") == own && shown("block3") == hour(19))
+
+    try begin("claude")
+    try story.run("Claude") { _ = try? await story.organizer.orders().desk.submit([.changeBlock(id: "block1", from: span(13), to: span(16))], id: "plan", title: "Organizar la tarde") }
+    let whole = "No se ha guardado «Organizar la tarde»: Google rechazó el cambio (400)."
+    try reopen(no, looking: false); spin(timeout: 3) { notice() == whole && shown("block1") == hour(13) }
+    let arrived = notice(); try reopen({ nil }, looking: false); spin(timeout: 0.6) { false }
+    let before = notice(); story.organizer.refusalSeconds = 0.2; look(); let again = notice(); spin(timeout: 3) { notice().isEmpty }
+    try check("one of Claude's is said on the Mac by its name, and again if the app is closed before it is read", arrived == whole && before.isEmpty && again == whole && notice().isEmpty)
+    try reopen({ nil }); spin(timeout: 0.6) { false }
+    try check("read, it is not said again, and nothing of it is in Google", notice().isEmpty && there("block1") == hour(13))
+
+    try begin("since")
+    story.organizer.changeBlock("block1", start: hour(16), end: hour(18))
+    try reopen(no, looking: false); spin(timeout: 3) { !story.runtime.calendar.refusals.isEmpty && shown("block1") == hour(13) }
+    story.google.fate = busy; look(); let offered = notice() == moved && story.app.shell.offers
+    story.organizer.changeBlock("block1", start: hour(19), end: hour(21)); story.app.shell.undoNotice()
+    let kept = notice(); story.google.fate = { nil }; spin(timeout: 5) { there("block1") == hour(19) }; spin(timeout: 0.3) { false }
+    try check("«Reintentar» does not go over a later move of the same block (\(kept))", offered && kept == "«Bloque 1» ha cambiado después: se queda como está." && there("block1") == hour(19) && shown("block1") == hour(19))
+
+    try begin("signed-out")
+    story.organizer.changeBlock("block1", start: hour(16), end: hour(18))
+    story.keys.value = nil; try reopen({ nil }, signedIn: false); spin(timeout: 0.6) { false }
+    let queue = String(decoding: try Data(contentsOf: story.root.appendingPathComponent("Calendar/google-calendar-outbox.json")), as: UTF8.self)
+    try check("with Google signed out nothing is refused: the change waits on disk and the bar asks him to sign in", story.organizer.screen.barNotice == .reconnect
+        && notice().isEmpty && queue.contains("\"block1\"") && !queue.contains("\"refused\"") && there("block1") == hour(13))
+}
+
 /// What the app does not read of an event (its room, attachments, other reminders, visibility, the call of another company) is
 /// Google's: no gesture on the Mac takes it away.
 @MainActor func organizerRoomChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -361,23 +505,28 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     func now(_ key: String) -> Date? { ((google.events[id]?[key] as? [String: Any])?["dateTime"] as? String).flatMap(CalendarDates.parse) }
     func title() -> String { google.events[id]?["summary"] as? String ?? "" }
     func kept() -> Bool { NSDictionary(dictionary: google.events[id]!.filter { unread[$0.key] != nil }).isEqual(to: unread) }
-    func answered(_ what: String, _ done: @escaping () -> Bool) throws { try story.wait(what) { done() && !organizer.blockWrites.values.contains { $0.status == .pending } } }
+    // Ana is told of the hour and the name: he is asked first (`asked`), and says yes. Of the rest, nothing is asked.
+    func yes(_ what: String, _ asked: Bool = true) throws {
+        let question = organizer.screen.planner.scopeDialog
+        try need((question != nil) == asked, "\(what): \(question.map { "pregunta «\($0.heading)»" } ?? "no pregunta")"); question?.answer(.alertFirstButtonReturn)
+    }
+    func answered(_ what: String, asked: Bool = false, _ done: @escaping () -> Bool) throws { try yes(what, asked); try story.wait(what) { done() && !organizer.blockWrites.values.contains { $0.status == .pending } } }
     let start = now("start")!, end = now("end")!, hour = 3600.0
 
     organizer.changeBlock(id, start: start + hour, end: end + hour)
-    try answered("mover") { now("start") == start + hour }
+    try answered("mover", asked: true) { now("start") == start + hour }
     try check("Moving an event keeps its room and all that the app does not read", kept())
     organizer.changeBlock(id, start: start + hour, end: end + 1.5 * hour)
-    try answered("estirar") { now("end") == end + 1.5 * hour }
+    try answered("estirar", asked: true) { now("end") == end + 1.5 * hour }
     try check("…so does stretching it", kept())
     var draft = organizer.draft(organizer.event(id)!)!; draft.title = "Otro nombre"; organizer.saveDraft(draft)
-    try answered("renombrar") { title() == "Otro nombre" }
+    try answered("renombrar", asked: true) { title() == "Otro nombre" }
     try check("…and renaming it", kept())
     organizer.recolorBlock(id, "9")
     try answered("color") { google.events[id]?["colorId"] as? String == "9" }
     try check("…and its colour", kept())
-    for (what, done) in [("deshacer color", { google.events[id]?["colorId"] == nil }), ("deshacer nombre", { title() == "Bloque 1" }), ("deshacer estirar", { now("end") == end + hour }), ("deshacer mover", { now("start") == start && now("end") == end })] as [(String, () -> Bool)] {
-        shell.undoLast(); try answered(what, done)
+    for (what, asked, done) in [("deshacer color", false, { google.events[id]?["colorId"] == nil }), ("deshacer nombre", true, { title() == "Bloque 1" }), ("deshacer estirar", true, { now("end") == end + hour }), ("deshacer mover", true, { now("start") == start && now("end") == end })] as [(String, Bool, () -> Bool)] {
+        shell.undoLast(); try answered(what, asked: asked, done)
         try check("Undoing keeps them too: \(what)", kept())
     }
     // The reminder the app shows changes; the email one, that it does not, stays.
@@ -404,9 +553,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let left = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0); var refused = false
     google.fate = { guard !refused else { return nil }; refused = true; left.signal(); gate.wait(); return (false, 400) }
     let from = now("start")!, to = now("end")!
-    var renamed = organizer.draft(organizer.event(id)!)!; renamed.title = "Rechazado"; organizer.saveDraft(renamed)
+    var renamed = organizer.draft(organizer.event(id)!)!; renamed.title = "Rechazado"; organizer.saveDraft(renamed); try yes("rechazado")
     let sent = left.wait(timeout: .now() + 5) == .success
-    organizer.changeBlock(id, start: from + hour / 2, end: to + hour / 2); gate.signal()
+    organizer.changeBlock(id, start: from + hour / 2, end: to + hour / 2); try yes("la hora tras un rechazo"); gate.signal()
     try answered("la hora tras un rechazo") { now("start") == from + hour / 2 }
     try check("A refused name does not go with the next change", sent && title() == "Bloque 1" && kept())
     // Worked on, a block with a room keeps its hours: the time goes apart.
@@ -417,8 +566,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try answered("anotar lo trabajado") { google.live.contains { ($0["summary"] as? String)?.hasPrefix("Deep work") == true && ($0["description"] as? String)?.contains("Minutos efectivos") == true } }
     try check("A session in a block with a room leaves its hours and its room", working && hours("block2") == booked && (google.events["block2"]?["attendees"] as? [Any])?.count == 1)
     // Deleted and brought back it is another event: the room is gone and it is said.
-    organizer.deleteBlock(id); try answered("borrar") { google.events[id]?["status"] as? String == "cancelled" }
+    organizer.deleteBlock(id); try answered("borrar", asked: true) { google.events[id]?["status"] as? String == "cancelled" }
     shell.undoLast()
-    try answered("volver") { google.live.contains { $0["summary"] as? String == "Bloque 1" } }
+    try answered("volver", asked: true) { google.live.contains { $0["summary"] as? String == "Bloque 1" } }
     try check("A deleted event that comes back says its room did not (\(shell.view.notice.stringValue))", shell.view.notice.stringValue == "«Bloque 1» ha vuelto sin su sala: resérvala otra vez en Google Calendar.")
 }

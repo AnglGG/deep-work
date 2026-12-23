@@ -38,6 +38,9 @@ extension ShellHost {
         view.notice.stringValue = text; view.undoButton.isHidden = true; view.needsLayout = true
         reconcilePulse()
     }
+    /// What the notice says now, and whether it (or ⌘Z) still offers something.
+    public var notice: String { view.notice.stringValue }
+    public var offers: Bool { undoAction != nil }
     /// `id`: the place kept with `holdUndo` when the change was made, or the step whose notice says something new.
     public func offerUndo(_ message: String, id: UUID? = nil, action: @escaping () throws -> Void) {
         // Forgotten while it waited for its answer: it is said, without a way back out of order.

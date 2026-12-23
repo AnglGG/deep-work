@@ -18,6 +18,8 @@ public protocol CalendarBackend: AnyObject {
     var unlisted: Bool { get }
     /// `CalendarService.missing`.
     func missing(_ ids: [String]) -> CalendarGap?
+    /// `CalendarService.current`.
+    func current(_ id: String) -> String
     /// `CalendarService.lacking`.
     var lacking: Bool { get }
     var unsent: Bool { get }
@@ -35,6 +37,11 @@ public protocol CalendarBackend: AnyObject {
     /// Series delete off the main thread (`scope` = `.following` or `.all`). False: synchronous only.
     func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
                                   completion: @escaping (Error?) -> Void) throws -> Bool
+    /// See `CalendarService`.
+    var refusals: [CalendarRefusal] { get }
+    func keepRefusal(_ id: String, for steps: [String])
+    /// What would be refused now of a series with a change still on its way (`fields` nil: it is deleted), to say it before asking anything.
+    func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope>
     /// Triggers an immediate incremental sync (debounced unless `force` is true) and drains any pending outbox.
     func syncNow(force: Bool)
     /// Informs the backend whether the app window is actively visible (adapts background refresh cadence).
@@ -52,6 +59,7 @@ extension CalendarBackend {
     public var outdated: String? { nil }
     public var unlisted: Bool { false }
     public func missing(_ ids: [String]) -> CalendarGap? { nil }
+    public func current(_ id: String) -> String { id }
     public var lacking: Bool { false }
     public var unsent: Bool { false }
     public var savesInBackground: Bool { false }
@@ -66,6 +74,9 @@ extension CalendarBackend {
                                        completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool { false }
     public func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
                                          completion: @escaping (Error?) -> Void) throws -> Bool { false }
+    public var refusals: [CalendarRefusal] { [] }
+    public func keepRefusal(_ id: String, for steps: [String]) {}
+    public func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { [] }
     public func syncNow(force: Bool) {}
     public func setForeground(_ foreground: Bool) {}
 }

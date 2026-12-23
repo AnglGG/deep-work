@@ -34,6 +34,10 @@ import RoutinesDomain
         && capture.context.defaultDestination.label == "Todoist")
     // ⌘↵ with nothing under way never starts a session without a name; with a block ahead, it is that one. ⌘P goes both ways.
     try check("⌘↵ with no block left says so and starts nothing", shell.handleKey(command("\r")) && organizer.openSession == nil && shell.view.notice.stringValue.hasPrefix("Hoy no queda"))
+    let chosen = organizer.runtime.calendar.settings.visibleIDs
+    try organizer.runtime.calendar.configure(enabled: true, visibleIDs: chosen + ["solo-del-mac"]); fixture.service.gap = .silent; organizer.render()
+    try check("⌘↵ without all his calendars does not say that there is none", shell.handleKey(command("\r")) && organizer.openSession == nil && shell.view.notice.stringValue.hasPrefix("No se sabe"))
+    fixture.service.gap = nil; try organizer.runtime.calendar.configure(enabled: true, visibleIDs: chosen); organizer.render()
     let ahead = fixture.event("Repasar", Date(timeIntervalSince1970: fixture.clock.now / 1000 + 1800), Date(timeIntervalSince1970: fixture.clock.now / 1000 + 5400))
     fixture.service.events.append(ahead); organizer.render()
     try check("⌘↵ starts today's next block", shell.handleKey(command("\r")) && organizer.openSession?.objective == "Repasar")

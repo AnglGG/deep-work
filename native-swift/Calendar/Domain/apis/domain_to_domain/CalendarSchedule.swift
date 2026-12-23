@@ -11,6 +11,25 @@ struct CalendarUndo {
     var before: CalendarEvent?, after: CalendarEvent?
     /// A deleted event to create again (a deleted occurrence comes back as a single event).
     var restore: CalendarEvent? = nil
+    init(before: CalendarEvent?, after: CalendarEvent?, restore: CalendarEvent? = nil) {
+        // The yes was for the change, not for taking it back.
+        func quiet(_ event: CalendarEvent?) -> CalendarEvent? { var event = event; event?.tellsGuests = false; return event }
+        self.before = quiet(before); self.after = quiet(after); self.restore = quiet(restore)
+    }
+}
+/// Who hears of a change being taken back: an email to each.
+public struct CalendarTelling {
+    public var title = "", guests = 0
+    /// False: that there are some is all that is known.
+    public var listed = true
+    /// Who is in them now.
+    public var who: Set<String> = []
+    /// The events it changes, by id.
+    public var events: Set<String> = []
+    public init(title: String = "", guests: Int = 0, listed: Bool = true, who: Set<String> = [], events: Set<String> = []) { self.title = title; self.guests = guests; self.listed = listed; self.who = who; self.events = events }
+    public init(_ now: CalendarEvent, back: CalendarEvent) {
+        self.init(title: now.title, guests: back.guestsTold(over: now), listed: back.guestsListed || now.guestsListed, who: now.others.union(back.others), events: [now.eventID])
+    }
 }
 /// How to take back one change of the calendar, kept by whoever offers its «Deshacer»: the controller only remembers the last.
 public struct CalendarUndoTicket {
@@ -23,8 +42,8 @@ extension CalendarController {
     public var undoTicket: CalendarUndoTicket { CalendarUndoTicket(receipt: undoReceipt) }
     /// Takes back that change and no other: only what it touched goes back, over the event as it is now (a note written since
     /// stays). It throws, and nothing is written, if the event is gone or what it touched has changed since.
-    /// `refused`: the service said no later.
-    public func undo(_ ticket: CalendarUndoTicket, refused: @escaping (Error) -> Void = { _ in }) throws {
+    /// `refused`: the service said no later. `tellingGuests`: he has seen that it writes to them (`telling(_:)`).
+    public func undo(_ ticket: CalendarUndoTicket, tellingGuests: Bool = false, refused: @escaping (Error) -> Void = { _ in }) throws {
         guard var receipt = ticket.receipt else { throw CalendarFailure.invalid("No hay una edición que deshacer.") }
         if let after = receipt.after {
             let now = try asItIs(after, before: receipt.before)
@@ -32,10 +51,20 @@ extension CalendarController {
             else { try Self.untouched(after, now) }
             receipt.after = now
         }
+        receipt.before?.tellsGuests = tellingGuests; receipt.restore?.tellsGuests = tellingGuests
         restoredEventID = nil
         if service.savesInBackground { try applyUndoInBackground(receipt, refused: refused) } else { try applyUndo(receipt) }
         if let old = receipt.restore?.eventID, let new = restoredEventID { broughtBack(old, as: new) }
         undoReceipt = nil; refreshSchedule()
+    }
+    /// Who would hear if that change were taken back now: over the event as it is, with the link Google gave it and whoever was
+    /// invited since. Nobody when it cannot be taken back: `undo` says why.
+    public func telling(_ ticket: CalendarUndoTicket) -> CalendarTelling {
+        // A deleted event invites its guests again.
+        if let back = ticket.receipt?.restore { return CalendarTelling(title: back.title, guests: back.guestsTold(over: nil), listed: back.guestsListed) }
+        guard let before = ticket.receipt?.before, let after = ticket.receipt?.after, let now = try? asItIs(after, before: before),
+              let back = try? Self.back(before, from: after, over: now) else { return CalendarTelling() }
+        return CalendarTelling(now, back: back)
     }
     /// The id an event reads with now, after being deleted and taken back.
     public func currentID(_ id: String) -> String {
@@ -173,6 +202,8 @@ extension CalendarController {
             throw error
         }
     }
+    /// What would be refused now of its series, which has a change still on its way. `fields` nil: it is deleted.
+    public func held(_ event: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { service.held(event, to: fields) }
     /// `update` of one occurrence without waiting for the store (a dragged block): on return the event reads with
     /// its new fields and undo is already live (even while Google answers); `done` runs on the main thread when the
     /// store answers, updating undo to Google's confirmed version or reporting the error (with the old fields back).

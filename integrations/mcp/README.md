@@ -18,6 +18,8 @@ Habla por stdin/stdout con la IA y, por cada herramienta, deja una petición en 
 | `completar` | Marca hechas una o varias tareas, o las reabre | Sí |
 | `bloque_en_marcha` | Empezar, pausar, seguir, terminar | Sí |
 | `buscar` | Tareas, bloques, eventos y sesiones trabajadas | No |
+| `ver_tiempo` | Lo trabajado en unos días (los últimos 7 si no se dice; 31 como mucho), por título, y aparte los bloques pasados sin medir. El proyecto, solo si lo dicen sus tareas; lo que Ángel marcó como personal no cuenta | No |
+| `lo_hice` | Cuenta a sus horas previstas bloques pasados sin medir, como «Lo hice» en la app. Todos o ninguno | Sí |
 | `deshacer` | Quita entero el cambio que se le diga con `cambio`, el valor que recibió ese hilo al hacerlo. Sin él no deshace nada | Sí |
 
 No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apuntado sí retira la tarea que se creó.

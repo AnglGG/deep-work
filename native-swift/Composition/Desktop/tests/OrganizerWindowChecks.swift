@@ -50,6 +50,16 @@ import TasksDomain
     try check("No notice while everything is current; the detail lists each origin and Notion off", fixture.organizer.screen.barNotice == nil
         && fixture.organizer.screen.notice.isHidden
         && detail.contains("Todoist: al día") && detail.contains("Notion: sin configurar") && detail.contains("Google Calendar:"))
+    let bar = fixture.organizer.screen, picked = fixture.organizer.runtime.calendar.settings.visibleIDs
+    try fixture.organizer.runtime.calendar.configure(enabled: true, visibleIDs: picked + ["se-fue"]); fixture.organizer.render()
+    let quiet = bar.barNotice == .missing && !bar.notice.isHidden && bar.notice.quiet && bar.notice.quietSymbol.hasPrefix("calendar") && bar.notice.image != nil && !bar.detailOpen
+    bar.notice.handler(); let reads = bar.detailOpen && bar.detail.contains("no están todos los que elegiste")
+    try fixture.organizer.runtime.calendar.configure(enabled: true, visibleIDs: picked); fixture.organizer.render()
+    try check("A chosen calendar that is gone is said in the bar with no error, its detail says what to do, and both leave with it", quiet && reads && bar.barNotice == nil && !bar.detailOpen)
+    let button = OrganizerButton("Aviso", kind: .notice), loud = !button.showsBorderOnlyWhileMouseInside
+    button.quiet = true; let grey = button.showsBorderOnlyWhileMouseInside
+    button.quiet = false
+    try check("An error after «Sincronizando…» has its border back", loud && grey && !button.showsBorderOnlyWhileMouseInside && button.bezelStyle == .push)
     fixture.organizer.mode = .week; fixture.organizer.render()
     let range = fixture.organizer.screen
     range.layoutSubtreeIfNeeded()

@@ -87,6 +87,7 @@ extension EventKitCalendarService {
         }
         return try store.deleteSeriesInBackground(current, scope: scope, completion: completion)
     }
+    public func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { (try? backend())?.held(occurrence, to: fields) ?? [] }
     public func syncNow(force: Bool) { (try? backend())?.syncNow(force: force) }
     public func setForeground(_ foreground: Bool) { (try? backend())?.setForeground(foreground) }
 }

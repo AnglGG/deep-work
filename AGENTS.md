@@ -56,7 +56,7 @@ Cada carpeta de `native-swift/` con `module.json` es una biblioteca Swift: ahí 
 
 En `Composition/Desktop`: `OrganizerPlan` (eventos → bloques), `OrganizerBlocks` (crear, mover y editar), `OrganizerDayPlan`
 (soltar tareas), `OrganizerPush` (empujar con un solo «Deshacer», «+15 min», pasarse del final, «Reajustar», «Mover a 17:00» de un bloque sin hacer),
-`OrganizerPicking` («¿Qué haces a las 13:00?»), `OrganizerMeeting` («Unirse»; qué enlace vale: `CalendarMeeting`), `OrganizerClaim` («Lo hice»: trabajo a mano ligado al bloque),
+`OrganizerRefusals` (lo que se rechazó tarde, tras reabrir la app o de una orden de Claude: se dice hasta que se lee), `OrganizerPicking` («¿Qué haces a las 13:00?»), `OrganizerMeeting` («Unirse»; qué enlace vale: `CalendarMeeting`), `OrganizerClaim` («Lo hice»: trabajo a mano ligado al bloque),
 `OrganizerFocus` (tiempo por tarea y registro diario), `OrganizerNotch`, `OrganizerProjects`,
 `OrganizerSync` (el único que ejecuta órdenes de fuera),
 `OrganizerProduction` (llavero, `organizer.json`, atajos globales), `LocalHistoryMailbox` y `Handle*Request` (canal local).
@@ -84,6 +84,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 - Lo que no se reconoce se conserva: las claves de funciones retiradas (música, meta, rutinas) siguen en los archivos.
 - Un campo nuevo se lee con valor por defecto. `OldDataChecks` abre copias sintéticas de cada formato anterior: amplíala si cambias uno.
 - Una escritura fallida no cambia lo que se ve ni lo guardado. Un archivo dañado se copia aparte y no se sustituye.
+- Lo que haría que Google escriba a un invitado no sale sin `CalendarEvent.tellsGuests`: se pregunta en `withScope` (y al deshacer, en `asking`) y el adaptador se niega si falta.
 - Un bloque es una sesión. Los eventos de otros y lo ya trabajado no se mueven ni se reescriben.
 
 ## Prohibido

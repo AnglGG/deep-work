@@ -21,6 +21,8 @@ import Foundation
     /// before writing it down) and must then leave a single result: creations use the id given, work is recorded by its hours.
     /// It need not wait for Google: `finish` does, once for the whole order.
     func perform(_ step: SyncStep) async -> SyncResult
+    /// The timer alone was made longer, so the block already reads as this asks: the minutes are still to be taken back.
+    func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool
     /// Why a task done from here cannot be opened again, when it cannot: one that repeats has gone to its next date.
     func stays(_ task: String) -> String?
     /// What that step wrote is still here, on its way: undoing it takes it back before it leaves, whatever is seen meanwhile.
@@ -35,6 +37,7 @@ extension SyncHost {
     public func picture(of span: SyncSpan) -> SyncPicture { picture() }
     public func moving(_ task: String) -> Bool { false }
     public func stays(_ task: String) -> String? { nil }
+    public func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool { false }
     public func waits(_ step: String) -> Bool { false }
     public func withdraw(_ step: String) async -> SyncResult? { nil }
     public func finish(_ order: String) async -> SyncResult { .done }
@@ -52,6 +55,10 @@ public struct SyncStep: Sendable {
     public var until: Date?
     /// Its order brings changes of something else, that refusing this one would take back too. Not with hours it takes away first: refused, those stay.
     public var others = false
+    /// Asked by the Mac itself (a thread, through the app), and not by a phone.
+    public var ours = false
+    /// The same order goes on with the session of this block.
+    public var resumes = false
     /// The order it belongs to.
     public var order: String { String(id.prefix { $0 != "/" }) }
 }
@@ -80,6 +87,8 @@ public enum SyncResult: Equatable, Sendable {
         var parcel: SyncParcel?
         /// Its changes regretted before they left, which it neither made nor takes back.
         var dropped: [Int]?
+        /// Of the Mac itself, refused after its answer: Ángel has not read it yet.
+        var unheard: Bool?
     }
     struct Waiting: Codable, Equatable {
         var parcel: SyncParcel, header: SyncOrderHeader, via: String
@@ -223,21 +232,45 @@ public enum SyncResult: Equatable, Sendable {
     }
 
     /// Google or Todoist refused, minutes or days later, something already answered as done: the rest of its order goes
-    /// back too, on the next pass, and its client is told.
-    public func refuse(_ order: String, reason: String) throws {
-        guard let entry = log.entries[order] else { return }
-        if let parcel = entry.parcel, let header = try? SyncCoding.decode(SyncOrderHeader.self, parcel.data), let content = try? SyncCoding.decode(SyncOrder.self, parcel.data) {
+    /// back too, on the next pass, and its client is told. `back`: what was refused is one of its changes going back.
+    /// False: nobody here remembers that order, so whoever refuses it has to say it.
+    @discardableResult public func refuse(_ order: String, reason: String, back: Bool = false) throws -> Bool {
+        if let place = log.inbox.firstIndex(where: { $0.parcel.id == order }) {
+            // Not answered yet: it is refused, and all of it goes back on the next pass. Going back already, that pass finds what is left to do.
+            if log.inbox[place].back == nil { log.inbox[place].back = .refused(reason); try save() }
+            return true
+        }
+        guard let entry = log.entries[order] else { return false }
+        // Refused before (its task in Todoist, now its block in Google): it was told then. Not that something of it stayed.
+        guard back ? entry.outcome.reason?.contains(Self.half) != true : entry.outcome == .done else { return true }
+        let reason = back ? Self.halfDone(entry.outcome.reason ?? reason) : reason
+        if !back, let parcel = entry.parcel, let header = try? SyncCoding.decode(SyncOrderHeader.self, parcel.data), let content = try? SyncCoding.decode(SyncOrder.self, parcel.data) {
             log.entries[order] = nil
             log.inbox.append(Waiting(parcel: parcel, header: header, via: entry.via, steps: content.ops.indices.filter { entry.dropped?.contains($0) != true }, late: true, back: .refused(reason), dropped: entry.dropped))
         } else {
             log.entries[order]!.outcome = .refused(reason); log.entries[order]!.lateUntil = now().addingTimeInterval(Self.lateMemory); log.entries[order]!.parcel = nil
+            if entry.device == "mac" { log.entries[order]!.unheard = true }
         }
         changed()
         try save()
         // With more changes to take back, it is told once they are.
         if log.entries[order] != nil { onLate(order, reason) }
+        return true
     }
 
+    /// The first order of the Mac itself refused after its answer that Ángel has not read. On disk: closing the app does not lose it.
+    public var unheard: (order: String, title: String, reason: String)? {
+        guard let (id, entry) = log.entries.lazy.filter({ $0.value.unheard == true }).min(by: { $0.value.at < $1.value.at }), let reason = entry.outcome.reason else { return nil }
+        return (order: id, title: entry.title, reason: reason)
+    }
+    /// He has read it, or it no longer matters.
+    public func heard(_ order: String) {
+        guard log.entries[order]?.unheard == true else { return }
+        log.entries[order]!.unheard = nil; try? save()
+    }
+
+    private static let half = "Una parte ya estaba hecha y no se pudo deshacer"
+    private static func halfDone(_ reason: String) -> String { (reason.hasSuffix(".") ? String(reason.dropLast()) : reason) + ". " + half }
     private func fail(_ error: Error) { problem = error as? SyncTransportError ?? .blocked("No se pudo guardar el registro de sincronización") }
     private func changed() { behind = Set(transports.keys) }
     private func save() throws { try store.save(SyncCoding.encode(log)) }
@@ -305,8 +338,12 @@ public enum SyncResult: Equatable, Sendable {
             if let target = order.undoes, let entry = log.entries[target], entry.outcome != .done { try settle(item, .done); continue }
             let died = log.applying == order.id
             if !died { log.applying = order.id; try save() }
-            let result = item.back != nil ? try await takeBack(order, Set(item.steps), item.back!)
+            var result = item.back != nil ? try await takeBack(order, Set(item.steps), item.back!)
                 : try await apply(order, again: died || !item.steps.isEmpty, own: Set(item.steps))
+            // Refused while the rest of it was being made.
+            if item.back == nil, result == .done, let now = log.inbox.first(where: { $0.parcel.id == header.id }), let back = now.back {
+                result = try await takeBack(order, Set(now.steps), back)
+            }
             switch result {
             // It was being taken back and turns out to be done for good: done it is, and whoever takes it back is the one told.
             case .refused where item.back == .done, .conflict where item.back == .done: try settle(item, .done)
@@ -342,11 +379,13 @@ public enum SyncResult: Equatable, Sendable {
         if outcome == .done, item.steps.count > 1 { entry.parcel = item.parcel }
         entry.dropped = item.dropped
         if item.late == true { entry.lateUntil = now().addingTimeInterval(Self.lateMemory) }
+        let late = item.late == true || item.told == true && !answering.contains(item.parcel.id) ? outcome.reason : nil
+        if late != nil, item.header.device == "mac" { entry.unheard = true }
         log.entries[item.parcel.id] = entry
         if log.applying == item.parcel.id { log.applying = nil }
         changed()
         try save()
-        if item.late == true || item.told == true && !answering.contains(item.parcel.id), let reason = outcome.reason { onLate(item.parcel.id, reason) }
+        if let late { onLate(item.parcel.id, late) }
     }
 
     private enum Check: Equatable { case perform, already, stop(SyncResult) }
@@ -395,7 +434,7 @@ public enum SyncResult: Equatable, Sendable {
             if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
                 log.inbox[place].steps.append(index); try save()
             }
-            var step = SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order))
+            var step = SyncStep(op: op, id: order.id + "/\(index)", undoes: undone, ended: ended(op, order), until: until(op, order), ours: Self.ours(order), resumes: resumes(op, order))
             step.others = order.ops.contains { switch $0 { case .logWork, .unlogWork: false; default: true } } && !order.ops.contains { if case .unlogWork = $0 { true } else { false } }
             let result = await host.perform(step)
             switch result {
@@ -429,7 +468,7 @@ public enum SyncResult: Equatable, Sendable {
                 if order.ops.count == 1, why == .done, case .refused = result { return result }
                 left = left || order.ops.count > 1; continue
             }
-            switch await host.perform(SyncStep(op: back, id: id + "/back", undoes: id, ended: false)) {
+            switch await host.perform(SyncStep(op: back, id: id + "/back", undoes: id, ended: false, ours: Self.ours(order))) {
             case .done: break
             case let .later(text): return .later(text)
             case .conflict, .refused: left = true
@@ -437,7 +476,12 @@ public enum SyncResult: Equatable, Sendable {
         }
         if await host.finish(order.id) != .done { left = true }
         guard left else { switch why { case .done: return .done; case let .conflict(text): return .conflict(text); case let .refused(text): return .refused(text) } }
-        return .refused((why.reason ?? "Cancelada") + ". Una parte ya estaba hecha y no se pudo deshacer")
+        return .refused(Self.halfDone(why.reason ?? "Cancelada"))
+    }
+    private static func ours(_ order: SyncOrder) -> Bool { order.device == "mac" }
+    private func resumes(_ op: SyncOp, _ order: SyncOrder) -> Bool {
+        guard case let .changeBlock(id, _, _) = op else { return false }
+        return order.ops.contains { if case .startWork(id, _) = $0 { true } else { false } }
     }
     /// The end of the same block waiting behind a start.
     private func ended(_ op: SyncOp, _ order: SyncOrder) -> Bool {
@@ -490,13 +534,13 @@ public enum SyncResult: Equatable, Sendable {
         case let .createBlock(id, _, span, _): return host.block(id, near: span.start) == nil ? .perform : .already
         case let .changeBlock(id, from, to):
             guard let block = host.block(id, near: from.start) else { return made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe")) }
-            if block.span == to { return .already }
-            guard block.movable else { return .stop(.refused("Este bloque no se puede mover")) }
+            if block.span == to { return host.lent(id, from: from, to: to) ? .perform : .already }
+            guard block.movable else { return .stop(.refused("Este bloque ya no se mueve desde aquí: cámbialo en el Mac")) }
             return block.span == from ? .perform : .stop(.conflict("En el Mac está a otra hora"))
         case let .removeBlock(id, _, span, _):
             guard let block = host.block(id, near: span.start) else { return .already }
             if undoing, host.work()?.block == id { return .stop(.conflict("«\(block.title)» está en marcha")) }
-            guard block.movable else { return .stop(.refused("Este bloque no se puede quitar")) }
+            guard block.movable else { return .stop(.refused("Este bloque ya no se quita desde aquí: bórralo en el Mac")) }
             return block.span == span ? .perform : .stop(.conflict("En el Mac está a otra hora"))
         case let .startWork(id, _):
             if let work = host.work(), !made.contains("work") {
