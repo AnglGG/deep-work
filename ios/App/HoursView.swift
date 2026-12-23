@@ -10,6 +10,8 @@ struct HoursView: View {
     @State private var scroll = ScrollHandle()
     @State private var viewport: CGFloat = 0
     var day: Day
+    /// What is covered at the bottom: the bar, or half the screen while a block is being made.
+    var foot: CGFloat
 
     private var scale: CGFloat { min(max(type, 0.9), 2) }
     private var hour: CGFloat { 62 * scale }
@@ -31,10 +33,16 @@ struct HoursView: View {
                     if isToday { nowLine(blocks, first) }
                 }
                 .frame(height: CGFloat(24 - first) * hour + 8).padding(.leading, gutter).padding(.trailing, 16).padding(.top, 10)
-            }.padding(.bottom, model.sheet == .plan ? 460 : 150).accessibilityHidden(model.day != day) // The days at the sides are loaded, not read.
+            }.padding(.bottom, model.sheet == .plan ? max(460, foot + 40) : 150).accessibilityHidden(model.day != day) // The days at the sides are loaded, not read.
         }
         .scrollIndicators(.hidden).scrollEdgeEffectHidden(true, for: .top).scrollPosition($position).scrollDisabled(model.held != nil).scrollClipDisabled(false)
-        .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18); Color.black } }
+        // Under the bar and under a sheet the day goes out, or its words and colours would show through the glass.
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18); Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 36); Color.clear.frame(height: max(0, foot - 18))
+            }.animation(Move.smooth, value: foot)
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
         .onAppear { go(to: model.target.flatMap { $0.day == day ? $0.hour : nil } ?? model.opening(day), first, animated: false) }
         .onChange(of: model.target) { if let t = model.target, t.day == day { go(to: t.hour, first, animated: t.animated) } }
@@ -129,7 +137,7 @@ struct HoursView: View {
     }
     /// Where the block being made falls.
     @ViewBuilder private func ghost(_ first: Int) -> some View {
-        if model.sheet == .plan, let plan = model.plan, Day(plan.start, model.calendar) == day {
+        if model.sheet == .plan, let plan = model.plan, Day(plan.start, model.calendar) == day, plan.id.flatMap({ model.saved.block($0) })?.work == nil {
             let h = min(20, plan.start.hour), height = max(20 * scale, plan.length / 3600 * hour - 3)
             Text("Aquí, \(Spanish.duration(plan.length))").font(.system(size: 15 * scale, weight: .semibold)).foregroundStyle(Color.over(h)).padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, alignment: .leading).frame(height: height)
