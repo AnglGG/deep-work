@@ -183,11 +183,14 @@ import TasksDomain
     let running = more.fixture.event("Redes", more.fixture.at(13, 30), more.fixture.at(15))
     more.fixture.service.events.append(running); more.fixture.runtime.calendar.refresh(); more.organizer.render()
     more.organizer.startBlock(running.eventID); more.complete(more.budget, "t2")
-    func end() -> Date? { more.fixture.service.events.first { $0.eventID == running.eventID }.flatMap { CalendarDates.parse($0.end) } }
+    // Google holds what is worked on it: the plan its session keeps is what grows, with the timer.
+    func end() -> Date? { more.organizer.runningBlock.flatMap { CalendarDates.parse($0.end) } }
+    func left() -> Int { more.organizer.openSession.map { Int(($0.targetMs / 60000).rounded()) } ?? 0 }
+    let before = left()
     more.organizer.extendRunningBlock(); more.wait()
-    try check("The block under way is a quarter longer (\(end().map { "\($0)" } ?? "-"), running \(more.organizer.runningBlock?.end ?? "-"), worked \(more.organizer.reading.worked[running.eventID] != nil), notice \(more.shell.notchNotice?.text ?? "-"))", end() == more.fixture.at(15, 15))
+    try check("The block under way is a quarter longer (\(before) → \(left()) min)", end() == more.fixture.at(15, 15) && left() == before + 15)
     more.undo(); spin(timeout: 0.3) { !more.done("t2") }
-    try check("⌘Z takes the quarter back and leaves the task done (\(more.notice))", end() == more.fixture.at(15) && more.done("t2"))
+    try check("⌘Z takes the quarter back and leaves the task done (\(left()) min, \(more.notice))", end() == more.fixture.at(15) && left() == before && more.done("t2"))
 
     // A list with no room for the length it was given (Reminders): the task made goes all the same.
     let made = try UndoDay(root.appendingPathComponent("made"))
