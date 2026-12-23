@@ -45,8 +45,34 @@ import TasksDomain
     let kept = TaskStore(directory: second.directory)
     try check("A task completed that early is on disk with the keychain still locked, and nothing is refused", spin { (try? kept.load()) != nil && kept.units.count == 1 }
         && kept.units[0].status.isPending && locked.onMain == nil)
+    // Everything else that can be touched meanwhile: two edits of one title, a gesture taken back, a card, the projects.
+    let organizer = second.organizer, title = second.taskID("t2"), taken = second.taskID("t4")
+    organizer.edit(title, [.setTitle("uno")]); organizer.edit(title, [.setTitle("dos")])
+    try check("Two edits of a title: the last one shows", spin { organizer.tasks.item(id: title)?.title == "dos" })
+    organizer.edit(taken, [.setTitle("Deshecha")])
+    spin { organizer.tasks.item(id: taken)?.title == "Deshecha" }
+    second.app.shell.undoNotice()
+    try check("«Deshacer» shows at once, and is on disk: closing the app now sends nothing", spin { organizer.tasks.item(id: taken)?.title == "Preparar demo" }
+        && (try? kept.load()) != nil && !kept.units.contains { $0.status.isPending && $0.writes.contains { $0.taskID == taken } })
+    var notes: String??; Task { @MainActor in notes = .some(await organizer.tasks.notes(organizer.tasks.item(id: title)!)) }
+    spin(timeout: 0.1) { notes != nil }
+    try check("A description asked for waits for its origin", notes == nil)
+    let file = root.appendingPathComponent("first-frame-projects.json")
+    try Data("{}".utf8).write(to: file)
+    organizer.services.savedProjects = { if case let .loaded(saved) = OrganizerConfiguration.load(file) { (saved.catalog, file) } else { (ProjectCatalog(), file) } }
+    organizer.projectsFile = file
+    organizer.changeProjects(ProjectSettings(list: [ProjectSettings.Project(name: "Budgy")]))
     locked.open()
-    try check("…and goes out when the origins are known", spin { second.source.writes.contains { $0.originID == "t1" && $0.change == .complete } })
+    try check("…and it all goes out when the origins are known, in order and nothing taken back", spin { second.source.items["t2"]?.title == "dos" && second.source.items["t1"]?.completed == true && !organizer.refreshing }
+        && !second.source.writes.contains { $0.originID == "t4" } && organizer.screen.column.states[title] == nil && spin { notes != nil })
+    try check("The projects changed meanwhile stay", organizer.catalog.settings.list.map(\.name) == ["Budgy"])
+
+    // One origin read and empty, another that never could be: only the second is named.
+    let half = try OrganizerFixture(root.appendingPathComponent("first-frame-half"), tasks: [])
+    let reminders = TaskSourceFake(origin: .reminders, key: "reminders", items: []); reminders.failPull = true
+    half.organizer.services.origins?.append(OrganizerOrigin(name: "Recordatorios", cursorKey: "reminders"))
+    half.organizer.tasks.replace(TaskSyncEngine(store: half.organizer.tasks.store, sources: [half.source, reminders]))
+    try check("With one origin read and empty, the one that failed is named", try half.start() && words(half) == "No se ha podido leer Recordatorios")
 }
 
 /// Worked time of an active session comes from its effective segments, not its whole span.

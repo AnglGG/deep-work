@@ -27,9 +27,17 @@ public struct TaskProject: Equatable {
 public enum TaskList: Equatable {
     /// Nothing has been read yet, neither from this Mac nor from an origin.
     case unread
-    /// Never read, and no origin could be.
-    case failed
+    /// Nothing to show, and these origins were never read (empty: none was).
+    case failed([String])
     case read([TaskItem])
+    /// What an empty list can say.
+    var nothing: String? {
+        switch self {
+        case .unread: nil
+        case let .failed(names): names.isEmpty ? "No se han podido leer tus tareas" : "No se ha podido leer " + names.joined(separator: " ni ")
+        case .read: "Nada pendiente"
+        }
+    }
     public var items: [TaskItem] { if case let .read(items) = self { items } else { [] } }
 }
 

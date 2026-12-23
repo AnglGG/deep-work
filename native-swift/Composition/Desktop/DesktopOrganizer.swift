@@ -188,7 +188,9 @@ struct OrganizerState: Codable, Equatable {
     /// The keychain and the first refresh, off the main thread; the window shows what `openSaved` read meanwhile.
     func start() async {
         if let load = services.configure {
-            configure(await withCheckedContinuation { done in Self.configuration.async { done.resume(returning: load()) } })
+            let asked = configurations, value = await withCheckedContinuation { done in Self.configuration.async { done.resume(returning: load()) } }
+            // «Conectar Notion» read a newer one meanwhile.
+            if asked == configurations { configure(value) }
         }
         sessionChanged()
         Theme.watchContrast()
@@ -216,15 +218,18 @@ struct OrganizerState: Codable, Equatable {
         })
     }
 
+    private var configurations = 0
     private static let configuration = DispatchQueue(label: "deepwork.organizer.configuration", qos: .userInitiated)
 
     /// Origins read at start: the engine keeps its store and the order of its chain.
     func configure(_ value: OrganizerConfigured) {
+        configurations += 1
         services.sources = value.sources; services.origins = value.origins
         services.createIn = value.createIn; services.notionWorkspaces = value.notionWorkspaces
         services.destinations = value.destinations
         applyDestinationChoice()
-        catalog = value.catalog; projectsFile = value.projectsFile
+        // Read again here: Ajustes may have changed them while the keychain answered.
+        (catalog, projectsFile) = services.savedProjects?() ?? (value.catalog, value.projectsFile)
         tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar))
         renderStatus()
     }
@@ -453,13 +458,19 @@ struct OrganizerState: Codable, Equatable {
         screen.syncBar(); screen.keepsColumn = resultReturn != nil
         screen.column.emptyHint = services.origins?.contains { $0.off == nil } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
         screen.column.projects = columnProjects()
-        screen.column.update(items: tasks.list, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
+        screen.column.update(items: taskList, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             context: columnContext(now: now))
         renderStatus()
         rendered()
         followOvertime()
         followMeetings()
         sync?.changed()
+    }
+    /// The column's list, with the names of the origins that could not be read (none: not one of them could).
+    private var taskList: TaskList {
+        guard case let .failed(keys) = tasks.list else { return tasks.list }
+        let on = (services.origins ?? []).filter { $0.off == nil }, names = on.filter { $0.cursorKey.map(keys.contains) ?? false }.map(\.name)
+        return .failed(names.count == on.count ? [] : names)
     }
     /// What the running block's big figure counts towards: the end of its timer (past it, the overtime).
     private func countdown(_ record: SessionRecord) -> PlannerCountdown? {

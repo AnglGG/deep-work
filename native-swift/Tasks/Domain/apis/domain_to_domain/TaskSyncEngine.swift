@@ -29,8 +29,8 @@ public final class TaskSyncEngine {
 
     // MARK: Reading
 
-    /// Every origin has answered at some time (also before this launch): an empty list is really empty.
-    public var hasRead: Bool { sources.isEmpty ? !store.cursors.isEmpty : sources.allSatisfy { store.cursors[$0.cursorKey] != nil } }
+    /// The sources that have never answered, in this launch or before; an empty list is really empty when there is none.
+    public var unread: [String] { sources.map(\.cursorKey).filter { store.cursors[$0] == nil } }
 
     /// The description of `item`: the synced one, or else its source's on-demand read (Notion page body). Touches no
     /// store state, so it may run beside a sync; a failure reads as no description.
@@ -90,6 +90,13 @@ public final class TaskSyncEngine {
         }
         persist()
     }
+    /// Takes back a unit nothing was sent of, at once and on disk; nil: some of it may have left, use `undo`.
+    public func withdraw(unitID: String) -> TaskWriteUnit? {
+        guard let unit = index(of: unitID), store.units[unit].writes.allSatisfy({ $0.state == .pending && $0.sentAt == nil }) else { return nil }
+        for index in store.units[unit].writes.indices { store.units[unit].writes[index].state = .cancelled }
+        persist()
+        return store.units[unit]
+    }
 
     /// Sends what is still pending (after a restart or a lost connection) and pending undos.
     @discardableResult
@@ -142,7 +149,7 @@ public final class TaskSyncEngine {
 
     /// Reads field and version right before writing.
     func check(unitID: String, index: Int) async -> Check {
-        let write = store.units[self.index(of: unitID)!].writes[index]
+        var write = store.units[self.index(of: unitID)!].writes[index]
         guard let cached = target(write), let source = source(for: cached.origin) else {
             update(unitID, index) { $0.state = .failed("unknown task") }; return .stop
         }
@@ -159,6 +166,10 @@ public final class TaskSyncEngine {
         }
         let merged = store.merge(current, id: write.taskID)
         let value = write.change.value(of: merged)
+        // Two changes of the same field made with no connection: what the first one left is not an edit from elsewhere.
+        if write.sentAt == nil, observed(write.change, merged) != write.before, leftByEarlier(unitID, write, merged) {
+            write.before = observed(write.change, merged); update(unitID, index) { $0.before = write.before }
+        }
         if value == write.change.target {
             if write.sentAt == nil {
                 noteOutsideEdit(merged)
@@ -179,6 +190,11 @@ public final class TaskSyncEngine {
         }
         noteOutsideEdit(merged)
         return .send
+    }
+
+    private func leftByEarlier(_ unitID: String, _ write: TaskWrite, _ item: TaskItem) -> Bool {
+        store.units.prefix { $0.id != unitID }.flatMap(\.writes).last { $0.taskID == write.taskID && $0.state == .applied && $0.undo == nil && field($0.change, item) == field(write.change, item) }
+            .map { $0.change.target == $0.change.value(of: item) } ?? false
     }
 
     /// A version Deep Work did not leave means the task was edited elsewhere since its last write: the earlier

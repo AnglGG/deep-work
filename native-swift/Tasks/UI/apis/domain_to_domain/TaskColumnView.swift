@@ -274,9 +274,8 @@ public final class TaskColumnView: NSView {
             }
         }
         // An empty list says what to do next.
-        let nothing: String? = switch list { case .unread: nil; case .failed: "No se han podido leer tus tareas"; case .read: "Nada pendiente" }
-        document.empty = listing.sections.isEmpty ? emptyHint ?? nothing : nil
-        document.emptyDetail = emptyHint == nil && list != .failed ? captureHint : nil
+        document.empty = listing.sections.isEmpty ? emptyHint ?? list.nothing : nil
+        document.emptyDetail = emptyHint == nil && list == .read(list.items) ? captureHint : nil
         emptyAction.isHidden = emptyHint == nil || onConnect == nil
         if document.empty != nil {
             y = 24 + 18 + 22
