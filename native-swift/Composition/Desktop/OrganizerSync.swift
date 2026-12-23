@@ -185,7 +185,7 @@ extension DesktopOrganizer {
     /// The notices of blocks this Mac keeps for itself, by the ids clients know.
     private func alerts() -> [SyncAlert]? {
         guard let kept = organizer.notices?.duty.alerts, !kept.isEmpty else { return nil }
-        return kept.compactMap { alert in organizer.todayEvents.first { $0.eventID == alert.block }.map { SyncAlert(block: clientID($0), start: alert.start, given: alert.given) } }
+        return kept.compactMap { alert in organizer.todayEvents.first { $0.eventID == alert.block }.map { var said = alert; said.block = clientID($0); return said } }
     }
 
     private func project(_ item: TaskItem) -> String { organizer.catalog.project(item) ?? item.project }

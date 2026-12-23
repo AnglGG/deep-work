@@ -109,12 +109,14 @@ public struct SyncDone: Codable, Hashable, Sendable, Identifiable {
         self.id = id; self.title = title; self.project = project; self.at = syncSecond(at); self.due = due; self.priority = priority
     }
 }
-/// The notice of a block the Mac keeps for itself: the iPhone, that gives them all on the hour, holds its own two minutes. It names the hour the block had: moved,
+/// The notice of a block the Mac keeps for itself: the iPhone, that gives them all on the hour, holds its own two minutes, or less before a meeting. It names the hour the block had: moved,
 /// it says nothing about it.
 public struct SyncAlert: Codable, Hashable, Sendable {
     public var block: String, start: Date
-    /// The Mac has shown it, or needed not to (he was already working there): the iPhone takes its own away.
+    /// The Mac has shown it and he was there, touching it, afterwards: the iPhone takes its own away.
     public var given: Bool
+    /// On the Mac's screen since then, later than its hour (a session ended): the iPhone holds its own from here. An older one does not know, and speaks too.
+    public var since: Date?
     public init(block: String, start: Date, given: Bool = false) { self.block = block; self.start = syncSecond(start); self.given = given }
 }
 /// A day as somebody read it, to act on it only if it is still so.

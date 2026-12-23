@@ -65,7 +65,7 @@ public enum DesktopProduction {
             }
         }
         launch.onRemote = { [weak application] info in if CloudSyncTransport.isSync(info) { application?.organizer?.sync?.changed() } }
-        launch.onTerminate = { noticeCenter?.notices?.leave(); notchTabs?.keepAwake?.quit(); notchTabs?.stop(); organizer.stop() }
+        launch.onTerminate = { noticeCenter?.notices?.close(); notchTabs?.keepAwake?.quit(); notchTabs?.stop(); organizer.stop() }
         return launch
     }
 }

@@ -11,8 +11,8 @@ import UserNotifications
     func begin(_ notices: OrganizerNotices) {
         self.notices = notices; center.delegate = self
         let start = UNNotificationAction(identifier: "empezar", title: "Empezar"), later = UNNotificationAction(identifier: "luego", title: "En 15 min"), join = UNNotificationAction(identifier: "unirse", title: "Unirse")
-        center.setNotificationCategories([UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "bloque-justo", actions: [start], intentIdentifiers: []), UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [])])
+        center.setNotificationCategories([UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: [], options: .customDismissAction),
+            UNNotificationCategory(identifier: "bloque-justo", actions: [start], intentIdentifiers: [], options: .customDismissAction), UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [], options: .customDismissAction)])
         func on(_ center: NotificationCenter, _ name: Notification.Name, _ body: @escaping @MainActor () -> Void) {
             tokens.append((center, center.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated(body) }))
         }
@@ -65,11 +65,12 @@ import UserNotifications
     func keep(_ ids: Set<String>) {
         Task { center.removeDeliveredNotifications(withIdentifiers: await center.deliveredNotifications().map(\.request.identifier).filter { !ids.contains($0) }) }
     }
+    func clear() { center.removeAllDeliveredNotifications() }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo, action = response.actionIdentifier
-        guard let event = info["evento"] as? String, let hour = info["hora"] as? TimeInterval, action != UNNotificationDismissActionIdentifier else { return }
-        answer(OrganizerNotices.Answer(rawValue: action) ?? .open, event, Date(timeIntervalSince1970: hour))
+        guard let event = info["evento"] as? String, let hour = info["hora"] as? TimeInterval else { return }
+        answer(action == UNNotificationDismissActionIdentifier ? .close : OrganizerNotices.Answer(rawValue: action) ?? .open, event, Date(timeIntervalSince1970: hour))
     }
     private func answer(_ answer: OrganizerNotices.Answer, _ event: String, _ start: Date) { notices?.answer(answer, event, start) }
 }

@@ -25,6 +25,8 @@ public struct PlannedNotice: Equatable, Sendable {
 public enum NoticePlan {
     /// How long the iPhone waits for a Mac that said «this one is mine»: if it died meanwhile, the notice still comes.
     public static let patience: TimeInterval = 120
+    /// For a meeting, that comes a minute before it: it has not begun yet when this ends.
+    public static let meetingPatience: TimeInterval = 45
     /// iOS keeps 64 at most: the closest win, whatever they are, and the last blocks give way until there are four dates. `pending`: the ids it has now; `known`: every one it has
     /// ever had. A notice whose moment went by comes only if it is still waiting, or for a meeting not begun that was never heard of.
     public static func make(_ agenda: Agenda, now: Date, _ calendar: Calendar, pending: Set<String> = [], known: Set<String> = [], limit: Int = 64) -> [PlannedNotice] {
@@ -58,8 +60,9 @@ public enum NoticePlan {
         guard mac?.given != true, at > now || pending.contains(own.key) || block.start > now && !known.contains(own.key) else { return nil }
         // Working by then: it waits for the end of that, in case nobody tells this phone that it ended before.
         let hour = max(at, block.join == nil ? agenda.working(at: now) ?? at : at)
-        // Its moment gone by and nobody has given it: at once.
-        let comes = max(mac == nil ? hour : hour.addingTimeInterval(patience), now.addingTimeInterval(1))
+        // Its moment gone by and nobody has given it: at once. The Mac is waited for only while there is block left: past its end nobody would speak.
+        let now = max(hour, now.addingTimeInterval(1)), waited = mac.map { max(now, max(hour, $0.since ?? hour).addingTimeInterval(block.join == nil ? patience : meetingPatience)) } ?? now
+        let comes = waited < block.end ? waited : now
         guard comes < block.end else { return nil }
         return PlannedNotice(id: own.key, title: block.title, body: Spanish.clock(block.start, calendar) + " – " + Spanish.clock(block.end, calendar),
                              at: comes, block: own)
