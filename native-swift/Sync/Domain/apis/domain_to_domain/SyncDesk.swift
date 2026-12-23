@@ -253,6 +253,8 @@ public enum SyncResult: Equatable, Sendable {
             let result = item.back != nil ? try await takeBack(order, Set(item.steps), item.back!)
                 : try await apply(order, again: died || !item.steps.isEmpty, own: Set(item.steps))
             switch result {
+            // It was being taken back and turns out to be done for good: done it is, and whoever takes it back is the one told.
+            case .refused where item.back == .done, .conflict where item.back == .done: try settle(item, .done)
             case .done: try settle(item, .done)
             case let .conflict(text): try settle(item, .conflict(text))
             case let .refused(text): try settle(item, .refused(text))

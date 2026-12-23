@@ -125,8 +125,10 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try phone.perform([.completeTask(id: water, done: false)]); round()
     try check("sync: taking it back is refused with its reason", phone.notices.first?.reason.contains("se repite") == true && source.items["rep"]?.due?.date == next)
     if let told = phone.notices.first { try phone.dismiss(told.id) }
-    organizer.followFinished()
-    try check("sync: and it is known that it was done here", organizer.tasks.wentOn(water) != nil)
+    let at = organizer.state.tasksDone[water]; organizer.followFinished()
+    try check("sync: and its time of done stays, though it is open on its next date", at != nil && organizer.state.tasksDone[water] == at && organizer.tasks.wentOn(water) != nil)
+    stand(at: 9.5); organizer.complete(water); _ = spin { source.items["rep"]?.due?.date != next }
+    try check("sync: done again, its time is the new one", organizer.state.tasksDone[water].map { abs($0.timeIntervalSince(hour(9.5))) < 1 } == true); stand(at: 9)
     source.items["rep"] = nil; wait { await organizer.refresh() }; round()
 
     // Blocks.

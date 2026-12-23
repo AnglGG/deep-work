@@ -145,7 +145,8 @@ extension DesktopOrganizer {
     /// A task done (or «En revisión»): it stops being the active one and its outcome in the open session's block is
     /// «Completado». The session keeps running.
     func stopFocus(_ id: String) {
-        if state.tasksDone[id] == nil { state.tasksDone[id] = now() }
+        // One that repeats is done again another day.
+        if state.tasksDone[id] == nil || tasks.item(id: id)?.repeats != nil { state.tasksDone[id] = now() }
         if let session = openSession {
             if focusTask(session.id) == id { switchFocus(to: nil) }
             if let block = sessionBlock(session), var list = state.blockTasks[block], let index = list.firstIndex(where: { $0.taskID == id }),
