@@ -67,7 +67,7 @@ extension Agenda {
     }
     private static let unnamed = "Bloque de trabajo"
     private mutating func date(_ ids: [String], _ day: Day) {
-        for i in tasks.indices where ids.contains(tasks[i].id) && !tasks[i].done && (tasks[i].due.map { $0 > day } ?? true) { tasks[i].due = day; tasks[i].time = nil }
+        for i in tasks.indices where ids.contains(tasks[i].id) && !tasks[i].done && (tasks[i].due.map { $0 > day } ?? true) { tasks[i].due = day }
     }
     public mutating func removeBlock(_ id: String) { if block(id)?.isEvent == false { note(removed: id); blocks.removeAll { $0.id == id } } }
 
@@ -145,8 +145,8 @@ extension Agenda {
     // MARK: Tasks and reminders
 
     public mutating func complete(_ id: String, _ done: Bool) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].done = done } }
-    /// A day chosen by hand has no hour, unless it is the one it had.
-    public mutating func setDue(_ id: String, _ due: Day?) { if let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].due != due { tasks[i].due = due; tasks[i].time = nil } }
+    /// It keeps the hour it had, that is not seen here; with no day there is none.
+    public mutating func setDue(_ id: String, _ due: Day?) { if let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].due != due { tasks[i].due = due; if due == nil { tasks[i].time = nil } } }
     public mutating func setPriority(_ id: String, _ priority: Int?) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].priority = priority } }
     /// A block that is only this task, and says its name, follows it.
     public mutating func rename(_ id: String, _ title: String) {

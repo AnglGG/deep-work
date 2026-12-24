@@ -15,11 +15,9 @@ extension Agenda {
         let today = Day(now, calendar)
         guard let own = settles(thing.id), own.task == thing.task else { return }
         guard own.task else { if answer == .done { removeReminder(thing.id) }; return }
-        guard let old = task(thing.id), let due = old.due, due <= today else { return }
+        guard let due = task(thing.id)?.due, due <= today else { return }
         if answer == .done { return complete(thing.id, true) }
         guard own.moves else { return }
         setDue(thing.id, today.adding(1, calendar))
-        // The same thing a day later: at its hour.
-        if let i = tasks.firstIndex(where: { $0.id == thing.id }) { tasks[i].time = old.time }
     }
 }

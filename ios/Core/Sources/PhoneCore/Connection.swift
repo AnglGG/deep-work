@@ -256,10 +256,13 @@ import SyncDomain
         func due(_ task: TaskEntry) -> SyncDue? { task.due.map { SyncDue(day: $0.description, time: task.time) } }
         // `seen` adds what the agenda leaves out: the end of a block that finished early.
         func seenDue(_ task: TaskEntry) -> SyncDue? { seen.tasks.first { $0.id == task.id }.map(\.due) ?? due(task) }
-        // It goes to another day at the hour it had, that this phone does not show; not to today at one already past (as on the Mac).
+        // It goes to another day at the hour it had, that this phone does not show. By itself, not to today at one already past (as on the Mac); with its block, always.
         let clock = calendar.dateComponents([.hour, .minute], from: now), passed = String(format: "%02d:%02d", clock.hour!, clock.minute!), today = Day(now, calendar)
         func moved(_ task: TaskEntry, _ before: TaskEntry) -> SyncDue? {
-            task.due.map { day in SyncDue(day: day.description, time: seenDue(before)?.time.flatMap { day == today && $0 <= passed ? nil : $0 }) }
+            task.due.map { day in
+                let block = new.blocks.contains { $0.tasks.contains(task.id) && Day($0.start, calendar) == day }
+                return SyncDue(day: day.description, time: (task.time ?? seenDue(before)?.time).flatMap { !block && day == today && $0 <= passed ? nil : $0 })
+            }
         }
         func inside(_ block: Block, _ agenda: Agenda) -> [SyncBlockTask] { block.tasks.compactMap { agenda.task($0) }.map { SyncBlockTask(id: $0.id, title: $0.title, done: $0.done) } }
         func slipped(_ work: Work?) -> TimeInterval { work?.pauses.reduce(0) { $0 + ($1.end?.timeIntervalSince($1.start) ?? 0) } ?? 0 }
