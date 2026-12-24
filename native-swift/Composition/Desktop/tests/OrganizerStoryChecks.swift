@@ -467,7 +467,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try reopen(no, looking: false); spin(timeout: 3) { shown(id) == nil && shown("block2") != nil && story.runtime.calendar.refusals.count == 2 }
     story.organizer.refusalSeconds = 0.2; look(); let first = notice(); spin(timeout: 3) { !notice().isEmpty && notice() != first }; let second = notice(); spin(timeout: 3) { notice().isEmpty }
     try check("several, one after the other, each until it has been read", [first, second].sorted().map { $0.components(separatedBy: ":")[0] } == ["Google no creó «Cena» (hoy a las 20", "Google no quitó «Bloque 2» (hoy a las 16"] && notice().isEmpty)
-    try reopen({ nil }); spin(timeout: 0.3) { false }; let still = notice(); story.app.shell.undoNotice()
+    try reopen({ nil }); spin(timeout: 3) { !notice().isEmpty }; let still = notice(); story.app.shell.undoNotice()
     let back = story.organizer.screen.blockEditor?.written.title; story.organizer.screen.blockEditor?.onCancel(); try reopen({ nil }); spin(timeout: 0.3) { false }
     try check("read, they are gone for good, but for what he wrote, that waits until he takes it", still.hasPrefix("Google no creó «Cena»") && back == "Cena" && notice().isEmpty)
 
@@ -691,8 +691,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         for _ in 0..<4 { try round(); spin(timeout: 0.2) { false } }
         let counted = story.runtime.sessions.records().filter { $0.objective.contains("Bloque 3") }.map { Int(($0.elapsedMs / 60_000).rounded()) }
         let end = story.google.live.filter { $0["summary"] as? String == "Bloque 3" }.compactMap { ($0["end"] as? [String: Any])?["dateTime"] as? String }.compactMap(CalendarDates.parse)
+        // Over, its event has the hours that were worked, as any session that ends before its time.
         try check("lists: a block of another day begun last night counts the next morning, and does not grow (\(name): \(counted), \(end.map { Int($0.timeIntervalSince(night) / 60) }), \(story.phone.notices.map(\.reason)))",
-                  put && waiting(orders).allSatisfy { !$0 } && story.phone.notices.isEmpty && starts("Bloque 3") == [night] && end == [tonight.end] && counted == [minutes] && story.organizer.openSession == nil)
+                  put && waiting(orders).allSatisfy { !$0 } && story.phone.notices.isEmpty && starts("Bloque 3") == [night] && end == [night.addingTimeInterval(Double(minutes) * 60)] && counted == [minutes] && story.organizer.openSession == nil)
     }
     // Begun before midnight and paused after it: it is still paused when the Mac wakes, with its minutes.
     try begin("midnight"); let eve = day.addingTimeInterval(23.5 * 3600), stop = eve.addingTimeInterval(3000); story.clock.now = eve.timeIntervalSince1970 * 1000
