@@ -26,13 +26,16 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     for (id,said) in [("a","8:30 – 8:45 · 15 min"),("b","8:45 – 9:15 · 30 min"),("r","9:15 – 10:00"),("c","10:00 – 10:30"),("d","10:30 – 10:45"),("g","16:00 – 18:00")]{try checks.check("day: \(id) says when it is, in its place: \(texts(id))",texts(id).last==said && box(id).trailingShown==nil)}
     let run=box("r"),row=run.lines.map{NSRect(x:$0.x,y:$0.top,width:PlannerText.width($0.text,$0.font),height:$0.height)}
     try checks.check("day: a short block that runs is all of its colour, with its time and its buttons clear of its words",run.worked==[run.bounds] && [run.pause as NSView?,run.end,run.countdown].allSatisfy{v in v?.isHidden==false && run.bounds.contains(v!.frame) && row.allSatisfy{!$0.intersects(v!.frame)}})
-    // A long one: its head is painted from the start, and the level goes on under it.
+    // A long one: its head keeps the tint of what is planned until the time gone by fills it, and the level goes on under it.
     var long=block("l","Conectar pagos",9,12);long.active=true;long.countdown = .running(until:at(12))
     for minute in [9.02,9.5,10.5,11.9]{
-        long.session=span(9,minute);view.update(PlannerState(mode:.day,anchor:at(0),now:at(minute),items:[long,block("k","Correos",13,13.5)],calendar:utc));let big=box("l"),level=big.worked.last!.maxY
+        long.session=span(9,minute);view.update(PlannerState(mode:.day,anchor:at(0),now:at(minute),items:[long,block("k","Correos",13,13.5)],calendar:utc));let big=box("l"),level=big.worked.last?.maxY ?? 0
+        // Colour never says more than what was worked: until that is as much as the place of its name, none.
+        let gone=CGFloat((minute-9)/3)*(big.bounds.height+6)
+        try checks.check("day: at \(minute) its colour is the time gone by (\(level) and \(gone))",gone<48 ? big.waiting && level==0:abs(level-gone)<=14)
         let things=big.lines.map{NSRect(x:$0.x,y:$0.top,width:10,height:$0.height)}+[big.pause as NSView?,big.end,big.extend,big.countdown].compactMap{$0}.filter{!$0.isHidden}.map(\.frame)
         try checks.check("day: at \(minute) the level crosses neither words, time nor buttons (\(level))",things.count>=5 && things.allSatisfy{level<=$0.minY+0.5 || level>=$0.maxY-0.5})
-        if minute==10.5{try snapshot(view,folder.appendingPathComponent("largo.png"))}
+        try snapshot(view,folder.appendingPathComponent("largo-\(Int(minute*100)).png"))
     }
     // Every length, running and not, in the day and in three days: it says when it is, and nothing crosses anything.
     for (mode,width) in [(PlannerMode.day,900),(.day,560),(.threeDays,1000)] as [(PlannerMode,CGFloat)]{for hours in [0.25,0.5,0.75,1,1.25,1.5,2,3]{for (running,title,tasks) in [(false,"Conectar pagos",0),(true,"Conectar pagos",0),(false,"Preparar los pedidos antes del viernes",2),(true,"Preparar los pedidos antes del viernes",2)]{

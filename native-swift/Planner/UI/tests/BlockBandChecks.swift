@@ -86,7 +86,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     let buttons=block.subviews.filter{$0 is PlannerStartButton}
     try checks.check("one start control for a block with three tasks",buttons.count==1 && buttons[0]===play && !play.isHidden)
     try checks.check("the control sits beside the block's hours, clear of its title and its rows, «Empezar bloque»",
-        play.frame.width>=24 && play.frame.height>=24 && play.frame.maxX<=block.trailingLeft && play.frame.minX>=block.textInset+block.titleWidth-0.5
+        play.frame.width>=24 && play.frame.height>=24 && play.frame.maxX<=block.bounds.width-4 && play.frame.minX>=block.textInset+block.titleWidth-0.5
         && play.frame.minY+play.discRect.maxY<=block.bandLayout!.area.minY+1 && play.toolTip==PlannerStartButton.startLabel && !play.running)
 
     // A click on the control starts the block; a press that drags moves it (even from the top, where a resize would start).

@@ -9,10 +9,12 @@ trabajado. Si algo no se usa casi a diario o añade un concepto que aprender, no
 paneles, etiquetas ni IA dentro.
 
 1. **Siempre oscuro.** Fondo `#000`, tinta `#F5F5F7`, secundario `#98989D`, superficies y eventos de otros `#1C1C1E`.
-2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 2 px y título de ese color sobre negro.
+2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 2 px (en la semana, 1 px) y título de ese color, con un 16 % de él detrás (votado, 24/12/2026). Cada bloque de la semana dice su hora. De lo ajeno, lo que está por venir se lee en blanco y lo pasado, en gris.
    Pasado sin medir: contorno `#48484C` y «Lo hice», con «Mover a 17:00» al lado: el primer hueco (`DayGaps.later`). El color no dice tipo, proyecto ni calendario.
 3. **Bloque en marcha.** Se llena de arriba abajo hasta ahora, con halo suave y cuenta atrás grande si mide ≥ 96 pt; +15 min,
-   Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio.
+   Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio. En el día del Mac (votado, 24/12/2026) el nombre, las horas, la cuenta
+   atrás y los botones van en una zona propia, con el tinte suave de lo previsto. El color solo cubre lo que ha pasado de verdad: cuando llega al final de esa zona, la llena de una vez y sigue bajando.
+   Si el bloque no da para más, va entero de su color. Cada bloque dice bajo su título cuándo es, y lo hecho, además, cuánto llevó. Un bloque mide lo que dura: si hay alguno corto, ese día las horas son más altas.
 4. **Mover o estirar empuja** a los siguientes (`DayPush`). Reuniones y lo trabajado no se mueven; lo que no cabe vuelve a la
    lista con fecha de hoy. Un solo «Deshacer» lo devuelve todo.
 5. **Huecos** (`DayGaps`): desde 30 min dicen «1 h libre» (en el iPhone solo el primero; los demás, el mismo gesto sin texto); al tocarlos se elige una tarea y se pregunta por el siguiente.
