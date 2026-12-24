@@ -105,7 +105,8 @@ import CalendarDomain
     try snapshot(view, root.appendingPathComponent("\(name)-0.png"))
     // Watched until what comes later has come, however busy this Mac is, and a while after: stopping at an hour, it might not have been seen to come.
     let start = ProcessInfo.processInfo.systemUptime; var came: TimeInterval?
-    while came.map({ ProcessInfo.processInfo.systemUptime - $0 < 0.7 }) ?? (ProcessInfo.processInfo.systemUptime - start < 30) {
+    // Never less than a second and a half in all.
+    while came.map({ ProcessInfo.processInfo.systemUptime < max($0 + 0.7, start + 1.5) }) ?? (ProcessInfo.processInfo.systemUptime - start < 30) {
         _ = spin(timeout: 0.016) { false }
         if came == nil, again.organizer.tasks.refreshedAt != nil, !again.organizer.refreshing { came = ProcessInfo.processInfo.systemUptime }
         let next = srgbPixels(view); guard next != frames.last! else { continue }
