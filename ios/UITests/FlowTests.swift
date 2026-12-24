@@ -195,6 +195,20 @@ final class FlowTests: XCTestCase {
         tap("guardar"); bar("Tareas"); XCTAssertTrue(app.buttons["Idea a medias"].firstMatch.appears(within: patience))
         bar("Apuntar"); XCTAssertEqual(find("campo").value as? String ?? "", "")
     }
+    /// Nor what is half written in a block: with the app closed, and with a button that is not «Guardar».
+    func testNothingWrittenInABlockIsLost() {
+        launch(); tap("bloque-danza"); find("plan-nueva").tap(); find("plan-nueva").typeText("Llamar al banco\n")
+        let written = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Quitar Llamar al banco'")).firstMatch; XCTAssertTrue(written.appears(within: patience))
+        app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.launch()
+        XCTAssertTrue(written.appears(within: patience), "the sheet is there again, as it was")
+        let handle = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)); handle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(find("plan-guardar").appears(within: patience)); XCTAssertTrue(written.appears(within: patience), "pulled down, it stays")
+        tap("cancelar"); XCTAssertTrue(app.buttons["Descartar"].firstMatch.appears(within: patience)); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); XCTAssertTrue(app.buttons["Descartar"].firstMatch.leaves(within: patience))
+        // Going away it still covers «Guardar».
+        XCTAssertTrue(written.appears(within: patience)); XCTAssertTrue(find("plan-guardar").settles(within: patience))
+        tap("plan-guardar"); XCTAssertTrue(written.leaves(within: patience)); tap("bloque-danza"); XCTAssertTrue(written.appears(within: patience))
+        tap("cancelar"); XCTAssertTrue(written.leaves(within: patience), "nothing new, nothing to ask")
+    }
     /// A day opens where it begins, and says who had to move.
     func testDaysOpenAtTheirStart() {
         launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").settles(within: patience))

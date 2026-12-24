@@ -301,6 +301,29 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") })
     }
 
+    // MARK: The sheet of a block
+
+    /// Half changed here while the Mac changed it too, perhaps days ago: only what he touched is his.
+    func testAHalfWrittenBlockDoesNotUndoWhatTheMacDid() {
+        let opened = BlockPlan(id: "x", title: "Estudiar", start: at(12), length: 3600, tasks: ["a", "b"])
+        var mine = opened; mine.tasks = ["b", "n"]; mine.fresh = [TaskEntry(id: "n", title: "Nueva")]
+        let mac = BlockPlan(id: "x", title: "Repasar", start: at(15), length: 1800, tasks: ["a", "b", "c"])
+        var both = mac; both.tasks = ["b", "c", "n"]; both.fresh = mine.fresh
+        XCTAssertEqual(mine.over(mac, from: opened), both)
+        mine.start = at(13); mine.title = "Leer"; both.start = at(13); both.title = "Leer"; XCTAssertEqual(mine.over(mac, from: opened), both)
+        XCTAssertEqual(opened.over(mac, from: opened), mac, "nothing touched, nothing changed")
+    }
+    /// «Terminar» with something just written in it: what he did is done, and that one is for later.
+    func testFinishingDoesNotTickWhatWasJustWritten() {
+        var a = Agenda(tasks: [TaskEntry(id: "hecha", title: "Hecha"), TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(10), end: at(12), tasks: ["hecha", "nueva"], work: Work(start: at(10)))])
+        a.finish(now: at(11), calendar, written: ["nueva"])
+        XCTAssertEqual(a.task("hecha")?.done, true); XCTAssertEqual(a.task("nueva")?.done, false); XCTAssertEqual(a.task("nueva")?.due, today)
+        a = Agenda(tasks: [TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(10), end: at(12), tasks: ["nueva"], work: Work(start: at(10)))])
+        a.finish(now: at(11), calendar, written: ["nueva"]); XCTAssertEqual(a.task("nueva")?.done, false)
+        a = Agenda(tasks: [TaskEntry(id: "hecha", title: "Hecha"), TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(8), end: at(9), tasks: ["hecha", "nueva"])])
+        a.didIt("x", written: ["nueva"]); XCTAssertEqual(a.task("hecha")?.done, true); XCTAssertEqual(a.task("nueva")?.done, false)
+    }
+
     // MARK: Drawing
 
     func testLevelNeverCutsText() {
