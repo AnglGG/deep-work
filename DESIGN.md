@@ -10,7 +10,7 @@ paneles, etiquetas ni IA dentro.
 
 1. **Siempre oscuro.** Fondo `#000`, tinta `#F5F5F7`, secundario `#98989D`, superficies y eventos de otros `#1C1C1E`.
 2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 2 px (en la semana, 1 px) y título del color de la hora en que empieza, con un 16 % de él detrás: un solo tono (votado, 24/12/2026).
-   En la semana la hora va siempre bajo el título; si solo cabe una línea, delante. Si no cabe sin cortar el título, no sale. De lo ajeno, lo que está por venir se lee en blanco y lo pasado, en gris.
+   En la semana la hora va siempre bajo el título; si solo cabe una línea, delante. Si no cabe sin cortar el título, no sale. Detrás de la hora, el proyecto, si cabe entero. De lo ajeno, lo que está por venir se lee en blanco y lo pasado, en gris.
    Pasado sin medir: contorno `#48484C` y «Lo hice», con «Mover a 17:00» al lado: el primer hueco (`DayGaps.later`). El color no dice tipo, proyecto ni calendario.
 3. **Bloque en marcha.** Se llena de arriba abajo hasta ahora, con halo suave y cuenta atrás grande si mide ≥ 96 pt (84 en el día del Mac); +15 min,
    Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio. En el día del Mac (votado, 24/12/2026) el nombre, las horas, la cuenta

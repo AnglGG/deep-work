@@ -384,8 +384,8 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
     var state=day(8,items);state.mode = .threeDays
     let (view,window)=planner(state,width:960),grid=view.grid
     func texts(_ id:String)->[String]{grid.itemViews[id]!.lines.map(\.text)}
-    try checks.check("three days: a long title is whole and its hours go under it: \(texts("largo"))",texts("largo").dropLast().joined(separator:" ")==long && texts("largo").last=="9:00 – 11:00" && grid.itemViews["largo"]!.trailingShown==nil)
-    try checks.check("a short title too: one kind of thing in one place: \(texts("corto"))",texts("corto")==["Danza","15:00 – 17:00"] && grid.itemViews["corto"]!.trailingShown==nil)
+    try checks.check("three days: a long title is whole and its hours go under it: \(texts("largo"))",texts("largo").dropLast().joined(separator:" ")==long && texts("largo").last=="9:00 – 11:00 · Universidad" && grid.itemViews["largo"]!.trailingShown==nil)
+    try checks.check("a short title too: one kind of thing in one place: \(texts("corto"))",texts("corto")==["Danza","15:00 – 17:00 · Universidad"] && grid.itemViews["corto"]!.trailingShown==nil)
     try checks.check("half an hour has one line, and its long title goes before the hours: \(texts("bajo"))",texts("bajo").count==1 && texts("bajo")[0].hasPrefix("Historia de la Moda"))
     try checks.check("an event says its hours under its title too: \(texts("tutor"))",texts("tutor").last=="18:00 – 20:00")
     state.now=at(23);view.update(state)
@@ -395,7 +395,7 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
     try snapshot(view,folder.appendingPathComponent("tres-dias-horas.png"))
     state.mode = .week;state.items=[block("w","Danza","Universidad",9,11),block("lleno",long,"Universidad",12,13),worked(block("hecho","Correos","Tienda",15,17))];view.update(state)
     try checks.check("week: under the title, the hours where they fit: \(texts("w")) \(texts("lleno")) \(texts("hecho"))",
-        texts("w")==["Danza","9:00 – 11:00"] && !texts("lleno").contains{$0.contains("12:00")} && texts("hecho")==["Correos","2 h"])
+        (texts("w")==["Danza","9:00 – 11:00","Universidad"] || texts("w")==["Danza","9:00 – 11:00 · Universidad"]) && !texts("lleno").contains{$0.contains("12:00")} && texts("hecho").first=="Correos" && texts("hecho").joined(separator:" · ")=="Correos · 2 h · Tienda")
     for box in ["w","lleno","hecho"].map({grid.itemViews[$0]!}){try checks.check("week: every line inside its box",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height})}
     state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
     try checks.check("week: the widest hours fit in the smallest window: \(texts("w"))",texts("w").count==2)

@@ -230,6 +230,12 @@ final class PlannerItemView: NSView {
     /// One kind of thing in one place: under the title, always when it is (and what was done, what it took).
     var hoursBelow: Bool { !narrow && !oneLine && draft == nil && titleTop + titleLine + PlannerText.subLine <= textBottom }
     private var said: String { hours ?? PlannerText.range(item, calendar) }
+    /// Whose it is goes after when it is, whole or not at all: neither the hours nor the title lose a letter to it.
+    private var whose: String? { item.kind == .block ? item.project ?? item.source : nil }
+    private func withProject(_ text: String, _ room: CGFloat, _ font: NSFont = PlannerText.subFont) -> String {
+        guard let whose, case let all = text + PlannerText.separator + whose, PlannerText.width(all, font) <= room else { return text }
+        return all
+    }
     private var textBottom: CGFloat { bounds.height - (narrow && bounds.height < 72 ? weekAir : !narrow && bounds.height < 56 ? dayAir - 0.5 : bounds.height < 60 ? 4 : 8) }
     /// The trailing text only where the title keeps some room beside it.
     var trailingShown: String? {
@@ -441,9 +447,9 @@ final class PlannerItemView: NSView {
         if narrow {
             let text = changing || look == .running ? PlannerText.range(item, calendar) : hours
             let fitting = text.flatMap { text in [text, text.replacingOccurrences(of: " – ", with: "–"), look == .done ? text : startText].first { PlannerText.width($0, PlannerText.subFont) <= textWidth } }
-            return fitting ?? (changing ? text : nil)
+            return fitting.map { withProject($0, textWidth) } ?? (changing ? text : nil)
         }
-        if hoursBelow { return [said, item.parts.isEmpty ? nil : item.parts.count == 1 ? "1 tarea" : "\(item.parts.count) tareas"].compactMap { $0 }.joined(separator: PlannerText.separator) }
+        if hoursBelow { return withProject([said, item.parts.isEmpty ? nil : item.parts.count == 1 ? "1 tarea" : "\(item.parts.count) tareas"].compactMap { $0 }.joined(separator: PlannerText.separator), titleWidth) }
         guard item.kind == .block else { return nil }
         if !item.parts.isEmpty, bandLayout == nil {
             return PlannerText.activeLine(item, width: titleWidth, font: PlannerText.subFont) ?? item.parts.map(\.title).joined(separator: PlannerText.separator)
@@ -484,11 +490,11 @@ final class PlannerItemView: NSView {
         if oneLine {
             // One line: when it is goes after its name, and gives way to it.
             let after = x + PlannerText.width(item.title, titleFont) + 10
-            if !narrow, draft == nil, !stuck, after + PlannerText.width(said, trailingFont) <= textInset + titleWidth { lines.append(Line(text: said, role: .sub, font: trailingFont, x: after, top: top - titleLine, height: titleLine)) }
+            if !narrow, draft == nil, !stuck, after + PlannerText.width(said, trailingFont) <= textInset + titleWidth { lines.append(Line(text: withProject(said, textInset + titleWidth - after, trailingFont), role: .sub, font: trailingFont, x: after, top: top - titleLine, height: titleLine)) }
             return lines
         }
         if let layout {
-            if let sub = layout.subTop, let text = narrow ? secondLine : said {
+            if let sub = layout.subTop, let text = narrow ? secondLine : withProject(said, titleWidth) {
                 lines.append(Line(text: PlannerText.ellipsized(text, width: narrow ? textWidth : titleWidth, font: PlannerText.subFont), role: .sub, font: PlannerText.subFont, x: textInset, top: sub, height: PlannerText.subLine))
             }
             let inline = layout.bands.moreRect == nil ? layout.bands.more : 0
@@ -505,6 +511,11 @@ final class PlannerItemView: NSView {
         } else if let text = secondLine, top + PlannerText.subLine <= bottom {
             lines.append(Line(text: PlannerText.ellipsized(text, width: max(titleWidth, min(textWidth, rowRight(NSRect(x: 0, y: top, width: 1, height: PlannerText.subLine)) - textInset)), font: PlannerText.subFont),
                               role: .sub, font: PlannerText.subFont, x: textInset, top: top, height: PlannerText.subLine))
+            // The week has no room for it beside the hours, but often a line to spare under them.
+            top += PlannerText.subLine
+            if narrow, !changing, draft == nil, let whose, !text.hasSuffix(whose), top + PlannerText.subLine <= bottom, PlannerText.width(whose, PlannerText.subFont) <= textWidth {
+                lines.append(Line(text: whose, role: .sub, font: PlannerText.subFont, x: textInset, top: top, height: PlannerText.subLine))
+            }
         }
         return lines
     }
