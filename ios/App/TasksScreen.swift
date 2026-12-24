@@ -10,8 +10,10 @@ struct TasksScreen: View {
         // As on the Mac: what is late, today's and what comes, named only when there is more than one.
         let groups = [("Atrasado", dated.filter { $0.due! < model.today }), ("Hoy", dated.filter { $0.due! == model.today }), ("Próximos días", dated.filter { $0.due! > model.today })].filter { !$0.1.isEmpty }
         let soon = model.agenda.upcoming(from: model.today, model.calendar)
+        let unclear = model.unclear
         NavigationStack {
             List {
+                if !unclear.isEmpty { ClearUp(list: unclear) }
                 ForEach(groups, id: \.0) { name, tasks in
                     if groups.count > 1 { heading(name, first: name == groups[0].0) }
                     ForEach(tasks) { TaskRow(task: $0, underToday: groups.count > 1 && name == "Hoy") }
@@ -43,6 +45,47 @@ struct TasksScreen: View {
         }
             .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
             .swipeActions { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) }
+    }
+}
+
+/// Once a day, what was written with something that could mean two things. One question at a time and one touch; not answered, it stays as it was written.
+private struct ClearUp: View {
+    @Environment(DayModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var type
+    var list: [(unclear: Unclear, task: TaskEntry, question: Question)]
+    @State private var total = 0
+    var body: some View {
+        if let one = list.first {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(words(one.task.title, one.question.words)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(one.question.why); Spacer(minLength: 8)
+                    if total > 1 { Text("\(total - list.count + 1) de \(total)").monospacedDigit() }
+                }.font(.callout).foregroundStyle(Color.second)
+                let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 9)) : AnyLayout(HStackLayout(spacing: 9))
+                line {
+                    ForEach(Array(one.question.meanings.enumerated()), id: \.element.id) { n, meaning in
+                        answer(meaning.label, meaning.detail, first: n == 0) { model.clear(one.unclear, as: meaning) }.accessibilityIdentifier("aclarar-\(n + 1)")
+                    }
+                    let dated = one.question.meanings.contains { $0.due != nil && one.task.due == nil }
+                    answer(dated ? "Sin fecha" : "No", dated ? "a la lista" : "sin proyecto", first: false) { model.clear(one.unclear, as: nil) }.accessibilityIdentifier("aclarar-no")
+                }.padding(.top, 11)
+            }
+            .padding(.bottom, 14).id(one.unclear.id).transition(.asymmetric(insertion: .opacity, removal: .identity))
+            .contextMenu { Button("Preguntar mañana", systemImage: "moon") { model.clearLater() } }
+            .accessibilityElement(children: .contain).accessibilityAction(named: "Preguntar mañana") { model.clearLater() }
+            .onAppear { total = max(total, list.count) }.onChange(of: list.count) { total = max(total, list.count) }
+            .listRowInsets(.init(top: 8, leading: 20, bottom: 0, trailing: 20)).listRowBackground(Color.black).listRowSeparator(.hidden)
+        }
+    }
+    private func words(_ title: String, _ unclear: String) -> AttributedString {
+        var all = AttributedString(title); if let place = all.range(of: unclear, options: .caseInsensitive) { all[place].foregroundColor = .amber }; return all
+    }
+    private func answer(_ label: String, _ detail: String, first: Bool, _ choose: @escaping () -> Void) -> some View {
+        Button { withAnimation(Move.smooth) { choose() } } label: {
+            VStack(spacing: 1) { Text(label).font(.headline).lineLimit(2).minimumScaleFactor(0.7); Text(detail).font(.subheadline).foregroundStyle(first ? Color(hex: 0x4C4C50) : .second) }
+                .multilineTextAlignment(.center).foregroundStyle(first ? .black : Color.ink).padding(.vertical, 12).padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 60).background(first ? Color.ink : .surface, in: .rect(cornerRadius: 18, style: .continuous)).contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityElement(children: .combine)
     }
 }
 

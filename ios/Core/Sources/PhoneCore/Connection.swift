@@ -49,6 +49,12 @@ import SyncDomain
         return now.timeIntervalSince(heard) > Self.quiet ? "Sin noticias del Mac desde \(last): puede que esto no sea lo último" : nil
     }
 
+    /// Why the Mac has not done yet what was changed here, as it says it («Tus listas tardan en contestar»). It goes on by itself, so only what
+    /// has waited a while is told: the first of the orders, which the others wait for. nil as soon as it is done.
+    public var waiting: String? {
+        client.pending.first { client.waiting[$0.id] != nil && now().timeIntervalSince($0.at) > 15 }.flatMap { client.waiting[$0.id] }
+    }
+
     /// Without `transport`, one in memory.
     public convenience init(store: AgendaStore, transport: SyncTransport? = nil, folder: URL, calendar: Calendar, now: @escaping () -> Date) throws {
         try self.init(store: store, transport: transport, files: { SyncFile(folder.appendingPathComponent($0 + ".json")) }, calendar: calendar, now: now)
@@ -383,6 +389,7 @@ import SyncDomain
         }
         let reminders = picture.reminders.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } }
         var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: reminders)
+        agenda.unclear = mine.unclear; agenda.later = mine.later
         agenda.mac = picture.alerts?.map { MacNotice(block: $0.block, start: $0.start, given: $0.given, since: $0.since) }
         if let work = picture.work, let since = work.since, !picture.blocks.contains(where: { $0.id == work.block }) {
             // One that only counts up says no end: three hours, so that a Mac gone quiet does not silence the day.

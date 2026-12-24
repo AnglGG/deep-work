@@ -19,6 +19,7 @@ struct DeepWorkApp: App {
         opening.open()
         Place.notices = { await Notices.shared.schedule() }
         Place.deliver = { Opening.shared.deliver() }
+        Place.canListen = Dictation.allowed(ask:); Place.listenAndWrite = Dictation.shared.run
     }
     @ViewBuilder private var root: some View {
         #if DEBUG || MEDIR
@@ -32,7 +33,7 @@ struct DeepWorkApp: App {
             Group { if let model = opening.model { root.environment(model) } else { UnreadView(retry: opening.wake) } }
                 .environment(\.locale, Place.calendar.locale!).preferredColorScheme(.dark).tint(.ink)
                 .onOpenURL { if $0.host() == "apuntar" { opening.model?.openCapture() } }
-                .onChange(of: phase, initial: true) { if phase == .active { opening.wake() } }
+                .onChange(of: phase, initial: true) { opening.model?.leaving(phase); if phase == .active { opening.wake() } }
         }
     }
 }

@@ -192,10 +192,13 @@ public struct Agenda: Codable, Equatable, Sendable {
     public var mac: [MacNotice]?
     /// The Mac measures something that is no block of the day: until when.
     public var macWorksUntil: Date?
+    /// Written here with something that could mean two things, and when he last left it for another day.
+    public var unclear: [Unclear]?
+    public var later: Date?
     mutating func note(removed id: String) { if removed?.contains(id) != true { removed = (removed ?? []) + [id] } }
     public init(tasks: [TaskEntry] = [], blocks: [Block] = [], reminders: [Reminder] = []) {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
     /// The same to the eye: `removed` is only for the Mac.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil }
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil }
 }

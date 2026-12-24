@@ -76,6 +76,18 @@ public struct CapturePreview: Equatable, Sendable {
     /// What the notice says once saved.
     public var saved: String
     public var day: Day?
+    /// Who makes room for it, or that it had none at its hour: «Llamar al gestor pasa a las 18:00».
+    public var moves: String?
+}
+extension CapturePreview {
+    /// What goes to the list, with its day or without it.
+    init(list due: Day?, now: Date, _ calendar: Calendar) {
+        let today = Day(now, calendar)
+        guard let due else { self.init(title: "A la lista", detail: "Lo colocas en el día cuando quieras.", tint: .list, saved: "En la lista"); return }
+        let when = Spanish.when(due, today: today, calendar), past = due < today
+        self.init(title: "A la lista, para \(when)", detail: past ? "Ese día ya pasó: sale la primera." : due == today ? "Sale arriba, con lo de hoy." : "Sube en la lista según se acerca. Te aviso ese día.",
+                  tint: .dated, saved: "En la lista, para \(when)")
+    }
 }
 
 extension Agenda {
@@ -85,11 +97,7 @@ extension Agenda {
         let today = Day(now, calendar)
         func list(_ due: Day?) -> CapturePreview {
             tasks.insert(TaskEntry(title: what.title, project: what.project, due: due, link: what.link), at: 0)
-            guard let due else { return CapturePreview(title: "A la lista", detail: "Lo colocas en el día cuando quieras.", tint: .list, saved: "En la lista") }
-            let when = Spanish.when(due, today: today, calendar)
-            let past = due < today
-            return CapturePreview(title: "A la lista, para \(when)", detail: past ? "Ese día ya pasó: sale la primera." : due == today ? "Sale arriba, con lo de hoy." : "Sube en la lista según se acerca. Te aviso ese día.",
-                                  tint: .dated, saved: "En la lista, para \(when)")
+            return CapturePreview(list: due, now: now, calendar)
         }
         func calendarPlace(_ day: Day, _ start: Date, _ duration: Int) -> CapturePreview {
             // The link lives in a task, that the block holds.
@@ -102,9 +110,10 @@ extension Agenda {
             }
             if let task { tasks.insert(task, at: 0) }
             let when = Spanish.when(day, today: today, calendar), hours = Spanish.clock(placed.start, calendar) + " – " + Spanish.clock(placed.end, calendar)
+            let aside = placed.start != start ? "a las \(Spanish.clock(start, calendar)) no cabe" : pushed(since: before, by: block.id, calendar)
             let moved = placed.start != start ? ". A las \(Spanish.clock(start, calendar)) no cabe" : pushed(since: before, by: block.id, calendar).map { ". " + $0 } ?? ""
             return CapturePreview(title: "Al calendario, \(when)", detail: hours + moved, tint: .hour(DayColor.hour(of: placed.start, calendar: calendar)),
-                                  saved: "Al calendario, \(when) a las \(Spanish.clock(placed.start, calendar))", day: day)
+                                  saved: "Al calendario, \(when) a las \(Spanish.clock(placed.start, calendar))", day: day, moves: aside)
         }
         switch what.target {
         case .nothing:

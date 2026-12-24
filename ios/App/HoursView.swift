@@ -69,9 +69,11 @@ struct HoursView: View {
     /// Always in sight, like the all-day events of Calendar: what did not reach the Mac, birthdays and dates.
     @ViewBuilder private var pinned: some View {
         let all = dayNotices, dates = all.filter { model.agenda.task($0.id) == nil }, due = all.filter { model.agenda.task($0.id) != nil }
-        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil || NoticeState.shared.failing {
+        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil || model.waiting != nil || NoticeState.shared.failing {
             VStack(alignment: .leading, spacing: 0) {
                 if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6).padding(.horizontal, 20) }
+                // It goes on by itself: said in grey, where what is not up to date is looked for, and gone when it is done.
+                if let waiting = model.waiting { Label("\(waiting). Lo último que cambiaste aún no ha llegado.", systemImage: "clock").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 6).padding(.horizontal, 20).accessibilityIdentifier("esperando") }
                 if NoticeState.shared.failing {
                     HStack { Label("Los avisos no están saliendo.", systemImage: "bell.slash").foregroundStyle(.orange); Spacer(); Button("Ajustes") { open(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
                         .font(.subheadline).padding(.vertical, 6).padding(.horizontal, 20).accessibilityIdentifier("avisos-fallan")
@@ -132,23 +134,12 @@ struct HoursView: View {
     }
     private func gaps(_ first: Int) -> some View {
         let all = model.agenda.alone == true ? [] : model.gaps(day)
+        let offers = all.isEmpty ? [] : model.offers
         return ForEach(all, id: \.end) { gap in
             let height = max(10, gap.duration / 3600 * hour - 3)
             let hour_ = hour
-            // A tap asks what; holding offers the first tasks, and letting go on one puts it there: one gesture.
-            Menu {
-                Section("A las \(gap.start.clock)") {
-                    ForEach(model.offers) { offer in Button { model.place(offer.task, in: gap) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } } }
-                }
-            } label: {
-                // The first one says what a gap is; the rest are the same black, and answer to the same touch.
-                // A long gap says it where it starts, or it would be off screen.
-                Color.clear.overlay(alignment: gap.duration > 7200 ? .topLeading : .leading) {
-                    if gap == all.first { Text("\(Spanish.duration(gap.duration)) libre").contentTransition(.identity).font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
-                }
-                    .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
-            } primaryAction: { model.openPlan(at: gap.start) }
-                .menuStyle(.button).buttonStyle(.plain)
+            GapMenu(gap: gap, offers: offers, words: gap == all.first ? "\(Spanish.duration(gap.duration)) libre" : nil, height: height, scale: scale,
+                    place: { [model] in model.place($0, in: gap) }, open: { [model] in model.openPlan(at: gap.start) }).equatable()
                 .frame(height: min(height, max(44, 2 * hour_)), alignment: .top).offset(y: y(gap.start.hour, first) + 1.5)
                 .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityValue("\(Spanish.spokenDuration(gap.duration)) \(gap.duration == 3600 ? "libre" : "libres")").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
                 .transition(.opacity)
@@ -176,6 +167,30 @@ struct HoursView: View {
                     .transition(.asymmetric(insertion: .modifier(active: Fall(on: true), identity: Fall(on: false)), removal: .opacity))
             }
         }
+    }
+}
+/// A tap asks what; holding offers the tasks, and letting go on one puts it there: one gesture, or two if it is further down. SwiftUI makes the whole
+/// menu again each time this is drawn, open or not: only when what it says changes.
+private struct GapMenu: View, Equatable {
+    var gap: DateInterval, offers: [DayModel.Choice], words: String?, height: CGFloat, scale: CGFloat
+    var place: (TaskEntry) -> Void, open: () -> Void
+    nonisolated static func == (a: GapMenu, b: GapMenu) -> Bool { a.gap == b.gap && a.offers == b.offers && a.words == b.words && a.height == b.height && a.scale == b.scale }
+    var body: some View {
+        Menu {
+            Section("A las \(gap.start.clock)") { ForEach(offers.prefix(6), content: put) }
+            if offers.count > 6 { Section { ForEach(offers.dropFirst(6), content: put) } }
+        } label: {
+            // The first one says what a gap is; the rest are the same black, and answer to the same touch.
+            // A long gap says it where it starts, or it would be off screen.
+            Color.clear.overlay(alignment: gap.duration > 7200 ? .topLeading : .leading) {
+                if let words { Text(words).contentTransition(.identity).font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
+            }
+                .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
+        } primaryAction: { open() }
+            .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain)
+    }
+    private func put(_ offer: DayModel.Choice) -> some View {
+        Button { place(offer.task) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } }
     }
 }
 /// A task falling into its hour.
