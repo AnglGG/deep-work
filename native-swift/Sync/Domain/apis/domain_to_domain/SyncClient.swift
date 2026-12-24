@@ -38,6 +38,8 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
     public var photoAt: Date? { photo?.takenAt }
     /// Orders the Mac has not answered yet.
     public var pending: [SyncOrder] { queue.pending }
+    /// The last ones it took.
+    public var taken: [SyncOrder] { queue.recent }
     /// Why the Mac holds one of them, by order id.
     public var waiting: [String: String] { photo?.waiting ?? [:] }
     /// What did not go through; each stays until `dismiss` or `retry`.

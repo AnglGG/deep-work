@@ -8,6 +8,8 @@ import XCTest
     var picture: SyncPicture, number = 0, refuse = false, refuses: (SyncOrder) -> Bool = { _ in false }
     /// A list that does not answer: its orders stay, with why.
     var holds: (SyncOrder) -> String? = { _ in nil }
+    /// It publishes only its days, as the real one: of a block beyond them the phone hears nothing, and its tasks are `later`.
+    var short = false
     init(_ picture: SyncPicture) { self.picture = picture }
     func work(_ now: Date) async throws {
         var answers: [SyncAnswer] = [], waiting: [String: String] = [:]
@@ -19,6 +21,12 @@ import XCTest
             answers.append(SyncAnswer(order: order.id, device: order.device, outcome: refuse ? .refused("Google no contesta") : .done))
         }
         number += 1
+        var picture = picture
+        if short {
+            let end = picture.days.end, near = Set(picture.blocks.filter { $0.span.start < end }.flatMap(\.tasks).map(\.id)), far = Set(picture.blocks.filter { $0.span.start >= end }.flatMap(\.tasks).map(\.id)).subtracting(near)
+            picture.blocks.removeAll { $0.span.start >= end }
+            for i in picture.tasks.indices where far.contains(picture.tasks[i].id) { picture.tasks[i].later = true }
+        }
         try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: number, takenAt: now, picture: picture, answers: answers, waiting: waiting)))
     }
 }
@@ -71,6 +79,67 @@ import XCTest
         XCTAssertEqual(start(), far); XCTAssertEqual(phone.failures.count, 1); mac.refuse = false
         store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync(); try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
         XCTAssertEqual(start(), later); XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later)
+    }
+    /// The date of a task goes with its block: refused, both come back, also where the picture does not reach.
+    func testARefusedFarBlockGivesItsTaskTheDateBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar), next = today.adding(21, calendar); mac.short = true
+        store.update { a in a.setDue("luz", far); _ = a.save(BlockPlan(start: far.at(minutes: 600, calendar), length: 3600, tasks: ["luz"]), now: clock, calendar) }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        let id = try XCTUnwrap(store.read().blocks.first { $0.tasks == ["luz"] }).id; XCTAssertEqual(store.read().task("luz")?.due, far)
+        store.update { _ = $0.move(id, to: next.at(minutes: 600, calendar), now: clock, calendar) }; await phone.sync()
+        XCTAssertEqual(store.read().task("luz")?.due, next, "while it is on its way it is where he left it")
+        mac.refuse = true; try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(phone.failures.count, 1); XCTAssertEqual(store.read().block(id)?.start, far.at(minutes: 600, calendar))
+        XCTAssertEqual(store.read().task("luz")?.due, far); XCTAssertEqual(store.read().task("luz")?.time, "10:00")
+    }
+    /// Made and moved before the Mac answered, and refused one after the other: the first refusal waits for the second, and then it goes.
+    func testAFarBlockRefusedInTwoGoesDoesNotStay() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar); mac.short = true; mac.refuse = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock)
+        store.update { _ = $0.move(id, to: far.addingTimeInterval(7200), now: clock, calendar) }; await phone.sync()
+        XCTAssertEqual(phone.failures.count, 1); XCTAssertNotNil(store.read().block(id), "its move is still on its way")
+        try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(phone.failures.count, 2); XCTAssertNil(store.read().block(id))
+    }
+    /// Moved and refused, with the way back already gone out, and moved again and taken: that old refusal, seen late, does not put it back.
+    func testARefusalThatWaitedDoesNotMoveABlockBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar), later = far.addingTimeInterval(7200); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        mac.refuse = true; try await mac.work(clock); mac.refuse = false
+        store.update { _ = $0.move(id, to: far, now: clock, calendar) }; await phone.sync(); XCTAssertEqual(phone.failures.count, 1)
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later); XCTAssertEqual(store.read().block(id)?.start, later)
+    }
+    /// Taken away here and refused, it is still on the Mac, and here, with its task. Asked for again and taken, it goes for good.
+    func testAFarBlockWhoseRemovalIsRefusedComesBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600, tasks: ["luz"]), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync(); let before = try XCTUnwrap(store.read().block(id))
+        store.update { $0.removeBlock(id) }; await phone.sync(); XCTAssertNil(store.read().block(id))
+        mac.refuse = true; try await mac.work(clock); await phone.sync(); mac.refuse = false
+        XCTAssertEqual(store.read().block(id), before); XCTAssertEqual(store.read().task("luz")?.done, false)
+        await phone.sync(); XCTAssertTrue(mac.transport.parcels.isEmpty, "and it is no change of here")
+        phone.answer(try XCTUnwrap(phone.failures.first), retry: true); await phone.sync(); XCTAssertNil(store.read().block(id))
+        try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
+        XCTAssertFalse(mac.picture.blocks.contains { $0.id == id }); XCTAssertNil(store.read().block(id)); XCTAssertTrue(phone.failures.isEmpty)
+    }
+    /// A move refused and asked for again: taken, it is there also where the picture does not reach.
+    func testAFarMoveAskedForAgainIsSeen() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar), later = far.addingTimeInterval(7200); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        mac.refuse = true; try await mac.work(clock); await phone.sync(); mac.refuse = false; XCTAssertEqual(store.read().block(id)?.start, far)
+        phone.answer(try XCTUnwrap(phone.failures.first), retry: true); await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later); XCTAssertEqual(store.read().block(id)?.start, later)
     }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {
@@ -486,6 +555,18 @@ import XCTest
             XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertNotNil(try file.read().task("pan")); XCTAssertNotNil(phone.trouble)
             XCTAssertEqual(try file.read().answers, ["reyes": .never, "navidad": .yes], "«No, nunca» is for good")
         }
+    }
+    /// The app may have been woken by the Mac and closed again before he sees it: it is said until he has had it before him for a day.
+    func testThatItWasRecoveredIsSaidAfterOpeningAgain() async throws {
+        let (mac, _, _) = try await pair(), url = folder.appendingPathComponent("agenda.json"), file = FileAgendaStore(url: url), own = folder.appendingPathComponent("own")
+        func open() throws -> Connection { try Connection(store: file, transport: mac.transport, folder: own, calendar: calendar) { [unowned self] in clock } }
+        var phone = try open(); await phone.sync(); phone.looked(); XCTAssertNil(phone.trouble)
+        try Data("{".utf8).write(to: url); await phone.sync(); let said = try XCTUnwrap(phone.trouble)
+        clock = clock.addingTimeInterval(30 * 3600); phone = try open(); XCTAssertEqual(phone.trouble, said)
+        try await mac.work(clock); await phone.sync(); XCTAssertEqual(phone.trouble, said, "a new photo does not take it away"); XCTAssertTrue(mac.transport.parcels.isEmpty)
+        phone.looked(); await phone.sync(); clock = clock.addingTimeInterval(3600); phone.looked(); await phone.sync(); XCTAssertEqual(phone.trouble, said)
+        clock = clock.addingTimeInterval(23.5 * 3600); phone.looked(); await phone.sync(); XCTAssertNil(phone.trouble)
+        phone = try open(); XCTAssertNil(phone.trouble); XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertTrue(mac.transport.parcels.isEmpty)
     }
     func testOfflineAndRestartLoseNothing() async throws {
         let (mac, store, phone) = try await pair()
