@@ -294,6 +294,8 @@ final class PlannerItemView: NSView {
         _ = control(.extend, \.extend, shown: largePills); _ = control(.pause, \.pause, shown: pills); _ = control(.end, \.end, shown: pills)
         layoutControls()
     }
+    /// Level with its name and its hours, that begin where the block does; in a box of one line, with it.
+    private var rowMiddle: CGFloat { hoursBelow ? titleTop + (titleLine + PlannerText.subLine) / 2 : bounds.height / 2 }
     private func layoutControls() {
         func ready<View: NSView>(_ which: Control, _ path: KeyPath<PlannerItemView, View?>) -> View? { made.contains(which) ? self[keyPath: path] : nil }
         let play = ready(.play, \.play), didIt = ready(.didIt, \.didIt), move = ready(.move, \.move), extend = ready(.extend, \.extend), pause = ready(.pause, \.pause), end = ready(.end, \.end), join = ready(.join, \.join)
@@ -305,13 +307,13 @@ final class PlannerItemView: NSView {
             countdown.large = large; countdown.small = bounds.height >= 44 ? PlannerText.middleCountdownFont : trailingFont; countdown.now = max(now, countdown.now); countdown.value = item.countdown
             let size = countdown.fittingSize
             countdown.frame = large ? NSRect(x: visibleWidth - 16 - size.width, y: 9, width: size.width, height: 38)
-                : NSRect(x: visibleWidth - textInset - size.width, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+                : NSRect(x: visibleWidth - textInset - size.width, y: rowMiddle - size.height / 2, width: size.width, height: size.height)
         }
         pause?.title = item.paused ? "Seguir" : "Pausar"
         if let pause, let end {
             let height: CGFloat = large ? 32 : min(26, bounds.height - 4)
             var right = large && !beside ? visibleWidth - 12 : (countdown.map { $0.isHidden ? visibleWidth - textInset : $0.frame.minX } ?? 0) - 16
-            let top = large ? (beside ? 12 : 54) : (bounds.height - height) / 2
+            let top = large ? (beside ? 12 : 54) : rowMiddle - height / 2
             for pill in [end, pause, extend].compactMap({ $0 }) {
                 pill.compact = !large; pill.small = false
                 let width = pill.fittingWidth
@@ -524,7 +526,7 @@ final class PlannerItemView: NSView {
     private func rowRight(_ row: NSRect) -> CGFloat {
         var right = visibleWidth - textInset
         guard large else {
-            // Its time and its buttons are in the middle of its height: every row ends before them.
+            // Its time and its buttons are at its right: every row ends before them.
             guard look == .running, !narrow else { return right }
             return min(right, ([countdown, shows(.pause, \.pause), made.contains(.play) ? play : nil] as [NSView?]).compactMap { $0 }.filter { !$0.isHidden }.map { $0.frame.minX - 12 }.min() ?? right)
         }
