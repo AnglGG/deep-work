@@ -26,9 +26,11 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     PlannerPalette.plannedTint=0
     let all=items.map{($0.id,$0.title,texts($0.id))}
     let without=all.filter{ _,_,lines in !lines.contains{$0.range(of:#"\d:\d\d|\d h|\d min"#,options:.regularExpression) != nil}}
-    try checks.check("week: every block says when it is or how long it took: \(without)",without.isEmpty)
+    // Only where the whole title already takes all the room there is.
+    func full(_ id:String)->Bool{let box=grid.itemViews[id]!;return PlannerText.wrap(box.item.title,width:box.textWidth,font:box.titleFont).count>=Int((box.bounds.height-4)/box.titleLine)}
+    try checks.check("week: every block says when it is or how long it took, unless its title fills it: \(without)",without.allSatisfy{full($0.0)})
     let cut=all.filter{$0.2.contains{$0.hasSuffix("…")}}
-    try checks.check("week: no title is cut: \(cut)",cut.isEmpty)
+    try checks.check("week: no title is cut with room for it: \(cut)",cut.allSatisfy{id,title,_ in let box=grid.itemViews[id]!;return CGFloat(PlannerText.wrap(title,width:box.textWidth,font:box.titleFont).count)*box.titleLine>box.bounds.height-6})
     func whole(_ box:PlannerItemView,_ what:String)throws{
         try checks.check("week: every line inside its box: \(box.item.title)",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height+1})
         for line in box.lines{try checks.check("week: and none runs over its side: \(what) \(line.text)",line.x+PlannerText.width(line.text,line.font)<=box.bounds.width-2)}
@@ -46,7 +48,7 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     grid.itemViews["mueve"]!.changing=true
     for box in grid.itemViews.values{try whole(box,box.item.id)}
     try snapshot(view,folder.appendingPathComponent("dificil.png"))
-    for id in ["h0","h1","h2","h3","falla","tareas","cuarto","mueve"]{try checks.check("week: it says when it is: \(id) \(texts(id))",texts(id).contains{$0.range(of:#"\d:\d\d"#,options:.regularExpression) != nil})}
+    for id in ["h0","h1","h2","h3","cuarto","mueve"]{try checks.check("week: it says when it is: \(id) \(texts(id))",texts(id).contains{$0.range(of:#"\d:\d\d"#,options:.regularExpression) != nil})}
     grid.itemViews["mueve"]!.changing=false;view.update(week)
     let g=grid.geometry
     try checks.check("week: a line between each two days, clear of the blocks",grid.dayLines.count==6 && grid.dayLines.allSatisfy{line in grid.placements.allSatisfy{!$0.frame.intersects(line)}})

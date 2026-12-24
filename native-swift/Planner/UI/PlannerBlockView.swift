@@ -217,11 +217,14 @@ final class PlannerItemView: NSView {
     /// Room kept at the right of the title for its control, so showing it never covers or reflows the title.
     var controlReserve: CGFloat { ownReserve + joinReserve }
     private var joinReserve: CGFloat { shows(.join, \.join).map { $0.fittingWidth + 14 } ?? 0 }
+    /// In the week ▶ comes with the pointer at the foot of the block, where no word reaches; the click opens the card, which has it too.
+    private var playFits: Bool { !narrow || underWay || bounds.height >= PlannerStartButton.hit + (restingLines.last.map { $0.top + $0.height } ?? 0) }
     private var ownReserve: CGFloat {
         if offersAction, let didIt = shows(.didIt, \.didIt) { return didIt.fittingWidth + 16 + (shows(.move, \.move).map { $0.fittingWidth + 8 } ?? 0) }
         if smallPills { return trailingLeft - (shows(.pause, \.pause)?.frame.minX ?? trailingLeft) + 8 }
         let offers = (startable && item.end > now) || resumable || (finishable && !largePills)
-        return offers && item.kind == .block ? PlannerStartButton.hit + 6 : 0
+        // The week has no room to keep for what is not there: ▶ only where it rests, or under the words.
+        return offers && item.kind == .block && (!narrow || underWay || finishable) ? PlannerStartButton.hit + 6 : 0
     }
     var titleWidth: CGFloat { max(1, trailingLeft - (trailingLeft < visibleWidth - textInset ? 20 : 0) - controlReserve - textInset) }
 
@@ -232,6 +235,8 @@ final class PlannerItemView: NSView {
     var largePills: Bool { large && draft == nil }
     /// Between 40 and 96 pt: Pausar and Terminar level with the title.
     var smallPills: Bool { look == .running && !large && bounds.height >= 34 && visibleWidth >= 380 && draft == nil }
+    /// Its hour is now and it has not begun.
+    private var underWay: Bool { item.kind == .block && next && item.start <= now && item.end > now && calendar.isDate(item.start, inSameDayAs: now) }
     var restsVisible: Bool {
         item.kind == .block && calendar.isDate(item.start, inSameDayAs: now) && item.end > now && (selected || next && item.start <= now)
     }
@@ -239,7 +244,7 @@ final class PlannerItemView: NSView {
     /// do not fit; a finished one, ↻ on hover while it can go on.
     func refreshControls() {
         let pills = largePills || smallPills
-        if let play = control(.play, \.play, shown: !(draft != nil || stuck || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || restsVisible)))) {
+        if let play = control(.play, \.play, shown: !(draft != nil || stuck || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered && playFits : startable && item.end > now && ((hovered || selected) && playFits || underWay || !narrow && restsVisible)))) {
             play.resting = !hovered; play.mode = finishable ? .finish : finishedBlock ? .resume : .start
             play.setAccessibilityLabel(play.label + " «\(item.title)»")
         }
@@ -288,6 +293,7 @@ final class PlannerItemView: NSView {
         let disc = min(PlannerStartButton.disc, max(12, bounds.height - 6))
         // Clear of the outline above it, where the title is close to the top.
         play?.frame = NSRect(x: right - hit, y: (placement.short ? middle : max(middle, disc / 2 + border + 2)) - hit / 2, width: hit, height: hit)
+        if narrow, !underWay, !finishable, let play { play.frame.origin.y = bounds.height - hit - 2 }
         play?.discSize = disc
         // In half an hour they stay inside the outline; in a quarter, as tall as the system draws the lowest one.
         let tall = max(PlannerPill.lowHeight, min(24, bounds.height - 4))
@@ -401,7 +407,7 @@ final class PlannerItemView: NSView {
         guard draft == nil, !stuck else { return nil }
         // In the week, what the title leaves free says the hours, whole or not at all.
         if narrow {
-            let text = changing ? PlannerText.range(item, calendar) : hours
+            let text = changing || look == .running ? PlannerText.range(item, calendar) : hours
             let fitting = text.flatMap { text in [text, text.replacingOccurrences(of: " – ", with: "–")].first { PlannerText.width($0, PlannerText.subFont) <= textWidth } }
             return fitting ?? (changing ? text : nil)
         }
