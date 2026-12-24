@@ -61,6 +61,8 @@ public final class ShellHost: NSObject {
     var liveMenus: [ShellLiveMenu] = []
     /// The view Ajustes shows; its closure closes the popover.
     public var settingsPanel: (@escaping () -> Void) -> NSView = { _ in NSView() }
+    /// What that view has changed and not saved, as it is told when it closes; nil: nothing.
+    public var settingsUnsaved: (NSView) -> String? = { _ in nil }
     /// The host notice shown in the notch while no session is open (close the day), if any.
     public private(set) var notchNotice: ShellNotchNotice?
     /// «Controles del bloque» (⌘⇧B in the app menu): the notch takes the keyboard on «Pausar»

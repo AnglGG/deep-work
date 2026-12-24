@@ -257,6 +257,72 @@ func lateReadingChecks(_ root: URL, _ checks: Checks) throws {
     }
 }
 
+/// Two readings at once and a block made meanwhile: each waits at its door until the check opens it.
+private final class CrossedReadings: GoogleTransport {
+    /// `first`: the reading from before the block; `second`: the one that brings it; `answer`: Google's to the block, that is already there.
+    enum Door { case first, second, answer }
+    let google: SyncTokenGoogleDouble, fresh: Bool
+    private let turn = NSCondition()
+    private var armed = false, readings = 0, waiting = Set<Door>(), opened = Set<Door>()
+    init(_ google: SyncTokenGoogleDouble, fresh: Bool) { self.google = google; self.fresh = fresh }
+    func arm() { turn.lock(); armed = true; turn.unlock() }
+    func waits(_ door: Door) -> Bool { turn.lock(); defer { turn.unlock() }; return waiting.contains(door) }
+    func open(_ door: Door) { turn.lock(); opened.insert(door); turn.broadcast(); turn.unlock() }
+    func send(_ request: URLRequest) throws -> GoogleResponse {
+        turn.lock(); defer { turn.unlock() }
+        func wait(_ door: Door) { waiting.insert(door); while !opened.contains(door) { turn.wait() }; waiting.remove(door) }
+        guard armed, request.url?.path.hasSuffix("/events") == true else { return try google.send(request) }
+        guard request.httpMethod ?? "GET" == "GET" else {
+            let answer = try google.send(request)
+            if !String(decoding: request.httpBody ?? Data(), as: UTF8.self).contains("RRULE") { wait(.answer) }
+            return answer
+        }
+        readings += 1
+        if readings == 2 || readings == 1 && fresh { wait(readings == 1 ? .first : .second); return try google.send(request) }
+        let late = readings == 1, answer = Result { try google.send(request) }
+        if late { wait(.first) }
+        return try answer.get()
+    }
+}
+/// A block that another reading brought before its own answer came stays when an older one arrives without it; removed in Google, it goes.
+func crossedReadingChecks(_ root: URL, _ checks: Checks) throws {
+    for removed in [false, true] {
+        let google = SyncTokenGoogleDouble(), crossed = CrossedReadings(google, fresh: removed), day = CalendarDates.parse("2026-12-21T00:00:00+01:00")!
+        func hour(_ h: Double) -> String { CalendarDates.text(day.addingTimeInterval(h * 3600)) }
+        google.rawByCal["cal"]!["fuera"] = .init(id: "fuera", json: ["id": "fuera", "etag": "\"v1\"", "status": "confirmed", "summary": "fuera", "organizer": ["self": true], "start": ["dateTime": hour(8)], "end": ["dateTime": hour(9)]], revision: 1, deleted: false, isMaster: false, seriesID: nil)
+        google.globalRev = 1
+        let backend = GoogleCalendarBackend(session: GoogleSession(store: MemoryCredentials(), transport: crossed), clock: Date.init, outboxDirectory: root.appendingPathComponent("crossed-reading-\(removed)"))
+        backend.loadsInBackground = true; backend.outbox.haste = 0.03
+        func titles() -> [String] { ((try? backend.read(start: day, end: day.addingTimeInterval(86400), calendarIDs: ["cal"])) ?? []).map(\.title).sorted() }
+        func spin(_ done: () -> Bool) { let limit = Date().addingTimeInterval(10); while !done(), Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.001)) } }
+        spin { (try? backend.calendars()) != nil }; spin { titles() == ["fuera"] && !backend.refreshing }
+        google.externalEdit(calID: "cal", eventID: "fuera", summary: "de fuera")
+        crossed.arm(); backend.syncNow(force: true); spin { crossed.waits(.first) }
+        var answers = 0, failed: [String] = []
+        func make(_ title: String, _ start: Double, _ rule: [String] = []) throws -> String {
+            var new = CalendarEvent(calendarID: "cal", title: title, start: hour(start), end: hour(start + 1)); new.recurrence = rule
+            return try backend.createInBackground(new) { answers += 1; if case let .failure(error) = $0 { failed.append("\(error)") } }!.eventID
+        }
+        // A new series asks for a reading of its own, though the other is still on its way.
+        _ = try make("serie", 22, ["RRULE:FREQ=DAILY;COUNT=2"]); let id = try make("nuevo", 15)
+        spin { crossed.waits(.second) && crossed.waits(.answer) }
+        crossed.open(.second); spin { backend.rawByCalendar["cal"]?[id] != nil }
+        let brought = backend.rawByCalendar["cal"]?[id] != nil && answers == 1
+        crossed.open(.answer); spin { answers == 2 && backend.outbox.isEmpty }
+        if removed { google.externalDelete(calID: "cal", title: "nuevo") }
+        crossed.open(.first); spin { !backend.polling }
+        let after = titles()
+        try checks.check(removed ? "A block removed in Google goes with the reading that says so, though it began before it was made (\(after); \(failed))"
+                                 : "A block already brought by another reading stays when an older one comes without it (\(after); \(failed))",
+                         brought && failed.isEmpty && after == (removed ? ["de fuera", "serie"] : ["de fuera", "nuevo", "serie"]))
+        if !removed {
+            google.externalDelete(calID: "cal", title: "nuevo")
+            backend.syncNow(force: true); spin { !backend.polling }
+            try checks.check("…and removed there afterwards, the next one takes it away (\(titles()))", titles() == ["de fuera", "serie"])
+        }
+    }
+}
+
 /// The copy on disk of a version that did not read the rooms is shown as it is and read whole once.
 func roomCacheChecks(_ root: URL, _ checks: Checks) throws {
     let folder = root.appendingPathComponent("room-cache"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

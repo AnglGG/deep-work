@@ -6,7 +6,11 @@ public func calendarSettingsView(controller: CalendarController, note: String? =
     CalendarChooser(controller: controller, note: note, onDismiss: onDismiss)
 }
 
+/// Something of that view was changed and neither saved nor cancelled.
+public func calendarSettingsUnsaved(_ view: NSView) -> Bool { (view as? CalendarChooser)?.changed == true }
+
 final class CalendarChooser: NSView {
+    private(set) var changed = false
     let controller: CalendarController
     let style = CalendarStyle()
     let enabled = NSButton(checkboxWithTitle: "Guardar sesiones en Calendario", target: nil, action: nil)
@@ -41,6 +45,7 @@ final class CalendarChooser: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
         enabled.state = controller.settings.enabled ? .on : .off
         enabled.setAccessibilityLabel("Guardar sesiones en Calendario")
+        enabled.target = self; enabled.action = #selector(enabledChanged)
         destination.setAccessibilityLabel("Destino de escritura")
         destination.target = self; destination.action = #selector(destinationChanged)
         scroll.documentView = list; scroll.hasVerticalScroller = true; scroll.drawsBackground = false
@@ -118,8 +123,9 @@ final class CalendarChooser: NSView {
         if source.isEmpty { return "Este Mac" }
         return source.hasPrefix("Google · ") ? String(source.dropFirst("Google · ".count)) : source
     }
-    @objc func visibilityChanged() { captureDraft(); needsDisplay = true }
-    @objc func destinationChanged() { captureDraft(); styleRows() }
+    @objc func enabledChanged() { changed = true }
+    @objc func visibilityChanged() { changed = true; captureDraft(); needsDisplay = true }
+    @objc func destinationChanged() { changed = true; captureDraft(); styleRows() }
     func requestAccess() {
         guard !requesting else { return }
         captureDraft(); message = ""; requesting = true; updateStatus()
@@ -135,7 +141,7 @@ final class CalendarChooser: NSView {
             controller.refresh(); dismiss()
         } catch { message = error.localizedDescription; loadFailed = false; updateStatus() }
     }
-    func dismiss() { onDismiss() }
+    func dismiss() { changed = false; onDismiss() }
     override var acceptsFirstResponder: Bool { true }
     override func cancelOperation(_ sender: Any?) { dismiss() }
     override func keyDown(with event: NSEvent) {

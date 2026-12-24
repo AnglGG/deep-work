@@ -85,28 +85,34 @@ import CalendarDomain
     try openingFilm(root, fixture, check)
     // As in the app: the keychain and the origins answer later, off the main thread.
     try openingFilm(root, fixture, configured: ConfigurationProbe(), check)
+    // And when it takes its time: he looks at what was saved for two seconds, and that is still what stays.
+    try openingFilm(root, fixture, configured: ConfigurationProbe(locked: true), late: true, check)
 }
 
 /// Opened again on what it saved: the window goes up as soon as `start` returns, and that frame is the day as it will be. What comes
 /// from the calendar and the tasks' origins a moment later is the same, and must not move anything.
-@MainActor private func openingFilm(_ root: URL, _ old: OrganizerFixture, configured: ConfigurationProbe? = nil, _ check: (String, Bool) throws -> Void) throws {
+@MainActor private func openingFilm(_ root: URL, _ old: OrganizerFixture, configured: ConfigurationProbe? = nil, late: Bool = false, _ check: (String, Bool) throws -> Void) throws {
     old.app.shell.stop()
     let again = try OrganizerFixture(root.appendingPathComponent("state"), configured: configured, over: old.source)
     again.service.events = old.service.events; again.clock.now = old.clock.now
     let view = again.app.shell.view; view.frame.size = NSSize(width: 1200, height: 800)
     defer { again.app.shell.stop() }
-    let name = configured == nil ? "abrir" : "abrir-con-llavero"
+    let name = configured == nil ? "abrir" : late ? "abrir-con-llavero-lento" : "abrir-con-llavero"
+    if late { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { configured?.open() } }
     try again.app.start(); view.layoutSubtreeIfNeeded()
     try check("\(name): the day and its tasks are there from the start", again.organizer.screen.planner.grid.placements.count >= 4 && !again.organizer.screen.column.rows.isEmpty)
     var frames = [srgbPixels(view)], times = [0]
     try snapshot(view, root.appendingPathComponent("\(name)-0.png"))
-    let start = ProcessInfo.processInfo.systemUptime
-    while ProcessInfo.processInfo.systemUptime - start < 1.5 {
+    // Watched until what comes later has come, however busy this Mac is, and a while after: stopping at an hour, it might not have been seen to come.
+    let start = ProcessInfo.processInfo.systemUptime; var came: TimeInterval?
+    // Never less than a second and a half in all.
+    while came.map({ ProcessInfo.processInfo.systemUptime < max($0 + 0.7, start + 1.5) }) ?? (ProcessInfo.processInfo.systemUptime - start < 30) {
         _ = spin(timeout: 0.016) { false }
+        if came == nil, again.organizer.tasks.refreshedAt != nil, !again.organizer.refreshing { came = ProcessInfo.processInfo.systemUptime }
         let next = srgbPixels(view); guard next != frames.last! else { continue }
         frames.append(next); times.append(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
         if frames.count < 8 { try snapshot(view, root.appendingPathComponent("\(name)-\(frames.count - 1).png")) }
     }
-    try check("\(name): it is up to date by then", again.organizer.tasks.refreshedAt != nil && !again.organizer.refreshing)
+    try check("\(name): it gets up to date", came != nil)
     try check("\(name): its first frame is the last one (changed again at \(times.dropFirst()) ms)", frames.count == 1)
 }

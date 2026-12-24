@@ -107,9 +107,7 @@ final class OrganizerScreen: NSView {
             guard let window, window.isVisible else { addSubview(blockEditor, positioned: .above, relativeTo: nil); needsLayout = true; return }
             blockEditor.inSheet = true
             let size = blockEditor.sheetSize
-            let sheet = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
-            sheet.isReleasedWhenClosed = false; sheet.titleVisibility = .hidden; sheet.titlebarAppearsTransparent = true
-            sheet.appearance = NSAppearance(named: .darkAqua); sheet.title = "Bloque"
+            let sheet = Self.sheet(size)
             blockEditor.frame = NSRect(origin: .zero, size: size); blockEditor.autoresizingMask = [.width, .height]
             sheet.contentView = blockEditor; editorSheet = sheet
             blockEditor.onResize = { [weak sheet] size in
@@ -122,6 +120,14 @@ final class OrganizerScreen: NSView {
         }
     }
     private var editorSheet: NSWindow?
+    static func sheet(_ size: NSSize) -> NSWindow {
+        let sheet = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+        sheet.isReleasedWhenClosed = false; sheet.titleVisibility = .hidden; sheet.titlebarAppearsTransparent = true
+        sheet.appearance = NSAppearance(named: .darkAqua); sheet.title = "Bloque"
+        // ⌘Q goes on with it open: what he has written is on disk (`editor.json`) and opens again with the app.
+        sheet.preventsApplicationTerminationWhenModal = false
+        return sheet
+    }
     /// Offscreen renders draw the window buttons the real title bar shows in this band.
     var drawsWindowButtons = false { didSet { needsDisplay = true } }
     /// A week keeps the list beside it only while a search result is shown in it.

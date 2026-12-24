@@ -188,6 +188,9 @@ public struct Agenda: Codable, Equatable, Sendable {
         if let running = running(at: now) { return running.id != block }
         return self.block(block) != nil || lost != true && alone != true
     }
+    /// The file was damaged and `Connection` put back what it knew: since when he has had that before him; far ahead, not yet. It is kept here because the app may be
+    /// closed before anybody looks.
+    public var recovered: Date?
     /// What Ángel has taken away since the Mac's last picture. Only this is deleted there: something may be missing here for many other reasons.
     public var removed: [String]?
     /// The refusals still to be answered that have been taken out of here already: only once, for the same may be asked for again and taken.
@@ -208,5 +211,5 @@ public struct Agenda: Codable, Equatable, Sendable {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
     /// The same to the eye: `removed` is only for the Mac, and `takenBack` for `Connection`.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.recovered == b.recovered && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
 }
