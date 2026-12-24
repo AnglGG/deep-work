@@ -172,6 +172,8 @@ struct OrganizerState: Codable, Equatable {
     var meetingWake: Timer?
     var running: Bool { timer != nil }
     private var observers: [NSObjectProtocol] = []
+    /// Said in the sync detail until the app is closed: its file could not be read on opening, or cannot be written now.
+    private var stateProblem: String?, stateUnsaved = false
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
     var calendar: Calendar { services.calendar }
 
@@ -209,6 +211,7 @@ struct OrganizerState: Codable, Equatable {
         guard let data = try? Data(contentsOf: stateURL) else { return OrganizerState() }
         if let state = try? JSONDecoder().decode(OrganizerState.self, from: data) { return state }
         // Damaged: a copy stays beside it, as the next change writes over it.
+        stateProblem = "no se ha podido leer qué tareas iban en cada bloque ni otros ajustes; hay una copia del archivo en la carpeta de Deep Work"
         try? FileManager.default.copyItem(at: stateURL, to: services.directory.appendingPathComponent("organizer-state-ilegible-\(Int(Date().timeIntervalSince1970)).json"))
         return OrganizerState()
     }
@@ -351,7 +354,8 @@ struct OrganizerState: Codable, Equatable {
         do {
             try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(state).write(to: stateURL, options: .atomic)
-        } catch { shell?.notify("No se pudo guardar el estado del organizador.") }
+            if stateUnsaved { stateUnsaved = false; renderSoon() }
+        } catch { shell?.notify("No se pudo guardar el estado del organizador."); if !stateUnsaved { stateUnsaved = true; renderSoon() } }
     }
 
     // MARK: Rendering
@@ -649,6 +653,8 @@ struct OrganizerState: Codable, Equatable {
         if let problem = tasks.persistError ?? tasks.loadError {
             lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error))
         }
+        if let problem = runtime.calendar.queueProblem { lines.append(OrganizerStatusLine(name: "Cambios para Google", note: problem, tone: .error)) }
+        if let problem = stateUnsaved ? "no se puede guardar en el disco lo que cambias en los bloques" : stateProblem { lines.append(OrganizerStatusLine(name: "Datos de los bloques", note: problem, tone: .error)) }
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
         screen.setStatus(lines)

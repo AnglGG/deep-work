@@ -777,6 +777,10 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     // A damaged one is set aside and the app opens all the same.
     story.close(); try Data("{".utf8).write(to: file()); try story.open(); let folder = try FileManager.default.contentsOfDirectory(atPath: file().deletingLastPathComponent().path)
     try check("kept: damaged, it is set aside", !FileManager.default.fileExists(atPath: file().path) && folder.contains { $0.hasPrefix("tasks-en-camino.ilegible") })
+    // So are the blocks' own file and what waits for Google, and he is told: nothing else would.
+    let quietly = !story.organizer.screen.detail.contains("Datos de los bloques") && !story.organizer.screen.detail.contains("Cambios para Google"); story.close()
+    try Data("{".utf8).write(to: story.root.appendingPathComponent("Organizer/organizer-state.json")); try story.open(); story.organizer.render()
+    try check("kept: with the blocks' file damaged it is said (\(story.organizer.screen.detail))", quietly && story.organizer.screen.detail.contains("Datos de los bloques"))
 }
 
 /// Nothing is lost in silence with the app closed in between: the day of a task goes where Google left its block, and what its list refused is said until read.

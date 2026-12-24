@@ -112,6 +112,12 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     block.eventID = ""; block.seriesID = ""; block.originalStart = ""; _ = try CalendarAsker.$instead.withValue("ev1") { try t.story.backend.createInBackground(block) { _ in } }
     try checks.check("Removed there after all, it is brought back", try t.there("Bloque 1") == [10] && t.onScreen("Bloque 1").map { $0.eventID != "ev1" } == true)
     let folder = root.appendingPathComponent("outbox-damaged"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try Data("[{".utf8).write(to: folder.appendingPathComponent("google-calendar-outbox.json")); _ = GoogleCalendarOutbox(directory: folder)
-    try checks.check("A queue that cannot be read is set aside, not lost", try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") })
+    try Data("[{".utf8).write(to: folder.appendingPathComponent("google-calendar-outbox.json")); let queue = GoogleCalendarOutbox(directory: folder)
+    try checks.check("A queue that cannot be read is set aside, not lost, and it is said", try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") } && queue.problem?.contains("no se han podido leer") == true)
+    let full = root.appendingPathComponent("outbox-full"); try FileManager.default.createDirectory(at: full, withIntermediateDirectories: true)
+    let stuck = GoogleCalendarOutbox(directory: full), clean = stuck.problem == nil
+    func add(_ id: String) { stuck.enqueue(GoogleOutboxOp(opID: id, kind: .patch, calendarID: "cal", eventID: id, generation: 0, event: CalendarEvent(eventID: id, calendarID: "cal", title: id, start: "", end: ""), createdAt: Date())) }
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: full.path); add("uno"); let told = stuck.problem
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: full.path); add("dos")
+    try checks.check("A queue that cannot be written says so while it lasts", clean && told?.contains("no se puede guardar") == true && stuck.problem == nil && GoogleCalendarOutbox(directory: full).snapshotAll().count == 2)
 }
