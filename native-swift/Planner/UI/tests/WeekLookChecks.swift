@@ -35,6 +35,14 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
         var state=week;state.now=at(ended ? 20:9+Double(minute)/60,day:2);state.items=[one];view.update(state);let box=grid.itemViews["n"]!
         for edge in box.edges{for line in box.lines where line.top+0.6<edge.lowerBound && line.top+line.height-0.6>edge.upperBound{cutLines.append("\(length) \(ended) \(minute) \(line.text)")}}
     }}}
+    // And the hours do not come and go while it runs: there from the first minute to the last, or never.
+    for length in [60,80,120]{var seen=Set<Bool>()
+        for minute in 5..<(length-3){
+            var one=block("n","Correos",9,9+Double(length)/60,2);one.session=span(9,9+Double(minute)/60,day:2);one.active=true;one.countdown = .running(until:one.end)
+            var state=week;state.now=at(9+Double(minute)/60,day:2);state.items=[one];view.update(state);seen.insert(texts("n").contains{$0.contains("9:00")})
+        }
+        try checks.check("week: \(length) min, the hours stay as they are: \(seen)",seen==[length>60])
+    }
     view.update(week);try checks.check("week: the colour cuts no line, one more or not: \(cutLines.count) \(cutLines.prefix(4))",cutLines.isEmpty)
     let coming=grid.itemViews["x3"]!,over=grid.itemViews["l3"]!
     try checks.check("week: what others have to come is read before what is over",coming.titleColor==coming.palette.foreground && over.titleColor==over.palette.muted)

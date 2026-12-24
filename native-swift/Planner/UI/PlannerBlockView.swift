@@ -508,7 +508,7 @@ final class PlannerItemView: NSView {
             if let rect = layout.bands.moreRect, layout.bands.more > 0 {
                 lines.append(Line(text: "+\(layout.bands.more) " + (layout.bands.more == 1 ? "tarea" : "tareas"), role: .sub, font: PlannerText.subFont, x: rect.minX, top: rect.minY, height: rect.height))
             }
-        } else if let text = secondLine, top + PlannerText.subLine <= bottom, !narrow || edges.isEmpty || clears(lines + [Line(text: text, role: .sub, font: PlannerText.subFont, x: textInset, top: top, height: PlannerText.subLine)]) {
+        } else if let text = secondLine, top + PlannerText.subLine <= bottom, !narrow || edges.isEmpty || (look == .running ? top + PlannerText.subLine + 14 <= bounds.height - 3 : clears(lines + [Line(text: text, role: .sub, font: PlannerText.subFont, x: textInset, top: top, height: PlannerText.subLine)])) {
             lines.append(Line(text: PlannerText.ellipsized(text, width: max(titleWidth, min(textWidth, rowRight(NSRect(x: 0, y: top, width: 1, height: PlannerText.subLine)) - textInset)), font: PlannerText.subFont),
                               role: .sub, font: PlannerText.subFont, x: textInset, top: top, height: PlannerText.subLine))
             // The week has no room for it beside the hours, but often a line to spare under them: not where the colour ends inside, for the others step aside into it.
@@ -572,7 +572,7 @@ final class PlannerItemView: NSView {
         return all
     }
     /// Stepping aside, no edge of the colour cuts one of these. In a low block of the week, with its name in two lines, the hours leave them no room for it:
-    /// then they wait until it has gone by.
+    /// then they are not said. In the one that runs it is decided once, by the room to step aside, or they would come and go as it advances.
     private func clears(_ lines: [Line]) -> Bool {
         let cuts = edges
         return zip(lines, settledShifts(lines)).allSatisfy { line, shift in cuts.allSatisfy { line.top + shift + line.height <= $0.lowerBound + 0.6 || line.top + shift >= $0.upperBound - 0.6 } }
