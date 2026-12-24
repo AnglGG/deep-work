@@ -38,6 +38,15 @@ import XCTest
         await phone.sync()
         return (mac, store, phone)
     }
+    /// «Mirar la factura» is at 10:00, that is not seen here: to another day, and back, it goes with its hour.
+    func testAnotherDayKeepsTheHour() async throws {
+        let (mac, store, phone) = try await pair(), before = store.read()
+        store.update { $0.setDue("luz", today.adding(1, calendar)) }; let after = store.read(); await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.due, SyncDue(day: "2026-12-22", time: "10:00")); XCTAssertTrue(phone.failures.isEmpty)
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0, now: clock) }; await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.due, SyncDue(day: "2026-12-18", time: "10:00"))
+        store.update { $0.setDue("luz", nil) }; await phone.sync(); try await mac.work(clock); await phone.sync(); XCTAssertNil(try XCTUnwrap(mac.picture.tasks.first { $0.id == "luz" }).due)
+    }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {
         await phone.sync(); let mine = store.read()
