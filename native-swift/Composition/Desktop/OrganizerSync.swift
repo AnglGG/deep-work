@@ -42,6 +42,9 @@ extension DesktopOrganizer {
         /// How much of a session's end that is, for the iPhone's «Deshacer».
         struct Lent: Codable, Equatable { var session: String, minutes: Int }
         var lent: Lent?
+        /// The deletion that each step took back when it asked for a task that had been deleted, by step.
+        struct Revived: Codable, Equatable { var deletion: String, at: Date }
+        var revived: [String: Revived]?
         /// The last thing Ángel did on this Mac with each session, by id.
         var hand: [String: Date]?
         /// Blocks that left room by themselves for work past its time, by event: each place they had, until when, and where that left them.
@@ -468,6 +471,10 @@ extension DesktopOrganizer {
     }
     private func make(_ step: SyncStep) async -> SyncResult {
         if let undone = step.undoes, let withdrawn = await withdraw(undone) { return withdrawn }
+        // Written down before it is done: its «Deshacer» deletes the task again.
+        if case let .createTask(id, _, _, _) = step.op, let gone = deletion(id, step), gone.status == .applied || gone.status.isPending, memory.revived?[step.id] == nil {
+            remember { $0.revived = ($0.revived ?? [:]).merging([step.id: .init(deletion: gone.id, at: now)]) { $1 } }
+        }
         if let withdrawn = await takeBack(step.op) { return withdrawn }
         let result: SyncResult
         switch step.op {
@@ -508,7 +515,12 @@ extension DesktopOrganizer {
         case let .setTitle(id, _, to): result = await edit(id, .setTitle(to), step)
         case let .setPriority(id, _, _, to): result = await edit(id, .setPriority(to), step)
         // Taking back an order that found the task already there: it was not that order's, it stays.
-        case let .deleteTask(id, _, _): result = step.undoes != nil && !made(id, by: step) ? .done : await delete(id, step)
+        case let .deleteTask(id, title, _):
+            // Being brought back: until its list has said how it is, there is nothing to take away.
+            if deletion(id, step)?.status == .undoing { result = .later("\(organizer.tasks.item(id: id).map(OrganizerText.source) ?? "La lista de «\(title)»") no responde"); break }
+            // Undone, an order that found its task there takes nothing away; the one that brought it back from a deletion does.
+            let revived = step.undoes.flatMap { memory.revived?[$0]?.deletion }.map { deletion in organizer.tasks.units.contains { $0.id == deletion && $0.status == .undone } } == true
+            result = step.undoes == nil || revived || made(id, by: step) ? await delete(id, step) : .done
         case let .createBlock(id, title, span, tasks): result = create(id, title, span, tasks, step)
         case let .changeBlock(id, from, to): result = change(id, from, to, step)
         case let .editBlock(id, at, from, to): result = edit(id, at, from, to, step)
@@ -600,6 +612,10 @@ extension DesktopOrganizer {
         if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
         return refusal.map(SyncResult.refused) ?? .done
     }
+    /// The last time that task was deleted from here, other than by this step.
+    private func deletion(_ id: String, _ step: SyncStep) -> TaskWriteUnit? {
+        organizer.tasks.units.last { unit in unit.id != step.id && unit.writes.contains { $0.taskID == id && $0.change == .delete } }
+    }
     /// Whether the order this step undoes is the one that wrote the task down.
     private func made(_ id: String, by step: SyncStep) -> Bool {
         organizer.tasks.units.contains { unit in unit.id == step.undoes && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }
@@ -678,6 +694,7 @@ extension DesktopOrganizer {
         memory.names = memory.names.filter { $0.value.start > old }; memory.kept = memory.kept.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
         memory.grown = memory.grown?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         memory.begun = memory.begun?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
+        memory.revived = memory.revived?.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
         memory.hand = memory.hand?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         memory.aside = memory.aside?.filter { $0.value.places.last.map { $0.until > now.addingTimeInterval(-7 * 86400) } ?? false }
         // Lost, the marks in the events still name them.

@@ -18,6 +18,11 @@ extension ActiveSessions: SessionPreparedCommands, SessionLifecycleCommands {
         guard active?.phase == "running" else { return }
         if snapshot().remainingMs == 0 { try finish() } else { try pause() }
     }
+    var cutShort: Double? {
+        // Gone on since, or paused by him, it has counted beyond that.
+        guard let active, let cut, active.phase == "paused", active.id == cut.session, SessionTime.milliseconds(active.checkpointAt) == cut.at else { return nil }
+        return cut.at
+    }
     func recoverReview() throws {
         if active?.phase == "review" { try finish() }
     }

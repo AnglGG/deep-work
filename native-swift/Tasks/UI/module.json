@@ -15,7 +15,8 @@
   ],
   "frameworks": [
     "Foundation",
-    "AppKit"
+    "AppKit",
+    "Synchronization"
   ],
   "extraSources": [],
   "kind": "ui",

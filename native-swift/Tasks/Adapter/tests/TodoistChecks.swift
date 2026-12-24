@@ -36,6 +36,7 @@ final class FakeTodoist {
                 let id = "n\(items.count + 1)"
                 items[id] = ["id": id, "content": args["content"]!, "project_id": "p1", "section_id": args["section_id"] ?? NSNull(),
                              "priority": 1, "labels": [String](), "checked": false, "updated_at": "u\(token)"]
+                if let due = args["due"] as? [String: Any] { items[id]?["due"] = due }
                 mapping[command["temp_id"] as! String] = id
             case "item_close": items[args["id"] as! String]?["checked"] = true
             case "item_update":
@@ -150,4 +151,12 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
                      && (add?["duration"] as? [String: Any])?["amount"] as? Int == practice.estimateMinutes
                      && (add?["deadline"] as? [String: Any])?["date"] as? String == "2026-11-12"
                      && back.map { $0.originID != "a" && server.items[$0.originID] != nil && $0.title == practice.title } == true)
+
+    // One that repeats goes back with its words, in their language, and its day: the date alone would leave it for once.
+    server.items["rec"]!["due"] = ["date": "2026-11-08", "is_recurring": true, "string": "cada día", "lang": "es"]; server.changed = ["rec"]; await tasks.refresh()
+    let habit = tasks.store.items.first { $0.originID == "rec" }!, bin = TaskWriteUnit(title: "Borrar", writes: [TaskWrite(.delete, taskID: habit.id)]), from = transport.requests.count
+    _ = await tasks.confirm(units: [bin]); let kept = await tasks.undo(unitID: bin.id)
+    let due = (transport.requests[from...].flatMap(\.commands).last?["args"] as? [String: Any])?["due"] as? [String: Any]
+    try checks.check("A repeating task put back repeats as it did", kept?.status == .undone && due?["string"] as? String == "cada día" && due?["lang"] as? String == "es"
+                     && due?["date"] as? String == "2026-11-08" && tasks.store.item(id: habit.id)?.repeats == "cada día")
 }

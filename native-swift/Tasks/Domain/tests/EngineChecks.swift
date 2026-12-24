@@ -397,6 +397,32 @@ private func deleteChecks(_ checks: Checks, _ root: URL) async throws {
     h.source.delete("c")
     let gone = await h.engine.confirm(units: [outside])
     try checks.check("A task deleted elsewhere before the send is reported, not counted as Deep Work's", gone.first?.writes.first?.state == .failed("deleted"))
+
+    // Its subtasks go with it in its origin: undone, they come back under it, also with an answer lost halfway and the app closed.
+    h.source.seed("p", title: "Mudanza"); h.source.seed("p1", title: "Cajas"); h.source.edit("p1") { $0.parentOriginID = "p" }; h.source.seed("p2", title: "Cinta"); h.source.edit("p2") { $0.parentOriginID = "p1" }
+    h.source.seed("p3", title: "Hecha", completed: true); h.source.edit("p3") { $0.parentOriginID = "p" }
+    await h.engine.refresh()
+    let family = ["p", "p1", "p2"].map { h.local($0).id }, whole = unit("Borrar Mudanza", [TaskWrite(.delete, taskID: family[0])])
+    _ = await h.engine.confirm(units: [whole]); await h.engine.refresh()
+    let none = !h.source.remote.values.contains { ["Mudanza", "Cajas", "Cinta"].contains($0.title) }
+    h.source.beforeApply = { h.source.lostResponses = [] ; h.source.applyErrors = [.network("a"), .network("b"), .network("c")] }
+    let half = await h.engine.undo(unitID: whole.id)?.status
+    _ = try h.restart(); await h.engine.resume(); await h.engine.refresh()
+    func one(_ title: String) -> TaskItem? { let all = h.source.remote.values.filter { $0.title == title }; return all.count == 1 ? all[0] : nil }
+    try checks.check("Undo of a delete brings its open subtasks back too, once, each under its own (\(String(describing: half)))",
+        none && half == .undoing && h.engine.status(of: whole.id) == .undone && one("Cajas")?.parentOriginID == one("Mudanza")?.originID && one("Cajas") != nil
+        && one("Cinta")?.parentOriginID == one("Cajas")?.originID && one("Cinta") != nil && one("Hecha") == nil
+        && family.map { h.engine.store.item(id: $0)?.title } == ["Mudanza", "Cajas", "Cinta"] && h.engine.store.item(id: family[2])?.parentID == family[1])
+
+    // One of them refused: the task and the others are back all the same, and how many are missing is known. One closed elsewhere meanwhile is not.
+    h.source.seed("q", title: "Viaje"); for (id, title) in [("q1", "Billetes"), ("q2", "Maleta"), ("q3", "Cerrada")] { h.source.seed(id, title: title); h.source.edit(id) { $0.parentOriginID = "q" } }
+    await h.engine.refresh(); let trip = h.local("q").id, packing = unit("Borrar Viaje", [TaskWrite(.delete, taskID: trip)]); h.source.edit("q3") { $0.completed = true }
+    _ = await h.engine.confirm(units: [packing])
+    h.source.beforeApply = { h.source.applyErrors = [.rejected(status: 400, message: "no")] }
+    let trimmed = await h.engine.undo(unitID: packing.id); await h.engine.refresh()
+    try checks.check("A subtask its origin refuses does not keep the rest from coming back, and it is counted",
+        trimmed?.status == .undone && trimmed?.writes[0].missing == 1 && h.engine.store.item(id: trip)?.title == "Viaje" && (one("Billetes") == nil) != (one("Maleta") == nil) && one("Cerrada") == nil
+        && (one("Billetes") ?? one("Maleta"))?.parentOriginID == one("Viaje")?.originID)
 }
 
 private func restartChecks(_ checks: Checks, _ root: URL) async throws {

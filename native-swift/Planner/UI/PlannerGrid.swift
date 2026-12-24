@@ -107,10 +107,13 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         super.init(frame: .zero)
         addSubview(ground); addSubview(overlay)
         setUpDraft(); focusRingType = .none
+        // ⌘Q with a title half written is a click somewhere else.
+        NotificationCenter.default.addObserver(self, selector: #selector(leaving), name: NSApplication.willTerminateNotification, object: nil)
         registerForDraggedTypes([PlannerPasteboard.task])
         setAccessibilityRole(.group); setAccessibilityLabel("Calendario")
     }
     required init?(coder: NSCoder) { fatalError() }
+    @objc private func leaving() { commitDraft(more: false) }
 
     // MARK: layout
 

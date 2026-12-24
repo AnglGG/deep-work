@@ -299,9 +299,11 @@ public final class TaskSyncEngine {
             if attempt == 1, write.isCreate, write.sentAt != nil, !source.idempotentCreates {
                 update(unitID, index) { $0.state = .uncertain }; return false
             }
+            let gone = write.isDelete && write.sentWith == nil ? await under(write.taskID, source) : write.sentWith
             update(unitID, index) {
                 if $0.sentAt == nil { $0.sentAt = self.now() }
                 if !$0.isCreate { $0.sentFrom = request.current }
+                $0.sentWith = gone
             }
             // The operation id must be on disk before the request leaves; nothing leaves if it is not.
             guard persistError == nil else {
@@ -660,7 +662,10 @@ public final class TaskSyncEngine {
             let current: TaskItem?
             do { current = try await withRetries { try await source.read(copy.origin, originID: originID) } }
             catch { undoStop(unitID, index, error); return }
-            if let current { back(unitID, index, current); return }
+            if let current {
+                if await bringUnder(current, unitID, index, source) { back(unitID, index, current) }
+                return
+            }
             update(unitID, index) { if $0.undoSentAt == nil { $0.undoSentAt = self.now() } }
             guard persistError == nil else { return }
             let restored: String?
@@ -683,8 +688,60 @@ public final class TaskSyncEngine {
                 update(unitID, index) { $0.lastError = "read-back unavailable" }; return
             }
             guard let read else { update(unitID, index) { $0.undo = .failed("ignored by origin") }; return }
-            back(unitID, index, read); return
+            if await bringUnder(read, unitID, index, source) { back(unitID, index, read) }
+            return
         }
+    }
+
+    /// The open subtasks of a task as its origin has them now, each after the one it hangs from.
+    func under(_ id: String, _ source: TaskSource) async -> [TaskWrite.Gone]? {
+        var found: [TaskItem] = [], level = [id]
+        while !level.isEmpty {
+            let next = store.items.filter { item in item.parentID.map(level.contains) == true && !item.completed && item.id != id && !found.contains { $0.id == item.id } }
+            found += next; level = next.map(\.id)
+        }
+        var gone: [TaskWrite.Gone] = []
+        for item in found {
+            var now = item
+            do {
+                guard let read = try await source.read(item.origin, originID: item.originID), !read.completed else { continue }
+                now = read; now.id = item.id
+            } catch {} // As it was the last time.
+            gone.append(.init(item: now))
+        }
+        return gone.isEmpty ? nil : gone
+    }
+    /// The subtasks that went with it, under the task as it is now. Those still there are left alone, and one its origin does not take again does not
+    /// keep the rest from coming back. False: it goes on in the next pass.
+    func bringUnder(_ parent: TaskItem, _ unitID: String, _ index: Int, _ source: TaskSource) async -> Bool {
+        let write = store.units[self.index(of: unitID)!].writes[index]
+        guard let gone = write.sentWith, let old = write.sentFrom?.originID else { return true }
+        // From now on it is the same task, also if this goes on later.
+        store.merge(parent, id: write.taskID)
+        func note(_ place: Int, _ change: (inout TaskWrite.Gone) -> Void) { update(unitID, index) { change(&$0.sentWith![place]) } }
+        var places = [old: parent.originID]
+        for (place, child) in gone.enumerated() where child.lost != true {
+            let item = child.item
+            do {
+                if child.made == nil, try await withRetries({ try await source.read(item.origin, originID: item.originID) }) != nil { places[item.originID] = item.originID; continue }
+                var made = child.made
+                if made == nil {
+                    var copy = item; copy.parentOriginID = item.parentOriginID.map { places[$0] ?? parent.originID }
+                    let request = TaskSourceWrite(operationID: child.operationID, change: .restore(copy), origin: item.origin, originID: item.originID, parentOriginID: copy.parentOriginID, localID: item.id)
+                    made = try await withRetries { try await source.apply(request) }
+                    note(place) { $0.made = made }
+                }
+                guard let made else { note(place) { $0.lost = true }; continue }
+                places[item.originID] = made
+                // Taken away again meanwhile by somebody else: it stays so.
+                guard let back = try await withRetries({ try await source.read(item.origin, originID: made) }) else { continue }
+                store.remove(originIDs: [item.originID], where: { $0 == item.origin })
+                let merged = store.merge(back, id: item.id); store.ownVersions[merged.id] = merged.version
+            } catch let error as TaskSourceError where error.isRetryable {
+                update(unitID, index) { $0.lastError = String(describing: error) }; return false
+            } catch { note(place) { $0.lost = true; $0.made = nil } }
+        }
+        return true
     }
 
     func back(_ unitID: String, _ index: Int, _ item: TaskItem) {
