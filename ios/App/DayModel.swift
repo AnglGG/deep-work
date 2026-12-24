@@ -57,9 +57,9 @@ import WidgetKit
     @Shown var planText = ""
     @Shown private(set) var planProblem: String?
     /// As the sheet was opened.
-    private var opened: BlockPlan?
+    @Shown private var opened: BlockPlan?
     /// The one that could not be saved: once it is another, why no longer holds.
-    private var failed: BlockPlan?
+    @Shown private var failed: BlockPlan?
     private struct PlanDraft: Codable { var plan: BlockPlan, opened: BlockPlan, text: String }
     private static let planKey = "ficha"
     @Shown var day: Day
