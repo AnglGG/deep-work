@@ -103,7 +103,7 @@ struct HoursView: View {
             Text(n.title).lineLimit(scale > 1.4 ? 3 : 1).padding(.leading, 24)
             Spacer(minLength: 8)
             Text(detail ?? n.detail).foregroundStyle(n.urgent ? .orange : .secondary).fixedSize()
-        }.padding(.trailing, 30).font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine)
+        }.contentTransition(.identity).padding(.trailing, 30).font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine) // One title gives way to the next at once: fading, both were read together.
     }
     /// Twenty-four small texts: one tall drawing would keep three megabytes of empty pixels for each day.
     private func labels(_ first: Int) -> some View {
