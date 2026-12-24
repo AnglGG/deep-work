@@ -119,9 +119,11 @@ import XCTest
         let seen = SyncPicture(days: SyncSpan(start: at(0), end: at(24)), tasks: [SyncTask(id: "tarde", title: "T", due: day), SyncTask(id: "pronto", title: "P", due: SyncDue(day: yesterday.description, time: "09:00"))])
         var new = old; let to = new.later(new.block("x")!, now: clock, calendar)!
         XCTAssertTrue(new.moveLater("x", to: to, now: clock, calendar)); XCTAssertEqual(Day(to, calendar), today)
-        XCTAssertEqual(Connection.ops(from: old, to: new, seen: seen, now: clock).filter { if case .setDue = $0 { true } else { false } }, [.setDue(task: "tarde", from: day, to: SyncDue(day: today.description, time: "23:00")),
+        XCTAssertEqual(Connection.ops(from: old, to: new, seen: seen, now: clock, calendar).filter { if case .setDue = $0 { true } else { false } }, [.setDue(task: "tarde", from: day, to: SyncDue(day: today.description, time: "23:00")),
             .setDue(task: "pronto", from: SyncDue(day: yesterday.description, time: "09:00"), to: SyncDue(day: today.description, time: "09:00"))])
-        new.setDue("tarde", yesterday); XCTAssertNil(new.task("tarde")?.time, "a day chosen by hand has none")
+        // By hand it keeps it too, but not to today at one gone by.
+        var alone = old; alone.blocks = []; let start = alone; alone.setDue("tarde", today); alone.setDue("pronto", today)
+        XCTAssertEqual(Connection.ops(from: start, to: alone, seen: seen, now: clock, calendar), [.setDue(task: "tarde", from: day, to: SyncDue(day: today.description, time: "23:00")), .setDue(task: "pronto", from: SyncDue(day: yesterday.description, time: "09:00"), to: SyncDue(day: today.description))])
     }
     /// Yesterday's block, with a task due then at 23:00, to today and back. The Mac takes no day already past, whatever its hour, unless it is what an order of here moved.
     func testUndoIsSentAsTheUndoOfThatOrder() async throws {

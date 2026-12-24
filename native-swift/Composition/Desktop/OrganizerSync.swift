@@ -198,7 +198,8 @@ extension DesktopOrganizer {
             let from = calendar.date(byAdding: .day, value: Self.days, to: start)!, to = calendar.date(byAdding: .day, value: Self.far, to: start)!
             let own = organizer.runtime.calendar, query = own.events(in: CalendarRange(start: from, end: to))
             if query.status == "ready" {
-                var reading = OrganizerReading(); reading.events = query.events; reading.kinds = Dictionary(query.events.map { ($0.eventID, own.workKind($0)) }, uniquingKeysWith: { a, _ in a })
+                // It may answer with more than was asked, and a day seen before those ends is not of them.
+                var reading = OrganizerReading(); reading.events = query.events.filter { CalendarDates.parse($0.start).map { $0 >= from && $0 < to } ?? false }; reading.kinds = Dictionary(query.events.map { ($0.eventID, own.workKind($0)) }, uniquingKeysWith: { a, _ in a })
                 far = (start, now, Self.allDay(reading, calendar))
             }
         }
