@@ -344,6 +344,12 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(bars.exists, "the app opens once its file can be read"); XCTAssertFalse(app.staticTexts["No se han podido leer tus datos"].exists)
         launch("vacio"); XCTAssertTrue(find("hueco-11:45").appears(within: patience)); bar("Tareas"); title("Nada pendiente")
     }
+    /// The day with the largest text, hour by hour: for looking at, no name may be cut.
+    func testTheDayWithTheLargestText() {
+        launch("ejemplo", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]); picture("letra-1")
+        for n in 2...5 { app.swipeUp(velocity: .slow); Thread.sleep(forTimeInterval: 0.6); picture("letra-\(n)") }
+        bar("Tareas"); tap("completar-b"); XCTAssertTrue(find("deshacer").appears(within: patience)); picture("letra-aviso")
+    }
     func testEmptyAndLargestText() {
         launch("vacio", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         bar("Tareas"); title("Nada pendiente"); picture("vacio-grande")
