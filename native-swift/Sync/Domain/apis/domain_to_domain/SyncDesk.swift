@@ -120,6 +120,8 @@ public enum SyncResult: Equatable, Sendable {
         var late: Bool?
         /// Asked for in the Mac itself: refused after its answer, that is told too.
         var told: Bool?
+        /// It has begun by taking back one that was waiting.
+        var took: Bool?
         /// It was refused half-way, so it only goes back from here, also after a cut.
         var back: SyncOutcome?
         /// Its changes regretted while it waited: as if it had never asked for them.
@@ -352,14 +354,15 @@ public enum SyncResult: Equatable, Sendable {
                 if log.inbox.contains(where: { $0.back != nil && $0.parcel.id != target && $0.header.device == device && !Set($0.header.touches).isDisjoint(with: header.touches) }) {
                     hold("Espera a otra orden anterior"); continue
                 }
+                // Said before it begins: if it waits, it may find it all as it was and end by itself.
+                if let place = log.inbox.firstIndex(where: { $0.parcel.id == header.id }), log.inbox[place].took != true { log.inbox[place].took = true; try save() }
                 if !waitingFor.steps.isEmpty, let order = try? SyncCoding.decode(SyncOrder.self, waitingFor.parcel.data) {
                     let result = try await takeBack(order, Set(waitingFor.steps), .done)
                     if case let .later(text) = result { hold(text); continue }
                     // It had been done, and that stays: whoever takes it back is told.
                     if result != .done { try settle(waitingFor, .done); try settle(item, result.outcome); continue }
                 }
-                try settle(waitingFor, .done); try settle(item, .done)
-                log.entries[header.id]?.took = true; try save(); continue
+                try settle(waitingFor, .done); try settle(item, .done); continue
             }
             if !(held[device] ?? []).isDisjoint(with: header.touches) { hold("Espera a otra orden anterior"); continue }
             guard header.needs <= SyncVersion.current, let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { hold(Self.updateText); continue }
@@ -414,6 +417,7 @@ public enum SyncResult: Equatable, Sendable {
         // Of one change alone there is no rest to take back.
         if outcome == .done, item.steps.count > 1 { entry.parcel = item.parcel; entry.made = item.steps }
         entry.dropped = item.dropped
+        if item.took == true, item.steps.isEmpty { entry.took = true }
         if item.late == true { entry.lateUntil = now().addingTimeInterval(Self.lateMemory) }
         let late = item.late == true || item.told == true && !answering.contains(item.parcel.id) ? outcome.reason : nil
         if late != nil, item.header.device == "mac" { entry.unheard = true }

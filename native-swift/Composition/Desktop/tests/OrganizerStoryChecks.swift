@@ -662,13 +662,13 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
               seen && waiting([brief]) == [false] && there("Breve").isEmpty && story.organizer.tasks.item(id: "breve") == nil && story.phone.notices.isEmpty)
 
     // Deleted on the iPhone, brought back, and that undone: it ends deleted, whether its list answered in between or not.
-    for (name, away) in [("revived", false), ("revived-away", true)] {
+    for (name, away, deaf) in [("revived", false, false), ("revived-away", true, false), ("revived-deaf", true, true)] {
         try begin(name); let old = task(3)
-        if away { story.todoist.fate = { (false, .network("sin red")) } }
+        if away { story.todoist.fate = { (false, .network("sin red")) } }; if deaf { story.todoist.deaf = { true } }
         _ = try story.ask([.deleteTask(id: old.id, title: old.title, due: old.due)]); try round(); try round()
         let again = try story.ask([.createTask(id: old.id, title: old.title, due: old.due)]); try round(); if !away { try round() }
         let between = there("Tarea 3").count
-        try story.phone.undo(again.id); try round(); story.todoist.fate = { nil }
+        try story.phone.undo(again.id); try round(); story.todoist.fate = { nil }; story.todoist.deaf = { false }
         spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; for _ in 0..<3 { try round(); spin(timeout: 0.2) { false } }
         try check("lists: deleted, brought back and that undone, it is deleted (\(name): \(between), \(there("Tarea 3").count), \(story.phone.notices.map(\.reason)))", between == 1 && there("Tarea 3").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Tarea 3" } && story.phone.notices.isEmpty)
     }
