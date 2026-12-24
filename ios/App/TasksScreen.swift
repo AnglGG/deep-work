@@ -14,7 +14,7 @@ struct TasksScreen: View {
         NavigationStack {
             List {
                 ForEach(Array(front.enumerated()), id: \.element.id) { i, row in
-                    FrontCell(row: row).padding(.horizontal, 12).listRowInsets(.vertical, 6)
+                    FrontCell(row: row).padding(.horizontal, 8).listRowInsets(.vertical, 6)
                         .listRowBackground(UnevenRoundedRectangle(topLeadingRadius: i == 0 ? 16 : 0, bottomLeadingRadius: i == front.count - 1 ? 16 : 0, bottomTrailingRadius: i == front.count - 1 ? 16 : 0, topTrailingRadius: i == 0 ? 16 : 0, style: .continuous).fill(Color.surface).padding(.horizontal, 12))
                         .listRowSeparator(.hidden)
                 }
@@ -103,7 +103,8 @@ private struct FrontCell: View {
     @ViewBuilder private var offer: some View {
         switch row {
         case let .date(r, day):
-            ReminderWhen(reminder: r, day: day).accessibilityHidden(true)
+            // Today, its hour is enough; VoiceOver says both.
+            Group { if day == model.today, let minutes = r.minutes { Text(Spanish.clock(minutes: minutes)).font(.subheadline).foregroundStyle(.orange) } else { ReminderWhen(reminder: r, day: day) } }.accessibilityHidden(true)
             if !r.yearly { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
         case let .asks(one): button(one.button) { model.answer(one, .write) }.accessibilityIdentifier("apuntar-\(one.id)")
         }
