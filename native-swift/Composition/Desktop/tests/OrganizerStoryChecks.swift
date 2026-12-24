@@ -946,6 +946,18 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     editor().map { $0.onSave($0.written) }; spin(timeout: 5) { story.google.events["block1"]?["description"] as? String == "Llevar el informe" }
     try check("draft: a change Google refused comes back with what he wrote", no && back == "Llevar el informe" && story.google.events["block1"]?["description"] as? String == "Llevar el informe" && !there())
 
+    // A new one with guests, place and colour, that the editor does not show: made again it has them, also with the app closed while it was open. Nobody is written to without his yes.
+    try begin("dressed"); story.organizer.refusalSeconds = 60; story.google.fate = { (false, 400) }
+    var dressed = CalendarEvent(calendarID: "work", title: "Comida", start: CalendarDates.text(hour(18)), end: CalendarDates.text(hour(19)))
+    dressed.location = "Aula 2"; dressed.colorID = "6"; dressed.attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]; dressed.tellsGuests = true
+    story.organizer.createNow(dressed, kind: "deep", notice: "Creado."); spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no creó «Comida»") }; story.google.fate = { nil }
+    story.app.shell.undoNotice(); write(notes: "Llevar el informe"); let offered = editor() != nil; try died(); look()
+    editor().map { $0.onSave($0.written) }; spin(timeout: 0.3) { false }
+    let question = story.organizer.screen.planner.scopeDialog, silent = named("Comida").isEmpty && editor() != nil; question?.answer(.alertFirstButtonReturn); spin(timeout: 5) { !named("Comida").isEmpty }
+    let made = named("Comida").first
+    try check("draft: a new one refused with guests, place and colour is made again with them, once he says yes (\(made ?? [:]))", offered && question != nil && silent && named("Comida").count == 1 && made?["location"] as? String == "Aula 2" && made?["colorId"] as? String == "6"
+        && (made?["attendees"] as? [[String: Any]])?.compactMap { $0["email"] as? String } == ["ana@example.com"] && made?["description"] as? String == "Llevar el informe" && editor() == nil && !there())
+
     // One for Todoist does not become Google's by being opened again.
     try begin("todoist"); var plan = story.organizer.newDraft(start: hour(18), end: hour(19), title: ""); plan.destination = "todoist"; story.organizer.openEditor(plan); write(title: "Comprar pan"); try died(); look()
     let place = editor()?.written.destination; editor().map { $0.onSave($0.written) }; spin(timeout: 5) { story.todoist.items.values.contains { $0.title == "Comprar pan" } }
