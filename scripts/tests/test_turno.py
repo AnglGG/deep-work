@@ -42,9 +42,15 @@ class TestTurn(unittest.TestCase):
             self.assertFalse(alive(child))
 
     def test_what_it_worked_on_is_counted_by_kind(self):
-        spent = collections.Counter()
-        self.assertEqual(run(['sh', '-c', 'sh -c "sleep 0.5; : /checks/uno"'], 5, spent=spent, every=0.1), 0)
-        self.assertGreater(spent['pruebas'], 0.1)
+        # It ends once it has been counted: with the Mac full, one that lasted half a second had ended before the first look.
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); counted = Path(folder.name) / 'contado'
+        class Spent(collections.Counter):
+            def __setitem__(self, kind, seconds):
+                super().__setitem__(kind, seconds)
+                if kind == 'pruebas': counted.touch()
+        spent = Spent()
+        self.assertEqual(run(['sh', '-c', f'sh -c "until [ -e {counted} ]; do sleep 0.05; done; : /checks/uno"'], 60, spent=spent, every=0.1), 0)
+        self.assertGreater(spent['pruebas'], 0)
 
     def test_each_turn_leaves_who_how_long_it_waited_and_its_code(self):
         with tempfile.TemporaryDirectory() as folder:
