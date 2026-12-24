@@ -40,6 +40,13 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
     /// Every edit of a Notion field counts: an answer that started before the last one is discarded.
     private(set) var edits = 0
     var setup: OrganizerNotionSetup?
+    /// The name stays in its field once its connection is saved; while that is being done there is nothing to warn about.
+    private var savedName = "", saving = false
+    /// Something typed that only «Guardar» keeps. It has keys: it is told, never saved by itself.
+    var unsaved: Bool {
+        let connecting = !saving && (notionName.stringValue != savedName || !notionToken.stringValue.isEmpty || !notionLink.stringValue.isEmpty)
+        return connecting || ([todoist] + notion.map(\.field)).contains { !$0.stringValue.isEmpty }
+    }
     private let notionActions = SettingsActions()
     /// «Ver propiedades» under the result, at its left edge (never squeezed beside the action buttons).
     private let notionMoreRow = SettingsActions(leading: true)
@@ -133,7 +140,10 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         connect(notionSave) { [weak self] in
             guard let self else { return }
             let (name, token, link) = (notionName.stringValue, notionToken.stringValue, notionLink.stringValue)
-            run("Guardando…") { await $0.save(workspace: name, token: token, link: link) }
+            run("Guardando…") { [weak self] in
+                self?.saving = true; defer { self?.saving = false }
+                return await $0.save(workspace: name, token: token, link: link)
+            }
         }
         notionCreate.isHidden = true; notionSave.isEnabled = false
         add(notionActions, height: 22)
@@ -163,7 +173,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         notionMoreRow.needsLayout = true
         notionSave.isEnabled = report.canSave
         notionCreate.isHidden = !report.canCreate
-        if report.saved { notionToken.stringValue = ""; notionLink.stringValue = "" }
+        if report.saved { notionToken.stringValue = ""; notionLink.stringValue = ""; savedName = notionName.stringValue }
         notionActions.needsLayout = true
         NSAccessibility.post(element: notionResult, notification: .announcementRequested,
                              userInfo: [.announcement: report.text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
