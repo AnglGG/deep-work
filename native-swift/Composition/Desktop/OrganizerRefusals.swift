@@ -19,7 +19,8 @@ extension DesktopOrganizer {
         let looking = shell?.windowVisible == true && shell?.applicationActive == true
         for refusal in runtime.calendar.refusals {
             // Said this very moment by whoever asked for it, and he is here.
-            if refusal.live, looking { runtime.calendar.keepRefusal(refusal.id, for: []); continue }
+            if refusal.live, !looking { missedRefusals.insert(refusal.id) }
+            if refusal.live, looking, !missedRefusals.contains(refusal.id) { runtime.calendar.keepRefusal(refusal.id, for: []); continue }
             for copy in refusal.copies { keep(refusal.event.eventID, insteadOf: copy) }
             if refusal.change == .remove, refusal.steps.contains("") { comeBack(refusal.event) }
             if refusal.steps != [""] { sendBack(refusal) }

@@ -198,7 +198,8 @@ extension DesktopOrganizer {
                 let (next, more) = await confirm(unit, source: source)
                 steps += more
                 if result == .applied || !Self.reached(next) { result = next }
-                guard Self.reached(next) else { tasks.watch([unit.id]); break }
+                // «Sin su duración» is said with what was made.
+                guard Self.reached(next) else { if case .setPriority = unit.writes[0].change { tasks.watch([unit.id]) }; break }
             }
             return (result, steps, create.taskID)
         })

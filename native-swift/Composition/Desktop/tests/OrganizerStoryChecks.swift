@@ -814,6 +814,12 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     story.google.fate = { nil }; story.close(); try story.open(); story.organizer.refusalSeconds = 0.3; look()
     var heard: [String] = []; spin(timeout: 5) { let now = story.app.shell.notice; if !now.isEmpty, heard.last != now { heard.append(now) }; return heard.count > 1 && now.isEmpty }
     try check("late: refused with nobody looking, both are said when he comes (\(heard))", heard.contains { $0.hasPrefix("Google no movió «Bloque 1»") } && heard.contains { $0.hasPrefix("Todoist no creó «Suelta»") } && start("block1") == hour(0, 13))
+    // The same with the app open all the time: he was in another one, and is back.
+    try begin("elsewhere"); story.app.shell.windowVisible = true; story.app.shell.applicationActive = false; story.organizer.refusalSeconds = 0.3; story.google.fate = { (false, 400) }
+    story.organizer.anchor = hour(0, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(0, 14), end: hour(0, 16))
+    spin(timeout: 5) { !story.runtime.calendar.waits("block1") && !story.runtime.calendar.refusals.isEmpty }; story.organizer.render(); story.app.shell.notify(""); look()
+    let back = spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no movió «Bloque 1»") }; spin(timeout: 5) { story.runtime.calendar.refusals.isEmpty }
+    try check("late: refused while he was in another app, it is said when he is back", back && story.runtime.calendar.refusals.isEmpty)
     // In front of him it is said once, by whoever asked.
     try begin("seen"); look(); story.organizer.refusalSeconds = 0.3; story.google.fate = { (false, 400) }; story.organizer.anchor = hour(0, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(0, 14), end: hour(0, 16))
     let told = spin(timeout: 5) { story.app.shell.notice.contains("Google rechazó") }; spin(timeout: 0.3) { false }
