@@ -249,12 +249,12 @@ struct PlannerGeometry {
     static func hourHeight(viewport: CGFloat) -> CGFloat { max(minimumHourHeight, (viewport - topPadding - bottomPadding) / shownHours) }
     /// The day (and three) with something short in it: half an hour is a row to read and press, a quarter does not run into the next.
     /// The rest of the day is a scroll away. The week keeps its hours in view: there it is the shape that counts.
-    static func hourHeight(viewport: CGFloat, for state: PlannerState) -> CGFloat {
-        let whole = hourHeight(viewport: viewport)
-        guard airy, state.mode != .week else { return whole }
+    /// `opening`: what is done counts too; later on it does not, for something ended early is short by accident.
+    static func wantedHour(_ state: PlannerState, opening: Bool) -> CGFloat {
+        guard airy, state.mode != .week else { return 0 }
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
-        let shortest = state.items.filter { $0.kind != .session && days.contains(state.calendar.startOfDay(for: $0.start)) }.map { $0.end.timeIntervalSince($0.start) / 3600 }.filter { $0 >= 0.25 }.min() ?? 1
-        return shortest < 0.9 ? max(whole, min(tallestHour, 56 / shortest)) : whole
+        let shortest = state.items.filter { $0.kind != .session && (opening || $0.session == nil && !$0.active) && days.contains(state.calendar.startOfDay(for: $0.start)) }.map { $0.end.timeIntervalSince($0.start) / 3600 }.filter { $0 >= 0.25 }.min() ?? 1
+        return shortest < 0.9 ? min(tallestHour, 56 / shortest) : 0
     }
     static let tallestHour: CGFloat = 108
     /// Off only in the checks that measure the usual scale.

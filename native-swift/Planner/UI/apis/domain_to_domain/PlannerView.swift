@@ -139,6 +139,15 @@ public final class PlannerView: NSView {
 
     // MARK: state and range
 
+    /// The hours grew for something short just put there: it stays where it is, or the hour at the top if it is out of sight.
+    private func keepStill(_ old: PlannerGeometry, at position: CGFloat, _ viewport: CGFloat) {
+        let days = old.days, calendar = state.calendar
+        let short = state.items.filter { $0.kind != .session && $0.session == nil && !$0.active && days.contains(calendar.startOfDay(for: $0.start)) }.min { $0.end.timeIntervalSince($0.start) < $1.end.timeIntervalSince($1.start) }
+        let top = old.hour(y: position + PlannerGeometry.topPadding), at = short.map { DayColor.hour(of: $0.start, calendar: calendar) }
+        if let at, case let down = old.y(hour: at) - position, down >= 0, down < viewport { self.position = grid.geometry.y(hour: at) - down } else { scroll(toHour: top) }
+        opened = nil; openedHeight = viewport
+    }
+    private var stretch: (range: String, hour: CGFloat)?
     /// Where the hours opened last, and the height they had: while nobody has scrolled, a new height opens them again.
     private var opened: CGFloat?, openedHeight: CGFloat = 0
     public func update(_ state: PlannerState) { apply(state, scrollToNow: false) }
@@ -254,11 +263,14 @@ public final class PlannerView: NSView {
         let viewport = max(0, bounds.height - y), untouched = opened.map { abs($0 - position) < 1 } ?? true
         let hour = grid.geometry.hour(y: position + PlannerGeometry.topPadding)
         scroll.frame = NSRect(x: 0, y: y, width: bounds.width, height: viewport)
-        let tall = grid.hourHeight
-        grid.hourHeight = PlannerGeometry.hourHeight(viewport: viewport, for: state)
+        let old = grid.geometry, tall = grid.hourHeight, range = "\(state.mode) \(state.anchor.timeIntervalSince1970)", same = stretch?.range == range
+        // Decided as a range opens; then it only grows.
+        stretch = (range, max(same ? stretch!.hour : 0, PlannerGeometry.wantedHour(state, opening: !same)))
+        grid.hourHeight = max(PlannerGeometry.hourHeight(viewport: viewport), stretch!.hour)
         grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: grid.geometry.height)
         // A taller or lower window keeps showing the same hours.
-        if viewport != openedHeight || grid.hourHeight != tall { openedHeight = viewport; if untouched { scrollToOpening() } else { scroll(toHour: hour) } }
+        if same, grid.hourHeight != tall, viewport == openedHeight { keepStill(old, at: position, viewport) }
+        else if viewport != openedHeight || grid.hourHeight != tall { openedHeight = viewport; if untouched { scrollToOpening() } else { scroll(toHour: hour) } }
         header.columns = grid.geometry; deadlines.columns = grid.geometry; allDayStrip.columns = grid.geometry
         firstBlock.isHidden = emptyAction == nil || !state.items.isEmpty || !state.allDay.isEmpty || !state.deadlines.isEmpty || !state.deadlineFlags.isEmpty
         if !firstBlock.isHidden {

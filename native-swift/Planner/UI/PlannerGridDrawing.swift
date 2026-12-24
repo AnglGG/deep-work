@@ -68,10 +68,11 @@ extension PlannerGrid {
         if let line = nowLine { marks.append(PlannerMark(line, key: "now") { [palette] in palette.now.setFill(); NSBezierPath(roundedRect: line, xRadius: 0.75, yRadius: 0.75).fill() }) }
         if let label = nowLabel {
             // The brightest thing of the column: now is found before anything else.
-            let pill = label.rect.insetBy(dx: -7, dy: -3)
+            let room = geometry.gutter - 2 - (geometry.days.count == 7 ? 2 : 8), wide = min(room, label.rect.width + 14)
+            let pill = NSRect(x: max(1, min(label.rect.maxX + 7, room + 1) - wide), y: label.rect.minY - 3, width: wide, height: label.rect.height + 6)
             marks.append(PlannerMark(pill, key: label.text) { [palette, nowFont] in
                 palette.now.setFill(); NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
-                (label.text as NSString).draw(at: label.rect.origin, withAttributes: [.font: nowFont, .foregroundColor: palette.onForeground])
+                (label.text as NSString).draw(at: NSPoint(x: pill.midX - label.rect.width / 2, y: label.rect.minY), withAttributes: [.font: nowFont, .foregroundColor: palette.onForeground])
             })
         }
         if let drop = dropMark { marks.append(drop) }
@@ -80,8 +81,8 @@ extension PlannerGrid {
     /// The hour labels drawn (24:00 has none): each with its rect, without the one the now label covers.
     private static let hourSizes = (0...24).map { ("\($0):00" as NSString).size(withAttributes: [.font: PlannerText.labelFont]) }
     var hourLabels: [(hour: Int, rect: NSRect)] {
-        let now = nowLabel?.rect.insetBy(dx: 0, dy: -2)
-        return (geometry.firstHour..<geometry.lastHour).filter { placing || $0 % 2 == 0 }.compactMap { hour in
+        let now = nowLabel?.rect.insetBy(dx: 0, dy: -4)
+        return (geometry.firstHour..<geometry.lastHour).filter { placing || $0 % 2 == 0 || geometry.hourHeight >= 72 }.compactMap { hour in
             let size = Self.hourSizes[hour]
             let rect = NSRect(x: geometry.labelRight - size.width, y: geometry.y(hour: Double(hour)) - size.height / 2, width: size.width, height: size.height)
             return now.map { rect.intersects($0) } == true ? nil : (hour, rect)
