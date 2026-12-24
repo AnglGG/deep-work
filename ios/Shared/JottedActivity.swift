@@ -7,8 +7,8 @@ import UserNotifications
 
 /// What has just been written down, on the lock screen for a moment: to see that it is there. Touched, the app opens there, with «Deshacer».
 struct JottedActivity: ActivityAttributes {
-    /// Where it is kept how to take back what it says, and what opens the app there.
-    static let key = "apuntado-ahora", link = URL(string: "deepwork://apuntado")!
+    /// What opens the app there.
+    static let link = URL(string: "deepwork://apuntado")!
     struct ContentState: Codable, Hashable {
         var items: [Jotted], count: Int
         /// While it is being said: what has its line already, what is being said, and how loud.
@@ -18,9 +18,9 @@ struct JottedActivity: ActivityAttributes {
     }
     struct Hearing: Codable, Hashable { var done: [String], now: String; var tone: Jotted?; var level: [Double] }
 
-    @MainActor static func listen(done: [String], now: String, tone: Jotted?, level: [Double]) { put(ContentState(items: [], count: 0, hearing: Hearing(done: Array(done.suffix(3)), now: now, tone: tone, level: level))) }
+    @MainActor static func listen(done: [String], now: String, tone: Jotted?, level: [Double]) { Place.shelf.says(nil); put(ContentState(items: [], count: 0, hearing: Hearing(done: Array(done.suffix(3)), now: now, tone: tone, level: level))) }
     @MainActor static func said(_ items: [Jotted]) async { put(ContentState(items: Array(items.prefix(4)), count: items.count)); await aloud(items.count == 1 ? "\(items[0].title). \(items[0].said)" : "\(items.count) cosas apuntadas"); await leave(after: 12) }
-    @MainActor static func tell(_ word: String) async { put(ContentState(items: [], count: 0, word: word)); await aloud(word); await leave(after: 5) }
+    @MainActor static func tell(_ word: String) async { Place.shelf.says(nil); put(ContentState(items: [], count: 0, word: word)); await aloud(word); await leave(after: 5) }
     /// With the live activities off there is nowhere to see it: then a notice says it.
     @MainActor private static func aloud(_ word: String) async {
         guard !ActivityAuthorizationInfo().areActivitiesEnabled else { return }

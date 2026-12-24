@@ -502,13 +502,12 @@ import WidgetKit
 
     /// Always blank: what was being written before is in its place already.
     func openCapture() { finishCapture(); sheet = .capture }
-    private static let journal = "apuntando"
     /// A letter more. It is on this phone at once; it goes to the list, and out to the Mac, when the line is finished, the sheet is closed or the app is left: never «Llam».
     func typed(_ finished: Bool) {
         keepDraft()
         if finished { write(finished: false) }
     }
-    private func keepDraft() { Place.shared?.set(session.isEmpty ? nil : try? JSONEncoder().encode(session), forKey: Self.journal) }
+    private func keepDraft() { Place.shelf.keep(session, .typing) }
     @discardableResult private func write(finished: Bool) -> Bool {
         var next = session, before = saved
         // Read first: most of the times nothing is new, and nothing has to be written.
@@ -528,7 +527,7 @@ import WidgetKit
             guard sheet == .capture else { return }
             left = left ?? .now; write(finished: true)
             if phase == .inactive, !session.made.isEmpty {
-                Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: began == nil ? nil : without, after: saved)), forKey: JottedActivity.key)
+                Place.shelf.says(JottedUndo(session.made.map(\.id), before: began == nil ? nil : without, after: saved))
                 JottedActivity.show(session.made.compactMap { saved.jotted($0.id, now: now, calendar) })
             }
             if phase == .background { let time = Moment(); Task { await JottedActivity.leave(after: 60); time.over() } }
@@ -541,10 +540,9 @@ import WidgetKit
         // Left by the version before this one, which kept it apart until it was saved.
         if session.isEmpty, let old = Place.shared?.string(forKey: "borrador") { Place.shared?.removeObject(forKey: "borrador"); session = CaptureSession(old); finishCapture() }
         // Being said right now, it is not something left behind.
-        for key in [Self.journal, Dictation.journal] {
-            guard !Dictation.shared.listening, session.isEmpty, let data = Place.shared?.data(forKey: key), let kept = try? JSONDecoder().decode(CaptureSession.self, from: data) else { continue }
+        for place in JottedShelf.Place.allCases {
+            guard !Dictation.shared.listening, session.isEmpty, let kept = Place.shelf.take(place) else { continue }
             session = kept; finishCapture()
-            if session.isEmpty { Place.shared?.removeObject(forKey: key) }
         }
     }
     func finishCapture() {
@@ -565,7 +563,7 @@ import WidgetKit
     /// From the lock screen, to what it said was written down, and to take it back. Still being written, it is in the sheet with its own «Deshacer».
     func showJotted() {
         reload()
-        guard sheet != .capture, let kept = Place.shared?.data(forKey: JottedActivity.key).flatMap({ try? JSONDecoder().decode(JottedUndo.self, from: $0) }) else { return }
+        guard sheet != .capture, let kept = Place.shelf.undo else { return }
         let there = kept.made.filter { saved.jotted($0, now: now, calendar) != nil }; var before = saved; kept.apply(to: &before)
         guard !there.isEmpty else { return }
         sheet = nil

@@ -14,6 +14,8 @@ struct JotView: View {
     /// `leave`: closes without the line being written. `undo`: takes back a finished one, and who made room for it returns.
     var leave: () -> Void, undo: (CaptureSession.Made) -> Void
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 33
+    /// Of the sign before where it will be, and before who makes room.
+    @ScaledMetric(relativeTo: .body) private var wide: CGFloat = 22
     @Environment(\.dynamicTypeSize) private var type
     /// The last one finished here: it is born full of its colour.
     @State private var born: String?
@@ -99,11 +101,17 @@ struct JotView: View {
         // Who has to make room is said before, not after, and in its own line: it is a change he has not asked for.
         let moves = one.flatMap { $0.card.moves }, words = one.map { [$0.jotted.said, already.isEmpty ? nil : "ya lo tenías"].compactMap { $0 }.joined(separator: " · ") } ?? (lines.isEmpty ? "" : "\(lines.count) cosas")
         return VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 9) {
-                if let one { Mark(hour: one.jotted.hour, color: tone, size: 17) }
+            // One under the other, their words begin at the same place.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let one { Group { if one.jotted.hour == nil { Mark(hour: nil, color: tone, size: 17) } else { Image(systemName: "clock").accessibilityHidden(true) } }.frame(width: wide) }
                 Text(words).lineLimit(type.isAccessibilitySize ? 3 : 2)
             }.foregroundStyle(tone == .clear ? .quiet : tone)
-            if let moves { Label(moves, systemImage: "arrow.turn.right.down").foregroundStyle(Color.ink).lineLimit(type.isAccessibilitySize ? 3 : 2) }
+            if let moves {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "arrow.turn.right.down").accessibilityHidden(true).frame(width: wide)
+                    Text(moves).lineLimit(type.isAccessibilitySize ? 3 : 2)
+                }.foregroundStyle(Color.ink)
+            }
         }
         .font(.body.weight(.medium)).frame(minHeight: 26, alignment: .leading).padding(.top, 9).contentTransition(.opacity)
         .opacity(words.isEmpty ? 0 : 1).accessibilityElement(children: .combine).accessibilityHidden(words.isEmpty).accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("destino")

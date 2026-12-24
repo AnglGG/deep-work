@@ -8,6 +8,7 @@ enum Place {
     /// The iCloud container this app is signed for; nil in the simulator (`ios/device.sh` sets it).
     static let cloud = (Bundle.main.object(forInfoDictionaryKey: "DeepWorkCloudContainer") as? String).flatMap { $0.isEmpty ? nil : $0 }
     static let shared = UserDefaults(suiteName: group)
+    static let shelf = JottedShelf(shared)
     static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.locale = Locale(identifier: "es_ES"); c.timeZone = .autoupdatingCurrent; return c }()
     private static let file = (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         ?? URL.applicationSupportDirectory.appendingPathComponent("Deep Work", isDirectory: true)).appendingPathComponent("agenda.json")
