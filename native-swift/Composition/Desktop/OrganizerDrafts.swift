@@ -49,7 +49,7 @@ extension DesktopOrganizer {
             try? FileManager.default.moveItem(at: editorURL, to: services.directory.appendingPathComponent("editor-ilegible-\(Int(Date().timeIntervalSince1970)).json")); return
         }
         // Saved in the very instant the app died: it is there already.
-        if kept.id.isEmpty, kept.destination == "google", made(kept.title, start: kept.start, end: kept.end) { forgetDraft(); return }
+        if kept.id.isEmpty, kept.destination == "google", made(kept.title, kept.notes, start: kept.start, end: kept.end) { forgetDraft(); return }
         let task = kept.task.map { linkedTask($0.id) ?? PlannerBlockDetail.Task(id: $0.id, title: $0.title, subtitle: $0.subtitle, logo: nil) }
         openEditor(PlannerBlockDraft(id: kept.id, title: kept.title, start: kept.start, end: kept.end, allDay: kept.allDay, recurrence: kept.recurrence, calendarID: kept.calendarID,
             calendars: calendarChoices, meetURL: kept.meetURL, addMeet: kept.addMeet, task: task, notes: kept.notes, deep: kept.deep, reminderMinutes: kept.reminderMinutes,
@@ -79,14 +79,17 @@ extension DesktopOrganizer {
     }
     /// Google has just said no to what was saved from the editor, or to a new block: it is told as any refusal, and what he wrote waits on disk until he takes it.
     func givenBack(_ id: String) -> Bool {
-        guard let refusal = runtime.calendar.refusals.first(where: { $0.event.eventID == id && $0.live && $0.steps == [""] && !written.contains($0.id) }) else { return false }
+        guard let refusal = runtime.calendar.refusals.first(where: { $0.event.eventID == id && $0.live && $0.steps == [""] && !written.contains($0.id) }) else {
+            // Two changes that went as one get one answer each, and it is the same no.
+            return runtime.calendar.refusals.contains { $0.event.eventID == id && written.contains($0.id) }
+        }
         written.insert(refusal.id)
         if rewritten(refusal) != nil { return true }
         written.remove(refusal.id); return false
     }
-    /// One of his with that name at those hours. `settled`: not one still on its way.
-    private func made(_ title: String, start: Date, end: Date, settled: Bool = false) -> Bool {
-        read(visibleRange(mode: .day, anchor: start)).events.contains { $0.title == title && CalendarDates.parse($0.start) == start && CalendarDates.parse($0.end) == end && $0.ownedEditable && !(settled && runtime.calendar.waits($0.eventID)) }
+    /// One of his with that name and those notes at those hours. `settled`: not one still on its way.
+    private func made(_ title: String, _ notes: String, start: Date, end: Date, settled: Bool = false) -> Bool {
+        read(visibleRange(mode: .day, anchor: start)).events.contains { $0.title == title && (notes.isEmpty || $0.notes == notes) && CalendarDates.parse($0.start) == start && CalendarDates.parse($0.end) == end && $0.ownedEditable && !(settled && runtime.calendar.waits($0.eventID)) }
     }
     /// All that was asked for is in Google by now, done again by hand: there is nothing to tell.
     func done(_ refusal: CalendarRefusal) -> Bool {
@@ -94,7 +97,7 @@ extension DesktopOrganizer {
         guard rewritten(refusal) != nil else { return false }
         if refusal.change == .create {
             guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return false }
-            return made(event.title, start: start, end: end, settled: true)
+            return made(event.title, event.notes, start: start, end: end, settled: true)
         }
         guard let before = refusal.before, let now = known(event.eventID), !runtime.calendar.waits(event.eventID) else { return false }
         func there<T: Equatable>(_ field: KeyPath<CalendarEvent, T>) -> Bool { event[keyPath: field] == before[keyPath: field] || now[keyPath: field] == event[keyPath: field] }
