@@ -158,7 +158,27 @@ extension Spanish {
     static func span(_ left: Int) -> String { left >= 14 && left % 7 == 0 ? "en \(left / 7) semanas" : inDays(left) }
 }
 
+/// A date still to come that asks for something now, for a list: the same words and the same button as its notice.
+public struct AheadRow: Identifiable, Equatable, Sendable {
+    public var id: String { offer.key }
+    /// «Marta cumple el lunes», «Te queda el fin de semana para el regalo.», «Apuntar el regalo».
+    public var title: String, detail: String, button: String
+    public var day: Day
+    /// With `answer(_:_:now:_:)`: `.write` is its button, `.done` «Ya está».
+    public var offer: AheadOffer
+    /// The reminder or event it is, when the list has it too.
+    public var kind: Ahead.Kind
+}
 extension Agenda {
+    /// Those whose time to do something has begun and nobody has answered nor written down, the nearest first. One that everybody knows, only if he said yes: a list does not ask.
+    public func asking(now: Date, _ calendar: Calendar) -> [AheadRow] {
+        let today = Day(now, calendar)
+        return ahead(from: today.adding(1, calendar), calendar).filter { one in
+            if let name = one.known, answers?[name] != .yes { return false }
+            if case .done = answers?[one.key] { return false }
+            return one.day.days(since: today, calendar) <= one.lead && !has(one)
+        }.sorted { ($0.day, $0.key) < ($1.day, $1.key) }.map { AheadRow(title: $0.says(on: today, calendar), detail: $0.why(on: today, asks: false, calendar), button: $0.button.title, day: $0.day, offer: $0.offer(on: today, calendar), kind: $0.kind) }
+    }
     /// What he pressed. The date may have gone by, or been answered since: nothing that he had already settled is asked again.
     public mutating func answer(_ offer: AheadOffer, _ button: AheadButton, now: Date, _ calendar: Calendar) {
         let today = Day(now, calendar); var all = answers ?? [:]
