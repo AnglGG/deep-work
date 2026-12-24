@@ -118,7 +118,7 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     let full = root.appendingPathComponent("outbox-full"); try FileManager.default.createDirectory(at: full, withIntermediateDirectories: true)
     let stuck = GoogleCalendarOutbox(directory: full), clean = stuck.problem == nil
     func add(_ id: String) { stuck.enqueue(GoogleOutboxOp(opID: id, kind: .patch, calendarID: "cal", eventID: id, generation: 0, event: CalendarEvent(eventID: id, calendarID: "cal", title: id, start: "", end: ""), createdAt: Date())) }
-    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: full.path); add("uno"); let told = stuck.problem
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: full.path); add("uno"); let why = stuck.problem
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: full.path); add("dos")
-    try checks.check("A queue that cannot be written says so while it lasts", clean && told?.contains("no se puede guardar") == true && stuck.problem == nil && GoogleCalendarOutbox(directory: full).snapshotAll().count == 2)
+    try checks.check("A queue that cannot be written says so while it lasts", clean && why?.contains("no se puede guardar") == true && stuck.problem == nil && GoogleCalendarOutbox(directory: full).snapshotAll().count == 2)
 }
