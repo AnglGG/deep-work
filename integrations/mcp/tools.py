@@ -3,6 +3,8 @@
 INSTRUCTIONS = """Deep Work es la app de Ángel en su Mac: su día (bloques propios y eventos de Google Calendar), sus tareas \
 (Todoist, Notion, Recordatorios) y el tiempo que trabaja.
 - Para «¿qué tengo hoy?» basta una llamada a ver_dia. Responde con horas y títulos, sin ids.
+- Al apuntar algo sin día ni prioridad: apúntalo ya, para que no se pierda, y pregunta lo que falte en una sola frase corta («Apuntado. ¿Para cuándo, y es urgente?»). Con la respuesta, \
+cambiar. Si dice que da igual, déjalo así. No preguntes lo que ya ha dicho ni lo que se entiende solo.
 - Para organizar: ver_dia → organizar (vista previa, no cambia nada) → enseña cómo queda → aplicar_plan cuando Ángel esté \
 de acuerdo. Si ya te pidió que lo hicieras sin preguntar, aplica directamente y cuéntale el resultado.
 - Para «¿en qué se me ha ido el tiempo?», ver_tiempo: di lo medido y también lo que quedó sin medir.
@@ -75,6 +77,14 @@ TOOLS = [
              "prioridad": {"type": "integer", "minimum": 1, "maximum": 4, "description": "1 urgente … 4 ninguna."},
              "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere dos iguales: lo mismo en diez minutos se escribe una vez."},
          })),
+    tool("cambiar", "assistant_change", "Cambiar una tarea",
+         "Cambia el título, el día, la hora o la prioridad de una tarea que ya existe, solo lo que digas y todo junto: para «ponla urgente», «mejor el viernes», «a las cinco» o cuando "
+         "Ángel contesta a lo que faltaba al apuntarla. Con hora le hace un bloque en el calendario; si ya tiene uno, muévelo con organizar.",
+         schema({"tarea": {"type": "string", "description": "Valor «tarea» que dan apuntar, ver_dia o buscar (no el título)."},
+                 "titulo": {"type": "string", "maxLength": 180}, "fecha": {"type": "string", "description": "AAAA-MM-DD, «hoy», «mañana» o «sin fecha»."},
+                 "hora": hour("HH:MM en 24 h. Sin fecha, el día que ya tenía."),
+                 "duracion_min": {"type": "integer", "minimum": 5, "maximum": 720, "description": "Con hora, 60 si no se dice."},
+                 "prioridad": {"type": "integer", "minimum": 1, "maximum": 4, "description": "1 urgente … 4 ninguna."}}, ["tarea"])),
     tool("organizar", "assistant_plan", "Preparar un plan",
          "Vista previa de varios cambios del día como un solo plan. NO cambia nada: devuelve «cambios», «choques», «como_queda» y un «plan» para aplicar_plan. "
          "Llama antes a ver_dia y copia su «revision». Lo que pides con hora se coloca primero y empuja a los bloques siguientes; las reuniones, los eventos y lo "

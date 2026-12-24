@@ -18,6 +18,7 @@ import TasksDomain
     try slowGoogleChecks(root.appendingPathComponent("slow"), check)
     try midnightChecks(root.appendingPathComponent("midnight"), check)
     try noteChecks(root.appendingPathComponent("note"), check)
+    try amendChecks(root.appendingPathComponent("amend"), check)
     try workChecks(root.appendingPathComponent("work"), check)
     try regretChecks(root.appendingPathComponent("regret"), check)
     try unreadChecks(root.appendingPathComponent("unread"), check)
@@ -507,6 +508,32 @@ extension StoredValue {
         next?["dia"]?.text == OrganizerFixture.day(door.fixture.today, 1) && next?["bloques"]?.list.first?["se_puede_mover"]?.flag == false)
     try check("Yesterday can be read but not organized", try door.ask("assistant_day", ["dia": "ayer"]).value?["es_hoy"]?.flag == false
         && door.plan([["accion": "crear", "titulo": "Ayer", "inicio": "23:50"]], day: "ayer").error == "dia_pasado")
+}
+
+/// «Apúntame llamar a Marta» … «ponla urgente, mañana a las cinco»: what is said once it is noted.
+@MainActor private func amendChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root, prepare: afternoon), source = door.fixture.source
+    defer { door.mailbox.stop() }
+    func item(_ title: String) -> TaskItem? { source.items.values.first { $0.title == title } }
+    let tomorrow = OrganizerFixture.day(door.fixture.today, 1)
+    let noted = try door.ask("assistant_note", ["titulo": "Llamar a Marta"]), task = noted.value?["tarea"]?.text ?? ""
+    let urgent = try door.ask("assistant_change", ["tarea": task, "prioridad": 1, "fecha": "mañana"])
+    try check("amend: the value given on noting changes its priority and its day (\(urgent.error ?? "ok"))", urgent.error == nil && item("Llamar a Marta")?.priority == 1 && item("Llamar a Marta")?.due?.date == tomorrow && source.items.values.filter { $0.title == "Llamar a Marta" }.count == 1)
+    let writes = source.writes.count, same = try door.ask("assistant_change", ["tarea": task, "prioridad": 1])
+    try check("amend: asked again it writes nothing", same.value?["repetido"]?.flag == true && source.writes.count == writes)
+    let named = try door.ask("assistant_change", ["tarea": task, "titulo": "Llamar a Marta Ruiz", "prioridad": 2, "fecha": "sin fecha"])
+    try check("amend: title, priority and no date in one go (\(named.error ?? "ok"))", item("Llamar a Marta Ruiz")?.priority == 2 && item("Llamar a Marta Ruiz")?.due == nil && item("Llamar a Marta") == nil)
+    let back = try door.ask("assistant_undo")
+    try check("amend: one undo puts the three back (\(back.error ?? "ok"))", back.error == nil && item("Llamar a Marta")?.priority == 1 && item("Llamar a Marta")?.due?.date == tomorrow)
+    let hours = door.hours, asked = try door.ask("assistant_change", ["tarea": task, "fecha": "hoy", "hora": "15:00", "duracion_min": 30])
+    try check("amend: with an hour it gets its block, with the task in it (\(asked.error ?? "ok"))", door.hours == (hours + ["15:00–15:30 Llamar a Marta"]).sorted() && door.organizer.state.blockTasks[id(door, "Llamar a Marta")]?.map(\.taskID) == [task])
+    let twice = try door.ask("assistant_change", ["tarea": task, "hora": "20:30"])
+    try check("amend: a second hour does not make a second block", twice.error == "ya_tiene_bloque" && door.hours.count == hours.count + 1)
+    let undone = try door.ask("assistant_undo")
+    try check("amend: and undone, the block goes and the day comes back (\(undone.error ?? "ok"))", door.hours == hours && item("Llamar a Marta")?.due?.date == tomorrow)
+    let before = source.writes.count
+    let wrong = try [["tarea": task], ["tarea": "x", "prioridad": 1], ["tarea": task, "fecha": "2026-01-01", "prioridad": 3], ["tarea": task, "fecha": "hoy", "hora": "09:00"], ["tarea": task, "titulo": " "], ["prioridad": 1]].map { try door.ask("assistant_change", $0).error }
+    try check("amend: what cannot be is said, and none of it is written (\(wrong))", wrong == ["falta_cambio", "tarea_desconocida", "dia_pasado", "hora_pasada", "falta_titulo", "falta_tarea"] && source.writes.count == before && door.hours == hours)
 }
 
 @MainActor private func noteChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {

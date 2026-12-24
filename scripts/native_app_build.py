@@ -37,7 +37,7 @@ def cloud_entitlements(project, profile):
 
 def ai_door(project, resources):
     """The MCP server travels with the app it talks to: same version, and a path no branch of a checkout can break."""
-    for name in ('mcp/deep-work-mcp', 'mcp/server.py', 'mcp/tools.py', 't3/dwt3/__init__.py', 't3/dwt3/control.py'):
+    for name in ('mcp/deep-work-mcp', 'mcp/server.py', 'mcp/tools.py', 'mcp/fuera/puente.py', 't3/dwt3/__init__.py', 't3/dwt3/control.py'):
         (resources / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(project / 'integrations' / name, resources / name)
 

@@ -174,6 +174,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         switch operation {
         case "assistant_apply": return json(try await apply(request))
         case "assistant_note": return json(try await note(request))
+        case "assistant_change": return json(try await amend(request))
         case "assistant_complete": return json(try await complete(request))
         case "assistant_work": return json(try await work(request))
         case "assistant_claim": return json(try await claim(request))
@@ -808,6 +809,52 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             "siguiente": waiting != nil ? Self.onItsWay
                 : lacks != nil ? "Apuntado, pero falta algo: dilo con «falta»."
                 : clash.isEmpty ? "Hecho. Para quitarlo, deshacer." : "Hecho, pero coincide con algo: dilo y, si Ángel quiere, muévelo con organizar."]
+    }
+
+    // MARK: Changing a task
+
+    /// What he says once it is noted: «ponla urgente», «mejor el viernes», «a las cinco». Only what is asked for; all of it in one order.
+    private func amend(_ request: AssistantRequest) async throws -> [String: Any?] {
+        let what = "Cambiar", today = RoutineDays.key(now, calendar)
+        guard let id = request.tarea else { throw AssistantProblem("falta_tarea", "Falta «tarea»: el valor que dan apuntar, ver_dia o buscar, no el título.") }
+        let task = try openTask(id, what)
+        var ops: [SyncOp] = [], before: [String: Any?] = [:], after: [String: Any?] = [:], clash: [String] = [], title = task.title
+        if request.titulo != nil {
+            let asked = try name(request.titulo, what)
+            if asked != task.title { ops.append(.setTitle(task: id, from: task.title, to: asked)); before["titulo"] = task.title; after["titulo"] = asked; title = asked }
+        }
+        if let priority = request.prioridad {
+            guard (1...4).contains(priority) else { throw AssistantProblem("prioridad_no_valida", "La prioridad va de 1 (urgente) a 4 (ninguna).") }
+            if priority != task.priority { ops.append(.setPriority(task: id, title: title, from: task.priority, to: priority)); before["prioridad"] = task.priority; after["prioridad"] = priority }
+        }
+        let undated = request.fecha.map { ["sin fecha", "ninguna"].contains($0.trimmingCharacters(in: .whitespaces).lowercased()) } ?? false
+        if undated, request.hora != nil { throw AssistantProblem("hora_sin_dia", "Con hora hace falta un día: di «fecha», o quita «hora».") }
+        // An hour alone is for the day it already has, unless that day went by.
+        let day = undated ? nil : try request.fecha.map(dayKey) ?? (request.hora == nil ? task.due?.date : task.due.map { max($0.date, today) } ?? today)
+        if request.fecha != nil || request.hora != nil {
+            if let day, day < today { throw AssistantProblem("dia_pasado", "El \(day) ya pasó. Di un día de hoy en adelante.") }
+            let to = day.map { TaskDue(date: $0, time: task.due?.date == $0 ? task.due?.time : nil) }
+            if to != task.due {
+                ops.append(.setDue(task: id, from: task.due.map(SyncDue.init), to: to.map(SyncDue.init)))
+                before["fecha"] = task.due?.date ?? "sin fecha"; after["fecha"] = day ?? "sin fecha"
+            }
+        }
+        if let hour = request.hora, let day {
+            if let held = placed()[id] { throw AssistantProblem("ya_tiene_bloque", "«\(task.title)» ya tiene un bloque, «\(held.title)», a las \(clock(held.start)) del \(RoutineDays.key(held.start, calendar)). No se ha cambiado nada: muévelo con organizar.") }
+            let read = try await load(day, writing: true).0, start = try moment(hour, read.range, what)
+            guard start >= calendar.dateInterval(of: .minute, for: now)!.start else { throw AssistantProblem("hora_pasada", "Las \(hour) del \(day) ya pasaron; son las \(clock(now)). Di otra hora.") }
+            let span = DateInterval(start: start, duration: try length(request.duracion_min, what) ?? 3600)
+            clash = read.items.filter { $0.kind != .session && $0.start < span.end && $0.occupiedEnd > span.start }.map { "Coincide con «\($0.title)» (\(clock($0.start))–\(clock($0.end)))." }
+            ops.append(.createBlock(id: UUID().uuidString + "-b", title: title, span: SyncSpan(span), tasks: [SyncBlockTask(id: id, title: title)]))
+            after["horas"] = hours(span)
+        }
+        guard request.titulo != nil || request.prioridad != nil || request.fecha != nil || request.hora != nil else {
+            throw AssistantProblem("falta_cambio", "Di qué cambia: titulo, fecha, hora o prioridad.")
+        }
+        guard !ops.isEmpty else { return ["tarea": id, "titulo": title, "repetido": true, "siguiente": "Ya estaba así: no había nada que cambiar."] }
+        let (receipt, waiting) = try await run(ops, title: "«\(title)» cambiada.", about: title, code: "no_guardado")
+        return ["tarea": id, "titulo": title, "antes": before.isEmpty ? nil : before, "ahora": after, "choques": some(clash), "pendiente": waiting, "cambio": receipt.id,
+                "siguiente": waiting != nil ? Self.onItsWay : clash.isEmpty ? "Hecho. Para volver a como estaba, deshacer." : "Hecho, pero coincide con algo: dilo."]
     }
 
     // MARK: Completing and working
