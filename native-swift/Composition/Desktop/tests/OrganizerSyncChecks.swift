@@ -576,6 +576,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     // What he answers to those is kept here for a phone that begins again.
     try again.perform([.note(key: "reyes", value: "si")]); pass(); try again.perform([.note(key: "reyes", value: "nunca")]); pass()
     try check("sync: an answer is kept, the last one", again.picture.answers == ["reyes": "nunca"] && again.notices.isEmpty)
+    try check("sync: the phone is told that this Mac makes the ones that come back", again.picture.repeats == true)
 
     // Weeks before they are shown, for the notices that come in time; from what is kept here, and no further.
     // By days, not hours: this one is the eve of the clocks going back.

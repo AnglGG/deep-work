@@ -24,6 +24,13 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(edge(440, [(6.5, 7), (7.25, 8)]), 444, "Not four points of the one before")
     }
 
+    /// Left undone, what a block had is for today; one that repeats keeps its day, that Todoist would refuse to change.
+    func testWhatRepeatsKeepsItsDayWhenItsBlockEnds() {
+        let later = today.adding(3, calendar); var a = Agenda(tasks: [TaskEntry(id: "basura", title: "Sacar la basura", due: later, repeats: true), TaskEntry(id: "pan", title: "Comprar pan", due: later)], blocks: [Block(id: "casa", title: "Casa", start: at(11), end: at(13), tasks: ["basura", "pan"])])
+        func days(_ a: Agenda) -> [Day?] { ["basura", "pan"].map { a.task($0)?.due } }
+        var back = a; back.sendToList("casa", due: today); XCTAssertEqual(days(back), [later, today])
+        a.start("casa", now: now, calendar); a.finish(now: at(12.5), calendar); XCTAssertEqual(days(a), [later, today])
+    }
     func testShortBlocksMakeTheHoursTaller() {
         XCTAssertEqual(HourScale.points(for: []), 62); XCTAssertEqual(HourScale.points(for: [3600, 7200]), 62, "An hour is read as it is")
         XCTAssertEqual(HourScale.points(for: [2700]), 56 / 0.75, accuracy: 0.01); XCTAssertEqual(HourScale.points(for: [3600, 1800]), 108); XCTAssertEqual(HourScale.points(for: [900]), 108); XCTAssertEqual(HourScale.points(for: [60, 3600]), 62, "A minute is an accident")

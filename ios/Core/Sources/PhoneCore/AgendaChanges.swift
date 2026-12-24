@@ -68,7 +68,7 @@ extension Agenda {
     }
     private static let unnamed = "Bloque de trabajo"
     private mutating func date(_ ids: [String], _ day: Day) {
-        for i in tasks.indices where ids.contains(tasks[i].id) && !tasks[i].done && (tasks[i].due.map { $0 > day } ?? true) { tasks[i].due = day }
+        for i in tasks.indices where ids.contains(tasks[i].id) && !tasks[i].done && tasks[i].repeats != true && (tasks[i].due.map { $0 > day } ?? true) { tasks[i].due = day }
     }
     public mutating func removeBlock(_ id: String) { if block(id)?.isEvent == false { note(removed: id); blocks.removeAll { $0.id == id } } }
 

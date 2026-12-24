@@ -305,7 +305,7 @@ import TasksDomain
         if let mine {
             // Of what the picture no longer shows, what is known of it.
             let new = client.picture; shown.blocks.removeAll { old in new.blocks.contains { $0.id == old.id } || mine.block(old.id) == nil }
-            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days; shown.answers = new.answers
+            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days; shown.answers = new.answers; shown.repeats = new.repeats
             try remember(mine)
         }
     }
@@ -337,8 +337,8 @@ import TasksDomain
 
         for task in new.tasks {
             guard let before = old.task(task.id) else {
-                // A Mac that does not know of answers does not know of this either: said in its name, it is not lost.
-                let rule = task.rule.flatMap { TaskRule($0) }, knows = seen.answers != nil
+                // To a Mac from before it is said in its name: it would make it once, and nobody would know.
+                let rule = task.rule.flatMap { TaskRule($0) }, knows = seen.repeats == true
                 let detail = SyncTaskDetail(project: task.project.isEmpty ? nil : task.project, priority: task.priority, link: task.link?.absoluteString, repeats: knows ? rule?.text : nil)
                 tasks.append(.createTask(id: task.id, title: task.title + (knows ? "" : rule.map { " (\($0.spanish))" } ?? ""), due: due(task), detail: detail == SyncTaskDetail() ? nil : detail))
                 if task.done { rest.append(.completeTask(id: task.id, done: true)) }
@@ -457,8 +457,6 @@ import TasksDomain
             }
             return block
         }
-        // How often, only the phone that wrote it knows. Whether it does come back, its origin says.
-        for i in tasks.indices { tasks[i].rule = mine.task(tasks[i].id)?.rule }
         // A task that waits for the Mac to reopen it is nowhere in the picture yet.
         for task in mine.tasks where waiting.contains(task.id) && !task.done && !tasks.contains(where: { $0.id == task.id }) && !picture.tasks.contains(where: { $0.id == task.id }) { tasks.append(task) }
         var beyond = mine.blocks.filter { b in !blocks.contains { $0.id == b.id } && (waiting.contains(b.id) || !(b.start >= picture.days.start && b.start < picture.days.end)) }
@@ -478,6 +476,8 @@ import TasksDomain
             tasks.append(task)
         }
         func dates(_ list: [SyncReminder]) -> [Reminder] { list.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } } }
+        // How often, only the phone that wrote it knows. Whether it does come back, its origin says.
+        for i in tasks.indices { tasks[i].rule = mine.task(tasks[i].id)?.rule }
         var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: dates(picture.reminders))
         agenda.further = picture.further.map(dates); agenda.unclear = mine.unclear; agenda.later = mine.later; agenda.recovered = mine.recovered
         // The phone's own go first: the Mac only gives them back to one that began again.
