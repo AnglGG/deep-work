@@ -1,6 +1,7 @@
 import AppKit
 import struct MotionSystem.MotionPolicy
 import enum MotionSystem.Motion
+import enum MotionSystem.Theme
 @testable import CaptureUI
 
 func keyboardChecks(_ checks: Checks) throws {
@@ -27,6 +28,7 @@ func keyboardChecks(_ checks: Checks) throws {
     type("llamar mañana #bazar", into: view)
     try checks.check("a day and a typed # light up in place, and the # sets the project chip", lit() == ["mañana", "#bazar"] && view.text == "llamar mañana #bazar"
         && view.projectChip.title == "Bazar" && view.outcomeView.outcome.place == "A la lista, para mañana" && view.saveButton.isEnabled)
+    try checks.check("«Guardar» is white, not one more blue", view.saveButton.bezelColor == Theme.text && view.saveButton.tintProminence == .primary)
     command(#selector(NSResponder.insertNewline(_:)), view)
     try checks.check("⏎ saves the task with its day, dismisses and clears", events == ["task:llamar|notion-bazar|Bazar|-", "dismiss"] && view.text.isEmpty && made.last?.day == "2026-11-09")
     try checks.check("a typed # is not remembered", view.projectChip.title == "Sin proyecto")
@@ -80,6 +82,7 @@ func keyboardChecks(_ checks: Checks) throws {
     try checks.check("the priority is per task", view.chosenPriority == nil && view.priorityChip.title == "Prioridad")
     events = []; _ = view.saveButton.accessibilityPerformPress()
     try checks.check("«Guardar» with no title does nothing", events.isEmpty && !view.saveButton.isEnabled)
+    try checks.check("…and is grey as any other, not white", view.saveButton.bezelColor == nil)
     view.chosenProject = nil
 
     // The page in front: it arrives after the field, moves nothing, and goes unless it is taken off.
