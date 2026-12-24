@@ -138,13 +138,13 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     let dated = try phone.perform([.createTask(id: "phone-d", title: "Dentista", due: SyncDue(day: day), detail: SyncTaskDetail(priority: 1)), .createBlock(id: "phone-db", title: "Dentista", span: span(20, 21), tasks: [dentist])])
     round(); round()
     var mac: (OrganizerWriteResult, [OrganizerUndoStep], String)?, dropped: (OrganizerWriteResult, [OrganizerUndoStep], String)?
-    wait { mac = await organizer.createTask(title: "Llamar al seguro", due: nil, origin: .todoist, minutes: nil, priority: 1); dropped = await organizer.createTask(title: "Otra", due: nil, origin: .todoist, minutes: nil, priority: 2) }
-    wait { await organizer.undoUnits(dropped!.1) }
+    wait { mac = await organizer.createTask(title: "Llamar al seguro", due: nil, origin: .todoist, minutes: nil, priority: 1).value; dropped = await organizer.createTask(title: "Otra", due: nil, origin: .todoist, minutes: nil, priority: 2).value }
+    wait { await organizer.undoUnits(dropped!.1).value }
     try check("sync: without Todoist the block is made all the same and nothing is refused", service.events.filter { $0.title == "Dentista" }.count == 1 && phone.notices.isEmpty && mac?.0 == .waiting(on: "Todoist"))
     source.down = false; wait { await organizer.refresh() }; round(); wait { await organizer.refresh() }
     try check("sync: when it comes back each task is there once, with its priority; the one undone meanwhile is not",
         all("Dentista").map(\.priority) == [1] && all("Llamar al seguro").map(\.priority) == [1] && all("Otra").isEmpty && phone.outcome(of: dated.id) == .done && phone.notices.isEmpty)
-    try phone.undo(dated.id); wait { await organizer.undoUnits(mac!.1) }; round()
+    try phone.undo(dated.id); wait { await organizer.undoUnits(mac!.1).value }; round()
     try check("sync: and undoing takes each away whole", all("Dentista").isEmpty && all("Llamar al seguro").isEmpty && !service.events.contains { $0.title == "Dentista" })
     // Written down, deleted and brought back before Todoist had it: it is there once.
     source.down = true
@@ -284,6 +284,49 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         stand(at: 22.2); pass()
     }
     try begunOnBoth()
+
+    // Ended on the iPhone with no network at 14:30: the Mac goes on, and by 15:36 has made the two blocks behind leave it room. Nobody has moved them.
+    func pushedAlone(_ name: String, paused: Bool = false, _ asked: (_ finish: SyncOp) -> [[SyncOp]], here: (_ behind: CalendarEvent, _ last: CalendarEvent) throws -> Void = { _, _ in }, _ ends: (_ behind: [Double], _ last: [Double]) -> Bool) throws {
+        func hours(_ title: String) -> [Double] { google(title).compactMap { CalendarDates.parse($0.start) }.map { (($0.timeIntervalSince(hour(0)) / 3600) * 100).rounded() / 100 } }
+        let known = Set(fixture.runtime.sessions.records().map(\.id)); stand(at: 13.9)
+        for (id, title, at) in [("largo", "Largo", 14.0), ("detras", "Detrás", 15), ("ultimo", "Último", 16)] { try again.perform([.createBlock(id: id + name, title: title, span: span(at, at + 1), tasks: [])]) }
+        pass(); stand(at: 14); organizer.render(); organizer.startBlock(google("Largo")[0].eventID)
+        if paused { stand(at: 14.1); try fixture.runtime.commands.pause(); stand(at: 14.2); try fixture.runtime.commands.resume(); spin(timeout: 0.1) { false } }
+        for time in [15.1, 15.4, 15.6] { stand(at: time); organizer.render(); organizer.followOvertime(); spin(timeout: 0.1) { false } }
+        let moved = hours("Detrás") == [15.75] && hours("Último") == [16.75]
+        try here(google("Detrás")[0], google("Último")[0]); organizer.render()
+        let orders = try asked(.finishWork(block: "largo" + name, title: "Largo", since: hour(paused ? 14.2 : 14), at: hour(14.5))).map { try again.perform($0) }; pass(); spin(timeout: 0.1) { false }
+        let behind = hours("Detrás"), last = hours("Último")
+        try check("sync: left room by itself · \(name) (\(moved) \(behind) \(last) \(again.notices.map(\.reason)))", moved && orders.allSatisfy { again.outcome(of: $0.id) == .done } && again.notices.isEmpty && ends(behind, last))
+        if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+        for record in fixture.runtime.sessions.records() where !known.contains(record.id) { _ = try fixture.runtime.history.delete(id: record.id) }
+        spin(timeout: 0.1) { false }; service.events.removeAll { ["Largo", "Detrás", "Último", "Nuevo hueco"].contains($0.title) }; stand(at: 22.2); organizer.render(); pass()
+    }
+    let old = { (id: String) in SyncOp.removeBlock(id: id, title: "", span: span(15, 16), tasks: []) }
+    try pushedAlone("vuelven a su hora", { [[$0]] }) { $0 == [15] && $1 == [16] }
+    // A stretch after a pause is an event of its own, and it reached over the next one until this was known.
+    try pushedAlone("con una pausa", paused: true, { [[$0]] }) { $0 == [15] && $1 == [16] }
+    try pushedAlone("se quita antes de saberse", { [[old("detrasse quita antes de saberse")], [$0]] }) { $0.isEmpty && $1 == [16] }
+    try pushedAlone("se mueve antes de saberse", { [[.changeBlock(id: "detrasse mueve antes de saberse", from: span(15, 16), to: span(18, 19))], [$0]] }) { $0 == [18] && $1 == [16] }
+    // The hour he asks for is the one the Mac had given it: that one is his. The other cannot come back on top of it.
+    try pushedAlone("a la misma hora", { [[.changeBlock(id: "detrasa la misma hora", from: span(15, 16), to: span(15.75, 16.75))], [$0]] }) { $0 == [15.75] && $1 == [16.75] }
+    // Begun on the Mac where it was left, its hour is the one he began at: it stays, and nothing comes back on top of it.
+    try pushedAlone("empezado en el Mac", { [[$0]] }, here: { behind, _ in stand(at: 15.8); try fixture.runtime.commands.finish(); organizer.render(); organizer.startBlock(behind.eventID); stand(at: 15.9) }) { $0 == [15.8] && $1 == [16.75] }
+    // Moved by hand since: it stays, the other comes back.
+    try pushedAlone("movido a mano", { [[$0]] }, here: { _, last in organizer.changeBlock(last.eventID, start: hour(19), end: hour(20)); spin(timeout: 0.1) { false } }) { $0 == [15] && $1 == [19] }
+    // A meeting moved over them, and cancelled when it asks about its guests: nobody has chosen where they go.
+    try pushedAlone("pregunta cancelada", { [[$0]] }, here: { behind, last in
+        var meeting = fixture.event("Con Ana", hour(12), hour(13), guests: true); meeting.attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]
+        service.events.append(meeting); organizer.render()
+        organizer.rearrange(PlannerRearrangement(block: .init(id: meeting.eventID, start: hour(15.75), end: hour(16.75)), pushed: [.init(id: behind.eventID, start: hour(16.75), end: hour(17.75)), .init(id: last.eventID, start: hour(17.75), end: hour(18.75))]))
+        let asked = organizer.screen.planner.scopeDialog != nil; organizer.screen.planner.scopeDialog?.answer(.alertSecondButtonReturn)
+        try check("sync: a meeting moved over blocks left aside asks first", asked && organizer.screen.planner.scopeDialog == nil)
+        service.events.removeAll { $0.title == "Con Ana" }
+    }) { $0 == [15] && $1 == [16] }
+    // Something else is there by now: they stay.
+    try pushedAlone("hueco ocupado", { [[$0]] }, here: { _, _ in try again.perform([.createBlock(id: "nuevo-hueco", title: "Nuevo hueco", span: span(15, 15.5), tasks: [])]); pass() }) { $0 == [15.75] && $1 == [16.75] }
+    // He went on with it here: it was no mistake.
+    try pushedAlone("siguió en el Mac", { [[$0]] }, here: { _, _ in try fixture.runtime.commands.pause(); organizer.stillHere(); try fixture.runtime.commands.resume() }) { $0 == [15.75] && $1 == [16.75] }
 
     // «Lo hice», and its undo.
     try again.perform([.createBlock(id: "hecho", title: "Repasar", span: span(8, 9), tasks: [])]); pass()
@@ -458,6 +501,8 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     stand(at: 57.5); let untouched = !atIt(); organizer.shell?.undoLast(); let undoing = atIt()
     planner.scopeDialog?.answer(.alertSecondButtonReturn)
     try check("sync: so is taking it back, also cancelled", moved && untouched && undoing && google("Visita").first.flatMap { CalendarDates.parse($0.end) } == hour(59.5) && service.told.count == 1)
+    stand(at: 57.55); let still = !atIt(); organizer.recolorBlock(visit.eventID, "5")
+    try check("sync: and giving it another colour", still && atIt() && google("Visita").first?.colorID == "5" && service.told.count == 1)
     // And his end of before on the iPhone, that comes now, does not stop it.
     try again.perform([.finishWork(block: seen.id, title: "Visita", since: hour(57), at: hour(57.1))]); stand(at: 57.6); pass(); pass()
     try check("sync: and an end of before on the iPhone does not stop it (\(here()) s)", organizer.openSession?.phase == "running" && abs(here() - 2160) <= 4 && again.pending.isEmpty)
@@ -550,6 +595,85 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try again.dismiss(byOrder.id); try again.dismiss(opposite.id)
     organizer.finishOpen(); stand(at: 22.2)
     service.events.removeAll { $0.title == "Con Luis" }; organizer.render(); pass()
+    // Lent to the timer, and nobody is in the block by the time he takes it back: it goes back from the timer alone, and its hours were never others.
+    service.events.append(fixture.event("Con Marta", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")), guests: true))
+    func marta(_ comes: Bool) {
+        let place = service.events.firstIndex { $0.title == "Con Marta" }!
+        service.events[place].hasOtherAttendees = comes; service.events[place].attendees = comes ? [CalendarAttendee(email: "marta@example.com", name: "Marta")] : []; organizer.render(); pass()
+    }
+    marta(true); let hers = again.picture.blocks.first { $0.title == "Con Marta" }!
+    stand(at: 34.5); try again.perform([.startWork(block: hers.id, at: hour(34.5))]); pass()
+    let atFirst = organizer.openSession.map { organizer.secondsLeft($0) } ?? 0
+    func lentTo(_ more: Double) -> Bool { organizer.openSession.map { abs(organizer.secondsLeft($0) - atFirst - more) < 1 } == true }
+    for (name, from, to) in [("the hours it had left", span(34, 35.25), hers.span), ("the Mac's", hers.span, span(34, 34.75))] {
+        marta(true); try again.perform([.changeBlock(id: hers.id, from: hers.span, to: span(34, 35.25))]); pass(); let more = lentTo(900)
+        marta(false); let undone = try again.perform([.changeBlock(id: hers.id, from: from, to: to)]); pass()
+        try check("sync: a quarter lent goes back though nobody is invited any more, over \(name) (\(again.outcome(of: undone.id)?.reason ?? "-"))", more && lentTo(0) && again.outcome(of: undone.id) == .done
+            && google("Con Marta").first.flatMap { CalendarDates.parse($0.end) } == hour(35) && service.told.isEmpty)
+    }
+    // Paused and gone on with several times with no network: what ends sooner comes with a pause, and there is nothing to complain of.
+    marta(true); stand(at: 34.6)
+    let several = try again.perform([.changeBlock(id: hers.id, from: hers.span, to: span(34, 34.9)), .pauseWork(block: hers.id, title: "Con Marta", since: hour(34.5), at: hour(34.6))]); pass()
+    try check("sync: a block with guests paused with an earlier end is just paused (\(again.outcome(of: several.id)?.reason ?? "-"))", again.outcome(of: several.id) == .done && organizer.openSession?.phase == "paused" && lentTo(-360)
+        && google("Con Marta").first.flatMap { CalendarDates.parse($0.end) } == hour(35))
+    organizer.finishOpen(); stand(at: 22.2)
+    service.events.removeAll { $0.title == "Con Marta" }; organizer.render(); pass()
+
+    // A quarter lent, a meeting right behind and two pauses: the timer keeps what it had left however they come, and a quarter taken back goes back also in a pause.
+    // The orders are the ones the iPhone makes (`testEndingSoonerSaysWhetherItWasThePauses`).
+    func alba(_ name: String, left: Double, _ steps: (String, SyncSpan) throws -> Void) throws {
+        service.events += [fixture.event("Con Alba", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")), guests: true), fixture.event("Cita", hour(35.25), hour(36), foreign: true)]
+        stand(at: 34); organizer.render(); pass()
+        let block = again.picture.blocks.first { $0.title == "Con Alba" }!, before = again.notices.count
+        try again.perform([.startWork(block: block.id, at: hour(34))]); pass()
+        stand(at: 34.1); try again.perform([.changeBlock(id: block.id, from: block.span, to: span(34, 35.25))]); pass()
+        let lent = organizer.openSession.map { abs(organizer.secondsLeft($0) - 69 * 60) < 1 } == true
+        try steps(block.id, block.span); stand(at: 34.6); pass()
+        let rest = organizer.openSession.map { organizer.secondsLeft($0) } ?? -1
+        try check("sync: a quarter lent with a meeting behind, \(name) (\(rest / 60), \(again.notices.map(\.reason)))", lent && abs(rest - left * 60) < 2 && again.notices.count == before
+            && google("Con Alba").first.flatMap { CalendarDates.parse($0.end) } == hour(35) && service.told.isEmpty)
+        organizer.finishOpen(); stand(at: 22.2); service.events.removeAll { ["Con Alba", "Cita"].contains($0.title) }; organizer.render(); pass()
+    }
+    func rests(_ id: String, _ since: Double, _ at: Double) -> SyncOp { .pauseWork(block: id, title: "Con Alba", since: hour(since), at: hour(at)) }
+    for late in [false, true] {
+        try alba("paused twice with the app open, \(late ? "all of it late" : "each as it happens")", left: 54) { id, planned in
+            for (at, ops) in [(34.2, [rests(id, 34, 34.2)]), (34.3, [.changeBlock(id: id, from: planned, to: span(34, 34.9)), .startWork(block: id, at: hour(34.3))]), (34.4, [rests(id, 34.3, 34.4)]),
+                              (34.55, [.changeBlock(id: id, from: late ? span(34, 34.9) : planned, to: late ? span(34, 34.75) : span(34, 34.85)), .startWork(block: id, at: hour(34.55))])] as [(Double, [SyncOp])] {
+                stand(at: at); try again.perform(ops); if !late { pass() }
+            }
+        }
+    }
+    try alba("paused twice on the lock screen", left: 54) { id, planned in
+        stand(at: 34.6); try again.perform(all: [[rests(id, 34, 34.2)], [.startWork(block: id, at: hour(34.3))], [rests(id, 34.3, 34.4)], [.changeBlock(id: id, from: planned, to: span(34, 34.75)), .startWork(block: id, at: hour(34.55))]].map { ($0, "Con Alba") })
+    }
+    try alba("paused three times and still", left: 56) { id, planned in
+        stand(at: 34.6); try again.perform(all: [[rests(id, 34, 34.2)], [.startWork(block: id, at: hour(34.3))], [rests(id, 34.3, 34.4)], [.startWork(block: id, at: hour(34.55))], [rests(id, 34.55, 34.55 + 1.0 / 60), .changeBlock(id: id, from: planned, to: span(34, 34.75))]].map { ($0, "Con Alba") })
+    }
+    // The stretch this Mac never saw going on is written apart, and the timer does not have it.
+    try alba("gone on with and paused again before it could leave", left: 63) { id, planned in
+        stand(at: 34.2); try again.perform([rests(id, 34, 34.2)]); pass()
+        stand(at: 34.45); try again.perform([rests(id, 34.35, 34.45), .changeBlock(id: id, from: planned, to: span(34, 34.85))]); pass()
+    }
+    try alba("taken back in a pause", left: 48) { id, planned in
+        stand(at: 34.2); try again.perform([rests(id, 34, 34.2)]); pass()
+        try again.perform([.changeBlock(id: id, from: span(34, 35.25), to: planned)]); pass()
+    }
+    try alba("taken back and paused at once", left: 48) { id, planned in
+        stand(at: 34.2); try again.perform(all: [([.changeBlock(id: id, from: planned, to: span(34, 34.75))], "Con Alba"), ([rests(id, 34, 34.2)], "Con Alba")]); pass()
+    }
+
+    // His own block, begun with this Mac asleep: it makes room for the pause by itself, and what comes behind still speaks of the end it had.
+    for still in [false, true] {
+        service.events += [fixture.event("Sin Alba", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4"))), fixture.event("Cita", hour(35.25), hour(36), foreign: true)]
+        stand(at: 33.9); organizer.render(); pass()
+        let own = again.picture.blocks.first { $0.title == "Sin Alba" }!.id, before = again.notices.count, sooner = SyncOp.changeBlock(id: own, from: span(34, 35), to: span(34, 34.95))
+        func paused(_ since: Double, _ at: Double) -> SyncOp { .pauseWork(block: own, title: "Sin Alba", since: hour(since), at: hour(at)) }
+        stand(at: 34.6)
+        try again.perform(all: ([[.startWork(block: own, at: hour(34))], [paused(34, 34.2)]] + (still ? [[.startWork(block: own, at: hour(34.5))], [paused(34.5, 34.55), sooner]] : [[sooner, .startWork(block: own, at: hour(34.5))]])).map { ($0, "Sin Alba") }); pass()
+        try check("sync: his own block with a meeting behind, begun late here, \(still ? "ends up paused" : "goes on") (\(organizer.openSession?.phase ?? "-"), \(again.notices.map(\.reason)))", again.notices.count == before
+            && organizer.openSession?.phase == (still ? "paused" : "running") && organizer.openSession.flatMap(organizer.sessionBlock).map { id in google("Sin Alba").contains { $0.eventID == id } } == true)
+        organizer.finishOpen(); stand(at: 22.2); service.events.removeAll { ["Sin Alba", "Cita"].contains($0.title) }; organizer.render(); pass()
+    }
 
     // Deliveries. The iPhone's «Hecho» goes as `removeReminder`, also from one still queued by an older app.
     let board = TaskOrigin.notion(workspace: "w", database: "d"), soon = TaskDue(date: OrganizerFixture.day(hour(9), 2))

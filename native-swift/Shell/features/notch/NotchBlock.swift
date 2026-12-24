@@ -231,7 +231,7 @@ extension ShellNotchView {
     /// The checklist's scroll view and one circle per shown row (reused); the titles are the rows' to draw.
     func layoutBlockList(open: Bool) {
         let list: NotchBlockList
-        if let blockList { list = blockList } else { list = NotchBlockList(frame: blockListFrame); blockList = list; addSubview(list) }
+        if let blockList { list = blockList } else { list = NotchBlockList(frame: blockListFrame); blockList = list; stage.addSubview(list) }
         let shownTasks = shownBlockTasks, shows = open && !shownTasks.isEmpty
         while blockChecks.count < shownTasks.count {
             let check = NotchCheck()
@@ -316,7 +316,7 @@ extension ShellNotchView {
             undo = NotchButton.undo(label: "Deshacer", tip: "Deshacer")
             let handler = NotchHandler { [weak self] in self?.events.undo() }
             handlers.append(handler); undo.target = handler; undo.action = #selector(NotchHandler.clicked)
-            buttons["blockUndo"] = undo; addSubview(undo)
+            buttons["blockUndo"] = undo; stage.addSubview(undo)
         }
         if let notice = feed.undo {
             undo.setAccessibilityLabel(NotchUndoToast.buttonLabel(notice)); undo.toolTip = NotchUndoToast.buttonLabel(notice)
@@ -356,7 +356,7 @@ extension ShellNotchView {
             link = NotchTextButton(frame: .zero)
             let handler = NotchHandler { [weak self] in self?.toggleBlockList() }
             handlers.append(handler); link.target = handler; link.action = #selector(NotchHandler.clicked)
-            buttons["moreTasks"] = link; addSubview(link)
+            buttons["moreTasks"] = link; stage.addSubview(link)
         }
         let unfolds = blockExpanded || foldedBlockTasks > 0
         link.isEnabled = unfolds
@@ -394,7 +394,7 @@ extension ShellNotchView {
         }
         handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
         button.menu = blockMenu()
-        buttons["more"] = button; addSubview(button)
+        buttons["more"] = button; stage.addSubview(button)
     }
 
     func blockMenu() -> NSMenu {

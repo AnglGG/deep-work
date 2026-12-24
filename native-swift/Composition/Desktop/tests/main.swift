@@ -45,7 +45,7 @@ do {
         if CommandLine.arguments.contains("--organizer-only") { try inTurns(organizer + [sync, offline]) { checks.count }; return }
         // The longest first: nobody is left alone with one at the end.
         let long: [Part] = [on("stories/solo") { try organizerStoryChecks($0, $1, [(true, false)]) }, on("stories/con-todo") { try organizerStoryChecks($0, $1, [(false, false)]) },
-            on("stories/deshaciendo") { try organizerStoryChecks($0, $1, [(true, true)]) }, sync, offline, on("assistant", organizerAssistantChecks), on("refusals", organizerRefusalChecks)]
+            on("stories/deshaciendo") { try organizerStoryChecks($0, $1, [(true, true)]) }, sync, offline, on("assistant", organizerAssistantChecks), on("refusals", organizerRefusalChecks), on("slow-lists", organizerSlowListChecks), on("kept", organizerKeptChecks)]
         let others: [Part] = [
             on("mailbox-wakeups", mailboxWakeupChecks),
             on("foreground-failure", test_shouldReportReplayFailure_whenForegroundReturns),
@@ -53,7 +53,7 @@ do {
             on("mailbox-operation", test_shouldRejectUnknownOperation_whenMailboxRequestIsAuthenticated),
             on("mailbox-response-failure", test_shouldPreserveCommittedEdit_whenMailboxResponseIsLost),
             on("focus-control", focusControlChecks), on("history-mailbox", historyMailboxChecks), on("notch-feed") { try notchFeedChecks($1) },
-            on("organizer/switching", organizerSwitchingChecks), on("old-data", oldDataChecks), on("calendar-settings", calendarSettingsChecks), on("notices", organizerNoticeChecks)]
+            on("organizer/switching", organizerSwitchingChecks), on("organizer/film", organizerFilmChecks), on("old-data", oldDataChecks), on("calendar-settings", calendarSettingsChecks), on("notices", organizerNoticeChecks)]
         try inTurns(long + organizer + others) { checks.count }
     }
 } catch { errorText += (errorText.isEmpty ? "" : "\n") + String(describing: error) }

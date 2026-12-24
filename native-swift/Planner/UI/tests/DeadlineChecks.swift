@@ -14,6 +14,10 @@ func deadlineChecks(_ root:URL,_ checks:Checks)throws{
         let name="deadlines-\(dark ? "dark":"light")-\(mode == .day ? "day":mode == .threeDays ? "3days":"week")"
         try snapshot(view,root.appendingPathComponent(name+".png"))
         let flags=view.deadlines.flags,columns=view.grid.geometry
+        // Asked as AppKit does when the pointer rests, with everything made while drawing already gone.
+        let helps=flags.map{helpTag(view.deadlines,at:$0.rect)}
+        try checks.check("each day's help tag lists all that is due (\(mode))",
+            helps==flags.map{$0.all.map{"Vence: "+PlannerDeadlineFlags.describe($0)}.joined(separator:"\n")} && !helps.contains(""))
         let visible=PlannerGeometry.days(mode:mode,anchor:at(0),calendar:utc)
         try checks.check(name+" one flag per visible day with a deadline",flags.count==Set([risky,calm,second].map(\.day)).intersection(visible).count)
         try checks.check(name+" flags sit right under the day titles, inside their column",view.deadlines.frame.minY==view.header.frame.maxY

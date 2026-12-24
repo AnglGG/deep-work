@@ -59,6 +59,12 @@ private func retryChecks(_ checks: Checks, _ root: URL) async throws {
     h.source.applyErrors = [.retryable(status: 429, retryAfter: 7), .retryable(status: 503, retryAfter: nil)]
     let done = await h.engine.confirm(units: [unit("Hecho", [TaskWrite(.complete, taskID: h.local("a").id)])])
     try checks.check("429/5xx retried with Retry-After and growing waits", done[0].status == .applied && Array(h.delays.suffix(2)) == [7, 2])
+    let waits = h.delays.count, before = h.source.applyCalls
+    h.source.applyErrors = [.retryable(status: 429, retryAfter: 900)]
+    let long = await h.engine.confirm(units: [unit("Luego", [TaskWrite(.setPriority(3), taskID: h.local("a").id)])])
+    try checks.check("Asked to wait a quarter of an hour, nobody waits for it: it stays to be sent", long[0].status.isPending && h.delays.count == waits && h.source.applyCalls == before + 1)
+    await h.engine.resume()
+    try checks.check("…and goes with the next pass", h.engine.store.units.first { $0.id == long[0].id }?.status == .applied)
     // Lost response on an update: the re-read sees the target, nothing is sent twice and the rest of the unit follows.
     h.source.lostResponses = [.network("reset")]; let calls = h.source.applyCalls
     let renamed = await h.engine.confirm(units: [unit("Renombrar", [TaskWrite(.setTitle("Diseño final"), taskID: h.local("a").id),

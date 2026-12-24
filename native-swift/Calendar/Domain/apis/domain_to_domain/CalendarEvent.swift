@@ -52,7 +52,7 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
         if let before {
             func when(_ event: CalendarEvent) -> [Date?] { [CalendarDates.parse(event.start), CalendarDates.parse(event.end)] }
             guard when(self) != when(before) || allDay != before.allDay || title != before.title || location != before.location || others != before.others
-                    || meetURL != before.meetURL || addMeet && !before.addMeet || calendarID != before.calendarID
+                    || meetURL != before.meetURL || addMeet != before.addMeet || calendarID != before.calendarID
                     || scope == .following && before.recurrent && !before.meetURL.isEmpty || recurrence != before.recurrence else { return 0 }
         }
         return max(1, others.union(before?.others ?? []).count)

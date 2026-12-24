@@ -836,14 +836,19 @@ final class GoogleCalendarBackend: CalendarBackend {
                 return entry
             }
         }
-        if value.addMeet && value.meetURL.isEmpty {
+        // Asked for by the change before, it may be there or not: another request would be another link, and to have none it is taken away. One that
+        // is there and is wanted again stays: its going never left.
+        let asked = expected?.addMeet == true
+        if value.addMeet && value.meetURL.isEmpty, !asked, expected?.meetURL.isEmpty != false {
             body["conferenceData"] = ["createRequest": ["requestId": makeID(), "conferenceSolutionKey": ["type": "hangoutsMeet"]]]
-        } else if value.meetURL.isEmpty, expected?.meetURL.isEmpty == false { body["conferenceData"] = NSNull() }
+        } else if value.meetURL.isEmpty, !value.addMeet, asked || expected?.meetURL.isEmpty == false { body["conferenceData"] = NSNull() }
         if let rule { body["recurrence"] = rule }
         if let expected, expected.reminderMinutes != value.reminderMinutes { body["reminders"] = Self.reminders(value.reminderMinutes) }
         return body
     }
 
+    /// Taking away tells nobody, and it is said so: what Google does when it is not asked is its own business.
+    static let untold: [String: String?] = ["sendUpdates": "none"]
     /// `tells`: he agreed (`agreed`). nil: a write queued by a version that did not ask.
     func query(_ value: CalendarEvent, replacing expected: CalendarEvent?, tells: Bool?) -> [String: String?] {
         var query: [String: String?] = ["conferenceDataVersion": "1"]
@@ -1283,7 +1288,8 @@ final class GoogleCalendarBackend: CalendarBackend {
                 if bodyDict.isEmpty { json = try existing(path) } else {
                 do { json = try writeRaw("PATCH", path, Self.whole(bodyDict, over: existing(path)), etag: currentTag, query: q) } catch CalendarFailure.conflict(let text) {
                     // Sent before and its answer lost: the version that changed is this one's own.
-                    guard op.attempts > 0, !startsSeries, case let there = try existing(path), let now = snapshot(there, calendarID: op.calendarID), Self.same(now, op.event) else { throw CalendarFailure.conflict(text) }
+                    guard op.attempts > 0, !startsSeries, case let there = try existing(path), let now = snapshot(there, calendarID: op.calendarID), Self.same(now, op.event),
+                          has(there, bodyDict.filter { $0.key == "conferenceData" }) else { throw CalendarFailure.conflict(text) }
                     json = there
                 }
                 }
@@ -1306,7 +1312,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
             case .delete:
                 let path = "/calendars/\(escape(op.calendarID))/events/\(escape(op.eventID))"
-                do { _ = try writeRaw("DELETE", path, nil, etag: currentTag) } catch HTTPError.gone {} // Already so: an answer that got lost, or removed there.
+                do { _ = try writeRaw("DELETE", path, nil, etag: currentTag, query: Self.untold) } catch HTTPError.gone {} // Already so: an answer that got lost, or removed there.
                 return .done(event: nil, newTag: nil, rawUpdated: [(op.calendarID, Self.hole(op.event))], refreshCalIDs: [])
 
             case .saveSeries:
@@ -1750,7 +1756,8 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let counted = rules.contains { $0.hasPrefix("RRULE:") && $0.contains("COUNT=") }
                 next.recurrence = try Self.following(rules, before: counted ? occurrences(of: occurrence, before: oldStart) : 0)
             }
-            next.meetURL = ""; next.addMeet = !occurrence.meetURL.isEmpty || fields.addMeet
+            // Another series, another link; none if he takes it away.
+            next.meetURL = ""; next.addMeet = !fields.meetURL.isEmpty || fields.addMeet
             next.attendees = fields.attendees.filter { !$0.isSelf }
             var nextBody = self.body(next, replacing: nil, rule: next.recurrence.isEmpty ? nil : next.recurrence)
             nextBody["id"] = contID
@@ -1779,7 +1786,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                         if newID != nil, now == nil || Self.passes(error) { throw Self.passes(error) ? error : CalendarFailure.unavailable("Google no está disponible ahora; queda pendiente.") }
                         guard now != nil else { return (continuation, contJSON["etag"] as? String, next.calendarID) }
                         let told = asking["sendUpdates"] == "all", gone = try? writeRaw("DELETE", "/calendars/\(escape(continuation.calendarID))/events/\(escape(continuation.eventID))", nil, etag: contJSON["etag"] as? String,
-                                             query: told ? ["sendUpdates": "all"] : [:])
+                                             query: told ? ["sendUpdates": "all"] : Self.untold)
                         // Only those this same change had invited, and he hears of it.
                         guard told, gone != nil else { throw error }
                         throw CalendarFailure.conflict(((error as? LocalizedError)?.errorDescription ?? "Google no aceptó el cambio.") + " Sus invitados recibieron la invitación, y se les ha avisado de que no vale.")
@@ -1823,11 +1830,11 @@ final class GoogleCalendarBackend: CalendarBackend {
     private func executeDeleteSeriesHTTP(_ occurrence: CalendarEvent, scope: CalendarScope) throws {
         let (json, path) = try master(occurrence)
         if scope == .all {
-            _ = try writeRaw("DELETE", path, nil, etag: json["etag"] as? String)
+            _ = try writeRaw("DELETE", path, nil, etag: json["etag"] as? String, query: Self.untold)
             return
         }
         guard let start = CalendarDates.parse(occurrence.originalStart.isEmpty ? occurrence.start : occurrence.originalStart) else { return }
-        _ = try writeRaw("PATCH", path, ["recurrence": Self.cut(json["recurrence"] as? [String] ?? occurrence.recurrence, before: start)], etag: json["etag"] as? String)
+        _ = try writeRaw("PATCH", path, ["recurrence": Self.cut(json["recurrence"] as? [String] ?? occurrence.recurrence, before: start)], etag: json["etag"] as? String, query: Self.untold)
     }
 
     func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
@@ -1878,7 +1885,7 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     func delete(_ value: CalendarEvent) throws {
         let tag = etags[value.eventID] ?? stateLock.withLock { sharedEtags[value.eventID] }
-        _ = try write("DELETE", "/calendars/\(escape(value.calendarID))/events/\(escape(value.eventID))", nil, etag: tag)
+        _ = try write("DELETE", "/calendars/\(escape(value.calendarID))/events/\(escape(value.eventID))", nil, etag: tag, query: Self.untold)
         windows[value.calendarID]?.events.removeAll { $0.eventID == value.eventID }
         rawByCalendar[value.calendarID]?[value.eventID] = nil
         etags[value.eventID] = nil

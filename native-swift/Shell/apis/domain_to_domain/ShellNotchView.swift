@@ -1,7 +1,19 @@
 import AppKit
 
 public final class ShellNotchView: NSView {
-    public var state: ShellNotchState { didSet { stateChanged(from: oldValue) } }
+    public var state: ShellNotchState {
+        willSet { if newValue.isOpen != state.isOpen, !newValue.reduceMotion, fades, window != nil { beginFade(to: newValue) } }
+        didSet { stateChanged(from: oldValue); startFade() }
+    }
+    /// What it showed, leaving, while it opens or folds (stepped by the panel's spring).
+    var fade: NotchFade?
+    var leaving: Leaving?
+    /// The fade under way is of an opening that began folded and at rest.
+    var fromFolded = false
+    /// Where its controls are: it draws nothing, and is what grows with the panel.
+    let stage = NotchStage()
+    /// Set by the surface that steps it.
+    var fades = false
     /// What the tabs show. Equal feeds change nothing; a new one updates only the tab that shows it.
     public var feed = ShellNotchFeed() { didSet { if oldValue != feed { feedChanged(from: oldValue) } } }
     public var events = ShellNotchEvents()
@@ -56,6 +68,7 @@ public final class ShellNotchView: NSView {
         self.state = state; self.action = action
         super.init(frame: NSRect(x: 0, y: 0, width: state.width, height: state.height))
         wantsLayer = true
+        stage.wantsLayer = true; stage.frame = bounds; stage.autoresizingMask = [.width, .height]; addSubview(stage)
         // Always black: the theme tokens resolve to their dark values here.
         appearance = NSAppearance(named: .darkAqua)
         buildControls()
@@ -166,6 +179,11 @@ public final class ShellNotchView: NSView {
     }
     public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
     public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
+    /// While what is seen is a picture still growing, a press would fall on another task than the one under the pointer.
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit != nil && fade?.small == true ? self : hit
+    }
     public override func mouseDown(with event: NSEvent) {
         if state.shown && state.noticeInWings { openNotice() }
         else if state.presentation.phase == "finished" { action(.show) }
@@ -174,35 +192,44 @@ public final class ShellNotchView: NSView {
     var contentTop: CGFloat { state.notchHeight + (state.tabsEnabled ? CGFloat(ShellNotchState.tabBarHeight) : 0) }
     /// Bloque's content, lowered a little under the tabs so it sits centered in the taller panel.
     var blockTop: CGFloat { contentTop + (state.tabsEnabled ? 26 : 0) }
-    public override func draw(_ dirtyRect: NSRect) {
-        let radius: CGFloat = state.isOpen ? 28 : 12
-        let path = NSBezierPath()
+    /// The notch's shape: square above, where the screen ends, and round below.
+    var outline: NSBezierPath {
+        let radius: CGFloat = state.isOpen ? 28 : 12, path = NSBezierPath()
         path.move(to: .zero); path.line(to: NSPoint(x: bounds.width, y: 0))
         path.line(to: NSPoint(x: bounds.width, y: bounds.height - radius))
         path.curve(to: NSPoint(x: bounds.width - radius, y: bounds.height), controlPoint1: NSPoint(x: bounds.width, y: bounds.height), controlPoint2: NSPoint(x: bounds.width, y: bounds.height))
         path.line(to: NSPoint(x: radius, y: bounds.height))
         path.curve(to: NSPoint(x: 0, y: bounds.height - radius), controlPoint1: NSPoint(x: 0, y: bounds.height), controlPoint2: NSPoint(x: 0, y: bounds.height))
-        path.close()
+        path.close(); return path
+    }
+    public override func draw(_ dirtyRect: NSRect) {
+        let path = outline
         NSColor.black.setFill(); path.fill()
         guard state.shown || state.isOpen else { return }
+        if let reach = fade?.reach, reach < 1, let context = NSGraphicsContext.current?.cgContext {
+            // What it draws itself, as its controls: smaller around the middle of the top.
+            context.translateBy(x: bounds.width / 2 * (1 - reach), y: 0); context.scaleBy(x: reach, y: reach)
+        }
         let p = state.presentation
         if state.noticeInWings {
             // Left wing: the notice. Right wing: its fold button (see layoutControls).
             drawText(state.notice ?? "", rect: noticeTextRect, size: 12)
         } else if !state.isOpen && p.phase != "finished" && p.phase != "ready" {
             // Left wing: the task. Right wing: the clock and its ring.
-            let wing = ShellNotchState.sessionWing, y = (bounds.height - 16) / 2
+            // Always in its place beside the camera, also while the panel is still folding: neither with its height nor with its sides.
+            let wing = ShellNotchState.sessionWing, strip = CGFloat(state.notchHeight), y = (strip - 16) / 2
+            let left = max(0, (bounds.width - state.collapsedWidth) / 2), right = bounds.width - left
             if flashing {
-                let check = NSRect(x: 14, y: (bounds.height - 14) / 2, width: 14, height: 14)
+                let check = NSRect(x: left + 14, y: (strip - 14) / 2, width: 14, height: 14)
                 NSColor(srgbRed: 0.31, green: 0.82, blue: 0.55, alpha: 1).setFill(); NSBezierPath(ovalIn: check).fill()
-                drawText("Hecha", rect: NSRect(x: 34, y: y, width: wing - 40, height: 18), size: 12, secondary: true)
+                drawText("Hecha", rect: NSRect(x: left + 34, y: y, width: wing - 40, height: 18), size: 12, secondary: true)
             } else {
                 // The task being worked on when there is one (the same title as Bloque's).
-                NotchText.draw(blockTitleText, in: NSRect(x: 14, y: y, width: wing - 22, height: 18), size: 12, weight: .semibold,
+                NotchText.draw(blockTitleText, in: NSRect(x: left + 14, y: y, width: wing - 22, height: 18), size: 12, weight: .semibold,
                                alpha: p.phase == "paused" ? 0.75 : 1, color: Theme.white)
             }
             // The clock left over and, in the same 12 pt box, the ring of time worked (a pause mark when paused).
-            let mark = NSRect(x: bounds.width - 14 - 12, y: (bounds.height - 12) / 2, width: 12, height: 12)
+            let mark = NSRect(x: right - 14 - 12, y: (strip - 12) / 2, width: 12, height: 12)
             if p.phase == "paused" {
                 Theme.warnText.setFill()
                 NSBezierPath(roundedRect: NSRect(x: mark.minX + 2, y: mark.minY + 1, width: 2.8, height: 10), xRadius: 0.8, yRadius: 0.8).fill()
@@ -210,14 +237,14 @@ public final class ShellNotchView: NSView {
             } else {
                 Self.drawRing(in: mark, fraction: CGFloat(p.fraction ?? 0), color: feed.sky.last ?? Theme.white)
             }
-            NotchText.draw(p.clock, in: NSRect(x: bounds.width - wing + 6, y: (bounds.height - 17) / 2, width: mark.minX - 8 - (bounds.width - wing + 6), height: 17),
+            NotchText.draw(p.clock, in: NSRect(x: right - wing + 6, y: (strip - 17) / 2, width: mark.minX - 8 - (right - wing + 6), height: 17),
                            size: 13, weight: .semibold, alpha: p.phase == "paused" ? 0.8 : 1, alignment: .right, monospaced: true, color: Theme.white)
         } else if !state.isOpen {
             guard p.phase == "finished" else { return }
             let width = state.clockWidth
-            let x = state.notchWidth > 0 ? bounds.width - width : (bounds.width - width) / 2
-            drawText("✓", rect: NSRect(x: 0, y: (bounds.height - 16) / 2, width: width, height: 18), size: 10, centered: true)
-            drawText(p.worked, rect: NSRect(x: x, y: (bounds.height - 16) / 2, width: width, height: 18), size: 13, centered: true, monospaced: true)
+            let x = state.notchWidth > 0 ? bounds.width - width : (bounds.width - width) / 2, y = (CGFloat(state.notchHeight) - 16) / 2
+            drawText("✓", rect: NSRect(x: 0, y: y, width: width, height: 18), size: 10, centered: true)
+            drawText(p.worked, rect: NSRect(x: x, y: y, width: width, height: 18), size: 13, centered: true, monospaced: true)
         } else {
             if state.tabsEnabled {
                 if state.shownTab == .block && state.sessionActive { drawBlock() } else if state.sessionActive { drawSessionSummary() }

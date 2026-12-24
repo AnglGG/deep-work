@@ -14,6 +14,7 @@ extension DesktopOrganizer {
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
         capture.onCreateBlock = { [weak self] in self?.createBlockFromCapture($0) }
         capture.onCreateBirthday = { [weak self] in self?.createBirthday($0) }
+        capture.onBlocks = { [weak self] in self?.captureBlocks() ?? [] }
         capture.onOpenResult = { [weak self] in self?.openResult($0) }
         screen.column.onOpenLink = { [weak self] in self?.openLink($0) }
     }
@@ -103,12 +104,29 @@ extension DesktopOrganizer {
     /// Search rows: open tasks with their origin and project.
     func captureRows() -> [CaptureRow] {
         tasks.items.filter { !$0.completed }.map { item in
-            CaptureRow(id: item.id, title: item.title, detail: [OrganizerText.source(item), item.project].filter { !$0.isEmpty }.joined(separator: " · "))
+            CaptureRow(id: item.id, title: item.title, detail: [OrganizerText.source(item), item.project].filter { !$0.isEmpty }.joined(separator: " · "), project: catalog.project(item) ?? item.project)
+        }
+    }
+
+    /// The blocks and events a search looks through: the ones the calendar draws, from a month ago to three ahead. Google's own
+    /// copy on this Mac holds those days, so nothing is asked for.
+    func captureBlocks() -> [CaptureRow] {
+        let now = now(), today = calendar.startOfDay(for: now)
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
+        let query = runtime.calendar.events(in: CalendarRange(start: day(-30), end: day(90)))
+        var reading = OrganizerReading()
+        reading.events = Self.planned(query.status == "ready" ? query.events : googleCache, records: runtime.sessions.records()).0
+        reading.kinds = Dictionary(reading.events.map { ($0.eventID, runtime.calendar.workKind($0)) }, uniquingKeysWith: { a, _ in a })
+        // Apple's calendars repeat the event's id on each of its days, with no other name for the series.
+        let series = Dictionary(reading.events.filter { !$0.seriesID.isEmpty }.map { ($0.eventID, $0.seriesID) }, uniquingKeysWith: { a, _ in a })
+        return (OrganizerPlan.items(reading, now: now) + OrganizerPlan.allDayItems(reading)).map {
+            CaptureRow(id: $0.id, title: $0.title, hours: DateInterval(start: $0.start, end: $0.end), series: series[$0.id] ?? $0.id)
         }
     }
 
     /// Refreshes what the panel knows and shows it (only the installed app presents; fixtures record the call).
-    func openCapture() {
+    /// `searching`: with its «/» written.
+    func openCapture(searching: Bool = false) {
         // Which app is in front is noted before the panel takes the keyboard; what it shows is read apart, and the field
         // never waits for it.
         let read = services.frontPage()
@@ -118,7 +136,10 @@ extension DesktopOrganizer {
         capture.projectImages = captureImages()
         capture.context = captureContext()
         capture.rows = captureRows()
+        if searching { capture.search() }
         presentCapture(capture)
+        // Taking the keyboard selects what is written: the cursor goes back after the «/».
+        if searching { capture.search() }
         guard let read else { return }
         Task { [weak self] in
             let link = await read()
@@ -141,46 +162,61 @@ extension DesktopOrganizer {
             shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return
         }
         let step = shell?.holdUndo()
+        let making = createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
+            origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url)
         Task {
-            let (result, steps, _) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
-                origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url)
+            let (result, steps, _) = await making.value
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { shell?.dropUndo(step); return }
             offerUndo(Self.quoted(task.title) + " creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".", place: step) { [weak self] in
-                Task { await self?.undoUnits(steps) }
+                self?.undoUnits(steps)
             }
         }
     }
 
     /// A new task in `origin`; how long it lasts (only a block saved as a task has it) follows in the next engine unit (the engine only writes tasks it
     /// knows). Both units are returned for undo, newest last, with the new task's id.
-    /// The length and the priority follow in their own engine units, after the create; with no connection they wait behind it.
+    /// The length and the priority follow in their own engine units, after the create; with no connection they wait behind it. All of it is on disk when
+    /// this returns.
     func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?, place: String? = nil,
-                    priority: Int? = nil, link: String? = nil) async -> (OrganizerWriteResult, [OrganizerUndoStep], String) {
+                    priority: Int? = nil, link: String? = nil) -> NewTask {
         let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil, place: place, link: link))
         let made = TaskWriteUnit(title: title, writes: [create]), source = OrganizerText.source(origin: origin)
-        var (result, steps) = await confirm(made, source: source)
-        guard Self.reached(result) else { return (result, steps, create.taskID) }
         var changes: [TaskChange] = []
         if let minutes { changes.append(.setEstimate(minutes)) }
         if let priority, (1...3).contains(priority) { changes.append(.setPriority(priority)) }
-        for change in changes {
-            let (next, more) = await confirm(TaskWriteUnit(title: title, writes: [TaskWrite(change, taskID: create.taskID)], dependsOn: result == .applied ? [] : [made.id]), source: source)
-            steps += more
-            if result == .applied || !Self.reached(next) { result = next }
-            guard Self.reached(next) else { break }
-        }
-        return (result, steps, create.taskID)
+        let rest = changes.map { TaskWriteUnit(title: title, writes: [TaskWrite($0, taskID: create.taskID)], dependsOn: [made.id]) }
+        tasks.keep([made] + rest)
+        return NewTask(id: create.taskID, steps: ([made] + rest).map { .unit($0.id) }, sent: Task {
+            var (result, steps) = await confirm(made, source: source), left = rest.map(\.id)
+            // Refused: what was going behind it does not go.
+            defer { tasks.forget(left) }
+            guard Self.reached(result) else { return (result, steps, create.taskID) }
+            for unit in rest {
+                left.removeAll { $0 == unit.id }
+                let (next, more) = await confirm(unit, source: source)
+                steps += more
+                if result == .applied || !Self.reached(next) { result = next }
+                guard Self.reached(next) else { break }
+            }
+            return (result, steps, create.taskID)
+        })
     }
 
     /// Undoes engine units, newest first. The oldest made the task: with it gone, what a later one could not take back (a
     /// length its list does not keep) no longer matters.
-    func undoUnits(_ steps: [OrganizerUndoStep]) async {
-        var last: TaskUnitStatus?
-        for case let .unit(id) in steps.reversed() { last = await tasks.undo(unitID: id)?.status }
-        if let last, ![.undone, .undoing].contains(last) { shell?.forgetUndo(); shell?.notify(Self.undoRefusal(last)) }
+    /// On disk and off the screen when this returns.
+    @discardableResult func undoUnits(_ steps: [OrganizerUndoStep]) -> Task<Void, Never> {
+        for case let .unit(id) in steps { tasks.keep(undo: id) }
         render()
+        return Task {
+            var last: TaskUnitStatus?
+            for case let .unit(id) in steps.reversed() { last = await tasks.undo(unitID: id)?.status }
+            // Refused in the meantime: there is nothing of it.
+            if let last, ![.undone, .undoing, .failed, .expired].contains(last) { shell?.forgetUndo(); shell?.notify(Self.undoRefusal(last)) }
+            render()
+        }
     }
 
     /// What carries an hour goes to Google Calendar. When it cannot (no calendar connected, or it refuses), it is kept as a
@@ -208,21 +244,32 @@ extension DesktopOrganizer {
     }
 
     private func create(_ title: String, due: TaskDue, in destination: OrganizerDestination, place: String? = nil, link: String? = nil, notice: String) {
-        let step = shell?.holdUndo()
+        let step = shell?.holdUndo(), making = createTask(title: title, due: due, origin: destination.origin, minutes: nil, place: place, link: link)
         Task {
-            let (result, steps, _) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil, place: place, link: link)
+            let (result, steps, _) = await making.value
             render()
             if case let .failed(reason) = result { shell?.dropUndo(step); shell?.notify(reason); return }
-            offerUndo(notice, place: step) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo(notice, place: step) { [weak self] in self?.undoUnits(steps) }
         }
     }
 
     /// A search result: the window comes forward, the planner goes to the task's day and the column to its row.
     func openResult(_ row: CaptureRow) {
         showWindow()
+        if let hours = row.hours { locateBlock(row.id, hours.start); return }
         render()
         guard let item = tasks.item(id: row.id) else { return }
         locateTask(item, followDate: true)
+    }
+
+    /// The day of a block or event, with it in sight and chosen.
+    private func locateBlock(_ id: String, _ start: Date) {
+        let column = screen.column, planner = screen.planner
+        if resultReturn == nil { resultReturn = (mode, anchor, column.position, planner.position) }
+        column.clearResult(); planner.closeDetail()
+        showSlot(start)
+        if event(id)?.allDay == true { planner.scrollToOpening() }
+        planner.reveal(id)
     }
 
     func locateTask(_ item: TaskItem, followDate: Bool) {

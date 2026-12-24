@@ -10,6 +10,13 @@ final class NotchTransition: NSAnimation {
     let destination: NSRect
     let startAlpha: CGFloat
     let endAlpha: CGFloat
+    /// AppKit stops advancing it while the display is off, and it still says it is moving.
+    var began = ProcessInfo.processInfo.systemUptime
+    static let grace = 0.5
+    var overdue: Bool { ProcessInfo.processInfo.systemUptime - began > duration + Self.grace }
+    /// Seconds already gone of an opening or a fold another spring began, and who hears the time of each frame.
+    var before = 0.0, stepped: (Double) -> Void = { _ in }
+    var elapsed: Double { before + Double(currentProgress) * duration }
     init(panel: NSPanel, destination: NSRect, alpha: CGFloat, phaseChange: Bool = false) {
         self.phaseChange = phaseChange
         self.panel = panel; origin = panel.frame; self.destination = destination
@@ -38,6 +45,7 @@ final class NotchTransition: NSAnimation {
             panel.setFrame(Self.whole(NSRect(x: interpolate(origin.minX, destination.minX), y: interpolate(origin.minY, destination.minY),
                 width: max(1, interpolate(origin.width, destination.width)), height: max(1, interpolate(origin.height, destination.height)))), display: false)
             panel.contentView?.needsDisplay = true
+            stepped(currentProgress >= 1 ? .infinity : elapsed)
             panel.alphaValue = startAlpha + (endAlpha - startAlpha) * min(1, max(0, value))
             if currentProgress >= 1 && endAlpha == 0 { panel.orderOut(nil) }
         }

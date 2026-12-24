@@ -1,4 +1,5 @@
 import AppKit
+import SyncDomain
 import CalendarDomain
 import Sessions
 import TasksDomain
@@ -29,12 +30,16 @@ extension DesktopOrganizer {
     func rearrange(_ plan: PlannerRearrangement, notice: String = "Bloque movido.", withTask: String? = nil, also: (() -> Void)? = nil) {
         guard let event = known(plan.block.id) else { render(); return }
         let same = Self.same(event.start, CalendarDates.text(plan.block.start)) && Self.same(event.end, CalendarDates.text(plan.block.end))
-        guard !same else { apply(plan, moving: false, notice: notice, withTask: withTask, also: also); return }
+        // Once it is his: with the question cancelled nothing has been chosen.
+        let chosen = { [weak self] (alone: Bool) in _ = self?.sync?.forgetAside([plan.block.id] + (alone ? [] : plan.pushed.map(\.id))) }
+        guard !same else { chosen(false); apply(plan, moving: false, notice: notice, withTask: withTask, also: also); return }
         // Before anything is asked: he was at it, though he cancels.
         if runningBlock?.eventID == event.eventID { stillHere() }
         var fields = event; fields.start = CalendarDates.text(plan.block.start); fields.end = CalendarDates.text(plan.block.end)
         // A series asks how much of it moves: only «Solo este» also pushes the day (a series has no «Deshacer»).
-        withScope(event, verb: "Mover", to: fields, cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in
+        withScope(event, verb: "Mover", to: fields, showing: [plan.block] + plan.pushed, cancelled: { [weak self] in self?.render() }) { [weak self] scope, _, fields in
+            // More than this day of a series pushes nobody.
+            chosen(scope != .this)
             if scope == .this { self?.apply(plan, moving: true, tells: fields.tellsGuests, notice: notice, withTask: withTask, also: also) }
             else { self?.writeMove(plan.block.id, start: plan.block.start, end: plan.block.end, scope: scope, tells: fields.tellsGuests) }
         }
@@ -240,6 +245,8 @@ extension DesktopOrganizer {
         // Said once, not every quarter of an hour.
         plan.overflow.removeAll(where: overtimeStuck.contains); overtimeStuck.formUnion(plan.overflow)
         guard !plan.pushed.isEmpty || !plan.overflow.isEmpty else { return }
+        let moves = plan.pushed.compactMap { move in known(move.id).map { (event: $0, to: SyncSpan(start: move.start, end: move.end)) } }, before = sync?.asides ?? [:]
         rearrange(plan, notice: "Sigues con «\(block.title)».")
+        sync?.setAside(moves, for: open.id, after: before)
     }
 }

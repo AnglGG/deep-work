@@ -90,6 +90,11 @@ extension PlannerView {
         window.makeFirstResponder(grid)
         if let id = grid.selectedID, let view = grid.itemViews[id] { NSAccessibility.post(element: view, notification: .focusedUIElementChanged) }
     }
+    /// A block looked for from outside: chosen, and the keyboard is in the calendar with it. An all-day one, which is a chip over
+    /// the hours, opens its card.
+    public func reveal(_ id: String) {
+        if grid.itemViews[id] == nil { showDetail(id) } else { grid.select(id); returnFocusToGrid() }
+    }
     /// The open card and picker follow each new state (the caller sends one on every render): a card whose block is gone
     /// from the visible items closes, and one whose detail (`detail(id)`) changed updates in place — same view, controls,
     /// focus and scroll offset — and moves with its block. The picker closes with its block.
@@ -188,7 +193,7 @@ extension PlannerView {
     /// The calendar takes the keyboard when the window opens.
     public var firstFocus: NSView { grid }
     /// Where ⇥ stops here: the hours and, with nothing in them, the button that makes the first block.
-    public var keyStops: [NSView] { [grid] + (firstBlock.isHidden ? [] : [firstBlock]) }
+    public var keyStops: [NSView] { (allDayStrip.pills.isEmpty ? [] : [allDayStrip]) + [grid] + (firstBlock.isHidden ? [] : [firstBlock]) }
     public var detailShown: Bool { card != nil }
 
     /// BloqueGestos 6: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.

@@ -15,7 +15,7 @@ struct TaskSheet: View {
             Form {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Button { model.done(task) } label: { Check(on: task.done).font(.body).imageScale(.large) }.buttonStyle(.borderless).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
+                        Button { if task.done { model.step(task) } else { model.done(task) } } label: { Check(on: task.done).font(.body).imageScale(.large) }.buttonStyle(.borderless).accessibilityLabel(task.done ? "Desmarcar" : "Completar").accessibilityIdentifier("ficha-Hecha")
                         TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.headline).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
                         .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); model.rename(task, title) } }
                     }

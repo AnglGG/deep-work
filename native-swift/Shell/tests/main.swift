@@ -24,7 +24,7 @@ do {
         try systemNotchMotionChecks(root, checks)
         try systemNotchSpaceRecoveryChecks(checks)
         try systemNotchScreenCaptureChecks(checks)
-        try notchMotionChecks(root, checks)
+        try notchMotionChecks(root, checks); try notchFilmChecks(root, checks)
         try notchChecks(root, checks)
         try notchNoticeChecks(root, checks)
         try notchAccessibilityChecks(root, checks)

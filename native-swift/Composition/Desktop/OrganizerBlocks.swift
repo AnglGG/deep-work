@@ -150,7 +150,7 @@ extension DesktopOrganizer {
     func draft(_ event: CalendarEvent) -> PlannerBlockDraft? {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
         return PlannerBlockDraft(id: event.eventID, title: event.title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
-            calendarID: event.calendarID, calendars: calendarChoices, meetURL: event.meetURL, addMeet: false,
+            calendarID: event.calendarID, calendars: calendarChoices, meetURL: event.meetURL, addMeet: event.addMeet,
             task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes,
             deep: runtime.calendar.workKind(event) != "shallow", reminderMinutes: event.reminderMinutes)
     }
@@ -298,14 +298,14 @@ extension DesktopOrganizer {
         let time = draft.allDay ? nil : String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         let minutes = draft.allDay ? nil : max(5, Int(draft.end.timeIntervalSince(draft.start) / 60))
         closeEditor()
-        let place = shell?.holdUndo()
+        let place = shell?.holdUndo(), making = createTask(title: draft.title, due: TaskDue(date: day, time: time), origin: target.origin, minutes: minutes)
         Task {
-            let (result, steps, id) = await createTask(title: draft.title, due: TaskDue(date: day, time: time), origin: target.origin, minutes: minutes)
+            let (result, steps, id) = await making.value
             render()
             let failed: String? = if !Self.reached(result), case let .failed(reason) = result { reason } else { nil }
             guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(place); if let failed { shell?.notify(failed) }; return }
             // Made, though its list did not take the length: it is what ⌘Z takes back now.
-            offerUndo("\(Self.quoted(draft.title)) guardado en \(target.label) como tarea\(failed == nil ? "" : ", sin su duración").", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("\(Self.quoted(draft.title)) guardado en \(target.label) como tarea\(failed == nil ? "" : ", sin su duración").", place: place) { [weak self] in self?.undoUnits(steps) }
         }
     }
     func saveDraft(_ draft: PlannerBlockDraft) {
@@ -402,7 +402,8 @@ extension DesktopOrganizer {
     /// What to ask before `event` becomes `fields` (nil: it is deleted): a repeating one, «Solo este / Este y los siguientes /
     /// Todos»; one with guests, that Google writes to them. `run` gets the event to write over, as it is
     /// once he has answered, and its fields, with his yes; the rest goes straight. `clashed`: the same was changed elsewhere meanwhile; without it, his stays.
-    func withScope(_ event: CalendarEvent, verb: String, to fields: CalendarEvent?, clashed: ((CalendarEvent, [String]) -> Void)? = nil, cancelled: @escaping () -> Void = {},
+    /// `showing`: where the blocks go if he says yes; they are seen there while it asks.
+    func withScope(_ event: CalendarEvent, verb: String, to fields: CalendarEvent?, showing: [PlannerRearrangement.Move] = [], clashed: ((CalendarEvent, [String]) -> Void)? = nil, cancelled: @escaping () -> Void = {},
                    _ run: @escaping (CalendarScope, CalendarEvent, CalendarEvent) -> Void) {
         func told(_ scope: CalendarScope) -> Int { fields?.guestsTold(over: event, scope: scope) ?? 0 }
         let asks = event.shared || fields?.shared == true, all = asks ? told(.this) : 0, split = asks && event.recurrent ? told(.following) : 0
@@ -414,14 +415,16 @@ extension DesktopOrganizer {
         let note = held.isEmpty ? warning : [warning, "El cambio anterior de esta serie aún no ha llegado a Google. Cuando llegue, repite este para elegir lo que ahora sale apagado."].compactMap { $0 }.joined(separator: " ")
         func go(_ scope: CalendarScope, _ over: CalendarEvent, _ fields: CalendarEvent) { var agreed = fields; agreed.tellsGuests = told(scope) > 0; run(scope, over, agreed) }
         guard event.recurrent || note != nil else { go(.this, event, fields ?? event); return }
+        screen.planner.closeScope(); proposed = showing
         screen.planner.askScope(verb: verb, title: event.title, repeats: event.recurrent, note: note, button: fields == nil ? verb : verb + " y avisar",
                                 writes: all > 0 ? Set(PlannerScope.allCases) : split > 0 ? [.following] : [], held: Set(held.compactMap { PlannerScope(rawValue: $0.rawValue) })) { [weak self] answer in
+            self?.proposed = []
             guard let scope = answer.map({ CalendarScope(rawValue: $0.rawValue) ?? .this }) else { cancelled(); return }
             guard let self, let fields, let now = known(event.eventID), now != event else { go(scope, event, fields ?? event); return }
             // It goes over the event as it is by now: somebody who came with the question on screen is asked about too.
             let (again, clash) = now.taking(fields, over: event)
             if !clash.isEmpty, let clashed { clashed(now, clash); return }
-            if now.newcomers(since: event) { withScope(now, verb: verb, to: again, clashed: clashed, cancelled: cancelled, run); return }
+            if now.newcomers(since: event) { withScope(now, verb: verb, to: again, showing: showing, clashed: clashed, cancelled: cancelled, run); return }
             go(scope, now, again)
         }
     }
@@ -500,6 +503,7 @@ extension DesktopOrganizer {
     }
     func recolorBlock(_ id: String, _ colorID: String) {
         guard !refusesWorked(id), let event = event(id), event.colorID != colorID else { return }
+        if runningBlock?.eventID == id { stillHere() }
         var fields = event; fields.colorID = colorID
         withScope(event, verb: "Guardar", to: fields) { [weak self] scope, event, fields in
             guard let self else { return }
@@ -564,7 +568,7 @@ extension DesktopOrganizer {
                     try undoCalendar(ticket)
                     restore(runtime.calendar.restoredEventID ?? id)
                     // Google frees the room with the event: the one made again has none.
-                    if event.hasRoom { shell?.notify("\(title) ha vuelto sin su sala: resérvala otra vez en Google Calendar.") }
+                    if event.hasRoom { shell?.notify("\(title) ha vuelto sin su sala: resérvala otra vez en Google Calendar." + (event.meetURL.isEmpty ? "" : " El enlace del Meet puede ser nuevo.")) }
                 }
             } catch { shell?.notify(error.localizedDescription) }
         }
@@ -592,7 +596,15 @@ extension String {
             result.start = mine.start; result.end = mine.end; result.allDay = mine.allDay
         }
         take(\.title, "el título"); take(\.notes, "las notas"); take(\.recurrence, "la repetición"); take(\.calendarID, "el calendario"); take(\.url, "la tarea")
-        take(\.reminderMinutes, "el aviso"); take(\.colorID, "el color"); take(\.meetURL, "la videollamada"); take(\.addMeet, "la videollamada")
+        take(\.reminderMinutes, "el aviso"); take(\.colorID, "el color")
+        // Its video call is one thing, asked for or with its link by now: he takes it away or he wants one, and the one that is there does.
+        func has(_ event: CalendarEvent) -> Bool { event.addMeet || !event.meetURL.isEmpty }
+        if has(mine) != has(seen) || mine.meetURL != seen.meetURL {
+            if !has(mine) {
+                if !seen.meetURL.isEmpty, !meetURL.isEmpty, meetURL != seen.meetURL { clash.append("la videollamada") }
+                result.meetURL = ""; result.addMeet = false
+            } else if !has(self) { result.meetURL = mine.meetURL; result.addMeet = mine.addMeet }
+        }
         return (result, clash)
     }
 }
