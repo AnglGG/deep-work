@@ -8,6 +8,9 @@
 # Quien mide deja pasar a los demás 10 minutos; después cierra el paso hasta que el Mac se queda solo.
 # El simulador no lo apagues tú: se queda encendido 10 minutos para el siguiente, y si no viene nadie, se apaga solo.
 # Entre los del simulador pasan antes los que nombran sus recorridos (`-only-testing`), hasta que uno entero lleva 20 minutos esperando.
+# Hay un segundo simulador, «Turno 17e B», para los guiones que usan el que les da el turno (`TURNO_SIMULADOR`), como los recorridos y las películas:
+# entra si el Mac está enchufado, con un 40 % de memoria libre y sin nadie delante; si alguien vuelve, acaba lo que hacía y no entra otro. El que lleva escrito
+# «Turno 17e», un identificador o `booted` va solo al primero.
 # Uso: zsh scripts/turno.sh <orden> [argumentos…]
 #      zsh scripts/turno.sh --resumen [horas]     en qué se fue el turno y cuánto esperó cada uno, sin esperar turno
 exec python3 "${0:A:h}/turno.py" ${${1:#--resumen}:+1500} "$@"

@@ -1,5 +1,10 @@
 import AppKit
 
+/// What is written and not saved yet. A click somewhere else, or the app closed, does not take it away: only saving it or esc.
+public struct CaptureDraft: Codable, Equatable {
+    public var text: String, priority: Int?, url: String?, linkTitle: String?
+}
+
 /// The ⌘K / ⌥Space panel: one field. What is understood in it (a day, an hour, a birthday, «#project») lights up as it is
 /// typed, and the line under it says where it will go before saving. The project is also picked from its chip (⇥ moves
 /// through them) and stays for the next one; the priority (⌘1–4) is per task. «/» (or ⌘F) searches
@@ -23,6 +28,10 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var onCreateBirthday: (CaptureBirthday) -> Void = { _ in }
     public var onOpenResult: (CaptureRow) -> Void = { _ in }
     public var onDismiss: () -> Void = {}
+    /// At each change; nil: there is nothing written.
+    public var onDraft: (CaptureDraft?) -> Void = { _ in }
+    /// Why that cannot be saved right now; what is written stays.
+    public var unready: (CaptureIntent) -> String? = { _ in nil }
     /// Project logos by project name (read by the coordinator; never bundled).
     public var projectImages: [String: NSImage] = [:] { didSet { refresh() } }
     /// Where a new task goes when the text names no «#project»: kept until changed, also across openings; nil is
@@ -78,11 +87,35 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public func focusField() { window?.makeFirstResponder(field) }
 
     /// Clears the title, the priority and the link; the project stays.
-    public func reset() { field.stringValue = ""; found = nil; link = nil; chosenPriority = nil }
+    public func reset() { old = false; field.stringValue = ""; found = nil; link = nil; chosenPriority = nil }
+
+    private var told: CaptureDraft?
+    /// Set apart while something is searched for.
+    private var aside: CaptureDraft?
+    public var draft: CaptureDraft? {
+        get {
+            let text = field.stringValue
+            guard !text.hasPrefix("/"), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return aside }
+            return CaptureDraft(text: text, priority: chosenPriority, url: link?.url, linkTitle: link?.title)
+        }
+        set {
+            field.stringValue = newValue?.text ?? ""; link = newValue.flatMap { new in new.url.map { CaptureLink(url: $0, title: new.linkTitle ?? "") } }
+            old = newValue != nil; chosenPriority = newValue?.priority
+        }
+    }
+    /// Without the keyboard any more: what is written waits for the next time; a search does not.
+    func leave() {
+        if let back = aside { aside = nil; found = nil; draft = back } else if draft == nil { reset() } else { old = true }
+    }
+    /// The cursor after what is written, so the next key goes on with it instead of replacing it.
+    func goOn() { field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0) }
+    /// To search from nothing, with what was written set apart.
+    public func searchApart() { if let now = draft { aside = now; field.stringValue = ""; link = nil; chosenPriority = nil } }
 
     /// ⌘F: «/» before what is written, with the cursor after it.
     public func search() {
-        if !text.hasPrefix("/") { text = "/" + text }
+        // Looked for before it is written down: it is set apart as it was, and it is there again when the «/» goes.
+        if !text.hasPrefix("/") { if let now = draft { aside = now }; text = "/" + text }
         field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
     }
     private func blocks() -> CaptureIndex {
@@ -128,7 +161,14 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         return true
     }
 
-    public func controlTextDidChange(_ notification: Notification) { refresh() }
+    public func controlTextDidChange(_ notification: Notification) {
+        if let back = aside, !text.hasPrefix("/") { aside = nil; if text.isEmpty { draft = back; goOn(); return } }
+        // Emptied by hand, what follows is something else: it does not take the page nor the priority of the old one.
+        if old, text.isEmpty { reset() }
+        refresh()
+    }
+    /// What is written is of another time.
+    private var old = false
 
     func move(_ step: Int) {
         let selectable = lines.indices.filter { lines[$0].selectable }
@@ -140,6 +180,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     func confirm() { if let selection { perform(lines[selection]) } else { save() } }
 
     func save() {
+        if let why = unready(parse.intent) { footer.text = why; NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: why]); return }
         switch parse.intent {
         case var .createTask(task): task.priority = chosenPriority; task.link = link; onCreateTask(task)
         case var .createBlock(block): block.link = link; onCreateBlock(block)
@@ -152,7 +193,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     func perform(_ line: CaptureLine) {
         switch line.action {
         case let .pickProject(project): complete(project)
-        case let .open(row): onOpenResult(row); reset(); onDismiss()
+        // First: opening it takes the keyboard, and what was set apart must not be emptied with the search.
+        case let .open(row): leave(); onOpenResult(row); onDismiss()
         case .nothing: break
         }
     }
@@ -272,6 +314,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         footer.text = showsControls ? (showsLink ? "⌘L quita el enlace" : "⌘F busca") : lines.isEmpty ? "Busca en tus tareas, bloques y citas" : "↑↓ elegir · ↵ confirmar · esc cerrar"
         layoutContent()
         light()
+        let now = draft
+        if now != told { told = now; onDraft(now) }
     }
 
     /// Lights up what was understood, in place: only colours change, never the text, its selection or its undo.

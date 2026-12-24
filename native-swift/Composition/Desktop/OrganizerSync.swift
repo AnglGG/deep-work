@@ -42,6 +42,9 @@ extension DesktopOrganizer {
         /// How much of a session's end that is, for the iPhone's «Deshacer».
         struct Lent: Codable, Equatable { var session: String, minutes: Int }
         var lent: Lent?
+        /// The deletion that each step took back when it asked for a task that had been deleted, by step.
+        struct Revived: Codable, Equatable { var deletion: String, at: Date }
+        var revived: [String: Revived]?
         /// The last thing Ángel did on this Mac with each session, by id.
         var hand: [String: Date]?
         /// Blocks that left room by themselves for work past its time, by event: each place they had, until when, and where that left them.
@@ -62,7 +65,7 @@ extension DesktopOrganizer {
     /// How long a pass waits for Todoist, Notion or Reminders when they take a change and do not answer. Then it goes on with the blocks and the other
     /// orders: this one stays waiting, and it is looked at again as soon as they do.
     var listPatience: TimeInterval = 5
-    static let slow = "Tus listas tardan en contestar"
+    static func slow(_ origin: TaskOrigin?) -> String { "\(origin.map { OrganizerText.source(origin: $0) } ?? "Una de tus listas") tarda en contestar" }
     /// The phone was slower than this to reach the Mac: the hours it says are recorded apart.
     static let slack: TimeInterval = 120
 
@@ -361,8 +364,9 @@ extension DesktopOrganizer {
     func withdraw(_ step: String) async -> SyncResult? {
         if let late = taken.removeValue(forKey: step) { return late }
         // Asked for and not written anywhere yet, behind another change of its task: it cannot be taken back until it is.
-        guard waits(step) else { return asking.contains(step) ? .later(Self.slow) : nil }
-        guard let result = await soon(Self.undo + step, { await self.retract(step) }, late: { self.taken[step] = $0 }) else { return .later(Self.slow) }
+        guard waits(step) else { return asking[step].map { .later($0) } }
+        let why = asking[step] ?? Self.slow(organizer.tasks.origin(unit: step))
+        guard let result = await soon(Self.undo + step, why, { [organizer, listPatience] in organizer.tasks.stuck(for: listPatience, unit: step) }, { await self.retract(step) }, late: { self.taken[step] = $0 }) else { return .later(why) }
         return result
     }
     private func retract(_ step: String) async -> SyncResult? {
@@ -398,11 +402,23 @@ extension DesktopOrganizer {
     func perform(_ step: SyncStep) async -> SyncResult {
         // Blocks and sessions never wait for Todoist.
         guard let task = Self.task(step.op) else { return await make(step) }
-        return await soon(step.id, {
+        let origin = origin(step.op), why = Self.slow(origin)
+        return await soon(step.id, why, { [organizer, listPatience] in organizer.tasks.stuck(for: listPatience, on: origin) }, {
             // What the Mac itself is sending now of that task counts as well.
             await self.organizer.tasks.landed(task)
             return await self.make(step)
-        }) ?? .later(Self.slow)
+        }) ?? .later(why)
+    }
+    /// The list a change is for: only that one holds it.
+    private func origin(_ op: SyncOp) -> TaskOrigin? {
+        if let task = Self.task(op), let item = organizer.tasks.item(id: task) { return item.origin }
+        switch op {
+        case .addReminder: return .reminders
+        case let .createTask(_, _, _, detail): 
+            guard let name = detail?.project.map(OrganizerDeadlines.folded) else { return organizer.services.createIn?.origin }
+            return organizer.captureTargets().projects.first { OrganizerDeadlines.folded($0.name) == name }.flatMap { organizer.destination(id: $0.destination.id) }?.origin
+        default: return nil
+        }
     }
     private static func task(_ op: SyncOp) -> String? {
         switch op {
@@ -413,10 +429,10 @@ extension DesktopOrganizer {
     }
     private static let undo = "undo "
     /// What was asked of the lists and is still going on, by step, and what taking one back came to after its pass had gone on.
-    private var asking: Set<String> = [], taken: [String: SyncResult] = [:]
+    private var asking: [String: String] = [:], taken: [String: SyncResult] = [:]
     func sending(_ order: String) -> String? {
         let own = order + "/"
-        return asking.contains { $0.hasPrefix(own) || $0.hasPrefix(Self.undo + own) } ? Self.slow : nil
+        return asking.first { $0.key.hasPrefix(own) || $0.key.hasPrefix(Self.undo + own) }?.value
     }
     func has(_ step: String, detail: Bool) -> Bool {
         organizer.tasks.units.contains { $0.id == step && $0.status == .applied } && (!detail || organizer.tasks.units.contains { $0.id == step + "/detail" })
@@ -430,13 +446,14 @@ extension DesktopOrganizer {
     }
     /// `work`, or nil once an origin has it stuck. It goes on all the same, and when it ends the orders are looked at again: what it did is in the tasks'
     /// ledger, by the step's name, as when the app dies half-way.
-    private func soon<T>(_ id: String, _ work: @escaping @MainActor () async -> T, late: @escaping @MainActor (T) -> Void = { _ in }) async -> T? {
-        guard asking.insert(id).inserted else { return nil }
+    private func soon<T>(_ id: String, _ why: String, _ stuck: @escaping @MainActor () -> Bool, _ work: @escaping @MainActor () async -> T, late: @escaping @MainActor (T) -> Void = { _ in }) async -> T? {
+        guard asking[id] == nil else { return nil }
+        asking[id] = why
         return await withCheckedContinuation { waiting in
             let race = Race<T>(waiting)
             Task { [organizer] in
                 let value = await work()
-                asking.remove(id)
+                asking[id] = nil
                 if !race.end(value), !stopped {
                     late(value)
                     await desk.sync(); while desk.syncing { try? await Task.sleep(nanoseconds: 5_000_000) }
@@ -445,15 +462,19 @@ extension DesktopOrganizer {
                 }
                 withExtendedLifetime(organizer) {}
             }
-            Task { [organizer] in
+            Task {
                 while !race.over {
-                    if organizer.tasks.stuck(for: listPatience) { _ = race.end(nil) } else { try? await Task.sleep(nanoseconds: 50_000_000) }
+                    if stuck() { _ = race.end(nil) } else { try? await Task.sleep(nanoseconds: 50_000_000) }
                 }
             }
         }
     }
     private func make(_ step: SyncStep) async -> SyncResult {
         if let undone = step.undoes, let withdrawn = await withdraw(undone) { return withdrawn }
+        // Written down before it is done: its «Deshacer» deletes the task again.
+        if case let .createTask(id, _, _, _) = step.op, let gone = deletion(id, step), gone.status == .applied || gone.status.isPending, memory.revived?[step.id] == nil {
+            remember { $0.revived = ($0.revived ?? [:]).merging([step.id: .init(deletion: gone.id, at: now)]) { $1 } }
+        }
         if let withdrawn = await takeBack(step.op) { return withdrawn }
         let result: SyncResult
         switch step.op {
@@ -494,7 +515,12 @@ extension DesktopOrganizer {
         case let .setTitle(id, _, to): result = await edit(id, .setTitle(to), step)
         case let .setPriority(id, _, _, to): result = await edit(id, .setPriority(to), step)
         // Taking back an order that found the task already there: it was not that order's, it stays.
-        case let .deleteTask(id, _, _): result = step.undoes != nil && !made(id, by: step) ? .done : await delete(id, step)
+        case let .deleteTask(id, title, _):
+            // Being brought back: until its list has said how it is, there is nothing to take away.
+            if deletion(id, step)?.status == .undoing { result = .later("\(organizer.tasks.item(id: id).map(OrganizerText.source) ?? "La lista de «\(title)»") no responde"); break }
+            // Undone, an order that found its task there takes nothing away; the one that brought it back from a deletion does.
+            let revived = step.undoes.flatMap { memory.revived?[$0]?.deletion }.map { deletion in organizer.tasks.units.contains { $0.id == deletion && $0.status == .undone } } == true
+            result = step.undoes == nil || revived || made(id, by: step) ? await delete(id, step) : .done
         case let .createBlock(id, title, span, tasks): result = create(id, title, span, tasks, step)
         case let .changeBlock(id, from, to): result = change(id, from, to, step)
         case let .editBlock(id, at, from, to): result = edit(id, at, from, to, step)
@@ -586,6 +612,10 @@ extension DesktopOrganizer {
         if organizer.tasks.item(id: id)?.completed ?? done == done { return .done }
         return refusal.map(SyncResult.refused) ?? .done
     }
+    /// The last time that task was deleted from here, other than by this step.
+    private func deletion(_ id: String, _ step: SyncStep) -> TaskWriteUnit? {
+        organizer.tasks.units.last { unit in unit.id != step.id && unit.writes.contains { $0.taskID == id && $0.change == .delete } }
+    }
     /// Whether the order this step undoes is the one that wrote the task down.
     private func made(_ id: String, by step: SyncStep) -> Bool {
         organizer.tasks.units.contains { unit in unit.id == step.undoes && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }
@@ -664,6 +694,7 @@ extension DesktopOrganizer {
         memory.names = memory.names.filter { $0.value.start > old }; memory.kept = memory.kept.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
         memory.grown = memory.grown?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         memory.begun = memory.begun?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
+        memory.revived = memory.revived?.filter { $0.value.at > now.addingTimeInterval(-7 * 86400) }
         memory.hand = memory.hand?.filter { $0.value > now.addingTimeInterval(-7 * 86400) }
         memory.aside = memory.aside?.filter { $0.value.places.last.map { $0.until > now.addingTimeInterval(-7 * 86400) } ?? false }
         // Lost, the marks in the events still name them.

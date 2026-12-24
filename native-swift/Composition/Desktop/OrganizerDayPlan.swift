@@ -345,8 +345,7 @@ extension DesktopOrganizer {
         Task {
             let (result, _, _) = await making.value
             guard !undone, !Self.reached(result) || tasks.item(id: id) == nil else { render(); return }
-            leave(); shell?.dropUndo(place)
-            if case let .failed(reason) = result { shell?.notify(reason) }
+            leave(); shell?.dropUndo(place); render()
         }
     }
 

@@ -69,6 +69,33 @@ import TasksDomain
     let restored = fixture.runtime.sessions.snapshot()
     try check("Undo from the toast restores a paused session with its exact elapsed time",
         restored.active?.id == paused.active?.id && restored.active?.phase == "paused" && restored.elapsedMs == paused.elapsedMs)
+    // Something changed elsewhere, and another session under way: it can still come back afterwards.
+    let file = organizer.services.directory.appendingPathComponent("descartada.json")
+    organizer.discardSession(); shell.forgetUndo(); let onDisk = FileManager.default.fileExists(atPath: file.path)
+    try fixture.runtime.commands.start(objective: "Otra"); shell.undoLast()
+    let busy = fixture.runtime.sessions.snapshot().active?.objective == "Otra" && shell.notice.contains("Termínala")
+    setClock(fixture.at(14, 40)); try fixture.runtime.commands.finish(); shell.undoLast()
+    try check("Discarded, with a change from elsewhere and another session in between, it still comes back whole",
+        onDisk && busy && fixture.runtime.sessions.snapshot().active?.id == paused.active?.id && fixture.runtime.sessions.snapshot().elapsedMs == paused.elapsedMs && !FileManager.default.fileExists(atPath: file.path))
+    // The app closed right after: it is offered once he is back, for an hour.
+    func reopened(after minutes: Int) { setClock(Date(timeIntervalSince1970: fixture.clock.now / 1000).addingTimeInterval(Double(minutes) * 60)); shell.undoSteps = []; shell.notify(""); organizer.discardLooked = false; shell.windowVisible = true; shell.applicationActive = true; organizer.render() }
+    organizer.discardSession(); reopened(after: 5); let told = shell.notice
+    shell.undoNotice()
+    try check("Closed after discarding, it is offered when he is back and brings it whole (\(told))", told.hasPrefix("Descartaste «") && fixture.runtime.sessions.snapshot().active?.id == paused.active?.id
+        && fixture.runtime.sessions.snapshot().elapsedMs == paused.elapsedMs)
+    // Discarded from the notch before the window is opened: it is offered once, and ⌘Z does not get stuck in it.
+    shell.windowVisible = false; organizer.discardLooked = false; shell.undoSteps = []; organizer.discardSession(); shell.notify(""); shell.windowVisible = true; organizer.render()
+    let steps = shell.undoSteps.count; shell.undoLast(); let again = fixture.runtime.sessions.snapshot().active?.id == paused.active?.id; shell.undoLast()
+    try check("Discarded with the window closed, it comes back once and ⌘Z goes on (\(steps), \(shell.notice))", steps == 1 && again && shell.undoSteps.isEmpty && !shell.notice.contains("Termínala"))
+    organizer.discardSession(); shell.offerUndo("Otra cosa") {}; shell.forgetUndo()
+    try check("…and with something else forgotten after it, ⌘Z does not jump to it", shell.undoSteps.isEmpty)
+    try fixture.runtime.commands.restore(try JSONDecoder().decode(SessionDiscardReceipt.self, from: Data(contentsOf: file)))
+    organizer.discardSession(); let whole = try Data(contentsOf: file); reopened(after: 61)
+    try check("…but not hours later", !shell.notice.hasPrefix("Descartaste") && !FileManager.default.fileExists(atPath: file.path))
+    try fixture.runtime.commands.restore(try JSONDecoder().decode(SessionDiscardReceipt.self, from: whole))
+    try whole.write(to: file); reopened(after: 0)
+    try check("…nor if it never went", !shell.notice.hasPrefix("Descartaste"))
+    shell.windowVisible = false; shell.applicationActive = false
     try fixture.runtime.commands.finish()
 
     // Tareas' bin: the day review's delete, with its undo.

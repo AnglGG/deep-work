@@ -77,9 +77,12 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 |---|---|
 | `~/Library/Application Support/Deep Work/state.json`: sesiones, ajustes, diarios de cambios (versión 1) | `CompatibleDocument` |
 | `…/Deep Work/Organizer/organizer-state.json`: vínculos sesión–tarea–bloque | `OrganizerState` |
+| `…/Deep Work/Organizer/editor.json`: lo escrito en el editor de un bloque y sin guardar | `OrganizerDrafts` |
 | `…/Deep Work/Organizer/tasks.json`: caché de tareas y escrituras pendientes | `TaskStore` |
 | `…/Deep Work/Organizer/tasks-en-camino.json`: lo que se acaba de hacer y el motor aún no ha recogido | `OrganizerTasks` |
+| `…/Deep Work/Organizer/captura.json`: lo escrito en ⌥Espacio y sin guardar | `OrganizerCapture` |
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
+| `…/Deep Work/Organizer/descartada.json`: la última sesión descartada, para deshacerlo | `OrganizerDiscard` |
 | `…/Deep Work/Calendar/`: caché de Google y de los calendarios del Mac, y cola de escrituras pendientes | `Calendar/Adapter` |
 | `~/Developer/t3-workspaces/organizador/omb/registro/`: registro diario; lo lee el informe semanal | `OrganizerFocus` |
 | `~/.config/deep-work/organizer.json`: Notion, destinos y proyectos | `OrganizerConfiguration`, `ProjectSettings` |

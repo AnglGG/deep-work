@@ -7,6 +7,18 @@ import Sessions
 /// notices in the notch: five minutes before its end («Quedan 5 min · +15 min») and when its time is up («Tiempo
 /// cumplido · +15 min»). The session keeps counting past its target (overtime) until Ángel ends it.
 extension DesktopOrganizer {
+    /// The app died with a session running: it waits paused at the last moment counted, and he is told which, for the clock alone does not say it.
+    func tellCut() {
+        guard !cutTold, let shell, shell.windowVisible, shell.applicationActive, shell.notice.isEmpty else { return }
+        cutTold = true
+        guard let at = sessionLifecycle(for: runtime.sessions)?.cutShort, let active = runtime.sessions.snapshot().active else { return }
+        let title = active.objective.isEmpty ? "Deep work" : active.objective
+        shell.offer("La app se cerró de golpe \(sinceText(Date(timeIntervalSince1970: at / 1000))) y «\(title)» se quedó en pausa ahí: lo de después no está contado.", button: "Seguir", seconds: 20) { [weak self] in
+            guard let self, runtime.sessions.snapshot().active?.id == active.id else { return }
+            try runtime.commands.resume(); render()
+        }
+    }
+
     static let warningSeconds: TimeInterval = 300, extendMinutes = 15, noticeSeconds: TimeInterval = 60
 
     /// The tasks of a block in its order: its list, or the task it was created for.

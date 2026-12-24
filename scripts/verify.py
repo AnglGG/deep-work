@@ -6,12 +6,16 @@
   zsh scripts/verify.sh GROUP…          those groups; --list names them
 
 A group's reports and PNGs stay in `build/checks/<group>/` until its next run.
+A group that already passed today with this same program, in this checkout or another, says so and is not passed again: `--otra-vez` passes it, and
+so does naming it.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import signal
 import subprocess
@@ -19,12 +23,13 @@ import sys
 import threading
 import time
 
-from swift_targets import build_harness, build_modules, load, ordered
+from swift_targets import build_harness, build_modules, compiler, digest, load, ordered
 
 PROJECT = Path(__file__).resolve().parents[1]
 CHECKS = PROJECT / 'build/checks'
 UNIT = ['scripts/tests', *sorted(str(p.relative_to(PROJECT)) for p in PROJECT.glob('integrations/*/tests'))]
 LONGEST = ['swift-desktop', 'swift-calendar-adapter', 'swift-sync-domain', 'app', 'swift-planner-ui']  # They start first, so none is left alone at the end.
+PASSED = Path.home() / 'Library/Caches/deep-work-pruebas'
 TOOLS = {'scripts/swift_targets.py', 'scripts/verify.py', 'scripts/sin_ventanas.m', 'scripts/avance.swift'}
 
 
@@ -144,6 +149,38 @@ def run_suite(binary, folder, log, processes=1):
     return count
 
 
+def program(binary, name, test, modules, project=PROJECT):
+    """What a suite passes with: its executable, the libraries it loads, and the files that it may read of its modules. Also the day, because many look
+    at the clock, and whether times are judged."""
+    value = hashlib.sha256(json.dumps([time.strftime('%F'), os.environ.get('DEEPWORK_TIMES'), platform.mac_ver()[0], compiler(), test], sort_keys=True).encode())
+    needed = ordered(modules, [name, *test.get('dependencies', [])])
+    own = {path for each in {name, *test.get('dependencies', [])} for path in modules[each]['path'].rglob('*') if path.is_file() and path.name != '.DS_Store'}
+    tools = [project / 'scripts/verify.py', project / 'scripts/deep-work-history.py']  # The second, for the mailbox of the desktop.
+    for path in [binary, *(project / f'build/debug/lib{each}.dylib' for each in needed), *sorted(own), *tools]: value.update(f'{path.relative_to(project)}\0{digest(path)}\0'.encode())
+    return value.hexdigest()
+
+
+def asked_apart(environment):
+    """Whether something changes what a suite does or leaves. Going on after a failure does not: what passes, passes the same."""
+    # With the times judged it is a measure, and a measure is made.
+    return environment.get('DEEPWORK_TIMES') != 'off' or any(name.startswith(('CHECKS_', 'SYNC_')) and name != 'CHECKS_KEEP_GOING' for name in environment)
+
+
+def remembered(key, folder=None):
+    try: return json.loads(((folder or PASSED) / key).read_text())
+    except (OSError, ValueError): return None
+
+
+def remember(key, folder=None, **what):
+    folder = folder or PASSED; folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.iterdir():
+        try:
+            if time.time() - old.stat().st_mtime > 86400: old.unlink()
+        except OSError: pass  # Another checkout has just done it.
+    draft = folder / f'.{key}.{os.getpid()}'
+    draft.write_text(json.dumps({'hora': time.strftime('%H:%M'), **what}, ensure_ascii=False)); draft.rename(folder / key)
+
+
 def alone(only, groups, modules):
     """Why `CHECKS_ONLY` cannot be used here, if it cannot: left in the environment, a normal run would be green with one part."""
     if not only: return None
@@ -152,7 +189,7 @@ def alone(only, groups, modules):
     return f'CHECKS_ONLY={only} está puesto y dejaría partes sin pasar: quítalo (unset CHECKS_ONLY) o nombra un solo grupo de {", ".join(shared)}'
 
 
-def verify(selected, jobs):
+def verify(selected, jobs, again=True):
     modules = load(PROJECT)
     known, started = suites(modules), time.perf_counter()
     compiling = threading.Lock()  # Compilation is already parallel inside; the lock keeps one graph walk at a time.
@@ -170,7 +207,21 @@ def verify(selected, jobs):
                     name, test = known[group]
                     with compiling: binary = build_harness(PROJECT, name, test, log)
                     begun = time.perf_counter()
-                    count = run_suite(binary, folder, log, test.get('processes', 1))
+                    key = None if again else program(binary, name, test, modules)
+                    if key and (last := remembered(key)):
+                        red = f'; antes falló: {last["rojo"]}' if last.get('rojo') else ''
+                        log.write(f'Ya pasó hoy a las {last["hora"]} con este mismo programa{red}. Para pasarlo otra vez y tener sus PNG: zsh scripts/verify.sh {group}\n')
+                        print(f'{group}: OK (ya pasó hoy a las {last["hora"]} con este mismo programa: {last["comprobaciones"]} comprobaciones{red})', flush=True)
+                        return True
+                    try: count = run_suite(binary, folder, log, test.get('processes', 1))
+                    except Exception as error:
+                        # A failure is never a pass: it is only kept to tell it if the same program passes later.
+                        if key: remember(key + '.rojo', motivo=str(error)[:300])
+                        raise
+                    red = key and remembered(key + '.rojo')
+                    if red: print(f'⚠︎ {group}: ha fallado hoy a las {red["hora"]} y ahora pasa, sin cambiar nada. {red["motivo"]}', flush=True)
+                    # Only if it is still the one that passed: someone may have been editing.
+                    if key and program(binary, name, test, modules) == key: remember(key, comprobaciones=count, **({'rojo': red['motivo']} if red else {}))
             print(f'{group}: OK ({count} comprobaciones, {time.perf_counter() - begun:.1f} s)', flush=True)
             return True
         except Exception as error:
@@ -193,6 +244,7 @@ def main():
     parser.add_argument('--affected', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--base')
     parser.add_argument('--all', action='store_true')
+    parser.add_argument('--otra-vez', action='store_true', help='también lo que ya pasó hoy con este mismo programa')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--jobs', type=int, default=3)
     options = parser.parse_args()
@@ -211,7 +263,8 @@ def main():
             print('Nada que comprobar: el cambio no toca código ni herramientas.')
             return 0
         print('Afectados: ' + ', '.join(selected), flush=True)
-    passed = verify(selected, options.jobs)
+    again = options.otra_vez or bool(options.groups) or asked_apart(os.environ)
+    passed = verify(selected, options.jobs, again)
     if only: print(f'Ojo: solo la parte «{only}». No vale como prueba del grupo.')
     return 0 if passed else 1
 

@@ -82,7 +82,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// changes from now on, and what it kept as it was would never come back.
     private var unread: Set<String> = []
     /// Refused with nobody waiting for the answer, by `opID`.
-    private var orphans: Set<String> = []
+    private var orphans: Set<String> = [], live: Set<String> = []
     /// Answered, and not yet noted on the main thread. Under `stateLock`.
     private var landing: [String: String] = [:]
 
@@ -1445,18 +1445,20 @@ final class GoogleCalendarBackend: CalendarBackend {
     var refusals: [CalendarRefusal] {
         outbox.untold.filter { orphans.contains($0.opID) && !unread.contains($0.calendarID) }.map { op in
             let change: CalendarRefusal.Change = switch op.kind { case .create: .create; case .patch, .saveSeries: .change; case .delete, .deleteSeries: .remove }
-            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""], copies: op.copies ?? [])
+            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""], copies: op.copies ?? [], live: live.contains(op.opID))
         }
     }
     func keepRefusal(_ id: String, for steps: [String]) { outbox.keepRefusal(id, for: steps) }
     /// Also between Google's answer and what it changes here.
     func waits(_ eventID: String) -> Bool { stateLock.withLock { landing.values.contains(eventID) } || outbox.snapshotAll().contains { $0.eventID == eventID } }
+    var queueProblem: String? { outbox.problem }
 
     /// `spared`: what was not made because this was refused (`refuseInFlight`).
     private func finishOutboxOpFailure(_ op: GoogleOutboxOp, error: Error, spared: [GoogleOutboxOp] = []) {
         let callbacks = opCallbacks.removeValue(forKey: op.opID) ?? []
         stateLock.withLock { landing[op.opID] = nil }
-        if !callbacks.isEmpty { outbox.keepRefusal(op.opID, for: []) }
+        // A gesture of his is said at once, but perhaps to nobody: whoever draws it forgets it once it has been in front of him.
+        if !callbacks.isEmpty { if (op.steps ?? [""]) == [""] { orphans.insert(op.opID); live.insert(op.opID) } else { outbox.keepRefusal(op.opID, for: []) } }
         switch op.kind {
         case .create, .patch:
             if var pending = pendingWrites[op.eventID] {
