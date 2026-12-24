@@ -173,9 +173,7 @@ struct BlockSheet: View {
             .interactiveDismissDisabled(model.planTouched)
             .onAppear { fresh = model.planText }
             .onChange(of: fresh) { model.planText = fresh; model.keepPlan() }.onChange(of: model.plan) { model.keepPlan() }
-            .presentationDetents([.medium, .large])
-            // With «Descartar» asked, a touch on the day behind has to answer it: let through, it closed nothing.
-            .presentationBackgroundInteraction(leaving ? .disabled : .enabled(upThrough: .medium))
+            .presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
     }
     @ToolbarContentBuilder private func actions(_ block: Block, _ phase: Phase) -> some ToolbarContent {
