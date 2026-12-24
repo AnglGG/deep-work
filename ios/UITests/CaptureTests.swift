@@ -39,6 +39,16 @@ final class CaptureTests: XCTestCase {
         bread.tap(); app.buttons["Quitar"].firstMatch.tap(); XCTAssertTrue(bread.leaves(within: patience)); field.typeText("\n")
         tab("Tareas"); XCTAssertTrue(there("Pagar la luz y el gas").appears(within: patience)); XCTAssertFalse(there("Comprar pan").exists)
     }
+    /// The two ways back: «Deshacer» takes away the last one and who had moved for it returns; the X leaves without the line being written, and it can come back.
+    func testTheTwoWaysBack() {
+        launch(); open(); let field = find("campo"), way = find("cerrar"), undo = find("deshacer-apuntado"); XCTAssertTrue(way.isHittable); XCTAssertFalse(undo.exists)
+        field.typeText("Dentista a las 17"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Llamar al gestor pasa a las 18:00") }); picture("apuntar-mueve")
+        field.typeText("\n"); XCTAssertTrue(undo.appears(within: patience)); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-deshacer"); undo.tap()
+        XCTAssertTrue(find("apuntado-Dentista").leaves(within: patience)); XCTAssertTrue(undo.leaves(within: patience))
+        field.typeText("Pan y pilas"); way.tap(); XCTAssertTrue(app.staticTexts["Sin apuntar"].firstMatch.appears(within: patience)); picture("sin-apuntar")
+        let gestor = find("bloque-gestor"); XCTAssertTrue(gestor.appears(within: patience)); XCTAssertTrue(gestor.label.contains("17:30"), "back at its hour")
+        find("deshacer").tap(); tab("Tareas"); XCTAssertTrue(there("Pan y pilas").appears(within: patience), "for a finger that slipped")
+    }
     /// Another app for a moment, to look something up: it is saved already, and one goes on writing where one was.
     func testLeavingForAMoment() {
         launch(); open(); find("campo").typeText("Pedir cita"); XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1); app.activate()

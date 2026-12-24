@@ -55,6 +55,8 @@ import WidgetKit
     @Shown var session = CaptureSession()
     @Shown private var recents: [CaptureSession.Made] = []
     var recent: [CaptureSession.Made] { recents.filter { one in !session.made.contains { $0.id == one.id } && (saved.task(one.id)?.done == false || saved.block(one.id) != nil || saved.reminders.contains { $0.id == one.id }) } }
+    /// `backs`: how each thing written now is taken back. `dropped`: the line that was left without writing it down.
+    private var backs: [String: JottedUndo] = [:], dropped: AgendaUndo?
     private var began: Agenda?, still: Task<Void, Never>?, left: Date?, forgets: Task<Void, Never>?
     /// The system's undo: shaking the phone, or three fingers to the left.
     weak var system: UndoManager?
@@ -515,6 +517,9 @@ import WidgetKit
         next = session
         guard change(undoable: false, failed: "No se ha podido guardar. Lo que has escrito sigue en +", { next.write(to: &$0, finished: finished, with: Capturing.reader, now: now, calendar) }) else { return false }
         if began == nil { began = before }
+        // One at a time it is known who moved for whom.
+        let new = next.made.filter { !before.ids.contains($0.id) }
+        if new.count == 1 { backs[new[0].id] = JottedUndo([new[0].id], before: before, after: saved) }
         session = next; keepDraft(); return true
     }
     /// The app goes to the back, or may: whatever is written is finished. The sheet stays, for who only went to look something up.
@@ -540,14 +545,16 @@ import WidgetKit
         session = kept; finishCapture()
     }
     func finishCapture() {
-        guard !session.isEmpty else { session = CaptureSession(); began = nil; return }
+        let lost = dropped; dropped = nil
+        guard !session.isEmpty else { session = CaptureSession(); began = nil; keepDraft(); if let lost { say("Sin apuntar", undo: lost) }; return }
         guard write(finished: true) else { return }
         let made = session.made, said = session.said, before = began
         session = CaptureSession(); began = nil; keepDraft()
         guard !made.isEmpty else { return }
         if before != nil { UserDefaults.standard.set(timesWritten + 1, forKey: "vecesApuntar") }
         recents = made; forgets?.cancel(); forgets = Task { [weak self] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { self?.recents = [] } }
-        say(said, undo: before.map { AgendaUndo(before: $0, after: saved) }); Haptic.settle()
+        if let lost { say("Sin apuntar lo último", undo: lost) } else { say(said, undo: before.map { AgendaUndo(before: $0, after: saved) }) }
+        Haptic.settle()
         let blocks = made.compactMap { saved.block($0.id) }
         // One thing with its hour: there it is. With several, one stays where one was.
         if made.count == 1, let block = blocks.first { together(nil) { day = Day(block.start, calendar); target = Target(day: day, hour: block.start.hour) } }
@@ -561,7 +568,19 @@ import WidgetKit
         if meaning?.due != nil { askForNotices() }
     }
     func clearLater() { change { $0.clearLater(now) } }
-    func takeBack(_ one: CaptureSession.Made) { recents.removeAll { $0.id == one.id }; change("Quitado") { $0.drop(one.id) } }
+    func takeBack(_ one: CaptureSession.Made) { recents.removeAll { $0.id == one.id }; let back = backs.removeValue(forKey: one.id); change("Quitado") { if let back { back.apply(to: &$0) } else { $0.drop(one.id) } } }
+    /// The same while still writing: its line is out of `session` already.
+    func undo(_ one: CaptureSession.Made) {
+        if let back = backs.removeValue(forKey: one.id) { change(undoable: false) { back.apply(to: &$0) } }
+        typed(true); Haptic.pick(light: true)
+    }
+    /// Out without the line being written. What was finished stays; and the line comes back with «Deshacer», for a finger that slipped.
+    func leaveCapture() {
+        guard session.current.contains(where: { !$0.isWhitespace }) else { return close() }
+        var whole = session, with = saved; whole.write(to: &with, finished: true, with: Capturing.reader, now: now, calendar)
+        session.current = ""; typed(true)
+        dropped = AgendaUndo(before: with, after: saved); close()
+    }
     private func askForNotices() { Task { await Notices.shared.needed() } }
     /// A block just put or moved, still to come.
     private func askForNotices(for id: String?) { if let block = id.flatMap({ saved.block($0) }), block.start > now { askForNotices() } }

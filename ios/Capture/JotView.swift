@@ -13,6 +13,8 @@ struct JotView: View {
     var isNew = false
     /// `finished`: the line is over. `done`: everything is.
     var typed: (_ finished: Bool) -> Void, done: () -> Void, takeBack: (CaptureSession.Made) -> Void
+    /// `leave`: closes without the line being written. `undo`: takes back a finished one, and who made room for it returns.
+    var leave: () -> Void, undo: (CaptureSession.Made) -> Void
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 33
     @Environment(\.dynamicTypeSize) private var type
     /// The last one finished here: it is born full of its colour.
@@ -32,6 +34,7 @@ struct JotView: View {
                 }
                 .padding(.top, 22)
             place(lines, one, tone)
+            if isNew { Text("Ya está guardado. Baja la hoja cuando quieras").font(.subheadline).foregroundStyle(Color.second).padding(.top, 5).opacity(session.isEmpty ? 0 : 1).animation(Move.smooth, value: session.isEmpty).accessibilityHidden(session.isEmpty).accessibilityIdentifier("ya-guardado") }
         }
         .padding(.horizontal, 22).padding(.bottom, 14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         // Light of the colour of what it says, behind the words.
@@ -39,13 +42,24 @@ struct JotView: View {
             RadialGradient(colors: [tone.opacity(0.3), .clear], center: .init(x: 0.5, y: 0.72), startRadius: 0, endRadius: 270).frame(height: 420)
                 .opacity(one == nil || parts.isEmpty ? 0 : one?.jotted.hour == nil ? 0.5 : 1).animation(Move.smooth, value: tone).animation(Move.smooth, value: parts.isEmpty).allowsHitTesting(false).accessibilityHidden(true)
         }
-        .overlay(alignment: .top) {
-            if isNew, !session.isEmpty { Text("Ya está guardado. Baja la hoja cuando quieras").font(.footnote).foregroundStyle(Color.second).multilineTextAlignment(.center).padding(.horizontal, 22).padding(.top, 22).transition(.opacity).accessibilityIdentifier("ya-guardado") }
-        }.animation(Move.smooth, value: session.isEmpty)
+        .overlay(alignment: .top) { ways }
         .background(.black)
         .presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(.black)
         .accessibilityAction(.escape) { done() }
     }
+    /// The two ways back, always in sight: out without this line, and what was just written down taken back.
+    private var ways: some View {
+        HStack {
+            Button("Cerrar", systemImage: "xmark", action: leave).labelStyle(.iconOnly).buttonBorderShape(.circle).accessibilityLabel(session.current.allSatisfy(\.isWhitespace) ? "Cerrar" : "Cerrar sin apuntarlo").accessibilityIdentifier("cerrar")
+            Spacer()
+            if let last = session.finished.last {
+                Button("Deshacer") { remove(last); AccessibilityNotification.Announcement("Quitado: \(last.title)").post() }.buttonBorderShape(.capsule).accessibilityHint("Quita «\(last.title)»").accessibilityIdentifier("deshacer-apuntado").transition(.opacity)
+            }
+        }
+        .font(.body.weight(.medium)).buttonStyle(.glass).controlSize(.large).tint(.ink).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, 16).padding(.top, 20).animation(Move.smooth, value: session.finished.isEmpty)
+    }
+    private func remove(_ one: CaptureSession.Made) { withAnimation(Move.quick) { session.remove(one); undo(one) } }
     private func enter() {
         guard session.finishLine() else { return done() }
         born = nil; withAnimation(Move.quick) { typed(true); born = session.finished.last?.id }
@@ -62,12 +76,14 @@ struct JotView: View {
         }
         .defaultScrollAnchor(.bottom).scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).scrollClipDisabled()
         .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 40); Color.black }.padding(.horizontal, -22) }
+        // Never under the two buttons.
+        .padding(.top, 62)
     }
     @ViewBuilder private func row(_ one: CaptureSession.Made, old: Bool) -> some View {
         if let jotted = agenda.jotted(one.id, now: now, Place.calendar) {
             Menu {
                 Button("Cambiar", systemImage: "pencil") { withAnimation(Move.quick) { session.reopen(one) }; typed(false) }
-                Button("Quitar", systemImage: "trash", role: .destructive) { withAnimation(Move.quick) { old ? takeBack(one) : session.remove(one); if !old { typed(true) } } }
+                Button("Quitar", systemImage: "trash", role: .destructive) { if old { withAnimation(Move.quick) { takeBack(one) } } else { remove(one) } }
             } label: { JottedRow(jotted: jotted, fresh: born == one.id) }
                 .buttonStyle(.plain).accessibilityLabel([jotted.title, jotted.said, jotted.project].filter { !$0.isEmpty }.joined(separator: ", ")).accessibilityHint("Para cambiarlo o quitarlo").accessibilityIdentifier("apuntado-\(jotted.title)")
                 // What leaves goes at once, or its words were read twice.
@@ -77,13 +93,16 @@ struct JotView: View {
     /// One line says where it will be.
     private func place(_ lines: [(jotted: Jotted, card: CapturePreview)], _ one: (jotted: Jotted, card: CapturePreview)?, _ tone: Color) -> some View {
         let already = one.map { one in agenda.similar(to: one.jotted.title, now: now).filter { title in !session.made.contains { $0.title == title } } } ?? []
-        // Who has to make room is said before, not after.
-        let moves = one.flatMap { $0.card.moves }, words = one.map { [$0.jotted.said, moves ?? (already.isEmpty ? nil : "ya lo tenías")].compactMap { $0 }.joined(separator: " · ") } ?? (lines.isEmpty ? "" : "\(lines.count) cosas")
-        return HStack(alignment: .firstTextBaseline, spacing: 9) {
-            if let one { Mark(hour: one.jotted.hour, color: tone, size: 17) }
-            Text(words).font(.body.weight(.medium)).lineLimit(type.isAccessibilitySize ? 3 : 2)
+        // Who has to make room is said before, not after, and in its own line: it is a change he has not asked for.
+        let moves = one.flatMap { $0.card.moves }, words = one.map { [$0.jotted.said, already.isEmpty ? nil : "ya lo tenías"].compactMap { $0 }.joined(separator: " · ") } ?? (lines.isEmpty ? "" : "\(lines.count) cosas")
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                if let one { Mark(hour: one.jotted.hour, color: tone, size: 17) }
+                Text(words).lineLimit(type.isAccessibilitySize ? 3 : 2)
+            }.foregroundStyle(tone == .clear ? .quiet : tone)
+            if let moves { Label(moves, systemImage: "arrow.turn.right.down").foregroundStyle(Color.ink).lineLimit(type.isAccessibilitySize ? 3 : 2) }
         }
-        .foregroundStyle(tone == .clear ? .quiet : tone).frame(minHeight: 26, alignment: .leading).padding(.top, 9).contentTransition(.opacity)
+        .font(.body.weight(.medium)).frame(minHeight: 26, alignment: .leading).padding(.top, 9).contentTransition(.opacity)
         .opacity(words.isEmpty ? 0 : 1).accessibilityElement(children: .combine).accessibilityHidden(words.isEmpty).accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("destino")
     }
 }
