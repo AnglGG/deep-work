@@ -24,6 +24,12 @@ func logicChecks(_ checks:Checks)throws{
     // Text fitting as CSS: titles wrap by words (long words break), short rows end with «…».
     let lines=PlannerText.wrap("Sincronización de cuentas",width:115,font:PlannerText.titleFont)
     try checks.check("titles wrap by words",lines.count==2 && lines.allSatisfy{PlannerText.width($0,PlannerText.titleFont)<=115} && lines.joined(separator:" ")=="Sincronización de cuentas")
+    // Unguarded, texts measured from several threads at once end the process.
+    let guarding=NSLock();nonisolated(unsafe) var widths:[String:CGFloat]=[:]
+    DispatchQueue.concurrentPerform(iterations:8){thread in
+        for index in 0..<500{let text="Tarea \(thread) \(index)",width=PlannerText.width(text,PlannerText.titleFont);guarding.withLock{widths[text]=width}}
+    }
+    try checks.check("texts measured from several threads at once keep their widths",widths.count==4000 && widths.allSatisfy{PlannerText.width($0.key,PlannerText.titleFont)==$0.value && $0.value>0})
     let font=PlannerText.titleFont,fits={(lines:[String],width:CGFloat) in lines.allSatisfy{PlannerText.width($0,font)<=width}}
     let words=Set("Interpretaciones de canciones hoy".split(separator:" ").map(String.init))
     let long=PlannerText.wrap("Interpretaciones",width:60,font:font)
