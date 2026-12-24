@@ -23,7 +23,12 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     func texts(_ id:String)->[String]{box(id).lines.map(\.text)}
     try checks.check("day: half an hour makes the hours taller, and a quarter is a line as tall as it lasts",grid.geometry.hourHeight==PlannerGeometry.tallestHour && abs(box("a").frame.height-(PlannerGeometry.tallestHour/4-grid.geometry.air))<0.5)
     try checks.check("day: nothing is side by side for being short",grid.placements.allSatisfy{$0.lanes==1})
-    for (id,said) in [("a","8:30 – 8:45 · 15 min"),("b","8:45 – 9:15 · 30 min"),("r","9:15 – 10:00"),("c","10:00 – 10:30"),("d","10:30 – 10:45"),("g","16:00 – 18:00")]{try checks.check("day: \(id) says when it is, in its place: \(texts(id))",texts(id).last==said && box(id).trailingShown==nil)}
+    for (id,said) in [("a","8:30 – 8:45 · 15 min"),("b","8:45 – 9:15 · 30 min"),("r","9:15 – 10:00"),("c","10:00 – 10:30"),("d","10:30 – 10:45"),("g","16:00 – 18:00")]{try checks.check("day: \(id) says when it is, in its place: \(texts(id))",texts(id).last.map{$0==said || $0==said+" · Personal"}==true && box(id).trailingShown==nil)}
+    // Whose it is goes after the hours, whole or not at all, and the name loses nothing to it.
+    try checks.check("day: whose it is, after when it is: \(texts("e")) \(texts("a"))",texts("e")==["Revisar fotos del otoño","11:00 – 12:00 · Personal"] && texts("a")==["Buenos días","8:30 – 8:45 · 15 min · Personal"])
+    var far=PlannerItem(id:"z",kind:.block,title:"Revisar fotos",start:at(19.5),end:at(20.5),depth:.deep,editable:true,project:String(repeating:"Colección de otoño ",count:9));far.source="Lista"
+    let own0=PlannerView(state:PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:[far],calendar:utc));own0.frame=NSRect(x:0,y:0,width:900,height:720);let held=host(own0)
+    try checks.check("day: one that does not fit is not there, nor half of it: \(own0.grid.itemViews["z"]!.lines.map(\.text))",own0.grid.itemViews["z"]!.lines.map(\.text)==["Revisar fotos","19:30 – 20:30"]);held.close()
     let run=box("r"),row=run.lines.map{NSRect(x:$0.x,y:$0.top,width:PlannerText.width($0.text,$0.font),height:$0.height)}
     try checks.check("day: a short block that runs is all of its colour, with its time and its buttons clear of its words",run.worked==[run.bounds] && [run.pause as NSView?,run.end,run.countdown].allSatisfy{v in v?.isHidden==false && run.bounds.contains(v!.frame) && row.allSatisfy{!$0.intersects(v!.frame)}})
     // A long one: its head keeps the tint of what is planned until the time gone by fills it, and the level goes on under it.
@@ -37,6 +42,17 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check("day: at \(minute) the level crosses neither words, time nor buttons (\(level))",things.count>=5 && things.allSatisfy{level<=$0.minY+0.5 || level>=$0.maxY-0.5})
         try snapshot(view,folder.appendingPathComponent("largo-\(Int(minute*100)).png"))
     }
+    // Two hours with tasks at the usual height: its level goes by its rows and cuts none.
+    PlannerGeometry.airy=false
+    let low=PlannerView(state:PlannerState(mode:.day,anchor:at(0),now:at(9),items:[],calendar:utc));low.frame=NSRect(x:0,y:0,width:900,height:820);let there=host(low);var crossed:[Int]=[]
+    for minute in 1..<120{
+        var two=block("w","Conectar pagos",9,11);two.active=true;two.session=span(9,9+Double(minute)/60);two.countdown = .running(until:at(11));two.parts=(0..<2).map{PlannerBlockPart(id:"w\($0)",title:"Página \($0)")}
+        low.update(PlannerState(mode:.day,anchor:at(0),now:at(9+Double(minute)/60),items:[two],calendar:utc));let it=low.grid.itemViews["w"]!
+        guard it.large else{crossed.append(-minute);continue}
+        if let level=it.worked.last?.maxY,level<it.bounds.height-1,it.lines.contains(where:{level>$0.top+($0.isPart ? 2.6:0.6) && level<$0.top+$0.height-($0.isPart ? 2.6:0.6)}){crossed.append(minute)}
+    }
+    there.close();PlannerGeometry.airy=true
+    try checks.check("day: two hours, its place on top and no row cut: \(crossed.prefix(8))",crossed.isEmpty)
     // Every length, running and not, in the day and in three days: it says when it is, and nothing crosses anything.
     for (mode,width) in [(PlannerMode.day,900),(.day,560),(.threeDays,1000)] as [(PlannerMode,CGFloat)]{for hours in [0.25,0.5,0.75,1,1.25,1.5,2,3]{for (running,title,tasks) in [(false,"Conectar pagos",0),(true,"Conectar pagos",0),(false,"Preparar los pedidos antes del viernes",2),(true,"Preparar los pedidos antes del viernes",2)]{
         var one=block("u",title,9,9+hours);one.parts=(0..<tasks).map{PlannerBlockPart(id:"p\($0)",title:"Página de planes con todos sus precios")};if running{one.active=true;one.session=span(9,9+hours/3);one.countdown = .running(until:at(9+hours))}
