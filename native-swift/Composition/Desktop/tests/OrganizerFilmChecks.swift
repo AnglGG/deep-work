@@ -83,26 +83,30 @@ import CalendarDomain
     try check("terminar: none is", active() == nil)
     try check("Film fixture stays hidden", !fixture.window.window.isVisible && !NSApp.isActive)
     try openingFilm(root, fixture, check)
+    // As in the app: the keychain and the origins answer later, off the main thread.
+    try openingFilm(root, fixture, configured: ConfigurationProbe(), check)
 }
 
 /// Opened again on what it saved: the window goes up as soon as `start` returns, and that frame is the day as it will be. What comes
 /// from the calendar and the tasks' origins a moment later is the same, and must not move anything.
-@MainActor private func openingFilm(_ root: URL, _ old: OrganizerFixture, _ check: (String, Bool) throws -> Void) throws {
+@MainActor private func openingFilm(_ root: URL, _ old: OrganizerFixture, configured: ConfigurationProbe? = nil, _ check: (String, Bool) throws -> Void) throws {
     old.app.shell.stop()
-    let again = try OrganizerFixture(root.appendingPathComponent("state"), over: old.source)
+    let again = try OrganizerFixture(root.appendingPathComponent("state"), configured: configured, over: old.source)
     again.service.events = old.service.events; again.clock.now = old.clock.now
     let view = again.app.shell.view; view.frame.size = NSSize(width: 1200, height: 800)
     defer { again.app.shell.stop() }
+    let name = configured == nil ? "abrir" : "abrir-con-llavero"
     try again.app.start(); view.layoutSubtreeIfNeeded()
+    try check("\(name): the day and its tasks are there from the start", again.organizer.screen.planner.grid.placements.count >= 4 && !again.organizer.screen.column.rows.isEmpty)
     var frames = [srgbPixels(view)], times = [0]
-    try snapshot(view, root.appendingPathComponent("abrir-0.png"))
+    try snapshot(view, root.appendingPathComponent("\(name)-0.png"))
     let start = ProcessInfo.processInfo.systemUptime
     while ProcessInfo.processInfo.systemUptime - start < 1.5 {
         _ = spin(timeout: 0.016) { false }
         let next = srgbPixels(view); guard next != frames.last! else { continue }
         frames.append(next); times.append(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
-        if frames.count < 8 { try snapshot(view, root.appendingPathComponent("abrir-\(frames.count - 1).png")) }
+        if frames.count < 8 { try snapshot(view, root.appendingPathComponent("\(name)-\(frames.count - 1).png")) }
     }
-    try check("abrir: it is up to date by then", again.organizer.tasks.refreshedAt != nil && !again.organizer.refreshing)
-    try check("abrir: its first frame is the last one (changed again at \(times.dropFirst()) ms)", frames.count == 1)
+    try check("\(name): it is up to date by then", again.organizer.tasks.refreshedAt != nil && !again.organizer.refreshing)
+    try check("\(name): its first frame is the last one (changed again at \(times.dropFirst()) ms)", frames.count == 1)
 }
