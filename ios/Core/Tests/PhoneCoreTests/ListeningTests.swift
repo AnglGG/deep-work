@@ -23,6 +23,6 @@ final class ListeningTests: XCTestCase {
         XCTAssertEqual(Spoken.written("Comprar pan y pilas. Mandarle a Luis la factura el viernes."), "Comprar pan y pilas\nMandarle a Luis la factura el viernes")
         XCTAssertEqual(Spoken.written("Comer a la una. Quedar con las dos hermanas"), "Comer a la 1\nQuedar con las dos hermanas")
         var a = Agenda(), session = CaptureSession(Spoken.written("Llamar a Marta mañana a las diez. Comprar pan y pagar la luz")); session.write(to: &a, finished: true, with: CaptureParserReader(), now: SpeedTests.now, SpeedTests.calendar)
-        XCTAssertEqual(a.blocks.map { $0.start.hour }, [10]); XCTAssertEqual(a.tasks.map(\.title), ["Comprar pan", "Pagar la luz"])
+        XCTAssertEqual(a.blocks.map { SpeedTests.calendar.component(.hour, from: $0.start) }, [10]); XCTAssertEqual(a.tasks.map(\.title), ["Comprar pan", "Pagar la luz"])
     }
 }
