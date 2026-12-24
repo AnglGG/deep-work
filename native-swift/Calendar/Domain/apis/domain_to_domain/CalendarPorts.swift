@@ -34,8 +34,10 @@ public struct CalendarRefusal: Equatable, Sendable {
     public let steps: [String]
     /// The ids of the events that were bringing it back and were not made (`CalendarAsker.instead`).
     public let copies: [String]
-    public init(id: String, change: Change, event: CalendarEvent, before: CalendarEvent?, reason: String, steps: [String], copies: [String] = []) {
-        self.id = id; self.change = change; self.event = event; self.before = before; self.reason = reason; self.steps = steps; self.copies = copies
+    /// Google has said it with the app open: whoever asked for it has just been told.
+    public let live: Bool
+    public init(id: String, change: Change, event: CalendarEvent, before: CalendarEvent?, reason: String, steps: [String], copies: [String] = [], live: Bool = false) {
+        self.id = id; self.change = change; self.event = event; self.before = before; self.reason = reason; self.steps = steps; self.copies = copies; self.live = live
     }
 }
 /// What keeps this Mac's calendars from being named: macOS does not answer (for a while), or it gives none (until he does something).

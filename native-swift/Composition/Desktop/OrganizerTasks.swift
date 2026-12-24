@@ -169,12 +169,12 @@ import TasksUI
     var orphans: [Follow] { found.isEmpty ? [] : (kept.follows ?? []).filter { found.contains($0.unit.id) } }
 
     /// Left to their list: whoever asked has been told that they wait. An order of the iPhone or of Claude («…/0») says its own.
-    private func watch(_ units: [String]) {
+    func watch(_ units: [String]) {
         let new = units.filter { !$0.contains("/") && kept.open?.contains($0) != true }
         guard !new.isEmpty else { return }
         kept.open = (kept.open ?? []) + new; saveKept()
     }
-    /// What a list refused with nobody waiting for its answer any more. On disk until he has read it.
+    /// What a list refused with nobody waiting for its answer any more, and every new task of his it did not take. On disk until he has read it.
     var refused: [TaskWriteUnit] { kept.open.map { open in units.filter { open.contains($0.id) && Self.no($0) } } ?? [] }
     func heard(_ unit: String) { guard kept.open?.contains(unit) == true else { return }; kept.open!.removeAll { $0 == unit }; saveKept() }
     /// Not what is as he asked, though somebody else did it: done, or gone.

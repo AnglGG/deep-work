@@ -963,10 +963,9 @@ struct OrganizerState: Codable, Equatable {
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
         let place = shell?.holdUndo(), making = createTask(title: title, due: due, origin: destination.origin, minutes: nil)
         Task {
-            let (result, steps, _) = await making.value
+            let (_, steps, id) = await making.value
             render()
-            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard !steps.isEmpty else { shell?.dropUndo(place); return }
+            guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(place); return }
             offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in self?.undoUnits(steps) }
         }
     }

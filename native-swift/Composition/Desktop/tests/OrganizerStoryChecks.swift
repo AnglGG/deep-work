@@ -806,6 +806,19 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         try check("late: dead before Google answered, the task is where its block is (\(name): \(there("Tarea 2").first?.due?.date ?? "-"))", before == day(0) && start("block1") == block && there("Tarea 2").first?.due?.date == day(task) && quiet())
     }
 
+    // Refused at once, with the window put away: it is said when he comes, with its name, and also if the app was closed before.
+    try begin("hidden"); story.app.shell.windowVisible = false; story.organizer.refusalSeconds = 60; story.todoist.fate = { (false, .rejected(status: 403, message: "no")) }
+    story.organizer.createFromColumn(title: "Suelta", due: nil); spin(timeout: 5) { quiet() && !story.organizer.tasks.refused.isEmpty }
+    story.google.fate = { (false, 400) }; story.organizer.anchor = hour(0, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(0, 14), end: hour(0, 16))
+    spin(timeout: 5) { !story.runtime.calendar.waits("block1") && !story.runtime.calendar.refusals.isEmpty }; story.app.shell.notify("")
+    story.google.fate = { nil }; story.close(); try story.open(); story.organizer.refusalSeconds = 0.3; look()
+    var heard: [String] = []; spin(timeout: 5) { let now = story.app.shell.notice; if !now.isEmpty, heard.last != now { heard.append(now) }; return heard.count > 1 && now.isEmpty }
+    try check("late: refused with nobody looking, both are said when he comes (\(heard))", heard.contains { $0.hasPrefix("Google no movió «Bloque 1»") } && heard.contains { $0.hasPrefix("Todoist no creó «Suelta»") } && start("block1") == hour(0, 13))
+    // In front of him it is said once, by whoever asked.
+    try begin("seen"); look(); story.organizer.refusalSeconds = 0.3; story.google.fate = { (false, 400) }; story.organizer.anchor = hour(0, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(0, 14), end: hour(0, 16))
+    let told = spin(timeout: 5) { story.app.shell.notice.contains("Google rechazó") }; spin(timeout: 0.3) { false }
+    try check("late: refused in front of him, it is not kept for later (\(story.app.shell.notice))", told && story.runtime.calendar.refusals.isEmpty)
+
     // Moved again once open, with Google still silent: it is one trip.
     try begin("again"); try link(); story.google.fate = busy; story.organizer.changeBlock("block1", start: hour(1, 13), end: hour(1, 15)); try story.revive(try story.moment())
     story.organizer.anchor = hour(1, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(2, 13), end: hour(2, 15)); story.google.fate = { nil }

@@ -165,10 +165,9 @@ extension DesktopOrganizer {
         let making = createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
             origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url)
         Task {
-            let (result, steps, _) = await making.value
+            let (_, steps, id) = await making.value
             render()
-            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard !steps.isEmpty else { shell?.dropUndo(step); return }
+            guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(step); return }
             offerUndo(Self.quoted(task.title) + " creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".", place: step) { [weak self] in
                 self?.undoUnits(steps)
             }
@@ -192,13 +191,14 @@ extension DesktopOrganizer {
             var (result, steps) = await confirm(made, source: source), left = rest.map(\.id)
             // Refused: what was going behind it does not go.
             defer { tasks.forget(left) }
-            guard Self.reached(result) else { return (result, steps, create.taskID) }
+            // It is nowhere else to be seen: said with its name and kept until he reads it (`tellRefusals`).
+            guard Self.reached(result) else { tasks.watch([made.id]); return (result, steps, create.taskID) }
             for unit in rest {
                 left.removeAll { $0 == unit.id }
                 let (next, more) = await confirm(unit, source: source)
                 steps += more
                 if result == .applied || !Self.reached(next) { result = next }
-                guard Self.reached(next) else { break }
+                guard Self.reached(next) else { tasks.watch([unit.id]); break }
             }
             return (result, steps, create.taskID)
         })
@@ -248,7 +248,7 @@ extension DesktopOrganizer {
         Task {
             let (result, steps, _) = await making.value
             render()
-            if case let .failed(reason) = result { shell?.dropUndo(step); shell?.notify(reason); return }
+            if case .failed = result { shell?.dropUndo(step); return }
             offerUndo(notice, place: step) { [weak self] in self?.undoUnits(steps) }
         }
     }

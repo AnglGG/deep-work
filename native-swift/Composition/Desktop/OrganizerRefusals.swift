@@ -16,7 +16,10 @@ struct HeldList: Codable, Equatable {
 extension DesktopOrganizer {
     /// `old`: the notice there was the last time, that has been read by now and can go.
     func tellRefusals(over old: String = "") {
+        let looking = shell?.windowVisible == true && shell?.applicationActive == true
         for refusal in runtime.calendar.refusals {
+            // Said this very moment by whoever asked for it, and he is here.
+            if refusal.live, looking { runtime.calendar.keepRefusal(refusal.id, for: []); continue }
             for copy in refusal.copies { keep(refusal.event.eventID, insteadOf: copy) }
             if refusal.change == .remove, refusal.steps.contains("") { comeBack(refusal.event) }
             if refusal.steps != [""] { sendBack(refusal) }
@@ -64,7 +67,7 @@ extension DesktopOrganizer {
             switch change { case let .setPriority(value): priority = value; case let .setEstimate(value): minutes = value; default: break }
         }
         let making = createTask(title: made.title, due: made.due, origin: made.origin, minutes: minutes, place: made.place, priority: priority, link: made.link); render()
-        Task { if case let (.failed(reason), _, _) = await making.value { shell?.notify(reason) }; render() }
+        Task { _ = await making.value; render() }
     }
 
     /// Its order goes back whole and is told as any late refusal (`SyncDesk.refuse`); one nobody remembers is told here as a gesture of his.
