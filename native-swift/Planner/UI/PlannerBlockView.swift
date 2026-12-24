@@ -135,8 +135,8 @@ final class PlannerItemView: NSView {
     /// The week's columns (and split lanes): 13 pt titles that wrap, and no hours at the right.
     var narrow: Bool { visibleWidth < 200 }
     var radius: CGFloat { bounds.height < 30 ? 9 : 14 }
-    /// Thin in the week: seven columns of thick ones were read before their names. The chosen one, not: it has to be found.
-    var border: CGFloat { placement.week && look != .running && !selected ? 1 : bounds.height < 22 ? 1.5 : 2 }
+    /// Thin, but for the one that runs and the chosen one: what is still to come was read before its name.
+    var border: CGFloat { look != .running && !selected && (placement.week || look != .unmeasured) ? 1 : bounds.height < 22 ? 1.5 : 2 }
     var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? (visibleWidth < 130 ? 9 : 13) : 16 }
     /// An hour of the week holds its title and its hours, two lines, only with less air over and under them.
     var topInset: CGFloat { narrow ? (bounds.height < 72 ? weekAir : 9) : bounds.height < 56 ? dayAir : 8 }
@@ -310,7 +310,7 @@ final class PlannerItemView: NSView {
         defer { clearLevel(from: before); for pill in [pause, end, extend, join, didIt].compactMap({ $0 }) { pill.ground(ink(under: pill.frame)) } }
         countdown?.isHidden = look != .running || item.countdown == nil || narrow || draft != nil && !large
         if let countdown, !countdown.isHidden {
-            countdown.large = large; countdown.small = bounds.height >= 44 ? PlannerText.middleCountdownFont : trailingFont; countdown.now = max(now, countdown.now); countdown.value = item.countdown
+            countdown.large = large; countdown.worded = visibleWidth >= 640; countdown.small = bounds.height >= 44 ? PlannerText.middleCountdownFont : trailingFont; countdown.now = max(now, countdown.now); countdown.value = item.countdown
             let size = countdown.fittingSize
             countdown.frame = large ? NSRect(x: visibleWidth - 16 - size.width, y: 9, width: size.width, height: 38)
                 : NSRect(x: visibleWidth - textInset - size.width, y: rowMiddle - size.height / 2, width: size.width, height: size.height)
@@ -849,16 +849,31 @@ final class PlannerCountdownView: NSView {
     var value: PlannerCountdown? { didSet { if value != oldValue { needsDisplay = true } } }
     var now = Date.distantPast { didSet { if now != oldValue { needsDisplay = true } } }
     var large = false { didSet { if large != oldValue { needsDisplay = true } } }
-    var text: String { value?.text(at: now) ?? "" }
+    var text: String {
+        guard let value else { return "" }
+        let left = switch value { case let .running(end): end.timeIntervalSince(now); case let .paused(left): left }
+        // The big one counts the seconds; the other says it as it is said: «quedan 19 min».
+        return worded && !large && left > 60 ? PlannerText.duration(Int((left / 60).rounded(.up))) : value.text(at: now)
+    }
     var small = PlannerText.subFont
     var font: NSFont { large ? PlannerText.countdownFont : small }
     override var isFlipped: Bool { true }
-    override var fittingSize: NSSize { NSSize(width: PlannerText.width(text, font) + 1, height: large ? 38 : small == PlannerText.middleCountdownFont ? 30 : PlannerText.titleLine) }
+    /// «quedan»: alone, «19:00» was read as an hour of the clock. Its room is kept also when it is not said, or the buttons would move under the pointer.
+    var worded = false { didSet { if worded != oldValue { needsDisplay = true } } }
+    private static let word = "quedan"
+    /// «1 h» is half as wide as «59 min»: the room is that of the widest, for the same reason.
+    private static func widest(_ font: NSFont) -> CGFloat { max(PlannerText.width("59 min", font), PlannerText.width("1 h 44", font)) }
+    private var wordWidth: CGFloat { worded && value != nil ? PlannerText.width(Self.word, PlannerText.subFont) + 7 : 0 }
+    override var fittingSize: NSSize { NSSize(width: wordWidth + max(PlannerText.width(text, font), worded && !large ? Self.widest(font) : 0) + 1, height: large ? 38 : small == PlannerText.middleCountdownFont ? 30 : PlannerText.titleLine) }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
         guard let block = superview as? PlannerItemView else { return }
         func draw(_ color: NSColor) {
             PlannerText.draw(text, x: bounds.width - PlannerText.width(text, font), top: 0, height: bounds.height, font: font, color: color)
+            guard wordWidth > 0, !text.hasPrefix("+") else { return }
+            // On the same line of writing as the digits.
+            let base = (bounds.height - (font.ascender - font.descender + font.leading)) / 2 + font.ascender
+            (Self.word as NSString).draw(at: NSPoint(x: bounds.width - PlannerText.width(text, font) - wordWidth, y: base - PlannerText.subFont.ascender), withAttributes: [.font: PlannerText.subFont, .foregroundColor: color])
         }
         let fills = block.worked.map { convert($0, from: block).intersection(bounds) }.filter { $0.height > 0 }
         PlannerItemView.twoTone(fills, in: bounds, ground: { draw(block.palette.foreground) }, sky: { draw(PlannerPalette.ink(on: block.hour(frame.midY))) })
