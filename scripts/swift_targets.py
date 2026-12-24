@@ -3,7 +3,7 @@
 A module is recompiled when its sources, the flags, the compiler or the *interface* of what it imports change: editing
 the body of a function recompiles that module alone. The checks link libraries (`build/debug`); the app and the bench are a
 single executable made of objects (`build/release`, `build/bench`): macOS validates the signature of each library it opens.
-What one checkout compiled, the others copy from `~/Library/Caches/deep-work-swift` (`DEEPWORK_SWIFT_CACHE`; `off` turns it
+What one checkout compiled, the others copy from `~/Library/Caches/deep-work-swift-comun` (`DEEPWORK_SWIFT_CACHE`; `off` turns it
 off): every path given to the compiler is relative to the project, so the same inputs have the same fingerprint anywhere.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +22,8 @@ import time
 
 JOBS = 3  # swiftc processes at once: this Mac has 16 GB and Ángel is using it.
 OPTIMISED = {'PlannerUI'}  # Optimised in checks too: they time its 16 ms frames.
-SHARED = os.environ.get('DEEPWORK_SWIFT_CACHE') or str(Path.home() / 'Library/Caches/deep-work-swift')
+# Its name changes with the limit: in the folder before this one, `deep-work-swift`, any checkout not up to date drops all that is over its 2 GB.
+SHARED = os.environ.get('DEEPWORK_SWIFT_CACHE') or str(Path.home() / 'Library/Caches/deep-work-swift-comun')
 SHARED_BYTES = (2 if os.environ.get('CI') else 12) * 1024 ** 3  # GitHub sends it whole each time; here, with 2 it was full in six hours, and what was compiled in the afternoon was compiled again at night (24/12/2026).
 TARGET = platform.machine() + '-apple-macosx27.0'
 DEVICE_COLOUR = re.compile(r'\bCGColorSpaceCreateDevice(?:RGB|Gray|CMYK)\b|\bdevice(?:Red|White|Cyan|Hue)\s*:|\.deviceRGB\b')
