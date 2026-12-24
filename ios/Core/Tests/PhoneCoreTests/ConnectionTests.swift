@@ -536,6 +536,18 @@ import XCTest
             XCTAssertEqual(try file.read().answers, ["reyes": .never, "navidad": .yes], "«No, nunca» is for good")
         }
     }
+    /// The app may have been woken by the Mac and closed again before he sees it: it is said until he has had it before him for a day.
+    func testThatItWasRecoveredIsSaidAfterOpeningAgain() async throws {
+        let (mac, _, _) = try await pair(), url = folder.appendingPathComponent("agenda.json"), file = FileAgendaStore(url: url), own = folder.appendingPathComponent("own")
+        func open() throws -> Connection { try Connection(store: file, transport: mac.transport, folder: own, calendar: calendar) { [unowned self] in clock } }
+        var phone = try open(); await phone.sync(); phone.looked(); XCTAssertNil(phone.trouble)
+        try Data("{".utf8).write(to: url); await phone.sync(); let said = try XCTUnwrap(phone.trouble)
+        clock = clock.addingTimeInterval(30 * 3600); phone = try open(); XCTAssertEqual(phone.trouble, said)
+        try await mac.work(clock); await phone.sync(); XCTAssertEqual(phone.trouble, said, "a new photo does not take it away"); XCTAssertTrue(mac.transport.parcels.isEmpty)
+        phone.looked(); await phone.sync(); clock = clock.addingTimeInterval(3600); phone.looked(); await phone.sync(); XCTAssertEqual(phone.trouble, said)
+        clock = clock.addingTimeInterval(23.5 * 3600); phone.looked(); await phone.sync(); XCTAssertNil(phone.trouble)
+        phone = try open(); XCTAssertNil(phone.trouble); XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertTrue(mac.transport.parcels.isEmpty)
+    }
     func testOfflineAndRestartLoseNothing() async throws {
         let (mac, store, phone) = try await pair()
         mac.transport.fault = { .lost }

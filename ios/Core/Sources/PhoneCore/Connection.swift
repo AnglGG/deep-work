@@ -14,7 +14,7 @@ import SyncDomain
     /// The Mac's picture `last` came from, with what has left since: a photo may be here already that Ángel has not seen, and a change is made over what he saw.
     private var last: Agenda, shown: SyncPicture, cloud: CloudSyncTransport?
     private let real: Bool
-    private var recovered = false, behind = false
+    private var behind = false
 
     /// Over iCloud, when the app is signed for `container`; with nil what changes waits on disk and goes out with the first real one.
     public convenience init(store: AgendaStore, container: String?, folder: URL, calendar: Calendar, now: @escaping () -> Date) throws {
@@ -30,9 +30,14 @@ import SyncDomain
     public var trouble: String? {
         if case let .blocked(reason)? = client.problem { return reason }
         if client.needsUpdate { return "Actualiza Deep Work en el iPhone" }
-        if recovered { return "Se dañó el archivo del iPhone y lo he recuperado: revisa lo último que apuntaste" }
+        if let since = last.recovered, now().timeIntervalSince(since) < 24 * 3600 { return "Se dañó el archivo del iPhone y lo he recuperado: revisa lo último que apuntaste" }
         if real, client.problem == nil, client.photoAt == nil { return "Abre Deep Work en el Mac para ver aquí tu día" }
         return silence
+    }
+    /// The app is in front of him: that something was recovered is said for one more day.
+    public func looked() {
+        let now = Date(timeIntervalSince1970: now().timeIntervalSince1970.rounded(.down))
+        if let since = last.recovered, since > now { _ = try? store.update { if $0.recovered != nil { $0.recovered = now } } }
     }
     /// A night with the Mac asleep is nothing to say; more than that, and what he does here is not getting there, or the day he sees is an old one.
     private static let patience: TimeInterval = 18 * 3600, quiet: TimeInterval = 36 * 3600
@@ -256,8 +261,8 @@ import SyncDomain
         var agenda = try store.read()
         // The file began again from nothing: that is not Ángel deleting everything. What was there comes back, with what was written since.
         if agenda.lost == true, last != agenda {
-            recovered = !(last.tasks.isEmpty && last.blocks.isEmpty && last.reminders.isEmpty)
             agenda = try store.update { a in
+                if !(last.tasks.isEmpty && last.blocks.isEmpty && last.reminders.isEmpty) { a.recovered = .distantFuture }
                 a.tasks += last.tasks.filter { a.task($0.id) == nil }; a.blocks += last.blocks.filter { a.block($0.id) == nil }
                 a.reminders += last.reminders.filter { old in !a.reminders.contains { $0.id == old.id } }; if let old = last.answers { a.answers = old.merging(a.answers ?? [:]) { $1 } }; a.lost = nil
             }
@@ -455,7 +460,7 @@ import SyncDomain
         }
         func dates(_ list: [SyncReminder]) -> [Reminder] { list.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } } }
         var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: dates(picture.reminders))
-        agenda.further = picture.further.map(dates); agenda.answers = mine.answers
+        agenda.further = picture.further.map(dates); agenda.answers = mine.answers; agenda.recovered = mine.recovered
         agenda.mac = picture.alerts?.map { MacNotice(block: $0.block, start: $0.start, given: $0.given, since: $0.since) }
         if let work = picture.work, let since = work.since, !picture.blocks.contains(where: { $0.id == work.block }) {
             // One that only counts up says no end: three hours, so that a Mac gone quiet does not silence the day.
