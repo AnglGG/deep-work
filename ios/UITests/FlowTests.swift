@@ -288,7 +288,9 @@ final class FlowTests: XCTestCase {
         }
         func hour() -> CGFloat { (next.frame.minY - block.frame.minY) / 2 } // Two hours apart.
         // With its only short block made an hour long, the day opens with hours as always.
-        again("15:20", ["-datos", "ejemplo"]); let tall = hour(); stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30")
+        again("15:20", ["-datos", "ejemplo"]); let tall = hour(), low = next.coordinate(withNormalizedOffset: CGVector(dx: -0.05, dy: 0.5))
+        // Away from the edge, or the day goes on by itself while it is being stretched.
+        low.press(forDuration: 0.05, thenDragTo: low.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2); stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30")
         again("15:20"); let usual = hour(), top = block.frame.minY; XCTAssertLessThan(usual, tall - 6)
         stretch(block, -usual * 1.25); wait("bloque-danza", "de 15:30 a 15:45"); picture("corto")
         XCTAssertEqual(hour(), tall, accuracy: 1, "taller hours"); XCTAssertEqual(block.frame.minY, top, accuracy: 6, "the block he is looking at does not move")
@@ -406,7 +408,8 @@ final class FlowTests: XCTestCase {
     func testTheDayWithTheLargestText() {
         launch("ejemplo", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]); picture("letra-1")
         for n in 2...5 { app.swipeUp(velocity: .slow); Thread.sleep(forTimeInterval: 0.6); picture("letra-\(n)") }
-        bar("Tareas"); tap("completar-b"); XCTAssertTrue(find("deshacer").appears(within: patience)); picture("letra-aviso")
+        bar("Tareas"); for _ in 0..<8 where !find("completar-b").exists || !find("completar-b").isHittable { app.swipeUp(velocity: .slow) }
+        tap("completar-b"); XCTAssertTrue(find("deshacer").appears(within: patience)); picture("letra-aviso")
     }
     func testEmptyAndLargestText() {
         launch("vacio", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
