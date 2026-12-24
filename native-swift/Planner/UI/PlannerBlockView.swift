@@ -218,8 +218,8 @@ final class PlannerItemView: NSView {
     /// Room kept at the right of the title for its control, so showing it never covers or reflows the title.
     var controlReserve: CGFloat { ownReserve + joinReserve }
     private var joinReserve: CGFloat { shows(.join, \.join).map { $0.fittingWidth + 14 } ?? 0 }
-    /// In the week ▶ comes with the pointer at the foot of the block, where no word reaches; the click opens the card, which has it too.
-    private var playFits: Bool { !narrow || underWay || bounds.height >= PlannerStartButton.hit + (restingLines.last.map { $0.top + $0.height } ?? 0) }
+    /// In the week ▶ comes with the pointer at the foot of the block, where no word reaches; in a low one, over the end of its title while the pointer is there.
+    private var playAtFoot: Bool { narrow && !underWay && !finishable && bounds.height >= PlannerStartButton.hit + (restingLines.last.map { $0.top + $0.height } ?? 0) }
     private var ownReserve: CGFloat {
         if offersAction, let didIt = shows(.didIt, \.didIt) { return didIt.fittingWidth + 16 + (shows(.move, \.move).map { $0.fittingWidth + 8 } ?? 0) }
         if smallPills { return trailingLeft - (shows(.pause, \.pause)?.frame.minX ?? trailingLeft) + 8 }
@@ -245,7 +245,7 @@ final class PlannerItemView: NSView {
     /// do not fit; a finished one, ↻ on hover while it can go on.
     func refreshControls() {
         let pills = largePills || smallPills
-        if let play = control(.play, \.play, shown: !(draft != nil || stuck || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered && playFits : startable && item.end > now && ((hovered || selected) && playFits || underWay || !narrow && restsVisible)))) {
+        if let play = control(.play, \.play, shown: !(draft != nil || stuck || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || underWay || restsVisible)))) {
             play.resting = !hovered; play.mode = finishable ? .finish : finishedBlock ? .resume : .start
             play.setAccessibilityLabel(play.label + " «\(item.title)»")
         }
@@ -294,7 +294,7 @@ final class PlannerItemView: NSView {
         let disc = min(PlannerStartButton.disc, max(12, bounds.height - 6))
         // Clear of the outline above it, where the title is close to the top.
         play?.frame = NSRect(x: right - hit, y: (placement.short ? middle : max(middle, disc / 2 + border + 2)) - hit / 2, width: hit, height: hit)
-        if narrow, !underWay, !finishable, let play { play.frame.origin.y = bounds.height - hit - 2 }
+        if playAtFoot, let play { play.frame.origin.y = bounds.height - hit - 2 }
         play?.discSize = disc
         // In half an hour they stay inside the outline; in a quarter, as tall as the system draws the lowest one.
         let tall = max(PlannerPill.lowHeight, min(24, bounds.height - 4))
