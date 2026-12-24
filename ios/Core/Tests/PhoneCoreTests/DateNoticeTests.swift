@@ -44,13 +44,6 @@ final class DateNoticeTests: XCTestCase {
         a = agenda; XCTAssertNil(again(30), "yesterday's")
         XCTAssertFalse(NoticePlan.make(a, now: at(9.5), calendar).contains { $0.id == given.id }, "given, it is not scheduled again")
     }
-    /// «Sí, apúntalo» can be pressed until the birthday, not only the day it came.
-    func testThePresentCanBeWrittenDownUntilTheBirthday() {
-        var a = Agenda(reminders: [Reminder(id: "m", title: "Cumpleaños de Marta", day: Day(year: 1990, month: 12, day: 24), yearly: true)]); let given = NoticePlan.make(a, now: at(8), calendar)[0]
-        func again(_ h: Double) -> PlannedNotice? { NoticePlan.again(given.id, [], a, now: at(h), calendar) }
-        XCTAssertNotNil(given.offer); XCTAssertEqual(given.title, "Marta cumple el jueves", "true on any of those days"); for h in [12.0, 36, 60, 71] { XCTAssertEqual(again(h), given) }; XCTAssertNil(again(73), "that day it is said otherwise")
-        a.tasks = [given.offer!]; XCTAssertNil(again(36), "written down"); XCTAssertFalse(NoticePlan.make(a, now: at(36), calendar).contains { $0.id == given.id })
-    }
     func testThreeDaysAheadToo() {
         var a = Agenda(reminders: [Reminder(id: "p", title: "Entrega", day: today.adding(3, calendar))]); let id = NoticePlan.make(a, now: at(8), calendar)[0].id
         XCTAssertEqual(NoticePlan.again(id, [], a, now: at(12), calendar)?.title, "Entrega, en 3 días"); XCTAssertNil(NoticePlan.again(id, [], a, now: at(36), calendar))

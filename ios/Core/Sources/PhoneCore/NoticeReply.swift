@@ -28,6 +28,11 @@ import Foundation
         await saved()
         return !fits && agenda.stands(notice, now: now()) ? agenda : nil
     }
+    /// The buttons of a date still to come, that do not open it either.
+    public func settle(_ offer: AheadOffer, _ button: AheadButton, saved: () async -> Void) async throws {
+        _ = try store.update { $0.answer(offer, button, now: now(), calendar) }
+        _ = sync(); await saved()
+    }
     /// «Hecha» and «Mañana» do not open it either.
     public func settle(_ thing: DueThing, _ answer: DueAnswer, saved: () async -> Void) async throws {
         let agenda = try store.update { $0.answer(thing, answer, now: now(), calendar) }

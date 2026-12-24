@@ -31,6 +31,8 @@ func orderChecks(_ checks: Checks) throws {
     ], deliveries: ["practice"], today: day, calendar: calendar)
     try checks.check("«Que no se te olvide»: near birthdays, deliveries and deadlines, by day",
         memos.map(\.id) == ["gone", "practice", "cumple", "limit"] && memos.map(\.daysLeft) == [-1, 2, 3, 4] && memos.map(\.yearly) == [false, false, true, false] && memos[2].day == "2026-11-11")
+    try checks.check("Asked for further, the yearly dates of those days and nothing else",
+        TaskMemo.upcoming([task("cumple", "2025-11-11", repeats: TaskRepeat.yearly), task("far", "2025-12-30", repeats: TaskRepeat.yearly), task("limit", deadline: "2026-12-20")], today: day, calendar: calendar, yearly: 70).map(\.id) == ["cumple", "far"])
     let spring = Harness.date("2027-03-27T22:30:00Z")
     try checks.check("New year, leap years and clock changes count whole days",
         TaskRepeat.next("2024-02-29", from: day, calendar: calendar) == "2028-02-29" && TaskRepeat.next("2025-01-02", from: Harness.date("2026-12-31T10:00:00Z"), calendar: calendar) == "2027-01-02"

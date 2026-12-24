@@ -14,6 +14,14 @@ public struct NoticeMemory {
     /// The blocks' notices still to give that iOS does not have: refused, or kept quiet by a session that would last longer than the block.
     public var owed: Set<String> { Set(defaults?.stringArray(forKey: "pendientes") ?? []) }
     public func owe(_ keys: Set<String>) { if keys != owed { defaults?.set(keys.sorted(), forKey: "pendientes") } }
+    /// The dates said before they came, and on what morning; the ones still to be said, too.
+    public var said: [String: Day] { (defaults?.dictionary(forKey: "adelantados") as? [String: String] ?? [:]).compactMapValues { Day($0) } }
+    /// Those of the mornings gone by stay for good: who does not answer in two years is not asked again.
+    func say(_ new: [String: Day], from now: Date, _ calendar: Calendar) {
+        let today = Day(now, calendar), first = NoticePlan.nine(today, calendar) > now ? today : today.adding(1, calendar), old = said
+        let all = old.filter { $0.value < first }.merging(new) { a, _ in a }
+        if all != old { defaults?.set(all.mapValues(\.description), forKey: "adelantados") }
+    }
     /// Refused while iOS took others: it is a matter of theirs, not of the notices.
     public var odd: Set<String> { Set(defaults?.stringArray(forKey: "raros") ?? []) }
     public func note(odd ids: Set<String>) { if ids != odd { defaults?.set(ids.sorted(), forKey: "raros") } }
