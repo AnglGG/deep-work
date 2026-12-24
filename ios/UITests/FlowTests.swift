@@ -150,8 +150,11 @@ final class FlowTests: XCTestCase {
         system("label CONTAINS %@", "Hoy: 2 cosas=08:58:59") // Tomorrow's: what is due, and that Marta's birthday is on Thursday.
         write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
         let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
-        // However tall the hours are: up, with room under it to be dragged.
-        for _ in 0..<8 where !block.exists || block.frame.minY > 340 { middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -min(170, block.exists ? block.frame.minY - 300 : 170))), withVelocity: .slow, thenHoldForDuration: 0.3) }
+        // However tall the hours are: under the header, with room below it to be dragged. A drag may go further than it says, so it is looked at again.
+        for _ in 0..<10 {
+            let off = block.exists ? 300 - block.frame.minY : -170; if abs(off) < 30 { break }
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: max(-170, min(170, off)))), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 0.6)
+        }
         let hour = block.frame.height / 1.5, start = block.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3))
         start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: hour * 1.25)), withVelocity: .slow, thenHoldForDuration: 0.2)
         wait("bloque-danza", "de 16:45 a 18:15"); system("label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=16:45:00", "Llamar al gestor=18:15:00")
