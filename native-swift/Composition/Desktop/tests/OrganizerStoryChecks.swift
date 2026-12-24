@@ -694,6 +694,16 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         try check("lists: a block of another day begun last night counts the next morning, and does not grow (\(name): \(counted), \(end.map { Int($0.timeIntervalSince(night) / 60) }), \(story.phone.notices.map(\.reason)))",
                   put && waiting(orders).allSatisfy { !$0 } && story.phone.notices.isEmpty && starts("Bloque 3") == [night] && end == [tonight.end] && counted == [minutes] && story.organizer.openSession == nil)
     }
+    // Begun before midnight and paused after it: it is still paused when the Mac wakes, with its minutes.
+    try begin("midnight"); let eve = day.addingTimeInterval(23.5 * 3600), stop = eve.addingTimeInterval(3000); story.clock.now = eve.timeIntervalSince1970 * 1000
+    var both = [try story.ask([.changeBlock(id: "block3", from: SyncSpan(start: span(19).start, end: span(20).end), to: SyncSpan(start: eve, end: eve.addingTimeInterval(7200))), .startWork(block: "block3", at: eve)])]
+    story.clock.now = stop.timeIntervalSince1970 * 1000; both.append(try story.ask([.pauseWork(block: "block3", title: "Bloque 3", since: eve, at: stop)]))
+    try story.run("el iPhone") { await story.phone.sync() }; story.clock.now += 1_200_000; for _ in 0..<4 { try round(); spin(timeout: 0.2) { false } }
+    let worked = story.runtime.sessions.records().filter { $0.objective.contains("Bloque 3") }.reduce(0) { $0 + $1.elapsedMs } + story.runtime.sessions.snapshot().elapsedMs
+    try check("lists: begun before midnight and paused after it, it waits paused (\(story.organizer.openSession?.phase ?? "-"), \(Int((worked / 60_000).rounded())), \(story.phone.notices.map(\.reason)))",
+              waiting(both).allSatisfy { !$0 } && story.phone.notices.isEmpty && story.organizer.openSession?.phase == "paused" && Int((worked / 60_000).rounded()) == 50)
+    try story.runtime.commands.finish()
+
     // One of three weeks from now, brought to this moment and begun: it is still there when it is looked for.
     try begin("far"); let far = SyncSpan(start: span(21 * 24 + 10).start, end: span(21 * 24 + 11).end)
     _ = try story.ask([.createBlock(id: "lejos", title: "Lejano", span: far, tasks: [])]); try round(); try round(); let away = starts("Lejano") == [far.start]

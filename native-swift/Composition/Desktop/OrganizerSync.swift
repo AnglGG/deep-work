@@ -964,8 +964,9 @@ extension DesktopOrganizer {
         guard var event = event(id, begun: at), var end = CalendarDates.parse(event.end) else { return .refused("El bloque ya no existe") }
         guard OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) else { return .refused("Es un evento, no un bloque de trabajo") }
         let commands = organizer.runtime.commands, title = DesktopOrganizer.blockName(event, organizer.tasks), from = min(at, now)
-        // Of another day, begun and stopped while this Mac slept: what was worked counts. What was left is not of today, and the block does not grow to here.
-        if let until = step.until, !calendar.isDate(from, inSameDayAs: now) { return record(title, from, until, event, step.id) }
+        // Stopped on another day, while this Mac slept: what was worked counts. What was left is not of today, and the block does not grow to here. One
+        // stopped today, though begun before midnight, still waits: so says the iPhone too.
+        if let until = step.until, !calendar.isDate(until, inSameDayAs: now) { return record(title, from, until, event, step.id) }
         // The pauses this Mac slept through, one of them perhaps still going on, pushed it back: it has left what was planned and not worked.
         let start = CalendarDates.parse(event.start) ?? from, before = worked(event), stretch = step.until.map { max(0, $0.timeIntervalSince(from)) } ?? 0
         let left = end.timeIntervalSince(start) - before - stretch, stop = before > 0 || step.until != nil ? (step.until == nil ? from : now).addingTimeInterval(left) : end
