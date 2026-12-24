@@ -59,6 +59,15 @@ final class CaptureTests: XCTestCase {
         app.activate(); XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String ?? "", "", "it is not written any more")
         find("campo").typeText("\n"); tab("Tareas"); XCTAssertTrue(find("tarea-b").appears(within: patience)); XCTAssertFalse(there("Pan y pilas").exists)
     }
+    /// What could mean two things is in the list as it was written, and is asked later: one question at a time, one touch.
+    func testWhatIsNotClearIsAskedLater() {
+        launch(); open(); find("campo").typeText("Cena el viernes 14\nDentista el lunes o el martes\n\n"); tab("Tareas")
+        XCTAssertTrue(there("Cena el viernes 14").appears(within: patience)); XCTAssertFalse(find("aclarar-1").exists, "not at that moment")
+        app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T16:00:00", "-sinPermisos", "YES"]; app.launch(); tab("Tareas")
+        let first = find("aclarar-1"); XCTAssertTrue(first.appears(within: patience)); XCTAssertTrue(first.label.contains("14 ene")); picture("aclarar-1"); first.tap()
+        XCTAssertTrue(first.soon(patience) { !first.label.contains("14 ene") }, "the next one"); picture("aclarar-2"); find("aclarar-no").tap()
+        XCTAssertTrue(first.leaves(within: patience), "no more"); XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cena, '")).firstMatch.appears(within: patience)); XCTAssertTrue(there("Dentista el lunes o el martes").exists); picture("aclarado")
+    }
     func testWithTheLargestText() {
         app.launchArguments = ["-datos", "ejemplo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + same; app.launch(); open()
         find("campo").typeText("Llamar a Marta mañana a las 10\nEnviar la factura el lunes"); XCTAssertTrue(find("destino").isHittable); picture("apuntar-grande")

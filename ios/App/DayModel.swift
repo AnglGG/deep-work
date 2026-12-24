@@ -452,6 +452,14 @@ import WidgetKit
         if made.count == 1, let block = blocks.first { together(nil) { day = Day(block.start, calendar); target = Target(day: day, hour: block.start.hour) } }
         if !blocks.isEmpty || made.contains(where: { one in saved.task(one.id)?.due != nil || saved.reminders.contains { $0.id == one.id } }) { askForNotices() }
     }
+    // MARK: What was not clear
+
+    var unclear: [(unclear: Unclear, task: TaskEntry, question: Question)] { saved.toClear(now: now, calendar, with: Capturing.reader) }
+    func clear(_ one: Unclear, as meaning: Meaning?) {
+        change(meaning.map { $0.due == nil ? $0.project : "Para " + Spanish.when($0.due!, today: today, calendar) }) { $0.clear(one, as: meaning) }; Haptic.pick(light: true)
+        if meaning?.due != nil { askForNotices() }
+    }
+    func clearLater() { change { $0.clearLater(now) } }
     func takeBack(_ one: CaptureSession.Made) { recents.removeAll { $0.id == one.id }; change("Quitado") { $0.drop(one.id) } }
     private func askForNotices() { Task { await Notices.shared.needed() } }
     /// A block just put or moved, still to come.

@@ -72,6 +72,7 @@ public struct CaptureSession: Codable, Equatable, Sendable {
             let old = left.isEmpty ? nil : left.removeFirst()
             if let old, case .list(let due) = what.target, agenda.task(old.id)?.done == false {
                 agenda.rename(old.id, what.title); agenda.setDue(old.id, due); agenda.setProject(old.id, what.project)
+                agenda.note(unclear: line, old.id, now: now, calendar, with: reader)
                 let card = CapturePreview(list: due, now: now, calendar)
                 next.append(Made(id: old.id, line: line, title: what.title, place: card.saved)); cards.append(card); continue
             }
@@ -79,6 +80,7 @@ public struct CaptureSession: Codable, Equatable, Sendable {
             let had = agenda.ids, card = agenda.capture(what, now: now, calendar), before = next.last?.id
             // A block that carries a task is two: the block is what was written.
             guard let id = agenda.blocks.last(where: { !had.contains($0.id) })?.id ?? agenda.ids.subtracting(had).first else { continue }
+            agenda.note(unclear: line, id, now: now, calendar, with: reader)
             // In the list as they were written, not the other way round.
             if let from = agenda.tasks.firstIndex(where: { $0.id == id }), let after = agenda.tasks.firstIndex(where: { $0.id == before }), from < after {
                 let task = agenda.tasks.remove(at: from); agenda.tasks.insert(task, at: after)
