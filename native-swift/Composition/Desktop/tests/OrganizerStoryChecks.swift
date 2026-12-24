@@ -854,6 +854,17 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     spin(timeout: 10) { story.organizer.render(); return quiet() && there("Tarea 2").first?.due?.date == day(2) }
     try check("late: moved again after opening, the task ends where the block does (\(there("Tarea 2").first?.due?.date ?? "-"))", start("block1") == hour(2, 13) && there("Tarea 2").first?.due?.date == day(2) && quiet())
 
+    // It died with a session running: it is told until when it counted, and «Seguir» goes on.
+    try begin("cut"); try story.runtime.commands.start(objective: "Escribir"); try story.revive(try story.moment()); story.clock.now += 1_800_000; let before = story.app.shell.notice; look()
+    let cut = story.app.shell.notice, held = story.runtime.sessions.snapshot(); story.app.shell.undoNotice()
+    try check("late: a session cut short by the app dying is said, and goes on when he says (\(cut))", before.isEmpty && cut.contains("«Escribir» se quedó en pausa") && held.active?.phase == "paused" && held.elapsedMs < 60_000
+        && story.runtime.sessions.snapshot().active?.phase == "running" && story.app.shell.notice.isEmpty)
+    // Gone on and paused by him before the window is in front: nothing to say.
+    try story.revive(try story.moment()); try story.runtime.commands.resume(); story.clock.now += 600_000; try story.runtime.commands.pause(); look()
+    try check("late: …but not once it has gone on since", !story.app.shell.notice.contains("Escribir")); try story.runtime.commands.resume()
+    try story.runtime.commands.pause(); let paused = try story.moment(); try story.revive(paused); look()
+    try check("late: one he had paused himself says nothing", !story.app.shell.notice.contains("Escribir")); try story.runtime.commands.finish()
+
     // Done here with no network, and there too: it is as he asked, and nobody complains.
     try begin("both"); story.todoist.fate = { (false, .network("sin red")) }; story.organizer.complete(story.organizer.tasks.items.first { $0.originID == "t3" }!.id)
     spin(timeout: 5) { !story.organizer.tasks.moving.isEmpty && !story.organizer.tasks.stuck(for: 0) }

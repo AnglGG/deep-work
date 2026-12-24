@@ -171,7 +171,7 @@ public final class TaskColumnView: NSView {
             row.configure(item: item, look: look)
             visible[item.id] = row
         }
-        for (id, row) in rows where visible[id] == nil { row.removeFromSuperview() }
+        for (id, row) in rows where visible[id] == nil { row.editor?.rowGone(); row.removeFromSuperview() }
         rows = visible
         renderMemos()
         if let id = detailID { rows[id] == nil ? closeDetail() : showDetail(id) }

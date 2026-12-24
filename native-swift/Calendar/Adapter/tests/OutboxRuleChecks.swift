@@ -115,6 +115,9 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     let folder = root.appendingPathComponent("outbox-damaged"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try Data("[{".utf8).write(to: folder.appendingPathComponent("google-calendar-outbox.json")); let queue = GoogleCalendarOutbox(directory: folder)
     try checks.check("A queue that cannot be read is set aside, not lost, and it is said", try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") } && queue.problem?.contains("no se han podido leer") == true)
+    let shut = root.appendingPathComponent("outbox-shut"), inside = shut.appendingPathComponent("google-calendar-outbox.json"); try FileManager.default.createDirectory(at: shut, withIntermediateDirectories: true)
+    try Data("[]".utf8).write(to: inside); try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: inside.path); let closed = GoogleCalendarOutbox(directory: shut)
+    try checks.check("Nor one that is there and cannot be opened", closed.problem != nil && (try FileManager.default.contentsOfDirectory(atPath: shut.path).contains { $0.contains("ilegible") }))
     let full = root.appendingPathComponent("outbox-full"); try FileManager.default.createDirectory(at: full, withIntermediateDirectories: true)
     let stuck = GoogleCalendarOutbox(directory: full), clean = stuck.problem == nil
     func add(_ id: String) { stuck.enqueue(GoogleOutboxOp(opID: id, kind: .patch, calendarID: "cal", eventID: id, generation: 0, event: CalendarEvent(eventID: id, calendarID: "cal", title: id, start: "", end: ""), createdAt: Date())) }
