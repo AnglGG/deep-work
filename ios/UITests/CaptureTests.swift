@@ -32,8 +32,8 @@ final class CaptureTests: XCTestCase {
     /// Pulled down, it is saved: each line goes up in its shape, several in a sentence are several, and they can be changed or taken back.
     func testPulledDownItIsSaved() {
         launch(); open(); let field = find("campo"); picture("apuntar-1-vacia")
-        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertEqual(find("ya-guardado").label, "Se apunta con Intro o al bajar la hoja", "the first times")
-        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); Thread.sleep(forTimeInterval: 0.8); XCTAssertTrue(find("ya-guardado").label.hasPrefix("Ya está guardado")); picture("apuntar-3-bloque")
+        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora")
+        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-3-bloque")
         field.typeText("Enviar la factura el lunes\nCena con Luis el sábado a las 21\nComprar pan y pagar la luz\n"); XCTAssertTrue(find("apuntado-Pagar la luz").appears(within: patience)); picture("apuntar-4-varias")
         // Rubbed out from an empty line, the last one comes back to be written on.
         field.typeText(XCUIKeyboardKey.delete.rawValue); XCTAssertTrue(field.soon(patience) { (field.value as? String)?.contains("luz") == true }); field.typeText(" y el gas\n")
@@ -44,17 +44,19 @@ final class CaptureTests: XCTestCase {
         bread.tap(); app.buttons["Quitar"].firstMatch.tap(); XCTAssertTrue(bread.leaves(within: patience)); field.typeText("\n")
         tab("Tareas"); XCTAssertTrue(listed(there("Pagar la luz y el gas"))); XCTAssertFalse(there("Comprar pan").exists)
     }
-    /// The two ways back: «Deshacer» takes away the last one and who had moved for it returns; the X leaves without the line being written, and it can come back.
-    func testTheTwoWaysBack() {
-        launch(); open(); let field = find("campo"), way = find("cerrar"), undo = find("deshacer-apuntado"); XCTAssertTrue(way.isHittable); XCTAssertFalse(undo.exists)
-        // Never «guardado» of what the X in sight would throw away.
-        func agree(_ leaves: Bool) { XCTAssertEqual(way.label, leaves ? "Cerrar sin apuntarlo" : "Cerrar"); XCTAssertEqual(find("ya-guardado").label.contains("guardado"), !leaves) }
-        field.typeText("Dentista a las 17"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Llamar al gestor pasa a las 18:00") }); picture("apuntar-mueve"); agree(true)
-        field.typeText("\n"); XCTAssertTrue(undo.appears(within: patience)); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-deshacer"); agree(false); undo.tap()
-        XCTAssertTrue(find("apuntado-Dentista").leaves(within: patience)); XCTAssertTrue(undo.leaves(within: patience))
-        field.typeText("Pan y pilas"); way.tap(); XCTAssertTrue(app.staticTexts["Sin apuntar"].firstMatch.appears(within: patience)); picture("sin-apuntar")
+    /// The ways out. While there is a line, the X leaves it out and the tick writes it down; with it finished, only the tick. «Deshacer» takes away the
+    /// last one, and who had moved for it returns.
+    func testTheWaysOut() {
+        launch(); open(); let field = find("campo"), leave = find("cerrar"), done = find("apuntar-cerrar"), undo = find("deshacer-apuntado")
+        XCTAssertTrue(leave.isHittable); XCTAssertEqual(leave.label, "Cerrar"); XCTAssertFalse(done.exists); XCTAssertFalse(undo.exists)
+        field.typeText("Dentista a las 17"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Llamar al gestor pasa a las 18:00") })
+        XCTAssertTrue(done.appears(within: patience)); XCTAssertTrue(done.isHittable); XCTAssertEqual(done.label, "Apuntar y cerrar"); XCTAssertEqual(leave.label, "Cerrar sin apuntarlo"); XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'guardado'")).firstMatch.exists); picture("apuntar-mueve")
+        field.typeText("\n"); XCTAssertTrue(undo.appears(within: patience)); XCTAssertTrue(leave.leaves(within: patience), "nothing to leave out"); XCTAssertTrue(done.isHittable); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-deshacer"); undo.tap()
+        XCTAssertTrue(find("apuntado-Dentista").leaves(within: patience)); XCTAssertTrue(done.leaves(within: patience)); XCTAssertTrue(leave.appears(within: patience))
+        field.typeText("Pan y pilas"); leave.tap(); XCTAssertTrue(app.staticTexts["Sin apuntar"].firstMatch.appears(within: patience)); picture("sin-apuntar")
         let gestor = find("bloque-gestor"); XCTAssertTrue(gestor.appears(within: patience)); XCTAssertTrue(gestor.label.contains("17:30"), "back at its hour")
-        find("deshacer").tap(); tab("Tareas"); XCTAssertTrue(there("Pan y pilas").appears(within: patience), "for a finger that slipped")
+        find("deshacer").tap(); tab("Tareas"); XCTAssertTrue(listed(there("Pan y pilas")), "for a finger that slipped")
+        tab("Día"); open(); field.typeText("Agua"); done.tap(); XCTAssertTrue(field.leaves(within: patience)); tab("Tareas"); XCTAssertTrue(listed(there("Agua")), "the tick writes it down")
     }
     /// Another app for a moment, to look something up: it is saved already, and one goes on writing where one was.
     func testLeavingForAMoment() {
@@ -62,10 +64,6 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String, "Pedir cita")
         find("campo").typeText(" con el dentista\n\n"); tab("Tareas")
         XCTAssertTrue(there("Pedir cita con el dentista").appears(within: patience)); XCTAssertFalse(there("Pedir cita").exists, "the same one, written on")
-    }
-    /// How it is closed is said three times, and then never again.
-    func testSaidOnlyTheFirstTimes() {
-        app.launchArguments = ["-datos", "ejemplo", "-vecesApuntar", "3"] + same; app.launch(); open(); find("campo").typeText("Pan"); XCTAssertTrue(find("destino").appears(within: patience)); XCTAssertFalse(find("ya-guardado").exists)
     }
     /// Locked with something written: the lock screen says what went in for a moment, and takes it back without opening anything.
     func testOnTheLockScreen() {

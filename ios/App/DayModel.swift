@@ -505,8 +505,6 @@ import WidgetKit
 
     // MARK: Capture
 
-    /// How many times he has written something down here.
-    var timesWritten: Int { UserDefaults.standard.integer(forKey: "vecesApuntar") }
     /// Always blank: what was being written before is in its place already.
     func openCapture() { finishCapture(); sheet = .capture }
     private static let journal = "apuntando"
@@ -561,7 +559,6 @@ import WidgetKit
         let made = session.made, said = session.said, before = began == nil ? nil : without
         session = CaptureSession(); began = nil; steps = []; keepDraft()
         guard !made.isEmpty else { return }
-        if before != nil { UserDefaults.standard.set(timesWritten + 1, forKey: "vecesApuntar") }
         recents = made; forgets?.cancel(); forgets = Task { [weak self] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { self?.recents = [] } }
         if let lost { say("Sin apuntar lo último", undo: lost) } else { say(said, undo: before.map { AgendaUndo(before: $0, after: saved) }) }
         Haptic.settle()

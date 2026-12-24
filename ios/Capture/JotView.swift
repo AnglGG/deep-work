@@ -9,8 +9,6 @@ struct JotView: View {
     @Binding var session: CaptureSession
     /// What was written a moment ago, to look at it or to change it.
     var recent: [CaptureSession.Made] = []
-    /// The first times, how it is closed is said; then never again.
-    var isNew = false
     /// `finished`: the line is over. `done`: everything is.
     var typed: (_ finished: Bool) -> Void, done: () -> Void, takeBack: (CaptureSession.Made) -> Void
     /// `leave`: closes without the line being written. `undo`: takes back a finished one, and who made room for it returns.
@@ -34,8 +32,6 @@ struct JotView: View {
                 }
                 .padding(.top, 22)
             place(lines, one, tone)
-            // Half written, the X leaves it out: only what is finished is said to be kept.
-            if isNew { Text(session.current.allSatisfy(\.isWhitespace) ? "Ya está guardado. Baja la hoja cuando quieras" : "Se apunta con Intro o al bajar la hoja").font(.subheadline).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(Color.second).padding(.top, 5).opacity(session.isEmpty ? 0 : 1).animation(Move.smooth, value: session.isEmpty).accessibilityHidden(session.isEmpty).accessibilityIdentifier("ya-guardado") }
         }
         .padding(.horizontal, 22).padding(.bottom, 14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         // Light of the colour of what it says, behind the words.
@@ -48,17 +44,17 @@ struct JotView: View {
         .presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(.black)
         .accessibilityAction(.escape) { done() }
     }
-    /// The two ways back, always in sight: out without this line, and what was just written down taken back.
+    /// The ways out, always in sight and never two that say the same: the tick writes down what there is, like pulling the sheet down; the X, only
+    /// while there is a line to leave out or nothing at all.
     private var ways: some View {
-        HStack {
-            Button("Cerrar", systemImage: "xmark", action: leave).labelStyle(.iconOnly).buttonBorderShape(.circle).accessibilityLabel(session.current.allSatisfy(\.isWhitespace) ? "Cerrar" : "Cerrar sin apuntarlo").accessibilityIdentifier("cerrar")
+        let writing = !session.current.allSatisfy(\.isWhitespace)
+        return HStack {
+            if writing || session.isEmpty { Button("Cerrar", systemImage: "xmark", action: leave).buttonStyle(.glass).tint(.ink).accessibilityLabel(writing ? "Cerrar sin apuntarlo" : "Cerrar").accessibilityIdentifier("cerrar").transition(.opacity) }
             Spacer()
-            if let last = session.finished.last {
-                Button("Deshacer") { remove(last); AccessibilityNotification.Announcement("Quitado: \(last.title)").post() }.buttonBorderShape(.capsule).accessibilityHint("Quita «\(last.title)»").accessibilityIdentifier("deshacer-apuntado").transition(.opacity)
-            }
+            if !session.isEmpty { Button("Apuntar y cerrar", systemImage: "checkmark", action: done).buttonStyle(.glassProminent).tint(.ink).foregroundStyle(.black).accessibilityIdentifier("apuntar-cerrar").transition(.opacity) }
         }
-        .font(.body.weight(.medium)).buttonStyle(.glass).controlSize(.large).tint(.ink).dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .padding(.horizontal, 16).padding(.top, 20).animation(Move.smooth, value: session.finished.isEmpty)
+        .font(.body.weight(.semibold)).labelStyle(.iconOnly).buttonBorderShape(.circle).controlSize(.large).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, 16).padding(.top, 20).animation(Move.smooth, value: writing).animation(Move.smooth, value: session.isEmpty)
     }
     private func remove(_ one: CaptureSession.Made) { withAnimation(Move.quick) { session.remove(one); undo(one) } }
     private func enter() {
@@ -73,6 +69,12 @@ struct JotView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if !recent.isEmpty { ForEach(recent) { row($0, old: true) }.opacity(0.62).accessibilityElement(children: .contain).accessibilityLabel("Recién apuntado") }
                 ForEach(session.finished) { row($0, old: false) }
+                // Beside what it takes back, not beside the ways out.
+                if let last = session.finished.last {
+                    Button("Deshacer") { remove(last); AccessibilityNotification.Announcement("Quitado: \(last.title)").post() }
+                        .font(.subheadline.weight(.medium)).buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.ink).accessibilityHint("Quita «\(last.title)»").accessibilityIdentifier("deshacer-apuntado")
+                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 4).transition(.opacity)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 34)
         }
         .defaultScrollAnchor(.bottom).scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).scrollClipDisabled()
