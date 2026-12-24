@@ -7,6 +7,11 @@ final class CaptureTests: XCTestCase {
     private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func tab(_ name: String) { let b = app.tabBars.buttons[name].firstMatch; XCTAssertTrue(b.appears(within: patience), name); b.tap() }
     private func there(_ title: String) -> XCUIElement { app.buttons[title].firstMatch }
+    /// In the list, however far down: it is lazy, and what is not near is not there.
+    private func listed(_ row: XCUIElement) -> Bool {
+        _ = row.appears(within: 3); for _ in 0..<8 where !row.exists { app.swipeUp(velocity: .slow); _ = row.appears(within: 1) }
+        return row.exists
+    }
     private func picture(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
     private let same = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]
     private func launch() {
@@ -20,15 +25,15 @@ final class CaptureTests: XCTestCase {
     func testKilledInTheMiddleOfAWord() {
         launch(); open(); find("campo").typeText("Comprar bombillas\nLlamar al fonta"); app.terminate()
         app.launchArguments = same; app.launch(); tab("Tareas")
-        XCTAssertTrue(there("Comprar bombillas").appears(within: patience)); XCTAssertTrue(there("Llamar al fonta").exists); picture("tras-morir")
-        app.terminate(); app.launch(); tab("Tareas"); XCTAssertTrue(there("Llamar al fonta").appears(within: patience))
+        XCTAssertTrue(listed(there("Comprar bombillas"))); XCTAssertTrue(listed(there("Llamar al fonta"))); picture("tras-morir")
+        app.terminate(); app.launch(); tab("Tareas"); XCTAssertTrue(listed(there("Llamar al fonta")))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Llamar al fonta'")).count, 1, "once, however many times it is opened")
     }
     /// Pulled down, it is saved: each line goes up in its shape, several in a sentence are several, and they can be changed or taken back.
     func testPulledDownItIsSaved() {
         launch(); open(); let field = find("campo"); picture("apuntar-1-vacia")
-        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertTrue(find("ya-guardado").exists, "the first times")
-        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-3-bloque")
+        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertEqual(find("ya-guardado").label, "Se apunta con Intro o al bajar la hoja", "the first times")
+        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); Thread.sleep(forTimeInterval: 0.8); XCTAssertTrue(find("ya-guardado").label.hasPrefix("Ya está guardado")); picture("apuntar-3-bloque")
         field.typeText("Enviar la factura el lunes\nCena con Luis el sábado a las 21\nComprar pan y pagar la luz\n"); XCTAssertTrue(find("apuntado-Pagar la luz").appears(within: patience)); picture("apuntar-4-varias")
         // Rubbed out from an empty line, the last one comes back to be written on.
         field.typeText(XCUIKeyboardKey.delete.rawValue); XCTAssertTrue(field.soon(patience) { (field.value as? String)?.contains("luz") == true }); field.typeText(" y el gas\n")
@@ -37,13 +42,15 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["5 cosas apuntadas"].firstMatch.appears(within: patience)); picture("apuntadas")
         open(); let bread = find("apuntado-Comprar pan"); XCTAssertTrue(bread.appears(within: patience), "what was just written is in sight"); picture("recien-apuntado")
         bread.tap(); app.buttons["Quitar"].firstMatch.tap(); XCTAssertTrue(bread.leaves(within: patience)); field.typeText("\n")
-        tab("Tareas"); XCTAssertTrue(there("Pagar la luz y el gas").appears(within: patience)); XCTAssertFalse(there("Comprar pan").exists)
+        tab("Tareas"); XCTAssertTrue(listed(there("Pagar la luz y el gas"))); XCTAssertFalse(there("Comprar pan").exists)
     }
     /// The two ways back: «Deshacer» takes away the last one and who had moved for it returns; the X leaves without the line being written, and it can come back.
     func testTheTwoWaysBack() {
         launch(); open(); let field = find("campo"), way = find("cerrar"), undo = find("deshacer-apuntado"); XCTAssertTrue(way.isHittable); XCTAssertFalse(undo.exists)
-        field.typeText("Dentista a las 17"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Llamar al gestor pasa a las 18:00") }); picture("apuntar-mueve")
-        field.typeText("\n"); XCTAssertTrue(undo.appears(within: patience)); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-deshacer"); undo.tap()
+        // Never «guardado» of what the X in sight would throw away.
+        func agree(_ leaves: Bool) { XCTAssertEqual(way.label, leaves ? "Cerrar sin apuntarlo" : "Cerrar"); XCTAssertEqual(find("ya-guardado").label.contains("guardado"), !leaves) }
+        field.typeText("Dentista a las 17"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Llamar al gestor pasa a las 18:00") }); picture("apuntar-mueve"); agree(true)
+        field.typeText("\n"); XCTAssertTrue(undo.appears(within: patience)); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-deshacer"); agree(false); undo.tap()
         XCTAssertTrue(find("apuntado-Dentista").leaves(within: patience)); XCTAssertTrue(undo.leaves(within: patience))
         field.typeText("Pan y pilas"); way.tap(); XCTAssertTrue(app.staticTexts["Sin apuntar"].firstMatch.appears(within: patience)); picture("sin-apuntar")
         let gestor = find("bloque-gestor"); XCTAssertTrue(gestor.appears(within: patience)); XCTAssertTrue(gestor.label.contains("17:30"), "back at its hour")
@@ -65,7 +72,9 @@ final class CaptureTests: XCTestCase {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = NSSelectorFromString("pressLockButton")
         launch(); open(); find("campo").typeText("Llamar a Marta mañana a las 10\nEnviar la factura el lunes\nPan y pilas"); XCUIDevice.shared.perform(lock); Thread.sleep(forTimeInterval: 1.5)
         XCUIDevice.shared.press(.home); let said = system.staticTexts["3 cosas apuntadas"].firstMatch
-        XCTAssertTrue(said.appears(within: patience)); picture("bloqueo-1"); system.buttons["Deshacer"].firstMatch.tap(); XCTAssertTrue(said.leaves(within: patience)); picture("bloqueo-2")
+        XCTAssertTrue(said.appears(within: patience)); picture("bloqueo-1"); let back = system.buttons["Deshacer"].firstMatch
+        // With another card behind, the first touch only opens the pile: it is iOS's.
+        back.tap(); if !said.leaves(within: 3) { back.tap() }; XCTAssertTrue(said.leaves(within: patience)); picture("bloqueo-2")
         app.activate(); XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String ?? "", "", "it is not written any more")
         find("campo").typeText("\n"); tab("Tareas"); XCTAssertTrue(find("tarea-b").appears(within: patience)); XCTAssertFalse(there("Pan y pilas").exists)
     }
@@ -81,7 +90,7 @@ final class CaptureTests: XCTestCase {
         app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T16:00:00", "-sinPermisos", "YES"]; app.launch(); tab("Tareas")
         let first = find("aclarar-1"); XCTAssertTrue(first.appears(within: patience)); XCTAssertTrue(first.label.contains("14 ene")); quiet(); picture("aclarar-1"); first.tap()
         XCTAssertTrue(first.soon(patience) { !first.label.contains("14 ene") }, "the next one"); picture("aclarar-2"); find("aclarar-no").tap()
-        XCTAssertTrue(first.leaves(within: patience), "no more"); XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cena, '")).firstMatch.appears(within: patience)); XCTAssertTrue(there("Dentista el lunes o el martes").exists); picture("aclarado")
+        XCTAssertTrue(first.leaves(within: patience), "no more"); XCTAssertTrue(listed(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cena, '")).firstMatch)); XCTAssertTrue(listed(there("Dentista el lunes o el martes"))); picture("aclarado")
     }
     func testWithTheLargestText() {
         app.launchArguments = ["-datos", "ejemplo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + same; app.launch(); open()
