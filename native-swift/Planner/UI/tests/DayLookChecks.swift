@@ -35,11 +35,11 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
         if minute==10.5{try snapshot(view,folder.appendingPathComponent("largo.png"))}
     }
     // Every length, running and not, in the day and in three days: it says when it is, and nothing crosses anything.
-    for (mode,width) in [(PlannerMode.day,900),(.day,560),(.threeDays,1000)] as [(PlannerMode,CGFloat)]{for hours in [0.25,0.5,0.75,1,1.25,1.5,2,3]{for running in [false,true]{
-        var one=block("u","Conectar pagos",9,9+hours);if running{one.active=true;one.session=span(9,9+hours/3);one.countdown = .running(until:at(9+hours))}
+    for (mode,width) in [(PlannerMode.day,900),(.day,560),(.threeDays,1000)] as [(PlannerMode,CGFloat)]{for hours in [0.25,0.5,0.75,1,1.25,1.5,2,3]{for (running,title,tasks) in [(false,"Conectar pagos",0),(true,"Conectar pagos",0),(false,"Preparar los pedidos antes del viernes",2),(true,"Preparar los pedidos antes del viernes",2)]{
+        var one=block("u",title,9,9+hours);one.parts=(0..<tasks).map{PlannerBlockPart(id:"p\($0)",title:"Página de planes con todos sus precios")};if running{one.active=true;one.session=span(9,9+hours/3);one.countdown = .running(until:at(9+hours))}
         let own=PlannerView(state:PlannerState(mode:mode,anchor:at(0),now:at(running ? 9+hours/3:8),items:[one],calendar:utc));own.frame=NSRect(x:0,y:0,width:width,height:790);let shown=host(own);defer{shown.close()}
-        let it=own.grid.itemViews["u"]!,what="\(mode) \(Int(width)) \(hours) h \(running ? "en marcha":"")",words=it.lines.map{NSRect(x:$0.x,y:$0.top,width:PlannerText.width($0.text,$0.font),height:$0.height)}
-        try checks.check("day: it says when it is: \(what) \(it.lines.map(\.text))",it.lines.contains{$0.text.contains("9:00")})
+        let it=own.grid.itemViews["u"]!,what="\(mode) \(Int(width)) \(hours) h \(running ? "en marcha":"") \(tasks)",words=it.lines.map{NSRect(x:$0.x,y:$0.top,width:PlannerText.width($0.text,$0.font),height:$0.height)}
+        if it.bounds.height>=41 || tasks==0{try checks.check("day: it says when it is: \(what) \(it.lines.map(\.text))",it.lines.contains{$0.text.contains("9:00")})}
         let controls=[it.pause as NSView?,it.end,it.extend,it.countdown,it.play].compactMap{$0}.filter{!$0.isHidden}.map(\.frame),all=words+controls
         try checks.check("day: all of it inside: \(what)",all.allSatisfy{$0.minY >= -1 && $0.maxY<=it.bounds.height+1 && $0.maxX<=it.bounds.width})
         for (i,a) in all.enumerated(){for b in all.dropFirst(i+1){try checks.check("day: nothing over anything: \(what) \(a) \(b)",!a.insetBy(dx:1,dy:1).intersects(b.insetBy(dx:1,dy:1)))}}
@@ -52,6 +52,13 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     let usual=day.grid.geometry.hourHeight,place=day.grid.geometry.y(hour:19)-day.position
     calm.items.append(block("y","Correos",19,19.5));day.update(calm)
     try checks.check("day: the short one just made stays where it was put (\(place) and \(seen("y")))",day.grid.geometry.hourHeight>usual && abs(seen("y")-place)<6)
+    // As the app goes to another day: first without its blocks, then with them. It opens where they begin, not at the shortest.
+    let next=PlannerState(mode:.day,anchor:at(0,day:2),now:at(10),items:[],calendar:utc);day.update(next);var full=next
+    full.items=[block("m","Conectar pagos",56.5,58),block("n","Correos",68,68.5)];day.update(full)
+    try checks.check("day: another day opens where it begins (\(day.grid.geometry.hour(y:day.position+PlannerGeometry.topPadding)))",abs(day.grid.geometry.hour(y:day.position+PlannerGeometry.topPadding)-8)<0.2 && day.grid.geometry.hourHeight==PlannerGeometry.tallestHour)
+    // Dragged to the edge, the hours go on.
+    let from=day.position,edge=day.grid.convert(NSPoint(x:400,y:day.position+day.scroll.contentSize.height-6),to:nil)
+    try checks.check("day: near the lower edge the hours go on",day.grid.scrollEdge(at:edge) && day.position>from && !day.grid.scrollEdge(at:day.grid.convert(NSPoint(x:400,y:day.position+200),to:nil)))
     var ended=PlannerState(mode:.day,anchor:at(0),now:at(11.4),items:[block("x","Conectar pagos",11,13)],calendar:utc);ended.items[0].active=true;ended.items[0].session=span(11,11.4)
     day.update(PlannerState(mode:.day,anchor:at(0,day:1),now:at(10),items:[],calendar:utc));day.update(ended);let before=day.grid.geometry.hourHeight
     ended.items[0].active=false;ended.items[0].end=at(11.4);ended.items[0].realMinutes=24;day.update(ended)

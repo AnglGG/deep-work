@@ -231,7 +231,7 @@ final class PlannerItemView: NSView {
     private var ownReserve: CGFloat {
         if offersAction, let didIt = shows(.didIt, \.didIt) { return didIt.fittingWidth + 16 + (shows(.move, \.move).map { $0.fittingWidth + 8 } ?? 0) }
         if smallPills { return trailingLeft - (shows(.pause, \.pause)?.frame.minX ?? trailingLeft) + 8 }
-        if largePills, roomy { return trailingLeft - (shows(.extend, \.extend)?.frame.minX ?? trailingLeft) + 8 }
+        if largePills, beside { return trailingLeft - (shows(.extend, \.extend)?.frame.minX ?? trailingLeft) + 8 }
         let offers = (startable && item.end > now) || resumable || (finishable && !largePills)
         // The week has no room to keep for what is not there: ▶ only where it rests, or under the words.
         return offers && item.kind == .block && (!narrow || underWay || finishable) ? PlannerStartButton.hit + 6 : 0
@@ -241,10 +241,10 @@ final class PlannerItemView: NSView {
     // MARK: the running block's controls
 
     /// Tall enough for its big countdown and the three pills.
-    var large: Bool { look == .running && visibleWidth >= 240 && bounds.height >= (roomy ? 96 : 136) }
+    var large: Bool { look == .running && visibleWidth >= 240 && bounds.height >= (beside ? 96 : 136) }
     /// Its buttons beside the time left; in three days, under it.
-    private var roomy: Bool { visibleWidth >= 460 }
-    private var head: CGFloat { roomy ? 54 : 94 }
+    private var beside: Bool { visibleWidth >= 560 }
+    private var head: CGFloat { beside ? 54 : 94 }
     var largePills: Bool { large && draft == nil }
     /// Between 40 and 96 pt: Pausar and Terminar level with the title.
     var smallPills: Bool { look == .running && !large && bounds.height >= 34 && visibleWidth >= 380 && draft == nil }
@@ -293,8 +293,8 @@ final class PlannerItemView: NSView {
         pause?.title = item.paused ? "Seguir" : "Pausar"
         if let pause, let end {
             let height: CGFloat = large ? 32 : min(26, bounds.height - 6)
-            var right = large && !roomy ? visibleWidth - 12 : (countdown.map { $0.isHidden ? visibleWidth - textInset : $0.frame.minX } ?? 0) - 16
-            let top = large ? (roomy ? 12 : 54) : (bounds.height - height) / 2
+            var right = large && !beside ? visibleWidth - 12 : (countdown.map { $0.isHidden ? visibleWidth - textInset : $0.frame.minX } ?? 0) - 16
+            let top = large ? (beside ? 12 : 54) : (bounds.height - height) / 2
             for pill in [end, pause, extend].compactMap({ $0 }) {
                 pill.compact = !large; pill.small = false
                 let width = pill.fittingWidth
@@ -315,7 +315,7 @@ final class PlannerItemView: NSView {
         if let move, let didIt { move.frame = NSRect(x: didIt.frame.minX - 8 - move.fittingWidth, y: didIt.frame.minY, width: move.fittingWidth, height: tall) }
         if let join {
             // At the left of whatever the title row already holds.
-            let row = [play, didIt, move, largePills ? (roomy ? extend : nil) : smallPills ? pause : nil].compactMap { $0 as NSView? }.filter { !$0.isHidden }.map(\.frame.minX).min()
+            let row = [play, didIt, move, largePills ? (beside ? extend : nil) : smallPills ? pause : nil].compactMap { $0 as NSView? }.filter { !$0.isHidden }.map(\.frame.minX).min()
             let edge = row.map { $0 - 8 } ?? (trailingLeft < visibleWidth - textInset ? trailingLeft - 14 : visibleWidth - max(4, textInset - 6))
             join.frame = NSRect(x: edge - join.fittingWidth, y: middle - tall / 2, width: join.fittingWidth, height: tall)
         }
@@ -456,7 +456,7 @@ final class PlannerItemView: NSView {
         }
         // The week wraps a title over the lines it has; the day keeps it in one, or two when its hours already went under it.
         let rows = narrow && layout == nil && !oneLine && draft == nil ? max(1, Int((bottom - top - (changing ? PlannerText.subLine : 0)) / titleLine))
-            : hoursBelow ? max(1, min(2, Int((bottom - top - PlannerText.subLine) / titleLine))) : 1
+            : hoursBelow && layout == nil && !(large && !beside) ? max(1, min(2, Int((bottom - top - PlannerText.subLine) / titleLine))) : 1
         let shown = draft != nil && oneLine ? draftTitleRoom : room
         let titles = rows == 1 ? [PlannerText.compactTitle(item.title, width: shown, font: titleFont)]
             : PlannerText.wrap(item.title, width: shown, font: titleFont, maxLines: rows)
@@ -497,7 +497,11 @@ final class PlannerItemView: NSView {
     /// Where a row of text must end: before the pills and the big countdown beside it.
     private func rowRight(_ row: NSRect) -> CGFloat {
         var right = visibleWidth - textInset
-        guard large else { return right }
+        guard large else {
+            // Its time and its buttons are in the middle of its height: every row ends before them.
+            guard look == .running, !narrow else { return right }
+            return min(right, ([countdown, shows(.pause, \.pause), made.contains(.play) ? play : nil] as [NSView?]).compactMap { $0 }.filter { !$0.isHidden }.map { $0.frame.minX - 12 }.min() ?? right)
+        }
         if let countdown, !countdown.isHidden, row.minY < countdown.frame.maxY { right = min(right, countdown.frame.minX - 12) }
         if let extend = shows(.extend, \.extend), row.minY < extend.frame.maxY { right = min(right, extend.frame.minX - 12) }
         return right
@@ -578,9 +582,11 @@ final class PlannerItemView: NSView {
     var bandLayout: BandLayout? {
         guard item.kind == .block, !item.parts.isEmpty || draft != nil, !oneLine, !narrow || visibleWidth >= 90 else { return nil }
         // Under the hours and the buttons of the one that runs, never among them.
-        let line = PlannerText.subLine, first = large && !roomy ? head - line : titleTop + titleLine
+        let line = PlannerText.subLine, first = large && !beside ? head - line : titleTop + titleLine
         let roomy = bounds.height - 8, tight = bounds.height - 3
-        guard tight - first - 1 >= PlannerBands.compactRow else { return nil }
+        // When it is goes before any task: without room for both, the tasks are only counted.
+        let said: CGFloat = narrow || (large && !beside) ? 0 : line
+        guard tight - first - 1 - said >= PlannerBands.compactRow else { return nil }
         let slots = item.parts.count + (draft != nil ? 1 : 0), named = !narrow
         func air(_ compact: Bool) -> CGFloat { compact ? 1 : 5 }
         func room(_ sub: Bool, _ compact: Bool) -> CGFloat { (compact ? tight : roomy) - first - air(compact) - (sub ? line : 0) }
@@ -589,7 +595,7 @@ final class PlannerItemView: NSView {
                 gap: compact ? PlannerBands.compactGap : PlannerBands.gap) <= room(sub, compact)
         }
         // The hours before anything but the rows, and every row at its full height before tighter ones.
-        let (sub, compact) = [(true, false), (true, true), (false, false), (false, true)].first { all($0.0, $0.1) } ?? (named && room(true, true) >= PlannerBands.compactRow * 2, true)
+        let (sub, compact) = (named ? [(true, false), (true, true)] : [(false, false), (false, true)]).first { all($0.0, $0.1) } ?? (named, true)
         let top = first + air(compact) + (sub ? line : 0)
         let area = NSRect(x: textInset, y: top, width: max(1, visibleWidth - 2 * textInset), height: (compact ? tight : roomy) - top)
         return BandLayout(titleTop: titleTop, subTop: sub ? titleTop + titleLine : nil, area: area,

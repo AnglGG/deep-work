@@ -277,10 +277,27 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
 
     // NSView members an extension cannot override: they hand over to `PlannerGridGestures`, `…Drop` and `…Drawing`.
     override func mouseDown(with event: NSEvent) { press(event) }
-    override func mouseDragged(with event: NSEvent) { drag(event) }
-    override func mouseUp(with event: NSEvent) { release(event) }
+    override func mouseDragged(with event: NSEvent) { drag(event); followEdge(event) }
+    /// The day is taller than its window: near its upper or lower edge the hours go on under what is being dragged, the faster the nearer.
+    private var edgeTimer: Timer?
+    @discardableResult func scrollEdge(at window: NSPoint) -> Bool {
+        guard let clip = enclosingScrollView?.contentView, frame.height > clip.bounds.height + 1 else { return false }
+        let y = clip.convert(window, from: nil).y, zone: CGFloat = 36, into = y < clip.bounds.minY + zone ? y - clip.bounds.minY - zone : max(0, y - clip.bounds.maxY + zone)
+        let to = max(0, min(frame.height - clip.bounds.height, clip.bounds.minY + max(-14, min(14, into / 3))))
+        guard abs(to - clip.bounds.minY) >= 0.5 else { return false }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: to)); enclosingScrollView?.reflectScrolledClipView(clip); return true
+    }
+    private func followEdge(_ event: NSEvent) {
+        edgeTimer?.invalidate(); edgeTimer = nil
+        guard began, gesture != nil, scrollEdge(at: event.locationInWindow) else { return }
+        // The pointer may stay there: the same place is another hour.
+        let timer = Timer(timeInterval: 1 / 60, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.mouseDragged(with: event) } }
+        RunLoop.main.add(timer, forMode: .common); edgeTimer = timer
+    }
+    private func stopEdge() { edgeTimer?.invalidate(); edgeTimer = nil }
+    override func mouseUp(with event: NSEvent) { stopEdge(); release(event) }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { dragOver(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { scrollEdge(at: sender.draggingLocation); return dragOver(sender) }
     override func draggingExited(_ sender: NSDraggingInfo?) { clearDrop() }
     override func draggingEnded(_ sender: NSDraggingInfo) { clearDrop() }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
