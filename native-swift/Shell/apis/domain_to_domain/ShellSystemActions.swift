@@ -22,7 +22,8 @@ public final class ShellSystemActions {
         case .about:
             show(title: "Deep Work", text: "Sesiones de trabajo profundo con registro local.\n⌘ ↵ para empezar, pausar o continuar.\n\nTus datos permanecen en este Mac.")
         case .revealData: NSWorkspace.shared.open(directory)
-        case .quit: if host?.prepareTermination() == true { terminate() }
+        // Only asks: AppKit may not let it (a sheet is open). What stops the app is its answer, `applicationShouldTerminate`.
+        case .quit: terminate()
         default: break
         }
         return true

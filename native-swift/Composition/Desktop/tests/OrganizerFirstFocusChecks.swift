@@ -75,6 +75,7 @@ import TasksDomain
     try check("On the list, no block has it", bordered().isEmpty && grid.selectedID == nil)
     fixture.organizer.editBlock(block!)
     try check("The editor opens", screen.blockEditor != nil)
+    try check("Its sheet lets ⌘Q close the app", !OrganizerScreen.sheet(NSSize(width: 400, height: 300)).preventsApplicationTerminationWhenModal)
     fixture.organizer.closeEditor()
     try check("Its editor closed, the block has the keyboard and not only the border", window.firstResponder === grid && bordered().map(\.item.id) == [block])
 
