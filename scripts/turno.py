@@ -40,6 +40,7 @@ BORN = 90  # Seconds that a simulator takes the Mac when it starts: the same che
 CHARGE = 40  # Below this, on battery, nobody comes in; from here up, one at a time and no simulator.
 LOOK = 15  # Seconds between looks at the power while it is what one waits for: there may be ten waiting, for hours, on battery.
 WARM = 600  # Seconds that the simulator stays on after its turn: starting it is the dearest thing there is.
+OVERTAKEN = 1200  # Seconds that a long turn of the simulator lets the short ones by: one minute of flow waited 39 behind whole runs (24/12/2026).
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
 SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
 # `ios/build.sh` only compiles unless it is told a simulator (`DESTINO`) or to test.
@@ -76,7 +77,10 @@ def needs(command):
     text = said(command)
     # Without its comments, which say how to use it, and with each order in one line.
     orders = re.sub(r'\\\n', ' ', re.sub(r'(?m)^\s*#.*$', '', text)) + f"\nDESTINO={os.environ.get('DESTINO', '')}"
-    return {'phone': os.environ.get('TURNO_IPHONE') == '1' or any(re.search(sign, orders) for sign in PHONE),
+    # Some flows, by name, and not all of them.
+    few = re.search(r'-only-testing\b', orders) and not re.search(r'(?:recorridos|peliculas)\.(?:sh|py)', orders)
+    phone = os.environ.get('TURNO_IPHONE') == '1' or any(re.search(sign, orders) for sign in PHONE)
+    return {**({'short': True} if phone and (few or os.environ.get('TURNO_CORTO') == '1') else {}), 'phone': phone,
             'alone': os.environ.get('TURNO_SOLO') == '1' or any(sign in text for sign in ALONE)}
 
 
@@ -167,6 +171,17 @@ def queue(own=None):
     return sorted(waiting, key=lambda ticket: ticket['since'])
 
 
+def ahead(own, waiting, now=None):
+    """Those of `waiting` that go before `own`. Whoever came first; but those of the simulator share their places out among themselves, the short
+    first, and the long that has waited enough as one of them. One order for everybody: with pairs of rules three could wait in a circle."""
+    now = now or time.time()
+    line = sorted([own, *waiting], key=lambda each: each['since'])
+    places = [place for place, each in enumerate(line) if each['phone'] and not each['alone']]
+    fair = sorted((line[place] for place in places), key=lambda each: (not each.get('short') and now - each['since'] < OVERTAKEN, each['since']))
+    for place, each in zip(places, fair): line[place] = each
+    return line[:next(place for place, each in enumerate(line) if each is own)]
+
+
 def turn(command, since, room=room, every=1.0):
     """Waits for its lane. Returns what it needs and the locks it holds; the lane is freed when they close, also if this process dies."""
     folder = FOLDER / 'deep-work-cola'
@@ -182,7 +197,7 @@ def turn(command, since, room=room, every=1.0):
                 ticket.seek(0); ticket.truncate(); ticket.write(json.dumps({'since': since, **own})); ticket.flush(); said_before = own
             # Nobody comes in while one is starting: what is running already has enough with it.
             if newborn(): time.sleep(every); continue
-            before = [each for each in queue(path) if each['since'] < since]
+            before = ahead({'since': since, **own}, queue(path))
             if real():
                 now = power()
                 if why := unpowered(own, now, any(not empty(name) for name in LANES)):
@@ -410,7 +425,7 @@ def main(arguments):
     try: queued = float(os.environ.pop('TURNO_DESDE').replace(',', '.'))
     except (KeyError, ValueError): queued = begun
     own, held = turn(command, queued)
-    for mark in ('TURNO_SOLO', 'TURNO_IPHONE'): os.environ.pop(mark, None)  # Of this turn, not of what it runs: another inside would inherit it.
+    for mark in ('TURNO_SOLO', 'TURNO_IPHONE', 'TURNO_CORTO'): os.environ.pop(mark, None)  # Of this turn, not of what it runs: another inside would inherit it.
     lane = 'todos' if own['alone'] else str(1 + next(n for n, name in enumerate(LANES) if held[0].name.endswith('/' + name)))
     begun, clock = time.time(), time.monotonic()
     def leave(number, _):
