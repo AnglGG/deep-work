@@ -10,7 +10,7 @@ struct SearchScreen: View {
 
     var body: some View {
         NavigationStack {
-            let found = model.agenda.search(query, now: model.now, model.calendar)
+            let found = model.drawn.search(query, now: model.now, model.calendar)
             List {
                 ForEach(found) { one in
                     switch one {

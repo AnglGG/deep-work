@@ -331,6 +331,21 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Lunes 21"].firstMatch.exists, "still in the day"); tap("deshacer"); wait("vencen", "Revisar fotos del otoño")
         tap("vencen"); XCTAssertTrue(find("tarea-b").appears(within: patience), "the words still open the list")
     }
+    /// Its circle keeps it at that very moment: closed while the row is still saying goodbye, it is done. From the three places that have one.
+    func testCompletedAndClosedAtOnce() {
+        continueAfterFailure = true
+        for place in ["lista", "buscar", "dia"] {
+            launch("ejemplo", ["-despedida", "60"]); let circle = place == "dia" ? "vence-hecha" : "completar-b"
+            if place == "lista" { bar("Tareas") }
+            if place == "buscar" { bar("Buscar"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience)); app.searchFields.firstMatch.typeText("otoño") }
+            tap(circle); XCTAssertTrue(find("deshacer").appears(within: patience), place); XCTAssertTrue(find(circle).exists, "\(place): still there with its tick")
+            app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.launch()
+            bar("Tareas"); XCTAssertTrue(find("completar-c").appears(within: patience)); XCTAssertFalse(find("completar-b").exists, "\(place): it was kept")
+        }
+        // Taken back while it is still leaving: it is there, to do, and it can be completed again.
+        launch("ejemplo", ["-despedida", "60"]); bar("Tareas"); tap("completar-b"); tap("deshacer"); XCTAssertTrue(find("deshacer").leaves(within: patience))
+        tap("completar-b"); XCTAssertTrue(find("deshacer").appears(within: patience))
+    }
     func testWhatIsNotKnownIsNotEmpty() {
         launch("nuevo"); XCTAssertTrue(app.staticTexts["Aún no ha llegado nada del Mac"].firstMatch.appears(within: patience)); XCTAssertFalse(find("hueco-11:45").exists); picture("nuevo-dia")
         bar("Tareas"); title("Aún no ha llegado nada del Mac"); XCTAssertFalse(app.staticTexts["Nada pendiente"].exists); picture("nuevo-tareas")

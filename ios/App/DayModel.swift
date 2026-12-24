@@ -53,6 +53,19 @@ import WidgetKit
     struct Target: Equatable { var id = UUID(); var day: Day; var hour: Double; var animated = true }
 
     var agenda: Agenda { draft ?? saved }
+    /// Completed and kept, but still drawn in its place with its tick for a moment, so one sees which it was.
+    @Shown private(set) var leaving: Set<String> = []
+    /// What the lists draw: as it is, with those still where they were.
+    var drawn: Agenda {
+        guard !leaving.isEmpty else { return agenda }
+        var drawn = agenda; for id in leaving { drawn.complete(id, false) }; return drawn
+    }
+    #if DEBUG || MEDIR
+    /// `-despedida 8`: long enough for a flow to close the app meanwhile.
+    private static let farewell = UserDefaults.standard.object(forKey: "despedida") == nil ? 0.6 : UserDefaults.standard.double(forKey: "despedida")
+    #else
+    private static let farewell = 0.6
+    #endif
     var today: Day { Day(now, calendar) }
     /// The time of now is written over this one in the column of hours, which leaves it out.
     func nowCovers(_ date: Date) -> Bool { abs(date.timeIntervalSince(now)) < 21 * 60 && Day(date, calendar) == today }
@@ -175,7 +188,7 @@ import WidgetKit
     }
     private func undo(_ undo: AgendaUndo) {
         hiding?.cancel()
-        together { toast = nil; change(undoable: false) { undo.apply(to: &$0, now: now) } }
+        together { toast = nil; leaving = []; change(undoable: false) { undo.apply(to: &$0, now: now) } }
         Haptic.settle()
     }
 
@@ -270,13 +283,22 @@ import WidgetKit
     // MARK: List
 
     var pending: [TaskEntry] { agenda.pending(at: now) }
+    /// The same for the list, with what is leaving it.
+    var listed: [TaskEntry] { drawn.pending(at: now) }
     /// Late or for today.
     var urgent: Int { pending.count { $0.due.map { $0 <= today } ?? false } }
     func openTask(_ id: String) { Haptic.pick(light: true); sheet = .task(id) }
     func close() { sheet = nil }
     /// The sheet is gone, by the finger or by a button.
     func closed() { if sheet == nil { if plan?.id != nil { askIfAhead() }; plan = nil } }
-    func done(_ task: TaskEntry) { leave(task); change("Hecha") { $0.complete(task.id, true) } }
+    @discardableResult func done(_ task: TaskEntry) -> Bool { leave(task); return change("Hecha") { $0.complete(task.id, true) } }
+    /// From its circle in a list: kept at once, whatever happens to the app next. What waits is only the drawing.
+    func finish(_ task: TaskEntry) {
+        guard !leaving.contains(task.id) else { return }
+        Haptic.complete()
+        together { leaving.insert(task.id); if !done(task) { leaving.remove(task.id) } }
+        Task { try? await Task.sleep(for: .seconds(Self.farewell)); together { leaving.remove(task.id) } }
+    }
     func setDue(_ task: TaskEntry, _ due: Day?) {
         change { $0.setDue(task.id, due) }; Haptic.pick(light: true)
         if due != nil { askForNotices() }
