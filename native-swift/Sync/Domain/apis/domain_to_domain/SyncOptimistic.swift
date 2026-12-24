@@ -76,6 +76,7 @@ extension SyncPicture {
             guard !reminders.contains(where: { $0.id == reminder.id }) else { return }
             reminders.append(reminder); reminders.sort { ($0.due.day, $0.id) < ($1.due.day, $1.id) }
         case let .removeReminder(reminder): reminders.removeAll { $0.id == reminder.id }
+        case let .note(key, value): answers = (answers ?? [:]).merging([key: value]) { $1 }
         }
     }
 

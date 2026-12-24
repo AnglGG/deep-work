@@ -151,6 +151,8 @@ public struct Reminder: Codable, Hashable, Identifiable, Sendable {
     public init(id: String = UUID().uuidString, title: String, day: Day, minutes: Int? = nil, yearly: Bool = false) {
         self.id = id; self.title = title; self.day = day; self.minutes = minutes; self.yearly = yearly
     }
+    /// An all-day event of Google: it is not done nor taken away from here.
+    public var isEvent: Bool { id.hasPrefix("event:") }
     /// The next date from `today`; a one-off keeps its own date even when past.
     public func next(from today: Day, _ calendar: Calendar) -> Day {
         guard yearly else { return day }
@@ -186,10 +188,15 @@ public struct Agenda: Codable, Equatable, Sendable {
     }
     /// What Ángel has taken away since the Mac's last picture. Only this is deleted there: something may be missing here for many other reasons.
     public var removed: [String]?
+    /// The refusals still to be answered that have been taken out of here already: only once, for the same may be asked for again and taken.
+    public var takenBack: [String]?
     /// What the Mac's last picture says of the notices.
     public var mac: [MacNotice]?
     /// The Mac measures something that is no block of the day: until when.
     public var macWorksUntil: Date?
+    /// Written here with something that could mean two things, and when he last left it for another day.
+    public var unclear: [Unclear]?
+    public var later: Date?
     /// Dates that are not shown yet: only for the notices that come before them.
     public var further: [Reminder]?
     /// What he said to those: by the name of one that everybody knows, for good, or by the date.
@@ -198,6 +205,6 @@ public struct Agenda: Codable, Equatable, Sendable {
     public init(tasks: [TaskEntry] = [], blocks: [Block] = [], reminders: [Reminder] = []) {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
-    /// The same to the eye: `removed` is only for the Mac.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
+    /// The same to the eye: `removed` is only for the Mac, and `takenBack` for `Connection`.
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
 }

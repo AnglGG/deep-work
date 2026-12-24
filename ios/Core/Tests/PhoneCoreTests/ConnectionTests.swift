@@ -5,13 +5,15 @@ import XCTest
 /// A Mac that applies every order and publishes, over the transport in memory.
 @MainActor private final class Mac {
     let transport = MemorySyncTransport()
-    var picture: SyncPicture, number = 0, refuse = false, holds = false, refuses: (SyncOrder) -> Bool = { _ in false }
+    var picture: SyncPicture, number = 0, refuse = false, refuses: (SyncOrder) -> Bool = { _ in false }
+    /// A list that does not answer: its orders stay, with why.
+    var holds: (SyncOrder) -> String? = { _ in nil }
     init(_ picture: SyncPicture) { self.picture = picture }
     func work(_ now: Date) async throws {
         var answers: [SyncAnswer] = [], waiting: [String: String] = [:]
         for parcel in transport.parcels.values.sorted(by: { $0.at < $1.at }) {
             let order = try SyncCoding.decode(SyncOrder.self, parcel.parcel.data)
-            if holds { waiting[order.id] = "Todoist no responde"; continue }
+            if let why = holds(order) { waiting[order.id] = why; continue }
             let refuse = refuse || refuses(order)
             if !refuse { picture.apply(order) }
             answers.append(SyncAnswer(order: order.id, device: order.device, outcome: refuse ? .refused("Google no contesta") : .done))
@@ -48,6 +50,45 @@ import XCTest
         XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.due, SyncDue(day: "2026-12-18", time: "10:00"))
         store.update { $0.setDue("luz", nil) }; await phone.sync(); try await mac.work(clock); await phone.sync(); XCTAssertNil(try XCTUnwrap(mac.picture.tasks.first { $0.id == "luz" }).due)
     }
+    /// The Mac's picture says nothing of a day so far away: what it refused of it does not stay as if it were there.
+    func testABlockRefusedBeyondThePictureGoes() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar)
+        store.update { _ = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar) }
+        await phone.sync(); let there = store.read().blocks.contains { $0.title == "Revisión anual" }
+        mac.refuse = true; try await mac.work(clock); await phone.sync()
+        XCTAssertTrue(there); XCTAssertEqual(phone.failures.map(\.again), [true]); XCTAssertFalse(store.read().blocks.contains { $0.title == "Revisión anual" })
+        mac.refuse = false; phone.answer(phone.failures[0], retry: true); await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertTrue(mac.picture.blocks.contains { $0.title == "Revisión anual" }); XCTAssertTrue(phone.failures.isEmpty)
+    }
+    /// Refused once, moved there again by hand and taken: the notice of the first time, still to be answered, does not put it back.
+    func testAnOldRefusalDoesNotMoveABlockBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar), later = far.addingTimeInterval(7200)
+        store.update { _ = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar) }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        func start() -> Date? { store.read().blocks.first { $0.title == "Revisión anual" }?.start }
+        let id = try XCTUnwrap(store.read().blocks.first { $0.title == "Revisión anual" }).id
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync(); mac.refuse = true; try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(start(), far); XCTAssertEqual(phone.failures.count, 1); mac.refuse = false
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync(); try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
+        XCTAssertEqual(start(), later); XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later)
+    }
+    /// What is written goes out when its line is finished, and its project with it, also when it is said later: one task on each side, never two nor none.
+    func testTheProjectOfWhatIsWrittenReachesTheMac() async throws {
+        for asleep in [false, true] {
+            let (mac, store, phone) = try await pair(); var session = CaptureSession()
+            mac.picture.tasks.append(SyncTask(id: "caja", title: "Contar la caja", project: "Tienda")); try await mac.work(clock); await phone.sync()
+            func write(_ text: String, finished: Bool) async throws {
+                session.text = text; store.update { session.write(to: &$0, finished: finished, with: CaptureParserReader(), now: clock, calendar) }
+                await phone.sync(); if !asleep { try await mac.work(clock); await phone.sync() }
+            }
+            try await write("Comprar etiquetas", finished: false); XCTAssertTrue(mac.transport.parcels.isEmpty, "half written, it stays here"); XCTAssertFalse(mac.picture.tasks.contains { $0.title == "Comprar etiquetas" })
+            try await write("Comprar etiquetas", finished: true); try await write("Comprar etiquetas para la tienda", finished: true)
+            for _ in 0..<2 { try await mac.work(clock); await phone.sync() }
+            XCTAssertEqual(mac.picture.tasks.filter { $0.title.hasPrefix("Comprar etiquetas") }.map(\.project), ["Tienda"], asleep ? "asleep" : "awake")
+            XCTAssertEqual(store.read().tasks.filter { $0.title.hasPrefix("Comprar etiquetas") }.map(\.project), ["Tienda"], asleep ? "asleep" : "awake")
+            XCTAssertTrue(phone.failures.isEmpty); try? FileManager.default.removeItem(at: folder)
+        }
+    }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {
         await phone.sync(); let mine = store.read()
@@ -72,10 +113,20 @@ import XCTest
         // Opened again, it says nothing until it has asked.
         XCTAssertNil(try Connection(store: store, transport: mac.transport, folder: folder, calendar: calendar) { [unowned self] in clock }.trouble)
         // The Mac has it, and it is Todoist that does not answer: that one is not lost.
-        mac.holds = true; try await mac.work(clock); await phone.sync(); clock = clock.addingTimeInterval(20 * 3600); await phone.sync(); XCTAssertNil(phone.trouble); mac.holds = false
+        mac.holds = { _ in "Todoist no responde" }; try await mac.work(clock); await phone.sync(); clock = clock.addingTimeInterval(20 * 3600); await phone.sync(); XCTAssertNil(phone.trouble); mac.holds = { _ in nil }
         try await mac.work(clock); await phone.sync(); XCTAssertNil(phone.trouble)
         clock = clock.addingTimeInterval(40 * 3600); await phone.sync(); XCTAssertEqual(phone.trouble?.hasPrefix("Sin noticias del Mac desde "), true, phone.trouble ?? "-")
         try await mac.work(clock); await phone.sync(); XCTAssertNil(phone.trouble)
+    }
+    /// What waits for a list that does not answer says why, once it is not a matter of seconds, and stops saying it by itself.
+    func testItSaysWhySomethingWaits() async throws {
+        let (mac, store, phone) = try await pair(); XCTAssertNil(phone.waiting)
+        mac.holds = { _ in "Tus listas tardan en contestar" }
+        store.update { $0.complete("luz", true) }; await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertNil(phone.waiting, "a moment is not worth saying"); XCTAssertTrue(store.read().task("luz")!.done)
+        clock += 20; XCTAssertEqual(phone.waiting, "Tus listas tardan en contestar"); XCTAssertNil(phone.trouble)
+        mac.holds = { _ in nil }; try await mac.work(clock); await phone.sync()
+        XCTAssertNil(phone.waiting, "done: nothing to press"); XCTAssertTrue(phone.failures.isEmpty)
     }
     /// An empty day would look like a free one.
     func testItSaysWhenTheMacHasNotSentAnythingYet() async throws {
@@ -432,6 +483,14 @@ import XCTest
         AgendaUndo(before: old, after: new).apply(to: &new); XCTAssertEqual(Connection.ops(from: old, to: new, seen: empty, now: clock), [])
     }
     /// An unreadable or missing file is an empty agenda, never the order to delete everything in Todoist and Google.
+    /// «Deshacer» of an answer lasts: the Mac forgets it too, and it asks again.
+    func testAnAnswerTakenBackDoesNotComeBack() async throws {
+        let (mac, store, phone) = try await pair(); mac.picture.answers = ["reyes": "nunca"]; try await mac.work(clock); await phone.sync(); let before = store.read(); XCTAssertEqual(before.answers, ["reyes": .never])
+        store.update { $0.answers?["cumple-marta"] = .done; $0.tasks.append(TaskEntry(id: "regalo", title: "Comprar el regalo de Marta")) }; let after = store.read(); await phone.sync(); try await mac.work(clock); await phone.sync(); XCTAssertEqual(mac.picture.answers?["cumple-marta"], "ya")
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0, now: self.clock) }; XCTAssertNil(store.read().answers?["cumple-marta"])
+        for _ in 0..<2 { await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never], "also while the Mac does not answer"); try await mac.work(clock) }
+        await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never]); XCTAssertNil(store.read().task("regalo")); XCTAssertEqual(mac.picture.answers?["cumple-marta"], "")
+    }
     func testALostFileDeletesNothingOnTheMac() async throws {
         let (mac, _, _) = try await pair(), url = folder.appendingPathComponent("agenda.json"), file = FileAgendaStore(url: url), own = folder.appendingPathComponent("own")
         let phone = try Connection(store: file, transport: mac.transport, folder: own, calendar: calendar) { [unowned self] in clock }

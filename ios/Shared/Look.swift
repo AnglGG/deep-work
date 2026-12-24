@@ -28,3 +28,20 @@ struct Check: View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle").fontWeight(on ? .regular : .light).foregroundStyle(on ? fill : ring).contentTransition(.symbolEffect(.replace))
     }
 }
+
+extension Color {
+    /// The colour of its hour, light enough to be read; orange with only a day.
+    static func tone(_ one: Jotted) -> Color { one.hour.map { Color(DayColor.title(hour: $0)) } ?? (one.place.isEmpty ? .quiet : .amber) }
+}
+/// The two shapes, small: the outline of a block, or the circle of a task.
+struct Mark: View {
+    var hour: Double?
+    var color: Color
+    var size: CGFloat
+    var body: some View {
+        Group {
+            if hour != nil { RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(color, lineWidth: 2).frame(width: size * 1.1, height: size * 0.76) }
+            else { Circle().strokeBorder(color, lineWidth: 1.6).frame(width: size * 0.94, height: size * 0.94) }
+        }.alignmentGuide(.firstTextBaseline) { $0[.bottom] + (hour == nil ? -1 : -2) }.accessibilityHidden(true)
+    }
+}

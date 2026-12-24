@@ -7,7 +7,8 @@ import SyncDomain
 /// The agenda file is what everybody here changes (app, widgets, Siri). This compares it with the last agenda it sent, turns the
 /// difference into one order, and brings back the Mac's picture. An order is on disk before it leaves, so nothing is lost.
 @MainActor public final class Connection {
-    public struct Failure: Identifiable, Equatable, Sendable { public var id: String, title: String, reason: String }
+    /// `again`: it can be asked for again; told too late, what it was is no longer kept.
+    public struct Failure: Identifiable, Equatable, Sendable { public var id: String, title: String, reason: String, again = true }
 
     private let store: AgendaStore, client: SyncClient, sent: SyncStore, going: SyncStore, calendar: Calendar, now: () -> Date
     /// The Mac's picture `last` came from, with what has left since: a photo may be here already that Ángel has not seen, and a change is made over what he saw.
@@ -47,6 +48,12 @@ import SyncDomain
             return (waiting == 1 ? "1 cambio no ha llegado" : "\(waiting) cambios no han llegado") + " al Mac. Última noticia suya: \(last)"
         }
         return now.timeIntervalSince(heard) > Self.quiet ? "Sin noticias del Mac desde \(last): puede que esto no sea lo último" : nil
+    }
+
+    /// Why the Mac has not done yet what was changed here, as it says it («Tus listas tardan en contestar»). It goes on by itself, so only what
+    /// has waited a while is told: the first of the orders, which the others wait for. nil as soon as it is done.
+    public var waiting: String? {
+        client.pending.first { client.waiting[$0.id] != nil && now().timeIntervalSince($0.at) > 15 }.flatMap { client.waiting[$0.id] }
     }
 
     /// Without `transport`, one in memory.
@@ -150,6 +157,7 @@ import SyncDomain
             case let .createTask(id, _, _, _): [id]
             case let .createBlock(id, _, _, tasks): [id] + tasks.map(\.id)
             case let .addReminder(reminder): [reminder.id]
+            case .note: op.touches
             default: nil
             }
         }
@@ -177,6 +185,7 @@ import SyncDomain
                 case let .setTitle(_, _, title): say(title)
                 case let .editBlock(_, _, _, text): say(text.title)
                 case let .addReminder(reminder), let .removeReminder(reminder): say(reminder.title)
+                case .note: say("Tu respuesta a un aviso")
                 default: for id in op.touches { say(new.task(id)?.title ?? old.task(id)?.title ?? new.block(id)?.title ?? old.block(id)?.title) }
                 }
             }
@@ -190,8 +199,24 @@ import SyncDomain
         rest.removeAll(where: alone)
         return (groups.map(\.ops) + (rest.isEmpty ? [] : [rest]) + logs).map { ($0, title($0)) }
     }
-    public var failures: [Failure] { client.notices.map { Failure(id: $0.id, title: $0.title, reason: $0.reason) } }
-    public func answer(_ failure: Failure, retry: Bool) { _ = retry ? try? client.retry(failure.id) : { try? client.dismiss(failure.id); return nil }() }
+    public var failures: [Failure] { client.notices.map { Failure(id: $0.id, title: $0.title, reason: $0.reason, again: $0.order != nil) } }
+    /// False: it could not be written, and it stays there.
+    @discardableResult public func answer(_ failure: Failure, retry: Bool) -> Bool {
+        do { if retry { return try client.retry(failure.id) != nil }; try client.dismiss(failure.id); return true } catch { return false }
+    }
+    /// `mine` without what has just been refused and has not been asked for again since, of the days the picture does not reach: nothing else would take it back.
+    static func refused(_ mine: Agenda, _ orders: [SyncOrder], waiting: Set<String>) -> Agenda {
+        var mine = mine
+        for op in orders.reversed().flatMap({ $0.ops.reversed() }) {
+            switch op {
+            case let .createBlock(id, _, _, _) where !waiting.contains(id): mine.blocks.removeAll { $0.id == id && $0.work == nil }
+            case let .changeBlock(id, from, to) where !waiting.contains(id):
+                if let i = mine.blocks.firstIndex(where: { $0.id == id && $0.work == nil && abs($0.start.timeIntervalSince(to.start)) < 60 && abs($0.end.timeIntervalSince(to.end)) < 60 }) { mine.blocks[i].start = from.start; mine.blocks[i].end = from.end }
+            default: break
+            }
+        }
+        return mine
+    }
 
     /// After each change here, and when the app comes to the front.
     public func sync() async {
@@ -232,14 +257,16 @@ import SyncDomain
         try store.update { a in
             // Something changed meanwhile: it goes out first, in the next pass.
             guard a == last else { return }
-            let new = Self.agenda(client.picture, over: a, waiting: Set(client.pending.flatMap(\.ops).flatMap(\.touches)), now: now(), calendar)
+            let waiting = Set(client.pending.flatMap(\.ops).flatMap(\.touches)), fresh = client.notices.filter { a.takenBack?.contains($0.id) != true }.compactMap(\.order)
+            var new = Self.agenda(client.picture, over: Self.refused(a, fresh, waiting: waiting), waiting: waiting, now: now(), calendar)
+            new.takenBack = client.notices.isEmpty ? nil : client.notices.map(\.id)
             if new != a { try leaving(new, next: nil) }
             a = new; mine = new
         }
         if let mine {
             // Of what the picture no longer shows, what is known of it.
             let new = client.picture; shown.blocks.removeAll { old in new.blocks.contains { $0.id == old.id } || mine.block(old.id) == nil }
-            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days
+            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days; shown.answers = new.answers
             try remember(mine)
         }
     }
@@ -345,6 +372,12 @@ import SyncDomain
         }
         func reminder(_ r: Reminder) -> SyncReminder { SyncReminder(id: r.id, title: r.title, due: SyncDue(day: r.day.description, time: r.minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }), yearly: r.yearly) }
         rest += old.reminders.filter { old in !new.reminders.contains(old) && (gone.contains(old.id) || new.reminders.contains { $0.id == old.id }) }.map { .removeReminder(reminder($0)) } + new.reminders.filter { !old.reminders.contains($0) }.map { .addReminder(reminder($0)) }
+        // Also the ones from before the Mac kept them; to one that does not, nothing.
+        if let kept = seen.answers {
+            rest += (new.answers ?? [:]).mapValues(\.code).filter { kept[$0.key] != $0.value }.sorted { $0.key < $1.key }.map { .note(key: $0.key, value: $0.value) }
+            // Taken back with «Deshacer»: kept there, it would come back with the next picture.
+            rest += (old.answers ?? [:]).keys.filter { new.answers?[$0] == nil && !(kept[$0] ?? "").isEmpty }.sorted().map { .note(key: $0, value: "") }
+        }
         // One after the other, as they were.
         return tasks + stops + blocks + begun.sorted { $0.at < $1.at }.flatMap(\.ops) + starts + rest
     }
@@ -400,7 +433,9 @@ import SyncDomain
         }
         func dates(_ list: [SyncReminder]) -> [Reminder] { list.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } } }
         var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: dates(picture.reminders))
-        agenda.further = picture.further.map(dates); agenda.answers = mine.answers
+        agenda.further = picture.further.map(dates); agenda.unclear = mine.unclear; agenda.later = mine.later
+        // The phone's own go first: the Mac only gives them back to one that began again.
+        agenda.answers = picture.answers.map { $0.compactMapValues(AheadAnswer.init(code:)).merging(mine.answers ?? [:]) { $1 } }.flatMap { $0.isEmpty ? nil : $0 } ?? mine.answers
         agenda.mac = picture.alerts?.map { MacNotice(block: $0.block, start: $0.start, given: $0.given, since: $0.since) }
         if let work = picture.work, let since = work.since, !picture.blocks.contains(where: { $0.id == work.block }) {
             // One that only counts up says no end: three hours, so that a Mac gone quiet does not silence the day.

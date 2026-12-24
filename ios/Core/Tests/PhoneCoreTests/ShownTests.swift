@@ -50,8 +50,8 @@ import XCTest
     func testTheModelForgetsNone() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../App")
         let text = try String(contentsOf: app.appendingPathComponent("DayModel.swift"), encoding: .utf8)
-        // Never drawn: the system's undo, the way to the Mac, what waits or was asked, and the day a sheet goes back to.
-        let hidden: Set = ["system", "connection", "lastSync", "ticking", "hiding", "came"]
+        // Never drawn: the system's undo, the way to the Mac, what waits or was asked, the day a sheet goes back to, and what was there before writing.
+        let hidden: Set = ["system", "connection", "lastSync", "ticking", "hiding", "came", "began", "backs", "dropped", "steps"]
         for line in text.split(separator: "\n") {
             // What is worked out from the rest is not kept, unless it only watches itself (`didSet`).
             guard line.wholeMatch(of: #/    (@?\w+(\(\w+\))? )*var .*/#) != nil, line.contains("didSet") || line.contains("willSet") || line.firstMatch(of: #/var \w+[^={]*\{/#) == nil else { continue }

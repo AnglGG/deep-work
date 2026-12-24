@@ -11,8 +11,10 @@ struct TasksScreen: View {
         let tasks = model.listed.filter { !all.tasks.contains($0.id) }, dated = tasks.filter { $0.due != nil }, rest = tasks.filter { $0.due == nil }
         // As on the Mac: what is late, today's and what comes. «Hoy» is always named, or each of its rows had to say it.
         let groups = [("Atrasado", dated.filter { $0.due! < model.today }), ("Hoy", dated.filter { $0.due! == model.today }), ("Próximos días", dated.filter { $0.due! > model.today })].filter { !$0.1.isEmpty }
+        let unclear = model.unclear
         NavigationStack {
             List {
+                if !unclear.isEmpty { ClearUp(list: unclear) }
                 ForEach(Array(front.enumerated()), id: \.element.id) { i, row in
                     FrontCell(row: row).padding(.horizontal, 14).listRowInsets(.vertical, 10)
                         .listRowBackground(UnevenRoundedRectangle(topLeadingRadius: i == 0 ? 16 : 0, bottomLeadingRadius: i == front.count - 1 ? 16 : 0, bottomTrailingRadius: i == front.count - 1 ? 16 : 0, topTrailingRadius: i == 0 ? 16 : 0, style: .continuous).fill(Color.surface).padding(.horizontal, 12))
@@ -46,10 +48,50 @@ struct TasksScreen: View {
             VStack(alignment: .leading, spacing: 2) { Text(r.title); ReminderWhen(reminder: r, day: day) }
         }
             .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
-            .swipeActions { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) }
+            .swipeActions { if !r.isEvent { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) } }
     }
 }
 
+/// Once a day, what was written with something that could mean two things. One question at a time and one touch; not answered, it stays as it was written.
+private struct ClearUp: View {
+    @Environment(DayModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var type
+    var list: [(unclear: Unclear, task: TaskEntry, question: Question)]
+    @State private var total = 0
+    var body: some View {
+        if let one = list.first {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(words(one.task.title, one.question.words)).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(one.question.why); Spacer(minLength: 8)
+                    if total > 1 { Text("\(total - list.count + 1) de \(total)").monospacedDigit() }
+                }.font(.callout).foregroundStyle(Color.second)
+                let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 9)) : AnyLayout(HStackLayout(spacing: 9))
+                line {
+                    ForEach(Array(one.question.meanings.enumerated()), id: \.element.id) { n, meaning in
+                        answer(meaning.label, meaning.detail, first: n == 0) { model.clear(one.unclear, as: meaning) }.accessibilityIdentifier("aclarar-\(n + 1)")
+                    }
+                    let dated = one.question.meanings.contains { $0.due != nil && one.task.due == nil }
+                    answer(dated ? "Sin fecha" : "No", dated ? "a la lista" : "sin proyecto", first: false) { model.clear(one.unclear, as: nil) }.accessibilityIdentifier("aclarar-no")
+                }.padding(.top, 11)
+            }
+            .padding(.bottom, 14).id(one.unclear.id).transition(.asymmetric(insertion: .opacity, removal: .identity))
+            .contextMenu { Button("Preguntar mañana", systemImage: "moon") { model.clearLater() } }
+            .accessibilityElement(children: .contain).accessibilityAction(named: "Preguntar mañana") { model.clearLater() }
+            .onAppear { total = max(total, list.count) }.onChange(of: list.count) { total = max(total, list.count) }
+            .listRowInsets(.init(top: 8, leading: 20, bottom: 0, trailing: 20)).listRowBackground(Color.black).listRowSeparator(.hidden)
+        }
+    }
+    private func words(_ title: String, _ unclear: String) -> AttributedString {
+        var all = AttributedString(title); if let place = all.range(of: unclear, options: .caseInsensitive) { all[place].foregroundColor = .amber }; return all
+    }
+    private func answer(_ label: String, _ detail: String, first: Bool, _ choose: @escaping () -> Void) -> some View {
+        Button { withAnimation(Move.smooth) { choose() } } label: {
+            VStack(spacing: 1) { Text(label).font(.headline).lineLimit(2).minimumScaleFactor(0.7); Text(detail).font(.subheadline).foregroundStyle(first ? Color(hex: 0x4C4C50) : .second) }
+                .multilineTextAlignment(.center).foregroundStyle(first ? .black : Color.ink).padding(.vertical, 12).padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 60).background(first ? Color.ink : .surface, in: .rect(cornerRadius: 18, style: .continuous)).contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityElement(children: .combine)
+    }
+}
 /// When a date is, and its hour: red if it went by, orange if it is near.
 private struct ReminderWhen: View {
     @Environment(DayModel.self) private var model
@@ -95,7 +137,7 @@ private struct FrontCell: View {
         case let .date(r, _): r.yearly ? "gift" : "bell"
         case let .asks(one):
             switch one.kind {
-            case .birthday, .anniversary, .christmas, .kings: "gift"
+            case .birthday, .anniversary, .christmas, .kings, .father, .mother: "gift"
             case .valentine: "heart"
             case .trip: "suitcase"
             case .papers: "person.text.rectangle"
