@@ -41,6 +41,15 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     var past=running;past.countdown = .running(until:at(9.6));view.update(PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items.map{$0.id=="r" ? past:$0},calendar:utc))
     try checks.check("day: nor going past its time: \(box("r").countdown!.text)",box("r").countdown!.text.hasPrefix("+") && abs(box("r").end!.frame.maxX-places[1].maxX)<1)
     view.update(PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items,calendar:utc))
+    // Ended early at any minute, its colour ends between two lines.
+    var cut:[String]=[]
+    for length in [30,45,60,90]{for minute in stride(from:3,to:length,by:2){
+        var one=block("v","Conectar pagos",19,19+Double(length)/60);one.finished=true;one.session=span(19,19+Double(minute)/60);one.realMinutes=minute
+        view.update(PlannerState(mode:.day,anchor:at(0),now:at(21),items:items+[one],calendar:utc));let done=box("v")
+        for edge in done.edges{for line in done.lines where line.top+0.6<edge.lowerBound && line.top+line.height-0.6>edge.upperBound{cut.append("\(length) \(minute) \(line.text)")}}
+    }}
+    view.update(PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items,calendar:utc))
+    try checks.check("day: ended early, no line is cut: \(cut.count) \(cut.prefix(4))",cut.isEmpty)
     try checks.check("day: a thin outline for what is still to come",box("c").border<1.5 && run.border==2)
     // A long one: its head keeps the tint of what is planned until the time gone by fills it, and the level goes on under it.
     var long=block("l","Conectar pagos",9,12);long.active=true;long.countdown = .running(until:at(12))

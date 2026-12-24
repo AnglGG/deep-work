@@ -171,7 +171,20 @@ final class PlannerItemView: NSView {
         if look == .done, oneLine, inside.count == 1, let clear = clearOfTitle(inside[0].minY, inside[0].maxY) {
             inside[0].origin.y = clear.from; inside[0].size.height = clear.to - clear.from
         }
+        // With more lines, what is done begins and ends between two of them: it stays like that for good.
+        if look == .done, !oneLine, inside.count == 1, item.parts.isEmpty {
+            let stops = rowStops, from = inside[0].minY, to = inside[0].maxY
+            func near(_ y: CGFloat, _ all: [CGFloat]) -> CGFloat { y > stops[0] && y < stops[stops.count - 1] ? all.min { abs($0 - y) < abs($1 - y) } ?? y : y }
+            let start = from > 1 ? near(from, stops) : from, end = to < bounds.height - 1 ? near(to, stops.filter { $0 >= start + 3 }) : to
+            if end >= start + 3 { inside[0].origin.y = start; inside[0].size.height = end - start }
+        }
         return inside
+    }
+    /// Where one line ends and the next begins: over the name, between its lines, and over and under the hours.
+    private var rowStops: [CGFloat] {
+        let room = Int((textBottom - topInset - PlannerText.subLine) / titleLine), names = min(max(1, narrow ? Int((textBottom - topInset) / titleLine) : min(2, room)), PlannerText.wrap(item.title, width: titleWidth, font: titleFont).count)
+        let under = topInset + CGFloat(names) * titleLine
+        return (0...names).map { topInset + CGFloat($0) * titleLine } + [under + PlannerText.subLine]
     }
     /// It runs, and what has gone by is not yet as much as its place at the top.
     var waiting: Bool { large && (placement.fills.map(\.maxY).max() ?? 0) - placement.frame.minY < head }
