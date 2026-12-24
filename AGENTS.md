@@ -65,6 +65,8 @@ En `Composition/Desktop`: `OrganizerPlan` (eventos → bloques), `OrganizerBlock
 `zsh scripts/turno.sh swift test --package-path ios/Core --scratch-path build/ios-core`. El simulador se apaga al acabar.
 Los recorridos del iPhone: `zsh ios/recorridos.sh` (coge turno él solo). Si ya pasaron con este mismo contenido, en cualquier checkout, lo dice y no
 los repite; `--otra-vez` los pasa igual, por ejemplo si quieres sus fotos.
+Lo que falla se repite una vez en el mismo turno; si pasa sin cambiar nada, se dice («⚠︎») y queda en `~/Library/Logs/deep-work-recorridos.jsonl`: es un
+fallo que sale a veces, y con «‼︎» hay que mirarlo. Si aun así falla, la próxima pasada con el mismo contenido hace solo lo que faltaba.
 
 Reglas de módulos: los de tipo `rules` solo importan Foundation; los de interfaz no guardan datos; solo `Composition` conecta
 dominios. Los servicios reales se construyen solo en `DesktopProduction`/`OrganizerProduction`; las pruebas usan dobles.
