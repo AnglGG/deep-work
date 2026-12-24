@@ -376,6 +376,14 @@ final class PhoneCoreTests: XCTestCase {
 
     // MARK: Drawing
 
+    /// A quarter of an hour is touched further than it is drawn, but not over the block beside it: its lower edge is still the one that is stretched.
+    func testALowBlockTakesNoTouchFromAnother() {
+        let quarter: ClosedRange<CGFloat> = 100...124
+        var room = TouchRoom.free(quarter, among: []); XCTAssertEqual(room.up, .infinity); XCTAssertEqual(room.down, .infinity)
+        room = TouchRoom.free(quarter, among: [40...97, 127...151, 200...300]); XCTAssertEqual(room.up, 3); XCTAssertEqual(room.down, 3)
+        room = TouchRoom.free(quarter, among: [20...60, 90...110]); XCTAssertEqual(room.up, 0, "over it already"); XCTAssertEqual(room.down, .infinity)
+    }
+
     /// Colour never says more than what was worked: the place of the name fills once the time gone by takes all of it, not before.
     func testColourIsTimeGoneBy() {
         XCTAssertFalse(LevelText.fills(head: 92, level: 0)); XCTAssertFalse(LevelText.fills(head: 92, level: 91.5))

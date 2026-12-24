@@ -10,6 +10,8 @@ struct BlockView: View {
     var width: CGFloat, height: CGFloat, scale: CGFloat, hour: CGFloat
     /// It shares its hours with another: what goes beside the title goes under it.
     var narrow = false
+    /// The empty room over and under it, before another block.
+    var free: (up: CGFloat, down: CGFloat) = (.infinity, .infinity)
     var scroll: ScrollHandle
     /// What the finger is doing: moving, or stretching the lower edge.
     @State private var stretching = false
@@ -90,7 +92,7 @@ struct BlockView: View {
             }
         }
         .frame(height: height).clipShape(Unclipped())
-        .contentShape(.rect.inset(by: height < 44 ? (height - 44) / 2 : 0))
+        .contentShape(Reach(up: min(spare, free.up), down: min(spare, free.down)))
         .onTapGesture { if [.planned, .due, .running, .paused, .missed].contains(phase) { Haptic.pick(light: true); model.edit(block) } }
         .gesture(hold)
         .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isButton).accessibilityActions { actions(later) }.accessibilityIdentifier("bloque-\(block.id)")
@@ -221,7 +223,7 @@ struct BlockView: View {
     }
     private func mover(_ offer: Offer) -> some View {
         Button { model.moveLater(block.id, to: offer.to) } label: { Text(offer.text).font(.system(size: 13 * scale, weight: .semibold)).lineLimit(1).fixedSize() }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(.gray).contentShape(.rect.inset(by: -11))
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(.gray).contentShape(reach(22 * scale))
             .accessibilityLabel("\(Spanish.move(block, to: offer.to, now: now, model.calendar, whole: true)), \(block.title)").accessibilityIdentifier("mover-\(block.id)")
     }
     @ViewBuilder private func controls(_ lift: [CGFloat], _ offer: Offer?) -> some View {
@@ -231,7 +233,7 @@ struct BlockView: View {
                 HStack(spacing: 8) {
                 if let offer, offer.spot == .beside || offer.spot == .row { mover(offer) }
                 Button(action: action.1) { Text(action.0).font(.system(size: 13 * press, weight: .semibold)) }
-                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(block.isEvent ? .green : phase == .missed ? .gray : .hour(max(8, min(20, from)))).contentShape(.rect.inset(by: -11))
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(block.isEvent ? .green : phase == .missed ? .gray : .hour(max(8, min(20, from)))).contentShape(reach(22 * press))
                     .accessibilityLabel("\(action.0), \(block.title)").accessibilityIdentifier("accion-\(block.id)")
                 }.frame(maxWidth: .infinity, minHeight: 22 * press, maxHeight: 22 * press, alignment: .trailing)
                     .padding(.trailing, 10).padding(.top, below ? height - 28 * scale : tight ? max(0, (height - 22 * press) / 2) : (offer?.spot == .row ? 31 : 10) * scale)
@@ -257,6 +259,13 @@ struct BlockView: View {
 
     // MARK: Finger
 
+    /// What a low block lacks to be touched well, over and under it.
+    private var spare: CGFloat { max(0, (44 - height) / 2) }
+    /// A button of it, in one of a single line: it reaches no other block either.
+    private func reach(_ tall: CGFloat) -> Reach {
+        let inside = tight ? max(0, (height - tall) / 2) : 11
+        return Reach(up: min(11, inside + free.up), down: min(11, inside + free.down), side: 11)
+    }
     private var hold: HoldAndDrag {
         HoldAndDrag(scroll: scroll, enabled: !block.isEvent && phase != .done) { point in
             stretching = live || point.y > height - min(22, height * 0.4); wanted = nil
@@ -315,3 +324,9 @@ struct BlockView: View {
 }
 /// Lets the glow out while keeping one place to clip.
 private struct Unclipped: Shape { func path(in r: CGRect) -> Path { Path(r.insetBy(dx: -80, dy: -80)) } }
+
+/// The box, and so much more over it, under it and at its sides.
+private struct Reach: Shape {
+    var up: CGFloat, down: CGFloat, side: CGFloat = 0
+    func path(in rect: CGRect) -> Path { Path(CGRect(x: rect.minX - side, y: rect.minY - up, width: rect.width + 2 * side, height: rect.height + up + down)) }
+}

@@ -177,11 +177,20 @@ struct HoursView: View {
     private func gap(_ length: TimeInterval) -> CGFloat { length < 1800 ? 3 : 6 }
     private func grid(_ blocks: [Block], _ first: Int) -> some View {
         let places = DayColumns.assign(blocks.map { DaySlot(id: $0.id, start: $0.start, end: $0.projectedEnd(at: model.now)) })
+        func drawn(_ b: Block) -> ClosedRange<CGFloat> {
+            let length = b.projectedEnd(at: model.now).timeIntervalSince(b.start) / 3600, top = y(b.start.hour, first) + gap(length * 3600) / 2
+            return top...(top + max(20 * scale, length * hour - gap(length * 3600)))
+        }
+        // Only what is too low to be touched as it is asks for more; what shares its hours is at its side, not in its way.
+        func free(_ b: Block) -> (up: CGFloat, down: CGFloat) {
+            let own = drawn(b); guard own.upperBound - own.lowerBound < 44 else { return (.infinity, .infinity) }
+            return TouchRoom.free(own, among: blocks.filter { other in other.id != b.id && (places[other.id]?.of == 1 || places[b.id]?.of == 1 || places[other.id]?.column == places[b.id]?.column) }.map(drawn))
+        }
         return GeometryReader { room in
             ForEach(blocks) { block in
                 let place = places[block.id] ?? .init(column: 0, of: 1), width = (room.size.width - CGFloat(place.of - 1) * 3) / CGFloat(place.of)
                 let length = block.projectedEnd(at: model.now).timeIntervalSince(block.start) / 3600
-                BlockView(block: block, width: width, height: max(20 * scale, length * hour - gap(length * 3600)), scale: scale, hour: hour, narrow: place.of > 1, scroll: scroll)
+                BlockView(block: block, width: width, height: max(20 * scale, length * hour - gap(length * 3600)), scale: scale, hour: hour, narrow: place.of > 1, free: free(block), scroll: scroll)
                     .frame(width: width).offset(x: CGFloat(place.column) * (width + 3), y: y(block.start.hour, first) + gap(length * 3600) / 2)
                     .zIndex(model.held == block.id ? 3 : [.running, .paused].contains(block.phase(at: model.now)) ? 2 : 1)
                     .transition(.asymmetric(insertion: .modifier(active: Fall(on: true), identity: Fall(on: false)), removal: .opacity))
