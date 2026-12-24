@@ -140,6 +140,7 @@ private struct FrontCell: View {
             case .birthday, .anniversary, .christmas, .kings, .father, .mother: "gift"
             case .valentine: "heart"
             case .trip: "suitcase"
+            case .exam: "graduationcap"
             case .papers: "person.text.rectangle"
             case .inspection, .insurance: "checkmark.shield"
             case .renewal, .expiry: "calendar.badge.exclamationmark"

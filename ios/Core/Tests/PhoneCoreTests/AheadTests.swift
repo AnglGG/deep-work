@@ -172,6 +172,32 @@ import XCTest
         XCTAssertNil(Ahead.read("¡Feliz cumpleaños!", date: true)); XCTAssertNil(Ahead.read("Festivo local", date: true)); XCTAssertEqual(Ahead.read("La carne caduca", date: false), .expiry); XCTAssertEqual(Ahead.read("El carné caduca", date: false), .papers("carné"))
         for (title, who) in [("Cumpleaños de Marta", "Marta"), ("cumple de Luis", "Luis"), ("El cumple de Ana", "Ana"), ("Marta cumple 30 años", "Marta"), ("Marta's birthday", "Marta"), ("CUMPLEANOS DE EVA", "EVA"), ("Cumpleaños Marta", "Marta"), ("🎂 Cumpleaños de Marta", "Marta")] { XCTAssertEqual(Ahead.read(title, date: true), .birthday(who), title) }
     }
+    /// An exam has its hour: said with days to study, once, whoever says it, and not once he has given it time.
+    func testAnExamWithItsHour() {
+        func at4(_ title: String, _ text: String, own: Bool = false) -> Block { Block(id: title, title: title, project: "", start: at(text, 16), end: at(text, 18), isEvent: !own) }
+        func said(_ blocks: [Block], _ tasks: [(String, String)] = []) -> [String] { var a = quiet(agenda(tasks)); a.blocks = blocks; return live(a, from: "2027-01-01", to: "2027-01-31").map { $0.day.suffix(2) + " " + $0.title } }
+        let moda = at4("Examen de Historia de la Moda", "2027-01-15"), arte = at4("Examen de Historia del Arte", "2027-01-20"), both = ["05 Examen de Historia de la Moda el viernes 15", "10 Examen de Historia del Arte el miércoles 20"]
+        var a = quiet(agenda()); a.blocks = [moda, at4("Examen médico", "2027-01-20"), at4("Clase de Danza", "2027-01-12"), at4("Vuelo a Lisboa", "2027-01-26")]
+        XCTAssertEqual(live(a, from: "2027-01-01", to: "2027-01-31"), [Given(day: "2027-01-05", title: "Examen de Historia de la Moda el viernes 15", body: "Quedan 10 días para repasar.", buttons: ["Apuntar el repaso", "Ya está", "Más tarde"])])
+        let row = a.asking(now: at("2027-01-05"), calendar)[0]; XCTAssertEqual(row.button, "Apuntar el repaso"); a.answer(row.offer, .write, now: at("2027-01-05"), calendar)
+        XCTAssertEqual(a.tasks.map { "\($0.title) \($0.due!)" }, ["Repasar para el examen de Historia de la Moda 2027-01-08"]); XCTAssertEqual(a.asking(now: at("2027-01-05"), calendar), [])
+        // The one it is for, and no other.
+        XCTAssertEqual(said([moda, arte]), both); XCTAssertEqual(said([moda, arte], [(a.tasks[0].title, "2027-01-08")]), [both[1]]); XCTAssertEqual(said([moda, arte, at4("Estudiar Arte", "2027-01-09", own: true)]), [both[0]])
+        XCTAssertEqual(said([moda, arte, at4("Estudiar Historia", "2027-01-09", own: true)]), both, "it could be either"); XCTAssertEqual(said([moda, at4("Estudiar Historia", "2027-01-09", own: true)]), [])
+        XCTAssertEqual(said([moda, at4("Examen de Historia", "2027-01-20"), at4("Estudiar Historia", "2027-01-09", own: true)]), both.map { $0.replacingOccurrences(of: " del Arte", with: "") })
+        XCTAssertEqual(said([at4("Examen final", "2027-01-15")], [("Preparar la cena", "2027-01-08")]).count, 1); XCTAssertEqual(said([at4("Examen final", "2027-01-15")], [("Repasar para el examen final", "2027-01-08")]), [])
+        // The calendar's, his own task and its two parts are one; so is it with its room put in later.
+        XCTAssertEqual(said([at4("Examen de Danza", "2027-01-15"), at4("Examen de Danza (parte 2)", "2027-01-15")], [("Examen Danza", "2027-01-15")]), ["05 Examen de Danza el viernes 15"])
+        var told: [String: Day] = [:], room = quiet(agenda()); room.blocks = [at4("Examen de Danza", "2027-01-15")]; XCTAssertEqual(live(room, from: "2027-01-01", to: "2027-01-06", said: &told).given.count, 1)
+        room.blocks = [at4("Examen de Danza (aula 3)", "2027-01-15")]; XCTAssertEqual(live(room, from: "2027-01-07", to: "2027-01-14", said: &told).given, [])
+        // Written here with its hour, or as a task with its day, the same; people go first.
+        XCTAssertEqual(said([at4("Parcial de Danza", "2027-01-15", own: true)]).count, 1); XCTAssertEqual(said([], [("Parcial de Danza", "2027-01-15")]).count, 1)
+        // An hour put to its task is the time he gives it, not another exam; also when the calendar says the exam too.
+        var given = quiet(agenda([("Examen de Danza", "2027-01-15")])); var hour = at4("Examen de Danza", "2027-01-09", own: true); hour.id = "hora"; hour.tasks = ["Examen de Danza"]; given.blocks = [hour]
+        XCTAssertEqual(live(given, from: "2027-01-01", to: "2027-01-31"), []); given.blocks.append(at4("Examen de Danza", "2027-01-15")); XCTAssertEqual(live(given, from: "2027-01-01", to: "2027-01-31"), [])
+        XCTAssertEqual(said([at4("Examen práctico de Danza", "2027-01-15"), at4("Examen práctico de Dibujo", "2027-01-15")]).count, 2); XCTAssertEqual(said([at4("Examen oral de Inglés", "2027-01-15")], [("Examen de Inglés", "2027-01-15")]).count, 1)
+        for title in ["Repasar para el examen", "Examen de Danza: estudiar tema 3", "Examen de Danza: notas", "Examen", "Pago parcial"] { XCTAssertNil(Ahead.read(title, date: false), title) }
+    }
     /// Every notice finds its buttons: iOS shows none of a group it does not know.
     func testEveryGroupIsKnown() {
         let ids = AheadPlan.groups.map(\.id); XCTAssertEqual(Set(ids).count, ids.count)
