@@ -23,7 +23,7 @@ import SwiftUI
         session = CaptureSession(); ending = false; defer { session = nil }
         guard await Self.allowed(ask: false) else { return await JottedActivity.tell("Deja usar el micrófono en Ajustes") }
         // Said another time and never kept: it goes first, or this one would be written over it.
-        if let left = Place.shared?.data(forKey: Self.journal).flatMap({ try? JSONDecoder().decode(CaptureSession.self, from: $0) }), !left.isEmpty, (try? Self.keep(left.text)) == nil { return await JottedActivity.tell(Self.notKept) }
+        if let left = Place.shelf.left(.saying), (try? Self.keep(left.text)) == nil { return await JottedActivity.tell(Self.notKept) }
         JottedActivity.listen(done: [], now: "", tone: nil, level: [])
         do {
             let text = try await listen()
@@ -39,7 +39,7 @@ import SwiftUI
     /// In the journal until it is in the list: whatever fails, it is one of the two.
     private static func keep(_ text: String) throws -> (session: CaptureSession, before: Agenda, after: Agenda) {
         var session = CaptureSession(text), before = Agenda()
-        if let data = try? JSONEncoder().encode(session) { Place.shared?.set(data, forKey: journal) }
+        Place.shelf.keep(session, .saying)
         let after = try Place.store.update { a in
             a.settle(now: Place.now, Place.calendar); before = a
             session.write(to: &a, finished: true, with: Capturing.reader, now: Place.now, Place.calendar)
@@ -49,13 +49,12 @@ import SwiftUI
     private func write(_ text: String) async throws {
         let (session, before, after) = try Self.keep(text)
         self.session?.text = text
-        Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: before, after: after)), forKey: JottedActivity.key)
+        Place.shelf.says(JottedUndo(session.made.map(\.id), before: before, after: after))
         Haptic.close(); await JottedActivity.said(session.made.compactMap { after.jotted($0.id, now: Place.now, Place.calendar) })
         Place.changed(); Place.deliver(); await Notices.shared.schedule()
     }
     /// Killed in the middle, the next time it is opened it is there. Apart from what is typed: something half written in + is not touched.
-    static let journal = "dictando"
-    private static func forget() { Place.shared?.removeObject(forKey: journal) }
+    private static func forget() { Place.shelf.keep(nil, .saying) }
 
     private struct NoVoice: Error {}
     /// Spanish on this phone: brought by iOS the first time, and from then on it needs no network.
@@ -102,7 +101,7 @@ import SwiftUI
     private func show(_ said: String, _ level: [Double]) {
         let text = Spoken.written(said); guard var now = session, text != now.text else { return }
         now.text = text; session = now
-        if let data = try? JSONEncoder().encode(now) { Place.shared?.set(data, forKey: Self.journal) }
+        Place.shelf.keep(now, .saying)
         // Each thing goes down to its line as it is said; the last one is still being said.
         guard let agenda = try? Place.store.read() else { return }
         let lines = CaptureLines.split(text), seen = CaptureSession(lines.dropLast().map { $0 + "\n" }.joined() + (lines.last ?? "")), last = seen.preview(over: agenda, with: Capturing.reader, now: Place.now, Place.calendar).first?.jotted
