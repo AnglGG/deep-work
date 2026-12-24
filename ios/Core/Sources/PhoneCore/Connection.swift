@@ -81,12 +81,18 @@ import SyncDomain
                 if last.end == nil, known <= work.pauses.count, let resumed = work.pauses[known - 1].end { start(resumed); since = resumed }
             } else if was == nil { start(work.start) }
             for pause_ in work.pauses.dropFirst(known) { pause(pause_.start, since); since = pause_.end; if let resumed = pause_.end { start(resumed) } }
-            if let end = work.end, was?.end == nil || was!.end! < end { finish(end, since) }
+            if let end = work.end, was?.end == nil || was!.end! < end { finish(end, beyond(before, work) ? nil : since) }
             // One after the other even within the same second.
             var last = Date.distantPast
             for step in list { let at = max(step.at, last.addingTimeInterval(0.001)); last = at; steps.append((at, step.stops, step.op, title)) }
         }
         return steps.enumerated().sorted { a, b in (a.element.at, a.element.stops ? 0 : 1, a.offset) < (b.element.at, b.element.stops ? 0 : 1, b.offset) }.map { ([$0.element.op], $0.element.title) }
+    }
+    /// Under way on the Mac past its time: how long he went on there only the Mac knows (it may be asleep since). It ends, and no hours are told.
+    /// Not once it has been gone on with here (`resume`): those hours are this phone's, also when nothing left in between.
+    private static func beyond(_ before: Block?, _ work: Work) -> Bool {
+        guard let before, let was = before.work, was.end == nil, work.onMac == true, let end = work.end else { return false }
+        return end > before.end
     }
     /// A session begun after the end of the one it had: not that one going on.
     private static func again(_ was: Work?, _ work: Work?) -> Bool { was?.end.flatMap { end in work.map { $0.start >= end } } ?? false }
@@ -276,7 +282,7 @@ import SyncDomain
             case (let was?, let work?) where was.end == nil && !open:
                 // Ended in the pause the Mac already knew: no hours are left to tell.
                 let paused = since(was) == nil && work.pauses.count < was.pauses.count
-                stops.append(.finishWork(block: block.id, title: block.title, since: paused ? nil : since(work), at: work.end!))
+                stops.append(.finishWork(block: block.id, title: block.title, since: paused || beyond(before, work) ? nil : since(work), at: work.end!))
             case (_?, let work?) where relogged:
                 var list: [SyncOp] = [.startWork(block: block.id, at: work.start)]
                 if let end = work.end { list.append(.finishWork(block: block.id, title: block.title, since: work.start, at: end)) }
@@ -321,6 +327,9 @@ import SyncDomain
                 // It says how much was worked before, not when: at the beginning, and the rest was pause. Without it the pause would count as work, here
                 // and, on ending it here, on the Mac.
                 let start = min(b.span.start, work.since ?? now), paused = start.addingTimeInterval(Double(work.done))
+                // Begun here, it still ends by this clock.
+                let here = mine.block(b.id)?.work.map { $0.end == nil && $0.onMac != true } ?? false
+                defer { if !here { block.work?.onMac = true } }
                 if let since = work.since {
                     block.work = Work(start: start, pauses: since.timeIntervalSince(paused) > 1 ? [Pause(start: paused, end: since)] : []); block.end = since.addingTimeInterval(Double(left))
                 } else {
@@ -328,7 +337,8 @@ import SyncDomain
                 }
             } else if b.finished { block.work = Work(start: b.span.start, end: b.busyUntil, counted: Double(b.worked)) }
             // The same session measured here: its own cuts and hours are finer.
-            if let own = mine.block(b.id), own.work != nil, own.phase(at: now) == block.phase(at: now), abs(own.start.timeIntervalSince(block.start)) < 60,
+            // One of the Mac that has ended there has ended: this file still has it open.
+            if let own = mine.block(b.id), let ours = own.work, ours.onMac != true || block.work?.end == nil, own.phase(at: now) == block.phase(at: now), abs(own.start.timeIntervalSince(block.start)) < 60,
                abs(own.end.timeIntervalSince(block.end)) < 90, own.phase(at: now) != .done || abs(own.workedTime(at: now) - block.workedTime(at: now)) < 90 {
                 block.start = own.start; block.end = own.end; block.work = own.work
             }
