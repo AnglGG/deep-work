@@ -32,7 +32,15 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     let run=box("r"),row=run.lines.map{NSRect(x:$0.x,y:$0.top,width:PlannerText.width($0.text,$0.font),height:$0.height)}
     try checks.check("day: a short block that runs is all of its colour, with its time and its buttons clear of its words",run.worked==[run.bounds] && [run.pause as NSView?,run.end,run.countdown].allSatisfy{v in v?.isHidden==false && run.bounds.contains(v!.frame) && row.allSatisfy{!$0.intersects(v!.frame)}})
     // Alone it was read as an hour: it says what it is, where the name has room to spare.
-    try checks.check("day: how long is left says so, and nothing else moves for it",run.countdown!.worded && run.countdown!.text=="19:12" && run.countdown!.frame.width>PlannerText.width("19:12",run.countdown!.font)+40 && run.countdown!.frame.maxX<=run.bounds.width-15 && run.end!.frame.maxX<run.countdown!.frame.minX)
+    try checks.check("day: how long is left says so, and nothing else moves for it",run.countdown!.worded && run.countdown!.text=="20 min" && run.countdown!.frame.width>PlannerText.width("20 min",run.countdown!.font)+40 && run.countdown!.frame.maxX<=run.bounds.width-15 && run.end!.frame.maxX<run.countdown!.frame.minX)
+    // Paused, and past its time, the buttons are where they were: the same click does not do another thing.
+    var idle=running;let places=[run.pause!.frame,run.end!.frame];idle.countdown = .paused(left:19.2*60);idle.paused=true
+    view.update(PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items.map{$0.id=="r" ? idle:$0},calendar:utc))
+    try checks.check("day: pausing moves no button \(places) \([box("r").pause!.frame,box("r").end!.frame])",abs(box("r").end!.frame.maxX-places[1].maxX)<1 && abs(box("r").pause!.frame.maxX-places[0].maxX)<1 && box("r").countdown!.text=="20 min")
+    view.update(PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items,calendar:utc))
+    var past=running;past.countdown = .running(until:at(9.6));view.update(PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items.map{$0.id=="r" ? past:$0},calendar:utc))
+    try checks.check("day: nor going past its time: \(box("r").countdown!.text)",box("r").countdown!.text.hasPrefix("+") && abs(box("r").end!.frame.maxX-places[1].maxX)<1)
+    view.update(PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items,calendar:utc))
     try checks.check("day: a thin outline for what is still to come",box("c").border<1.5 && run.border==2)
     // A long one: its head keeps the tint of what is planned until the time gone by fills it, and the level goes on under it.
     var long=block("l","Conectar pagos",9,12);long.active=true;long.countdown = .running(until:at(12))
