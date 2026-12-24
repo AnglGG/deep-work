@@ -423,7 +423,7 @@ private func finishedChecks(_ folder:URL,_ checks:Checks)throws{
                 let box=grid.itemViews["fin"]!,line=box.lines[0],drawn=box.worked[0],real=box.placement.fills[0].offsetBy(dx:0,dy:-box.placement.frame.minY)
                 guard box.placement.short,box.bounds.height>PlannerGeometry.minimumHeight+0.5 else{continue}
                 if !box.edges.allSatisfy({line.top+line.height<=$0.lowerBound+0.6 || line.top>=$0.upperBound-0.6}){cut.append("\(late)–\(end)")}
-                if abs(drawn.minY-max(0,real.minY))+abs(drawn.maxY-min(real.maxY,box.bounds.height))>7.51{off.append("\(late)–\(end)")}
+                if abs(drawn.minY-max(0,real.minY))+abs(drawn.maxY-min(real.maxY,box.bounds.height))>(mode == .week ? 6.01:7.51){off.append("\(late)–\(end)")}
                 if height==820,mode == .day,minutes==30,late==3,end==14{try snapshot(view,folder.appendingPathComponent("terminado-pronto.png"))}
             }}
             try checks.check("\(minutes) min finished early, \(mode) \(Int(height)) pt: the colour cuts its title at \(cut) and is off at \(off)",cut.isEmpty && off.isEmpty)

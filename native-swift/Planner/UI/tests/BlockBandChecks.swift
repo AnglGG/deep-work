@@ -12,10 +12,13 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     // An hour, where its hours leave no room for a task.
     var tight=PlannerItem(id:"tight",kind:.block,title:"Correo",start:at(18),end:at(19),depth:.shallow,editable:true)
     tight.parts=parts
+    // An hour and a half with five: those that fit, and «+N».
+    var market=PlannerItem(id:"market",kind:.block,title:"Preparar la feria",start:at(11),end:at(12.5),depth:.deep,editable:true)
+    market.parts=(0..<5).map{PlannerBlockPart(id:"c\($0)",title:"Página \($0+1) del catálogo")}
     var short=PlannerItem(id:"short",kind:.block,title:"Repaso corto",start:at(19.5),end:at(20),depth:.deep,editable:true,subtitle:"Llamar al gestor")
     short.parts=[parts[2]]
     let empty=PlannerItem(id:"empty",kind:.block,title:"Bloque sin tareas",start:at(9),end:at(10.5),depth:.deep,editable:true)
-    let items=[focus,tight,short,empty]
+    let items=[focus,tight,market,short,empty]
 
     // Bands stay inside their block in Día and 3 días, wide and narrow, light and dark.
     for (mode,width) in [(PlannerMode.day,CGFloat(1440)),(.threeDays,1440),(.day,560),(.threeDays,560)]{ for dark in [true]{
@@ -23,7 +26,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         let window=host(view,dark:dark);view.scroll(toHour:14)
         let name="\(dark ? "dark":"light")-\(mode == .day ? "day":"3days")-\(Int(width)) bands"
         var inside=true
-        for id in ["focus"]{
+        for id in ["focus","market"]{
             let item=view.grid.itemViews[id]!,inner=item.bounds
             guard let layout=item.bandLayout else{inside=false;continue}
             inside=inside && inner.contains(layout.area) && layout.bands.bands.allSatisfy{inner.contains($0.rect) && layout.area.contains($0.rect)}
@@ -39,6 +42,8 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         let focusLayout=view.grid.itemViews["focus"]!.bandLayout!,low=view.grid.itemViews["tight"]!
         try checks.check(name+": a 2 h block shows its three tasks; one of an hour says when it is before any of them: \(low.lines.map(\.text))",
             focusLayout.bands.bands.count==3 && focusLayout.bands.more==0 && (low.narrow || low.bandLayout==nil && low.lines.last?.text=="18:00 – 19:00 · 3 tareas"))
+        let many=view.grid.itemViews["market"]!.bandLayout!.bands
+        try checks.check(name+": with more tasks than room, those that fit and «+N»: \(many.bands.count) +\(many.more)",many.bands.count>=1 && many.more>0 && many.bands.count+many.more==5)
         try checks.check(name+": a short block or one without tasks keeps its plain lines",
             view.grid.itemViews["short"]!.bandLayout==nil && view.grid.itemViews["empty"]!.bandLayout==nil)
         try snapshot(view,root.appendingPathComponent("\(dark ? "dark":"light")-\(mode == .day ? "day":"3days")-\(Int(width))-block-bands.png"))

@@ -171,7 +171,7 @@ final class PlannerItemView: NSView {
         return inside
     }
     /// One line has no room over nor under an edge near the middle of its box: the work's edges give way by the least that
-    /// lets it through whole, 7.5 pt between the two at most: a week's block says no minutes. nil when nothing cuts it, or nothing that near helps.
+    /// lets it through whole, 7.5 pt between the two at most, and 6 in the week: its block says no minutes. nil when nothing cuts it, or nothing that near helps.
     private func clearOfTitle(_ from: CGFloat, _ to: CGFloat) -> (from: CGFloat, to: CGFloat)? {
         let height = bounds.height, line = titleLine, rest = titleTop, bottom = height + 1
         func cut(_ from: CGFloat, _ to: CGFloat) -> Bool {
@@ -185,7 +185,7 @@ final class PlannerItemView: NSView {
         var best: (from: CGFloat, to: CGFloat)?, least = CGFloat.infinity
         for a in [from, 0, under, over] { for b in [to, under, over, height] where b - a >= 3 {
             let moved = abs(a - from) + abs(b - to)
-            if moved <= 7.5, moved < least, !cut(a, b) { best = (a, b); least = moved }
+            if moved <= (narrow ? 6 : 7.5), moved < least, !cut(a, b) { best = (a, b); least = moved }
         } }
         return best
     }
