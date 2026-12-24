@@ -57,6 +57,9 @@ import WidgetKit
     var recent: [CaptureSession.Made] { recents.filter { one in !session.made.contains { $0.id == one.id } && (saved.task(one.id)?.done == false || saved.block(one.id) != nil || saved.reminders.contains { $0.id == one.id }) } }
     /// `backs`: how each thing written now is taken back. `dropped`: the line that was left without writing it down.
     private var backs: [String: JottedUndo] = [:], dropped: AgendaUndo?
+    /// What each save of this time did, and only that: the Mac may change other things while one writes.
+    private var steps: [JottedUndo] = []
+    private var without: Agenda { JottedUndo.without(session.made.map(\.id), steps, in: saved) }
     private var began: Agenda?, still: Task<Void, Never>?, left: Date?, forgets: Task<Void, Never>?
     /// The system's undo: shaking the phone, or three fingers to the left.
     weak var system: UndoManager?
@@ -173,7 +176,7 @@ import WidgetKit
             together { now = Place.now; saved = fresh }
         }
         // Taken back from the lock screen: it is not written here any more.
-        if Place.shared?.bool(forKey: UndoJottedIntent.undone) == true { Place.shared?.removeObject(forKey: UndoJottedIntent.undone); session = CaptureSession(); began = nil; keepDraft() }
+        if Place.shared?.bool(forKey: UndoJottedIntent.undone) == true { Place.shared?.removeObject(forKey: UndoJottedIntent.undone); session = CaptureSession(); began = nil; steps = []; keepDraft() }
         if sheet != .capture { recover() }
         if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }
         let agenda = saved; Task { await BlockActivity.sync(agenda) }
@@ -512,16 +515,16 @@ import WidgetKit
     private func keepDraft() { Place.shared?.set(session.isEmpty ? nil : try? JSONEncoder().encode(session), forKey: Self.journal) }
     @discardableResult private func write(finished: Bool) -> Bool {
         still?.cancel()
-        var next = session; let before = saved
+        var next = session, before = saved
         // Read first: most of the times nothing is new, and nothing has to be written.
         var copy = saved; next.write(to: &copy, finished: finished, with: Capturing.reader, now: now, calendar)
         guard copy != saved else { session = next; keepDraft(); return true }
         next = session
-        guard change(undoable: false, failed: "No se ha podido guardar. Lo que has escrito sigue en +", { next.write(to: &$0, finished: finished, with: Capturing.reader, now: now, calendar) }) else { return false }
+        guard change(undoable: false, failed: "No se ha podido guardar. Lo que has escrito sigue en +", { before = $0; next.write(to: &$0, finished: finished, with: Capturing.reader, now: now, calendar) }) else { return false }
         if began == nil { began = before }
         // One at a time it is known who moved for whom.
-        let new = next.made.filter { !before.ids.contains($0.id) }
-        if new.count == 1 { backs[new[0].id] = JottedUndo([new[0].id], before: before, after: saved) }
+        let new = next.made.filter { !before.ids.contains($0.id) }, step = JottedUndo(new.map(\.id), before: before, after: saved); steps.append(step)
+        if new.count == 1 { backs[new[0].id] = step }
         session = next; keepDraft(); return true
     }
     /// The app goes to the back, or may: whatever is written is finished. The sheet stays, for who only went to look something up.
@@ -530,7 +533,7 @@ import WidgetKit
             guard sheet == .capture else { return }
             left = left ?? .now; write(finished: true)
             if phase == .inactive, !session.made.isEmpty {
-                Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: began, after: saved)), forKey: UndoJottedIntent.key)
+                Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: began == nil ? nil : without, after: saved)), forKey: UndoJottedIntent.key)
                 JottedActivity.show(session.made.compactMap { saved.jotted($0.id, now: now, calendar) })
             }
             if phase == .background { let time = Moment(); Task { await JottedActivity.leave(after: 60); time.over() } }
@@ -548,10 +551,10 @@ import WidgetKit
     }
     func finishCapture() {
         let lost = dropped; dropped = nil
-        guard !session.isEmpty else { session = CaptureSession(); began = nil; keepDraft(); if let lost { say("Sin apuntar", undo: lost) }; return }
+        guard !session.isEmpty else { session = CaptureSession(); began = nil; steps = []; keepDraft(); if let lost { say("Sin apuntar", undo: lost) }; return }
         guard write(finished: true) else { return }
-        let made = session.made, said = session.said, before = began
-        session = CaptureSession(); began = nil; keepDraft()
+        let made = session.made, said = session.said, before = began == nil ? nil : without
+        session = CaptureSession(); began = nil; steps = []; keepDraft()
         guard !made.isEmpty else { return }
         if before != nil { UserDefaults.standard.set(timesWritten + 1, forKey: "vecesApuntar") }
         recents = made; forgets?.cancel(); forgets = Task { [weak self] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { self?.recents = [] } }

@@ -174,6 +174,12 @@ public struct JottedUndo: Codable, Equatable, Sendable {
         self.made = made
         moved = (before?.blocks ?? []).compactMap { old in after.block(old.id).flatMap { $0.start != old.start ? Move(id: old.id, from: old.start, to: $0.start) : nil } }
     }
+    /// The day as it would be had `made` never been written, and nothing else: what came from the Mac meanwhile stays. `steps`: each time it was saved.
+    public static func without(_ made: [String], _ steps: [JottedUndo], in agenda: Agenda) -> Agenda {
+        var agenda = agenda; JottedUndo(made, before: nil, after: agenda).apply(to: &agenda)
+        steps.reversed().forEach { $0.apply(to: &agenda) }
+        return agenda
+    }
     public func apply(to agenda: inout Agenda) {
         made.forEach { agenda.drop($0) }
         for move in moved { if let i = agenda.blocks.firstIndex(where: { $0.id == move.id && $0.start == move.to && $0.work == nil }) { let long = agenda.blocks[i].end.timeIntervalSince(move.to); agenda.blocks[i].start = move.from; agenda.blocks[i].end = move.from.addingTimeInterval(long) } }
