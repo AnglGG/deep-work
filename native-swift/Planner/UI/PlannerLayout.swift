@@ -233,6 +233,17 @@ struct PlannerGeometry {
     static let topPadding: CGFloat = 12, bottomPadding: CGFloat = 12
     /// The hour height that shows 8:00–24:00 in `viewport`, never under the minimum.
     static func hourHeight(viewport: CGFloat) -> CGFloat { max(minimumHourHeight, (viewport - topPadding - bottomPadding) / shownHours) }
+    /// The day (and three) with something short in it: half an hour is a row to read and press, a quarter does not run into the next.
+    /// The rest of the day is a scroll away. The week keeps its hours in view: there it is the shape that counts.
+    static func hourHeight(viewport: CGFloat, for state: PlannerState) -> CGFloat {
+        let whole = hourHeight(viewport: viewport)
+        guard airy, state.mode != .week else { return whole }
+        let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
+        let shortest = state.items.filter { $0.kind != .session && days.contains(state.calendar.startOfDay(for: $0.start)) }.map { $0.end.timeIntervalSince($0.start) / 3600 }.filter { $0 >= 0.25 }.min() ?? 1
+        return shortest < 0.75 ? max(whole, min(tallestHour, 33 / shortest)) : whole
+    }
+    static let tallestHour: CGFloat = 80
+    nonisolated(unsafe) static var airy = false
     let hourHeight: CGFloat
     /// The hours' room at the left of the columns, the margin at their right and the air between days.
     let gutter: CGFloat, trailing: CGFloat, gap: CGFloat

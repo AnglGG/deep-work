@@ -149,7 +149,7 @@ public final class PlannerView: NSView {
     /// The same in two voices: «Lunes 21» and «diciembre»; «14 – 20» and «de diciembre».
     public var rangeWords: (ink: String, quiet: String) { PlannerDates.rangeWords(mode: state.mode, anchor: state.anchor, now: state.now, calendar: state.calendar) }
     /// 8:00–24:00 is all in view.
-    private var fits: Bool { grid.hourHeight > PlannerGeometry.minimumHourHeight }
+    private var fits: Bool { grid.hourHeight > PlannerGeometry.minimumHourHeight && grid.hourHeight == PlannerGeometry.hourHeight(viewport: scroll.frame.height) }
     /// Back to where the visible day opens (`PlannerGeometry.openingHour`).
     public func scrollToOpening() { scroll(toHour: PlannerGeometry.openingHour(state, fits: fits)); opened = position }
     /// Shows `hour` at the top of the grid.
@@ -254,10 +254,11 @@ public final class PlannerView: NSView {
         let viewport = max(0, bounds.height - y), untouched = opened.map { abs($0 - position) < 1 } ?? true
         let hour = grid.geometry.hour(y: position + PlannerGeometry.topPadding)
         scroll.frame = NSRect(x: 0, y: y, width: bounds.width, height: viewport)
-        grid.hourHeight = PlannerGeometry.hourHeight(viewport: viewport)
+        let tall = grid.hourHeight
+        grid.hourHeight = PlannerGeometry.hourHeight(viewport: viewport, for: state)
         grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: grid.geometry.height)
         // A taller or lower window keeps showing the same hours.
-        if viewport != openedHeight { openedHeight = viewport; if untouched { scrollToOpening() } else { scroll(toHour: hour) } }
+        if viewport != openedHeight || grid.hourHeight != tall { openedHeight = viewport; if untouched { scrollToOpening() } else { scroll(toHour: hour) } }
         header.columns = grid.geometry; deadlines.columns = grid.geometry; allDayStrip.columns = grid.geometry
         firstBlock.isHidden = emptyAction == nil || !state.items.isEmpty || !state.allDay.isEmpty || !state.deadlines.isEmpty || !state.deadlineFlags.isEmpty
         if !firstBlock.isHidden {
