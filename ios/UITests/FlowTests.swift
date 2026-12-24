@@ -150,8 +150,11 @@ final class FlowTests: XCTestCase {
         system("label CONTAINS %@", "Hoy: 2 cosas=08:58:59") // Tomorrow's: what is due, and that Marta's birthday is on Thursday.
         write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
         let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
-        // Its hours are taller with a short block: pulled until the whole of it is in sight, over the bar.
-        for _ in 0..<6 where block.frame.maxY > 520 { middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -min(170, block.frame.maxY - 490))), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 0.4) }
+        // However tall the hours are: under the header, with room below it to be dragged. A drag may go further than it says, so it is looked at again.
+        for _ in 0..<10 {
+            let off = block.exists ? 300 - block.frame.minY : -170; if abs(off) < 30 { break }
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: max(-170, min(170, off)))), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 0.6)
+        }
         let hour = block.frame.height / 1.5, start = block.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3))
         start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: hour * 1.25)), withVelocity: .slow, thenHoldForDuration: 0.2)
         wait("bloque-danza", "de 16:45 a 18:15"); system("label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=16:45:00", "Llamar al gestor=18:15:00")
@@ -196,7 +199,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(written.appears(within: patience), "the sheet is there again, as it was")
         let handle = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)); handle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
         XCTAssertTrue(find("plan-guardar").appears(within: patience)); XCTAssertTrue(written.appears(within: patience), "pulled down, it stays")
-        tap("cancelar"); XCTAssertTrue(app.buttons["Descartar"].firstMatch.appears(within: patience)); app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.83)).tap(); XCTAssertTrue(app.buttons["Descartar"].firstMatch.leaves(within: patience))
+        tap("cancelar"); XCTAssertTrue(app.buttons["Descartar"].firstMatch.appears(within: patience)); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); XCTAssertTrue(app.buttons["Descartar"].firstMatch.leaves(within: patience))
         // Going away it still covers «Guardar».
         XCTAssertTrue(written.appears(within: patience)); XCTAssertTrue(find("plan-guardar").settles(within: patience))
         tap("plan-guardar"); XCTAssertTrue(written.leaves(within: patience)); tap("bloque-danza"); XCTAssertTrue(written.appears(within: patience))
@@ -299,7 +302,8 @@ final class FlowTests: XCTestCase {
         again("15:20", ["-datos", "ejemplo"]); let tall = hour(); up(); stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30")
         again("15:20"); let usual = hour(), top = block.frame.minY; XCTAssertLessThan(usual, tall - 6)
         stretch(block, -usual * 1.25); wait("bloque-danza", "de 15:30 a 15:45"); picture("corto")
-        XCTAssertEqual(hour(), tall, accuracy: 1, "taller hours"); XCTAssertEqual(block.frame.minY, top, accuracy: 6, "the block he is looking at does not move")
+        // Of so short a block, what is touched is taller than what is drawn, and begins above it.
+        XCTAssertEqual(hour(), tall, accuracy: 7, "taller hours"); XCTAssertEqual(block.frame.minY, top, accuracy: 17, "the block he is looking at does not move")
         // Twenty minutes into its three hours, it is ended: short by accident, and nothing else moves.
         again("10:20", ["-datos", "ejemplo"]); up()
         stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30"); again("10:21"); let before = hour(); XCTAssertEqual(before, usual, accuracy: 1); tap("terminar"); Thread.sleep(forTimeInterval: 1); XCTAssertEqual(hour(), before, accuracy: 1, "ending a block leaves the day as it was")

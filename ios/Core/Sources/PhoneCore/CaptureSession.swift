@@ -54,6 +54,8 @@ public struct CaptureSession: Codable, Equatable, Sendable {
     public struct Made: Codable, Equatable, Sendable, Identifiable { public var id: String, line: String, title: String, place: String }
     public var text: String
     public private(set) var made: [Made] = []
+    /// The line as it was, while one that was finished is being changed.
+    public private(set) var changing: String?
     public init(_ text: String = "") { self.text = text }
     public var isEmpty: Bool { made.isEmpty && text.allSatisfy(\.isWhitespace) }
 
@@ -107,7 +109,7 @@ public struct CaptureSession: Codable, Equatable, Sendable {
     /// False: there was nothing to finish.
     @discardableResult public mutating func finishLine() -> Bool {
         guard current.contains(where: { !$0.isWhitespace }) else { return false }
-        text += "\n"; return true
+        text += "\n"; changing = nil; return true
     }
     /// A line that was finished, again under the cursor. nil: the last one, as when rubbing out from an empty line.
     public mutating func reopen(_ one: Made? = nil) {
@@ -115,7 +117,11 @@ public struct CaptureSession: Codable, Equatable, Sendable {
         var lines = finished.map(\.line)
         guard let line = one?.line ?? lines.last else { return }
         if let at = lines.lastIndex(of: line) { lines.remove(at: at) } else if let one { made.append(one) }
-        text = lines.map { $0 + "\n" }.joined() + line
+        text = lines.map { $0 + "\n" }.joined() + line; changing = line
+    }
+    /// Out without the line under the cursor. One that was there already stays as it was. False: there was nothing before it.
+    @discardableResult public mutating func leaveLine() -> Bool {
+        current = changing ?? ""; defer { changing = nil }; return changing != nil
     }
     public mutating func remove(_ one: Made) {
         let now = current; var lines = finished.map(\.line)
@@ -173,7 +179,8 @@ extension Agenda {
 /// What takes back what was written that time, also from another process: what it made goes, and who made room for it returns if nobody has moved it since.
 public struct JottedUndo: Codable, Equatable, Sendable {
     public struct Move: Codable, Equatable, Sendable { var id: String, from: Date, to: Date }
-    var made: [String], moved: [Move]
+    public private(set) var made: [String]
+    var moved: [Move]
     public init(_ made: [String], before: Agenda?, after: Agenda) {
         self.made = made
         moved = (before?.blocks ?? []).compactMap { old in after.block(old.id).flatMap { $0.start != old.start ? Move(id: old.id, from: old.start, to: $0.start) : nil } }

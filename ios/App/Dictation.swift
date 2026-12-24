@@ -22,6 +22,8 @@ import SwiftUI
         guard session == nil else { ending = true; return }
         session = CaptureSession(); ending = false; defer { session = nil }
         guard await Self.allowed(ask: false) else { return await JottedActivity.tell("Deja usar el micrófono en Ajustes") }
+        // Said another time and never kept: it goes first, or this one would be written over it.
+        if let left = Place.shared?.data(forKey: Self.journal).flatMap({ try? JSONDecoder().decode(CaptureSession.self, from: $0) }), !left.isEmpty, (try? Self.keep(left.text)) == nil { return await JottedActivity.tell(Self.notKept) }
         JottedActivity.listen(done: [], now: "", tone: nil, level: [])
         do {
             let text = try await listen()
@@ -29,22 +31,30 @@ import SwiftUI
             try await write(text)
         } catch {
             // What was understood until then is not lost for it.
-            if let text = session?.text, !text.isEmpty, (try? await write(text)) != nil { return }
+            if let text = session?.text, !text.isEmpty { if (try? await write(text)) == nil { await JottedActivity.tell(Self.notKept) }; return }
             await JottedActivity.tell(error is NoVoice ? "La primera vez hace falta conexión" : "No he podido escuchar. Prueba otra vez")
         }
     }
-    private func write(_ text: String) async throws {
+    private static let notKept = "No se ha podido guardar. Lo dicho está aquí: abre la app"
+    /// In the journal until it is in the list: whatever fails, it is one of the two.
+    private static func keep(_ text: String) throws -> (session: CaptureSession, before: Agenda, after: Agenda) {
         var session = CaptureSession(text), before = Agenda()
+        if let data = try? JSONEncoder().encode(session) { Place.shared?.set(data, forKey: journal) }
         let after = try Place.store.update { a in
             a.settle(now: Place.now, Place.calendar); before = a
             session.write(to: &a, finished: true, with: Capturing.reader, now: Place.now, Place.calendar)
         }
-        Self.forget(); Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: before, after: after)), forKey: UndoJottedIntent.key)
+        forget(); return (session, before, after)
+    }
+    private func write(_ text: String) async throws {
+        let (session, before, after) = try Self.keep(text)
+        self.session?.text = text
+        Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: before, after: after)), forKey: JottedActivity.key)
         Haptic.close(); await JottedActivity.said(session.made.compactMap { after.jotted($0.id, now: Place.now, Place.calendar) })
         Place.changed(); Place.deliver(); await Notices.shared.schedule()
     }
-    /// The same journal as when it is typed: killed in the middle, the next time it is opened it is there.
-    private static let journal = "apuntando"
+    /// Killed in the middle, the next time it is opened it is there. Apart from what is typed: something half written in + is not touched.
+    static let journal = "dictando"
     private static func forget() { Place.shared?.removeObject(forKey: journal) }
 
     private struct NoVoice: Error {}
