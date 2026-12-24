@@ -92,6 +92,9 @@ struct OrganizerState: Codable, Equatable {
     var tellingRefusal = false, refusalSeconds: TimeInterval = 10
     /// Those that came with the app open and him somewhere else.
     var missedRefusals: Set<String> = []
+    /// The day each refusal with something written was last told, and those of what was saved from the editor, or made, with the app open.
+    var toldToday: [String: Date] = [:], written: Set<String> = []
+    var editorFile = EditorFile()
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
     /// needs signing in again (Reconectar).
     var googleCache: [CalendarEvent] = []
@@ -494,7 +497,7 @@ struct OrganizerState: Codable, Equatable {
         followOvertime()
         followMeetings()
         notices?.follow()
-        settleFollows(); tellRefusals()
+        settleFollows(); takeUpDraft(); tellRefusals()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read.

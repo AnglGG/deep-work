@@ -20,18 +20,21 @@ extension DesktopOrganizer {
         for refusal in runtime.calendar.refusals {
             // Said this very moment by whoever asked for it, and he is here.
             if refusal.live, !looking { missedRefusals.insert(refusal.id) }
-            if refusal.live, looking, !missedRefusals.contains(refusal.id) { runtime.calendar.keepRefusal(refusal.id, for: []); continue }
+            if refusal.live, looking, !missedRefusals.contains(refusal.id), !written.contains(refusal.id) { runtime.calendar.keepRefusal(refusal.id, for: []); continue }
             for copy in refusal.copies { keep(refusal.event.eventID, insteadOf: copy) }
             if refusal.change == .remove, refusal.steps.contains("") { comeBack(refusal.event) }
-            if refusal.steps != [""] { sendBack(refusal) }
+            if refusal.steps != [""] { sendBack(refusal) } else if done(refusal) { runtime.calendar.keepRefusal(refusal.id, for: []) }
         }
         guard !tellingRefusal, let shell, shell.windowVisible, shell.applicationActive else { return }
-        let late = sync?.desk.unheard, refusal = late == nil ? runtime.calendar.refusals.first(where: { $0.steps == [""] }) : nil
+        let today = calendar.startOfDay(for: now()), late = sync?.desk.unheard, refusal = late == nil ? runtime.calendar.refusals.first(where: { $0.steps == [""] && toldToday[$0.id] != today }) : nil
         let unit = late == nil && refusal == nil ? tasks.refused.first : nil
         guard let text = late.map({ Self.words(order: $0.order, title: $0.title, reason: $0.reason) }) ?? refusal.map({ Self.words($0, when: sinceText) }) ?? unit.map(words) else { return }
         tellingRefusal = true
         let free = shell.notice.isEmpty || shell.notice == text || shell.notice == old && !shell.offers
-        if free, let refusal, retry(refusal) != nil {
+        let wrote = refusal.flatMap(rewritten) != nil
+        if free, let refusal, wrote {
+            shell.offer(text, button: "Volver a lo que escribí", seconds: refusalSeconds + 2) { [weak self] in self?.takeBack(refusal) }
+        } else if free, let refusal, retry(refusal) != nil {
             shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.askAgain(refusal) }
         } else if free, let unit, unit.status != .unconfirmed, Self.creation(unit) != nil {
             shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.makeAgain(unit) }
@@ -42,7 +45,10 @@ extension DesktopOrganizer {
             tellingRefusal = false
             // Read: it was in front of Ángel all this time. Otherwise it is said again when he is back.
             if free, shell.notice == text, shell.windowVisible, shell.applicationActive {
-                if let late { sync?.desk.heard(late.order) } else if let refusal { runtime.calendar.keepRefusal(refusal.id, for: []) } else if let unit { tasks.heard(unit.id) }
+                if let late { sync?.desk.heard(late.order) } else if let refusal {
+                    // What he wrote is only here: it stays until he takes it, and is said once a day.
+                    if wrote { toldToday[refusal.id] = today } else { runtime.calendar.keepRefusal(refusal.id, for: []) }
+                } else if let unit { tasks.heard(unit.id) }
                 shell.notify("")
             }
             tellRefusals(over: shown)

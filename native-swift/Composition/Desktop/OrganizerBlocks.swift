@@ -158,15 +158,20 @@ extension DesktopOrganizer {
         guard !reading.stale, !refusesWorked(id), let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
         openEditor(draft, of: event)
     }
-    /// `seen`: the event as it was when he began to change it.
-    func openEditor(_ draft: PlannerBlockDraft, of seen: CalendarEvent? = nil) {
+    /// `seen`: the event as it was when he began to change it. `written`: the draft is already his work, not what the block had.
+    func openEditor(_ draft: PlannerBlockDraft, of seen: CalendarEvent? = nil, written: Bool = false) {
+        takeUpDraft(opening: true); guard written || screen.blockEditor == nil else { return }
         editing = seen.map { ($0, nil, []) }
-        let editor = PlannerBlockEditor(draft, calendar: calendar)
+        // Its place may not be known yet, just opened: it does not change by itself.
+        var places = blockDestinations(); if written, !places.contains(draft.destination) { places.append(draft.destination) }
+        let editor = PlannerBlockEditor(draft, calendar: calendar, destinations: places)
         editor.taskChoices = tasks.items.filter { !$0.completed }.prefix(40).compactMap { linkedTask($0.id) }
         editor.onCancel = { [weak self] in self?.closeEditor() }
         editor.onSave = { [weak self] draft in self?.saveDraft(draft) }
         editor.today = now()
-        editor.destinations = blockDestinations()
+        editorFile.opened = written ? nil : EditorDraft(editor.written, of: seen)
+        editor.onWrite = { [weak self] in self?.keepDraft($0, of: seen) }
+        if written { keepDraft(editor.written, of: seen) }
         screen.blockEditor = editor
     }
     /// Opens an inline block draft on the next real free slot of the visible day (⌘N anywhere or `c` on the calendar).
@@ -257,6 +262,7 @@ extension DesktopOrganizer {
     }
     func closeEditor() {
         let id = screen.blockEditor?.draft.id
+        screen.blockEditor?.onWrite = { _ in }; forgetDraft()
         screen.blockEditor = nil; editing = nil
         if let id = planReturnID { planReturnID = nil; screen.column.focusRow(id) } else if id != nil { screen.planner.takeKeyboard(id) }
     }
@@ -297,8 +303,8 @@ extension DesktopOrganizer {
         let parts = calendar.dateComponents([.hour, .minute], from: draft.start)
         let time = draft.allDay ? nil : String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         let minutes = draft.allDay ? nil : max(5, Int(draft.end.timeIntervalSince(draft.start) / 60))
-        closeEditor()
         let place = shell?.holdUndo(), making = createTask(title: draft.title, due: TaskDue(date: day, time: time), origin: target.origin, minutes: minutes)
+        closeEditor()
         Task {
             let (result, steps, id) = await making.value
             render()
@@ -336,12 +342,16 @@ extension DesktopOrganizer {
                 let token = UUID()
                 let bgDone: (Error?) -> Void = { [weak self] error in
                     guard let self else { return }
-                    guard blockWrites[event.eventID]?.token == token else { if error != nil { dropUndo(place) }; return }
+                    // Also with another change behind it: what each one said is only in it.
+                    let kept = error != nil && givenBack(event.eventID)
+                    guard blockWrites[event.eventID]?.token == token else { if error != nil { dropUndo(place); render() }; return }
                     settleWrite(event.eventID, token: token, error: error)
                     if let error {
-                        dropUndo(place); replanned?(); render()
+                        dropUndo(place); replanned?()
                         // Closed by now: what he wrote is not lost with it.
-                        if case CalendarFailure.conflict = error, screen.blockEditor == nil {
+                        render()
+                        if kept { return }
+                        if screen.blockEditor == nil {
                             shell?.offer(error.localizedDescription, button: "Volver a lo que escribí") { [weak self] in
                                 guard let self, screen.blockEditor == nil else { return }
                                 openEditor(draft, of: seen)
@@ -461,9 +471,14 @@ extension DesktopOrganizer {
                     if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } }
                     else { settleWrite(shownID, token: token, error: nil) }
                 }
+                if let error {
+                    shell?.dropUndo(undoToken)
+                    let kept = shownID.map(givenBack) == true; render()
+                    if !kept { shell?.notify(error.localizedDescription) }
+                    return
+                }
                 render()
-                if let error { shell?.dropUndo(undoToken); shell?.notify(error.localizedDescription) }
-                else if let undoToken, let live = liveUndo, live.token == undoToken, now() < live.deadline {
+                if let undoToken, let live = liveUndo, live.token == undoToken, now() < live.deadline {
                     shell?.offerUndo(notice, id: undoToken, action: live.action)
                 } else { shell?.fillUndo(undoToken, notice) }
             }

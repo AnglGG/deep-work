@@ -77,6 +77,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 |---|---|
 | `~/Library/Application Support/Deep Work/state.json`: sesiones, ajustes, diarios de cambios (versión 1) | `CompatibleDocument` |
 | `…/Deep Work/Organizer/organizer-state.json`: vínculos sesión–tarea–bloque | `OrganizerState` |
+| `…/Deep Work/Organizer/editor.json`: lo escrito en el editor de un bloque y sin guardar | `OrganizerDrafts` |
 | `…/Deep Work/Organizer/tasks.json`: caché de tareas y escrituras pendientes | `TaskStore` |
 | `…/Deep Work/Organizer/tasks-en-camino.json`: lo que se acaba de hacer y el motor aún no ha recogido | `OrganizerTasks` |
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
