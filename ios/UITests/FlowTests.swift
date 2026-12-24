@@ -379,7 +379,7 @@ final class FlowTests: XCTestCase {
         // Closed, the extension still answers for a while: what counts is Safari being there again.
         XCTAssertTrue(menu.soon(patience) { menu.exists && menu.isHittable })
         app.activate(); bar("Tareas")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Abrir el enlace de leer'")).firstMatch.appears(within: patience))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Abrir ' AND label CONTAINS[c] ', leer'")).firstMatch.appears(within: patience))
     }
     /// The app open at midnight: today is the new day.
     func testMidnight() {

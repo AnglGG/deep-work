@@ -20,10 +20,9 @@ struct TaskSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .top, spacing: 12) {
-                    name.padding(.top, 6)
-                    Button("Listo", systemImage: "checkmark") { model.close() }.buttonStyle(.glassProminent).tint(.white).foregroundStyle(.black).labelStyle(.iconOnly).buttonBorderShape(.circle).controlSize(.large).accessibilityIdentifier("listo")
-                }
+                // With very large text it goes over the title, that needs the whole line for its words.
+                if type.isAccessibilitySize { done.frame(maxWidth: .infinity, alignment: .trailing); name.padding(.top, -4) }
+                else { HStack(alignment: .top, spacing: 12) { name.padding(.top, 6); done } }
                 VStack(spacing: 0) { rows }.background(.fill.tertiary, in: .rect(cornerRadius: 22, style: .continuous)).buttonStyle(.plain)
                 // The last thing, and quiet: at the top it was where one looks for a way out.
                 Button { model.remove(task) } label: { Label("Borrar tarea", systemImage: "trash").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
@@ -53,6 +52,9 @@ struct TaskSheet: View {
         let old = task.due, short = old.map { $0.month != day.month && $0.day > day.day && day.adding(1, model.calendar).day == 1 } ?? false
         let chosen = old?.day != day.day && !short; model.setDue(task, day)
         if chosen { withAnimation(Move.smooth) { picking = false } }
+    }
+    private var done: some View {
+        Button("Listo", systemImage: "checkmark") { model.close() }.buttonStyle(.glassProminent).tint(.white).foregroundStyle(.black).labelStyle(.iconOnly).buttonBorderShape(.circle).controlSize(.large).accessibilityIdentifier("listo")
     }
     private var name: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
