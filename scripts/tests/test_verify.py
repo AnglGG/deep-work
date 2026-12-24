@@ -1,14 +1,19 @@
 """Which groups a change selects, and that a compiled module is reused only while its inputs are the same."""
 from pathlib import Path
 import sys
+import contextlib
+import io
+import os
 import tempfile
 import unittest
+from unittest import mock
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / 'scripts'))
 import swift_targets
 from swift_targets import compile_once, load, ordered
-from verify import affected, all_groups, alone, run_suite
+import verify
+from verify import affected, all_groups, alone, asked_apart, program, remember, remembered, run_suite
 
 
 class TestSelection(unittest.TestCase):
@@ -41,6 +46,52 @@ class TestSelection(unittest.TestCase):
         names = ordered(self.modules, ['DesktopComposition'])
         for name in names:
             for dependency in self.modules[name]['dependencies']: self.assertLess(names.index(dependency), names.index(name))
+
+
+class TestRemembered(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); self.root = Path(folder.name).resolve()
+        self.modules = {name: {'path': self.root / 'native-swift' / name, 'dependencies': needs, 'suites': {}} for name, needs in (('Day', []), ('Grid', ['Day']), ('Other', []))}
+        for path in ('native-swift/Day/Day.swift', 'native-swift/Grid/Grid.swift', 'native-swift/Grid/tests/main.swift', 'native-swift/Other/Other.swift', 'build/debug/libDay.dylib',
+                     'build/debug/libGrid.dylib', 'build/debug/libOther.dylib', 'build/debug/checks/grid', 'scripts/verify.py', 'scripts/deep-work-history.py'): self.write(path, 'uno')
+        for each in (mock.patch.object(verify, 'compiler', return_value='27'), mock.patch.dict(os.environ, {'DEEPWORK_TIMES': 'off'})): each.start(); self.addCleanup(each.stop)
+
+    def write(self, name, text): path = self.root / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
+
+    def key(self, **test): return program(self.root / 'build/debug/checks/grid', 'Grid', {'harness': 'x', **test}, self.modules, self.root)
+
+    def test_all_that_a_suite_passes_with_counts_and_nothing_else(self):
+        for path in ('build/debug/checks/grid', 'build/debug/libDay.dylib', 'build/debug/libGrid.dylib', 'native-swift/Grid/Grid.swift', 'native-swift/Grid/tests/photo.json', 'scripts/verify.py', 'scripts/deep-work-history.py'):
+            before = self.key(); self.write(path, 'dos')
+            with self.subTest(path): self.assertNotEqual(self.key(), before)
+        before = self.key()
+        for path in ('native-swift/Other/Other.swift', 'build/debug/libOther.dylib', 'README.md'): self.write(path, 'dos')
+        self.assertEqual(self.key(), before)
+
+    def test_another_day_or_with_times_judged_it_passes_again(self):
+        before = self.key()
+        with mock.patch.dict(os.environ): del os.environ['DEEPWORK_TIMES']; self.assertNotEqual(self.key(), before)
+        with mock.patch.object(verify.time, 'strftime', return_value='2030-01-01'): self.assertNotEqual(self.key(), before)
+        self.assertNotEqual(self.key(processes=3), before); self.assertEqual(self.key(), before)
+
+    def test_going_on_after_a_failure_changes_nothing_of_what_passes(self):
+        self.assertEqual([asked_apart(each) for each in ({'DEEPWORK_TIMES': 'off', **each} for each in ({}, {'CHECKS_KEEP_GOING': '1', 'HOME': '/'}, {'CHECKS_ONLY': 'sync'}, {'SYNC_SEEDS': '900'}, {'CHECKS_TIMES': 'x'}))], [False, False, True, True, True])
+        self.assertTrue(asked_apart({}))  # The times are judged: it is a measure.
+
+    def test_only_what_passed_is_remembered_and_the_old_goes(self):
+        folder, passed = self.root / 'pasadas', []
+        def go(again=False, works=True, during=lambda: None):
+            def suite(*_): passed.append(1); during(); return 7 if works else (_ for _ in ()).throw(RuntimeError('no'))
+            modules = {**self.modules, 'Grid': {**self.modules['Grid'], 'suites': {'grid': {'harness': 'x'}}}}
+            with mock.patch.multiple(verify, load=lambda _: modules, build_modules=mock.DEFAULT, build_harness=lambda *_: self.root / 'build/debug/checks/grid', run_suite=suite, CHECKS=self.root / 'checks', PASSED=folder,
+                                     program=lambda *_: self.key()), contextlib.redirect_stdout(io.StringIO()) as said: good = verify.verify(['grid'], 1, again)
+            self.said = said.getvalue(); return good, len(passed), 'ya pasó hoy' in self.said
+        self.assertEqual([go(works=False), go(works=False)], [(False, 1, False), (False, 2, False)]); self.assertEqual(go(during=lambda: self.write('native-swift/Grid/Grid.swift', 'tres')), (True, 3, False)); self.assertIn('ha fallado hoy', self.said)
+        self.assertEqual([go(), go(), go(again=True)], [(True, 4, False), (True, 4, True), (True, 5, False)])
+        self.assertNotIn('fallado', self.said)  # The program changed meanwhile: that failure was of another.
+        self.write('build/debug/libGrid.dylib', 'cuatro'); go(works=False); go(); self.assertEqual(go()[2], True); self.assertIn('antes falló: no', self.said)
+        (folder / 'vieja').write_text('{}'); os.utime(folder / 'vieja', (1, 1)); remember('nueva', folder, comprobaciones=3); self.assertFalse((folder / 'vieja').exists())
+        self.assertEqual(remembered('nueva', folder)['comprobaciones'], 3); self.assertIsNone(remembered('nada', folder))
 
 
 class TestTogether(unittest.TestCase):

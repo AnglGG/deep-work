@@ -23,7 +23,7 @@ import time
 JOBS = 3  # swiftc processes at once: this Mac has 16 GB and Ángel is using it.
 OPTIMISED = {'PlannerUI'}  # Optimised in checks too: they time its 16 ms frames.
 SHARED = os.environ.get('DEEPWORK_SWIFT_CACHE') or str(Path.home() / 'Library/Caches/deep-work-swift')
-SHARED_BYTES = 2 * 1024 ** 3
+SHARED_BYTES = (2 if os.environ.get('CI') else 12) * 1024 ** 3  # GitHub sends it whole each time; here, with 2 it was full in six hours, and what was compiled in the afternoon was compiled again at night (24/12/2026).
 TARGET = platform.machine() + '-apple-macosx27.0'
 DEVICE_COLOUR = re.compile(r'\bCGColorSpaceCreateDevice(?:RGB|Gray|CMYK)\b|\bdevice(?:Red|White|Cyan|Hue)\s*:|\.deviceRGB\b')
 IMPORT = re.compile(r'^\s*(?:@\w+\s+)*import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?(\w+)', re.M)
@@ -123,10 +123,11 @@ def share(entry, products):
             if old.name.startswith('.draft-') and time.time() - old.stat().st_mtime < 3600: continue  # being written
             if old.is_dir(): entries.append((old.stat().st_mtime, sum(f.stat().st_size for f in old.iterdir()), old))
         except OSError: pass
-    total = 0
+    # Never more than a part of what is free: the disk is of whoever uses this Mac.
+    total, limit = 0, min(SHARED_BYTES, shutil.disk_usage(entry.parent).free // 6)
     for _, size, old in sorted(entries, reverse=True):
         total += size
-        if total > SHARED_BYTES: shutil.rmtree(old, ignore_errors=True)
+        if total > limit: shutil.rmtree(old, ignore_errors=True)
 
 
 def compile_once(project, products, key, command, log=None):
