@@ -12,6 +12,7 @@ extension Agenda {
             tasks += steps.map { TaskEntry(id: $0.0, title: $0.1, project: project, done: $0.2) }
             blocks.append(Block(id: id, title: title, project: project, start: start, end: end, tasks: steps.map(\.0),
                                 work: end <= now ? Work(start: start, end: end) : start <= now ? Work(start: start) : nil))
+            if start <= now { blocks[blocks.count - 1].planned = end.timeIntervalSince(start) }
         }
         func event(_ d: Int, _ id: String, _ title: String, _ s: Double, _ e: Double, _ join: String? = nil) {
             blocks.append(Block(id: id, title: title, start: date(d, s), end: e == 24 ? Day(date(d, s), calendar).end(calendar) : date(d, e), isEvent: true, join: join.flatMap(URL.init)))

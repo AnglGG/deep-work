@@ -234,6 +234,12 @@ final class FlowTests: XCTestCase {
         launch("ejemplo", made); end(); tap("contactos-si"); XCTAssertTrue(offer.leaves(within: patience)); for _ in 0..<8 where !luis.exists { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(luis.appears(within: patience)); XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Marta Ruiz'")).firstMatch.exists, "Marta is there already"); picture("contactos-si"); reopened()
     }
+    /// With blocks still to do, nothing is said of how the day went. Ended early, and seen the day after: against what was meant, by projects, and what was not measured, apart.
+    func testHowTheDayWent() {
+        launch(); XCTAssertFalse(find("trabajado").exists); tap("terminar")
+        app.terminate(); app.launchArguments = ["-ahora", "2026-12-22T08:00:00", "-sinPermisos", "YES"]; app.launch(); XCTAssertTrue(find("dia-2026-12-21").appears(within: patience)); XCTAssertFalse(find("trabajado").exists); tap("dia-2026-12-21")
+        wait("trabajado", "2 h 57 de 7 h 45"); wait("trabajado", "Sin medir"); wait("trabajado", "3 h 30"); picture("trabajado"); tap("trabajado"); wait("trabajado", "Tienda"); wait("trabajado", "1 h 42 de 3 h"); picture("trabajado-proyectos")
+    }
     func testAnswerFromTheList() {
         launch(); bar("Tareas"); let gift = app.buttons["Apuntar el regalo"].firstMatch; XCTAssertTrue(gift.appears(within: patience)); picture("lista-franja")
         XCTAssertLessThan(gift.frame.maxY, find("tarea-c").frame.minY, "before the tasks"); gift.tap(); XCTAssertTrue(gift.leaves(within: patience))

@@ -89,6 +89,8 @@ public struct Block: Codable, Hashable, Identifiable, Sendable {
     /// Tasks done inside it, in order. A block made from one task has just that one.
     public var tasks: [String]
     public var work: Work?
+    /// How long it was meant to last, kept when it begins: from then on its hours are the ones it really had.
+    public var planned: TimeInterval?
     /// The call of a meeting.
     public var join: URL?
     public init(id: String = UUID().uuidString, title: String, project: String = "", start: Date, end: Date, isEvent: Bool = false,

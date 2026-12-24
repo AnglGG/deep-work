@@ -456,6 +456,8 @@ import TasksDomain
                abs(own.end.timeIntervalSince(block.end)) < 90, own.phase(at: now) != .done || abs(own.workedTime(at: now) - block.workedTime(at: now)) < 90 {
                 block.start = own.start; block.end = own.end; block.work = own.work
             }
+            // Begun on the Mac, what it was meant to last is what was seen here before.
+            if block.work != nil { block.planned = mine.block(b.id)?.length }
             return block
         }
         // A task that waits for the Mac to reopen it is nowhere in the picture yet.

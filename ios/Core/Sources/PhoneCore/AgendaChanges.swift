@@ -100,6 +100,7 @@ extension Agenda {
         }
         let block = blocks[i], left = block.end.timeIntervalSince(now)
         let end = block.phase(at: now) == .due && left >= 900 ? block.end : now.addingTimeInterval(block.end.timeIntervalSince(block.start))
+        blocks[i].planned = block.length
         blocks[i].start = now; blocks[i].end = min(end, Day(now, calendar).end(calendar)); blocks[i].work = Work(start: now)
         stretch(id, to: blocks[i].end, now: now, calendar)
     }
@@ -138,7 +139,7 @@ extension Agenda {
     /// `written`: as in `finish`.
     public mutating func didIt(_ id: String, written: Set<String> = []) {
         guard let i = index(id), !blocks[i].isEvent, blocks[i].work == nil else { return }
-        blocks[i].work = Work(start: blocks[i].start, end: blocks[i].end)
+        blocks[i].planned = blocks[i].length; blocks[i].work = Work(start: blocks[i].start, end: blocks[i].end)
         let own = blocks[i].tasks.filter { !written.contains($0) }
         if own.count == 1 { complete(own[0], true) }
     }

@@ -10,6 +10,7 @@ struct HoursView: View {
     @State private var position = ScrollPosition()
     @State private var scroll = ScrollHandle()
     @State private var viewport: CGFloat = 0
+    @State private var opened = false
     var day: Day
     /// What is covered at the bottom: the bar, or half the screen while a block is being made.
     var foot: CGFloat
@@ -85,8 +86,9 @@ struct HoursView: View {
 
     /// Always in sight, like the all-day events of Calendar: what did not reach the Mac, birthdays and dates.
     @ViewBuilder private var pinned: some View {
+        let tally = model.agenda.alone == true ? nil : model.saved.tally(of: day, now: model.now, model.calendar)
         let all = dayNotices, dates = all.filter { model.agenda.task($0.id) == nil }, due = all.filter { model.agenda.task($0.id) != nil }
-        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil || model.waiting != nil || NoticeState.shared.failing {
+        if !all.isEmpty || tally != nil || !model.failures.isEmpty || model.trouble != nil || model.waiting != nil || NoticeState.shared.failing {
             VStack(alignment: .leading, spacing: 0) {
                 if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6).padding(.horizontal, 20) }
                 // It goes on by itself: said in grey, where what is not up to date is looked for, and gone when it is done.
@@ -111,8 +113,31 @@ struct HoursView: View {
                                 .buttonStyle(.plain).accessibilityLabel("Completar \(first.title)").accessibilityIdentifier(model.day == day ? "vence-hecha" : "vence-hecha-\(day)")
                         }
                 }
+                if let tally { worked(tally) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 4).dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
+    }
+    /// How the day went, once there is nothing left to do in it. Touched, by projects.
+    private func worked(_ tally: DayTally) -> some View {
+        Button { withAnimation(Move.smooth) { opened.toggle() } } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                if tally.all.worked > 0 { line("Trabajado", tally.all.said, symbol: "clock") }
+                // What went by without the clock may have been done: it is not said that it was not.
+                if tally.all.unmeasured > 0 { line("Sin medir", Spanish.duration(tally.all.unmeasured), symbol: tally.all.worked > 0 ? nil : "clock") }
+                if opened {
+                    ForEach(tally.parts) { line($0.project.isEmpty ? "Sin proyecto" : $0.project, $0.said, symbol: nil) }.foregroundStyle(.secondary)
+                    Text("Cuenta lo medido y lo que marcaste con «Lo hice».").font(.footnote).foregroundStyle(.secondary).padding(.leading, gutter + 14).padding(.trailing, 30).padding(.vertical, 4)
+                }
+            }.contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityHint(opened ? "" : "Lo dice por proyectos").accessibilityIdentifier(model.day == day ? "trabajado" : "trabajado-\(day)")
+    }
+    private func line(_ name: String, _ value: String, symbol: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Image(systemName: symbol ?? "clock").opacity(symbol == nil ? 0 : 1).foregroundStyle(.secondary).frame(width: gutter - 10, alignment: .trailing).accessibilityHidden(true)
+            Text(name).lineLimit(scale > 1.4 ? 3 : 1).padding(.leading, 24)
+            Spacer(minLength: 8)
+            Text(value).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+        }.padding(.trailing, 30).font(.subheadline).padding(.vertical, 4)
     }
     private var dayNotices: [DayNotice] { model.drawn.notices(on: day, now: model.now, model.calendar) }
     private func row(_ n: DayNotice, symbol: String?, detail: String? = nil) -> some View {
