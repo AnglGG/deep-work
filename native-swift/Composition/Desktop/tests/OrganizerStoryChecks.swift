@@ -661,6 +661,18 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try check("lists: deleted on the Mac meanwhile, it does not come back (\(there("Breve").count), \(story.phone.notices.map(\.reason)))",
               seen && waiting([brief]) == [false] && there("Breve").isEmpty && story.organizer.tasks.item(id: "breve") == nil && story.phone.notices.isEmpty)
 
+    // Deleted on the iPhone, brought back, and that undone: it ends deleted, whether its list answered in between or not.
+    for (name, away) in [("revived", false), ("revived-away", true)] {
+        try begin(name); let old = task(3)
+        if away { story.todoist.fate = { (false, .network("sin red")) } }
+        _ = try story.ask([.deleteTask(id: old.id, title: old.title, due: old.due)]); try round(); try round()
+        let again = try story.ask([.createTask(id: old.id, title: old.title, due: old.due)]); try round(); if !away { try round() }
+        let between = there("Tarea 3").count
+        try story.phone.undo(again.id); try round(); story.todoist.fate = { nil }
+        spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; for _ in 0..<3 { try round(); spin(timeout: 0.2) { false } }
+        try check("lists: deleted, brought back and that undone, it is deleted (\(name): \(between), \(there("Tarea 3").count), \(story.phone.notices.map(\.reason)))", between == 1 && there("Tarea 3").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Tarea 3" } && story.phone.notices.isEmpty)
+    }
+
     // Opened with it silent from the first reading: the tasks of the last time are there, and the blocks go on. Nobody asks the Mac: its
     // first look is too soon, and it looks again.
     try begin("opened"); story.close(); story.todoist.blank = true
