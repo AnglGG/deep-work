@@ -86,8 +86,8 @@ import MotionSystem
     organizer.render()
     planner.showHover(block)
     let view = grid.itemViews[block]!, play = view.play!
-    try check("\(name): one start control for a block with tasks, «Empezar bloque»", view.subviews.filter { $0 is PlannerStartButton }.count == 1
-        && !play.isHidden && play.frame.maxX <= view.trailingLeft
+    try check("\(name): one start control for a block with tasks, «Empezar bloque» (\(play.frame) in \(view.bounds.width), «\(play.toolTip ?? "")»)", view.subviews.filter { $0 is PlannerStartButton }.count == 1
+        && !play.isHidden && play.frame.maxX <= view.bounds.width - 4
         && play.toolTip == "Empezar bloque" && !play.running)
     play.mouseDown(with: event(.leftMouseDown, play, NSPoint(x: 12, y: 12))); play.mouseUp(with: event(.leftMouseUp, play, NSPoint(x: 12, y: 12)))
     try check("\(name): a click on the control starts the block with its first task active", spin { organizer.openSession != nil }

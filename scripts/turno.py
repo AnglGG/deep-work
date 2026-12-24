@@ -1,6 +1,6 @@
 """Runs one command for at most so many seconds: past them it and everything it started are stopped, and the exit code is 124.
 
-Used by `turno.sh`. Five lanes for every checkout of this Mac: the first is always open; the others only while there is memory, power and
+Used by `turno.sh`. Five lanes for every checkout of this Mac: the first is for the simulator and for what runs alone; the others, while there is memory, power and
 processor to spare, more for each one and more if someone is at the Mac. One simulator, and a second one while nobody is at the Mac; what measures runs
 alone. First come, first served.
 Each turn leaves a line in `~/Library/Logs/deep-work-turno.jsonl`, only in this Mac: who, how long it waited and what it worked on.
@@ -52,6 +52,7 @@ FREE = 40  # Memory that has to be left, in %, for the second simulator to go in
 # Seconds without touching the Mac for the second simulator to go in. If someone comes back it ends what it was doing: in the slow cores it took four
 # times as long, and with both working the Mac answered the same (24/12/2026).
 AWAY = 120
+FREE_HERE = 45  # With someone at the Mac, more memory, and only if it is already on: working beside it is not noticed, starting it is.
 # `ios/build.sh` only compiles unless it is told a simulator (`DESTINO`) or to test.
 PHONE = SIMULATED + (r'''DESTINO=(?!["']?generic/|["']{2}|\s|$).''', r'ios/build\.sh\b[^\n;&|]*\stest\b')
 ALONE = ('bench.py', 'xctrace')
@@ -154,11 +155,12 @@ def there(): return f'    {SECOND} (' in read('xcrun', 'simctl', 'list', 'device
 
 
 def second():
-    """Whether the second simulator may go in now: it is there, the Mac is plugged in, with memory, and nobody is at it. Only in the real queue."""
+    """Whether the second simulator may go in now: it is there, the Mac is plugged in, with memory, and nobody is at it or it is on already. Only in the real queue."""
     if not real(): return False
     try:
-        if idle() < AWAY or int(read('sysctl', '-n', 'kern.memorystatus_level')) < FREE or 'Battery Power' in read('pmset', '-g', 'batt'): return False
-        return there()
+        here = idle() < AWAY
+        if int(read('sysctl', '-n', 'kern.memorystatus_level')) < (FREE_HERE if here else FREE) or 'Battery Power' in read('pmset', '-g', 'batt'): return False
+        return bool(simulated(SECOND)) if here else there()
     except (OSError, ValueError, subprocess.SubprocessError): return False
 
 
@@ -236,7 +238,7 @@ def turn(command, since, room=room, every=1.0):
                     time.sleep(LOOK); continue
                 # Those of the simulator wait for the plug: they hold nobody else meanwhile.
                 if now[0]: before = [each for each in before if not each['phone']]
-            held = grant(own, before, room, every, narrow=any(each['phone'] and not each['alone'] and not each.get('either') for each in waiting))
+            held = grant({'since': since, **own}, before, room, every, narrow=any(each['phone'] and not each['alone'] and not each.get('either') for each in waiting))
             if held and needs(command) == own: return own, held
             for file in held or []: file.close()
             time.sleep(every)
@@ -244,14 +246,17 @@ def turn(command, since, room=room, every=1.0):
 
 
 def grant(own, before, room, every=1.0, second=second, narrow=False):
-    """The locks to go now, or None. The first lane is for whoever came first; the others, for the first of those that can go in them.
+    """The locks to go now, or None. The first lane is only for the simulator, and for who runs alone: with a long one of the Mac in it, four of the
+    iPhone waited twenty minutes (24/12/2026). The others, for the first of those that can go in them.
     `narrow`: someone waits that can only use the first simulator; who can use either leaves it."""
     # One that runs alone and has just come lets the others by: closed from the first moment, the Mac stood empty while the last turn ended.
     if not own['alone']: before = [each for each in before if not each['alone'] or time.time() - each.get('since', 0) > PATIENCE]
     # The second has just come in and may be starting its own.
     if own['phone'] and not empty(SECOND_LOCK) and time.time() - (FOLDER / SECOND_LOCK).stat().st_mtime < SETTLE: return None
     leaves = narrow and own.get('either') and empty(SECOND_LOCK) and sum(empty(name) for name in LANES[1:]) >= len(LANES) - BESIDE_PHONE and second()
-    if not before and not leaves and (first := take(FOLDER / LANES[0])):
+    # Who can only use the other lanes is not before one of the simulator.
+    ahead = before if own['alone'] else [each for each in before if each['phone'] or each['alone']]
+    if (own['phone'] or own['alone']) and not ahead and not leaves and (first := take(FOLDER / LANES[0])):
         held = [first]
         for name in LANES[1:] if own['alone'] else ():
             if not (more := take(FOLDER / name)):
@@ -287,7 +292,9 @@ def grant(own, before, room, every=1.0, second=second, narrow=False):
         if time.time() - entered < SETTLE or not (twin := take(FOLDER / SECOND_LOCK)): free.close(); return None
         os.utime(free.fileno()); os.utime(twin.fileno())
         return [free, twin]
-    if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
+    # With the Mac empty it always goes in; and one of the Mac beside the simulator, if it has waited enough and there is no other: they never stop.
+    waited = time.time() - own.get('since', time.time()) > OVERTAKEN
+    if not running or (running == [LANES[0]] and waited) or ((len(running) < 2 or time.time() - entered >= SETTLE) and room(len(running))):
         os.utime(free.fileno())
         return [free]
     free.close(); return None
