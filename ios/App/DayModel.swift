@@ -34,6 +34,8 @@ import WidgetKit
     /// Why the day may not be what the Mac has.
     var trouble: String? { problem ?? (saved.alone == true ? "Aún no ha llegado nada del Mac" : nil) }
     @Shown private var problem: String?
+    /// Why something changed here is not done yet on the Mac, while it waits.
+    @Shown private(set) var waiting: String?
 
     @Shown private(set) var saved: Agenda
     /// While a finger holds a block: how the day would stay.
@@ -93,7 +95,7 @@ import WidgetKit
         if connection == nil {
             connection = try? Connection(store: store, container: Place.cloud, folder: .applicationSupportDirectory.appendingPathComponent("Sync"), calendar: Place.calendar) { Place.now }
         }
-        failures = connection?.failures ?? []; problem = connection?.trouble
+        failures = connection?.failures ?? []; problem = connection?.trouble; waiting = connection?.waiting
     }
 
     // MARK: Clock and file
@@ -133,7 +135,7 @@ import WidgetKit
                 if Task.isCancelled { return }
                 let was = saved.running(at: now)?.id, before = today
                 together {
-                    self.now = Place.now
+                    self.now = Place.now; waiting = connection?.waiting
                     // Midnight with the app open: who was looking at today goes on looking at today.
                     if day == before { day = today }
                 }

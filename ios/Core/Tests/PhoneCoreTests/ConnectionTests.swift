@@ -6,17 +6,20 @@ import XCTest
 @MainActor private final class Mac {
     let transport = MemorySyncTransport()
     var picture: SyncPicture, number = 0, refuse = false, refuses: (SyncOrder) -> Bool = { _ in false }
+    /// A list that does not answer: its orders stay, with why.
+    var holds: (SyncOrder) -> String? = { _ in nil }
     init(_ picture: SyncPicture) { self.picture = picture }
     func work(_ now: Date) async throws {
-        var answers: [SyncAnswer] = []
+        var answers: [SyncAnswer] = [], waiting: [String: String] = [:]
         for parcel in transport.parcels.values.sorted(by: { $0.at < $1.at }) {
             let order = try SyncCoding.decode(SyncOrder.self, parcel.parcel.data)
+            if let why = holds(order) { waiting[order.id] = why; continue }
             let refuse = refuse || refuses(order)
             if !refuse { picture.apply(order) }
             answers.append(SyncAnswer(order: order.id, device: order.device, outcome: refuse ? .refused("Google no contesta") : .done))
         }
         number += 1
-        try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: number, takenAt: now, picture: picture, answers: answers)))
+        try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: number, takenAt: now, picture: picture, answers: answers, waiting: waiting)))
     }
 }
 
@@ -51,6 +54,16 @@ import XCTest
         XCTAssertEqual(a.blocks.map(\.id), ["pagos", "comer", "danza"]); XCTAssertEqual(a.pending(at: clock).map(\.id), ["luz"])
         XCTAssertEqual(a.task("k0")?.done, true); XCTAssertEqual(a.block("comer")?.isEvent, true)
         XCTAssertEqual(a.block("comer")?.join?.host(), "meet.example.com")
+    }
+    /// What waits for a list that does not answer says why, once it is not a matter of seconds, and stops saying it by itself.
+    func testItSaysWhySomethingWaits() async throws {
+        let (mac, store, phone) = try await pair(); XCTAssertNil(phone.waiting)
+        mac.holds = { _ in "Tus listas tardan en contestar" }
+        store.update { $0.complete("luz", true) }; await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertNil(phone.waiting, "a moment is not worth saying"); XCTAssertTrue(store.read().task("luz")!.done)
+        clock += 20; XCTAssertEqual(phone.waiting, "Tus listas tardan en contestar"); XCTAssertNil(phone.trouble)
+        mac.holds = { _ in nil }; try await mac.work(clock); await phone.sync()
+        XCTAssertNil(phone.waiting, "done: nothing to press"); XCTAssertTrue(phone.failures.isEmpty)
     }
     /// An empty day would look like a free one.
     func testItSaysWhenTheMacHasNotSentAnythingYet() async throws {
