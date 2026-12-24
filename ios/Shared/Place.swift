@@ -56,6 +56,8 @@ enum Place {
 
     /// The notices again, after a change made outside the app: these intents run in its process, that the system opens if it has to (`DeepWorkApp.init`).
     @MainActor static var notices: () async -> Void = {}
+    /// And on its way to the Mac, with a moment more from iOS: without it, it stays on the phone until the app is opened. Nobody waits for it.
+    @MainActor static var deliver: () -> Void = {}
 
     // MARK: Signal between processes
 

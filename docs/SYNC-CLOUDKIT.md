@@ -31,7 +31,7 @@ con los pasos 2 a 4. Un entitlement que el perfil no autoriza hace lo mismo (el 
   además cada minuto, y el móvil al abrir y cada minuto mientras se usa. Medir cuánto tardan.
 - Límite de 1 MB por registro ([CKRecord](https://developer.apple.com/documentation/cloudkit/ckrecord)): la foto va comprimida y, si aun así no cabe, se dice.
 - Modo avión, sesión de iCloud cerrada y borrar los datos de Deep Work en Ajustes › iCloud: probados solo con el doble.
-- Lo que se apunta desde Siri o Compartir espera en el móvil hasta que se abre la app.
+- Pausar o terminar desde la pantalla de bloqueo, la isla o el widget, y lo que se apunta con Siri, sale hacia el Mac en ese momento. Lo que se apunta desde Compartir es de otro proceso, sin iCloud: sale en cuanto la app se despierta, por un aviso del Mac o al abrirla.
 
 ## Apagar
 
