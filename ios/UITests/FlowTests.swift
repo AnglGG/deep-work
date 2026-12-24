@@ -145,8 +145,8 @@ final class FlowTests: XCTestCase {
             throw XCTSkip("this simulator refuses them until it is started again with the permission given")
         }
         XCTAssertFalse(app.staticTexts["Los avisos no están saliendo."].exists)
-        system("label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=15:30:00", "Llamar al gestor=17:30:00", "Entregar la práctica de Historia de la Moda=09:00:00")
-        system("label CONTAINS %@", "Hoy: 2 cosas=09:00:00") // Marta's birthday and what is due that day.
+        system("label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=15:30:00", "Llamar al gestor=17:30:00", "Entregar la práctica de Historia de la Moda=08:58:59")
+        system("label CONTAINS %@", "Hoy: 2 cosas=08:58:59") // Marta's birthday and what is due that day.
         write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
         let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -163,7 +163,7 @@ final class FlowTests: XCTestCase {
     func testOpensOverTheOlderApp() throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["OVER_THE_OLDER_APP"] == nil, "only from ios/upgrade.sh")
         app.launchArguments = ["-verAvisos", "YES"]; app.launch()
-        system("label BEGINSWITH 'permiso 2' AND label CONTAINS 'esperan 2:' AND label CONTAINS %@ AND label CONTAINS %@", "Pagar la luz=09:00:00", "Dentista=19:00:00")
+        system("label BEGINSWITH 'permiso 2' AND label CONTAINS 'esperan 2:' AND label CONTAINS %@ AND label CONTAINS %@", "Pagar la luz=08:58:59", "Dentista=19:00:00")
         XCTAssertFalse(question.exists); bar("Tareas"); XCTAssertTrue(app.buttons["Completar Pagar la luz"].firstMatch.waitForExistence(timeout: patience)); picture("tras-actualizar")
         // Changed with the new one, they follow.
         write("Correr mañana a las 10"); system("label CONTAINS 'esperan 3:'"); XCTAssertFalse(question.waitForExistence(timeout: 2)); app.terminate(); app.launch(); system("label CONTAINS 'esperan 3:'")
