@@ -10,6 +10,8 @@ public final class ShellNotchView: NSView {
     var leaving: Leaving?
     /// Where its controls are: it draws nothing, and is what grows with the panel.
     let stage = NotchStage()
+    /// The list folded while it was leaving: it goes up once out of sight.
+    var listToTop = false
     /// Set by the surface that steps it.
     var fades = false
     /// What the tabs show. Equal feeds change nothing; a new one updates only the tab that shows it.
@@ -54,7 +56,7 @@ public final class ShellNotchView: NSView {
         didSet {
             guard oldValue != blockExpanded else { return }
             // Folding, once it is out of sight (`endFade`): its list would jump while it leaves.
-            if !blockExpanded, leaving == nil, !leavesControls { blockList?.scrollToTop() }
+            if !blockExpanded { if leaving == nil, !leavesControls { blockList?.scrollToTop() } else { listToTop = true } }
             needsLayout = true; needsDisplay = true; fitContent()
         }
     }

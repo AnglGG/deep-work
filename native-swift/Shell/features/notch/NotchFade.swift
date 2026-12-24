@@ -24,8 +24,8 @@ final class NotchFade {
     let opening: Bool
     private let start: Double, size: NSSize, width: CGFloat, from: Double
     static let length = 0.16
-    /// `picture`: what leaves, light on nothing, `size` big: opening, all that was seen; folding, only what the notch drew itself, and its
-    /// controls, `from` as big as they were, leave with it. `width`: the panel's, once open.
+    /// `picture`: what the notch drew itself and leaves, on nothing, `size` big. Folding, its controls leave with it, `from` as big as they were.
+    /// `width`: the panel's, once open.
     /// `start`: how much of what comes was already showing.
     init(_ picture: CGImage?, size: NSSize, scale: CGFloat, opening: Bool, start: Double, from: Double, width: CGFloat) {
         self.opening = opening; self.size = size; self.start = start; coming = start; self.from = from; self.width = max(1, width)
@@ -60,27 +60,12 @@ final class NotchFade {
         veil.opacity = Float(1 - coming); ghost.opacity = Float(1 - coming)
         return coming < 1 || reach < 0.998
     }
-    /// `rep`'s light without its black: over something else, only what is drawn covers it.
-    static func light(_ rep: NSBitmapImageRep) -> CGImage? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let image = rep.cgImage,
-              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        for at in stride(from: 0, to: image.width * image.height * 4, by: 4) { data[at + 3] = max(data[at], data[at + 1], data[at + 2]) }
-        return context.makeImage()
-    }
 }
 
 extension ShellNotchView {
     struct Leaving { let picture: CGImage?, size: NSSize, start: Double, from: Double }
     /// Folding, the controls stay as they were until they are gone.
     var leavesControls: Bool { fade?.opening == false }
-    /// What is seen at this very moment, a fade under way included.
-    func seen() -> NSBitmapImageRep? {
-        guard bounds.width > 0, bounds.height > 0, let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
-        cacheAll(in: bounds, to: rep); return rep
-    }
     /// AppKit draws a view's plain layers under its subviews, wherever they are on the screen: opening, the fade is left out, and laid over all after.
     func cacheAll(in rect: NSRect, to rep: NSBitmapImageRep) {
         guard let fade, fade.opening else { return cacheDisplay(in: rect, to: rep) }
@@ -100,18 +85,13 @@ extension ShellNotchView {
         effectiveAppearance.performAsCurrentDrawingAppearance { drawContent() }
         return context.makeImage()
     }
-    /// Just before it opens or folds. Folding, what was open leaves, shrinking, over the folded row in its place, also when it was still opening.
-    /// Opening, it comes over a picture of what was seen.
+    /// Just before it opens or folds: what the notch drew itself leaves as a picture, over what comes; its controls are the same ones coming
+    /// or going. Turned back half way, each goes on from the light and the size it had.
     /// No transaction of its own, here, in `endFade` nor in `step`: it reaches the screen with what the notch draws next. Alone, a frame could show it bare
     /// between one fade and the next.
     func beginFade(to next: ShellNotchState) {
-        if next.isOpen {
-            let rep = seen(); endFade()
-            leaving = Leaving(picture: rep.flatMap(NotchFade.light), size: bounds.size, start: 0, from: 1)
-        } else {
-            let under = fade, picture = own(); endFade()
-            leaving = Leaving(picture: picture, size: bounds.size, start: 1 - (under?.coming ?? 1), from: under?.reach ?? 1)
-        }
+        let under = fade, picture = own(); endFade()
+        leaving = Leaving(picture: picture, size: bounds.size, start: under.map { 1 - $0.coming } ?? 0, from: next.isOpen ? 1 : under?.reach ?? 1)
     }
     /// Once the state is the new one.
     func startFade() {
@@ -135,7 +115,7 @@ extension ShellNotchView {
     func endFade() {
         guard let fade else { return }
         fade.cover.removeFromSuperlayer(); stage.layer?.sublayerTransform = CATransform3DIdentity; stage.alphaValue = 1; if layer?.mask === fade.shape { layer?.mask = nil }
-        if !fade.opening, !blockExpanded { blockList?.scrollToTop() }
+        if listToTop { listToTop = false; blockList?.scrollToTop() }
         self.fade = nil; needsDisplay = true; needsLayout = true
     }
 }
