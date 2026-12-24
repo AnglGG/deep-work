@@ -213,6 +213,21 @@ import XCTest
         let ops = try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }.flatMap(\.ops)
         XCTAssertEqual(ops, [.finishWork(block: "pagos", title: "Conectar pagos", since: at(17), at: at(17.5))])
     }
+    /// The same from the lock screen, with nothing sent until the end: those minutes are told, or they would be lost.
+    func testAMacsSessionGoneOnWithHereWithoutNetworkKeepsItsMinutes() async throws {
+        let (mac, store, phone) = try await pair()
+        mac.picture.work = SyncWork(block: "pagos", title: "Conectar pagos", since: nil, done: 1800, target: 3600); try await mac.work(clock); await phone.sync()
+        clock = at(17); store.update { $0.resume(now: clock, calendar) }
+        clock = at(17.75); _ = try store.opened(now: clock, calendar); await phone.sync()
+        func ops() throws -> [SyncOp] { try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }.sorted { $0.number < $1.number }.flatMap(\.ops) }
+        XCTAssertEqual(try ops().last, .finishWork(block: "pagos", title: "Conectar pagos", since: at(17), at: at(17.5)))
+        try await mac.work(clock); await phone.sync()
+        // Paused and gone on with here, both, before anything could leave.
+        mac.picture.blocks[0].finished = false; mac.picture.blocks[0].worked = 0; mac.picture.blocks[0].workedUntil = nil; mac.picture.work = SyncWork(block: "pagos", title: "Conectar pagos", since: at(17.8), done: 0, target: 3600)
+        clock = at(17.9); try await mac.work(clock); await phone.sync()
+        clock = at(18); store.update { $0.pause(now: clock, calendar) }; clock = at(19); store.update { $0.resume(now: clock, calendar) }; clock = at(19.5); store.update { $0.finish(now: clock, calendar) }; await phone.sync()
+        XCTAssertEqual(try ops().last, .finishWork(block: "pagos", title: "Conectar pagos", since: at(19), at: at(19.5)))
+    }
     /// Paused and resumed on the lock screen with the app asleep: nothing had been sent between the two.
     func testAPauseNobodySentIsNotCountedAsWork() async throws {
         let (mac, store, phone) = try await pair()
