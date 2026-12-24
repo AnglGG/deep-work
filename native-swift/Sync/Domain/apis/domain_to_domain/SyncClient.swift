@@ -85,12 +85,26 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
         try change { $0.next += 1; $0.pending.append(order) }
         return order
     }
-    /// Several orders, all on disk or none: each is refused or done by itself.
+    /// Several orders, all on disk or none: each is refused or done by itself. One that puts back exactly what another moved is its «Deshacer»,
+    /// also when who asks only knows how the day was: the Mac takes back what that one wrote, and nothing done since.
     @discardableResult public func perform(all list: [(ops: [SyncOp], title: String)], mark: String? = nil) throws -> [SyncOrder] {
-        let orders = list.enumerated().map { SyncOrder(device: queue.device, number: queue.next + $0.offset, at: now(), ops: $0.element.ops, title: $0.element.title) }
+        let orders = list.enumerated().map { place, one in
+            let back = undone(by: one.ops)
+            return SyncOrder(device: queue.device, number: queue.next + place, at: now(), ops: back?.ops ?? one.ops, undoes: back?.id, title: one.title)
+        }
         guard !orders.isEmpty else { return [] }
         try change { $0.next += orders.count; $0.pending += orders; if let mark { $0.mark = mark } }
         return orders
+    }
+    /// The last order that `ops` takes back whole, and its way back in its own order. Only one that moved something: the rest is asked for as it is.
+    private func undone(by ops: [SyncOp]) -> (id: String, ops: [SyncOp])? {
+        let asked = queue.recent + queue.pending, wanted = Set(ops)
+        return asked.reversed().lazy.compactMap { order -> (id: String, ops: [SyncOp])? in
+            guard order.undoes == nil, !asked.contains(where: { $0.undoes == order.id }), order.ops.contains(where: { op in
+                switch op { case .setDue, .changeBlock: true; default: false }
+            }), let back = order.undoing(at: self.now()), Set(back) == wanted else { return nil }
+            return (order.id, back)
+        }.first
     }
     /// «Deshacer» of one gesture, sent or not, answered or not.
     @discardableResult public func undo(_ id: String) throws -> SyncOrder {

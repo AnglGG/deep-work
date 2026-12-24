@@ -23,7 +23,7 @@ paneles, etiquetas ni IA dentro.
    hojas, alertas, símbolos SF, cristal y flecha del ratón. Propio solo lo que macOS no tiene: la rejilla del día y sus bloques,
    el notch y las filas de tareas. Los botones del notch los dibuja uno solo, `NotchControl`,
    con las formas del sistema: su ventana no toma el teclado y macOS pinta apagados los suyos. Lo que no se ve no se crea: un botón con borde pesa decenas de KB.
-8. **Lista:** «Atrasado», «Hoy», «Próximos días» y «Sin fecha», cada grupo con su palabra gris si hay más de uno; a igual fecha, por prioridad.
+8. **Lista:** «Atrasado», «Hoy», «Próximos días» y «Sin fecha», cada grupo con su palabra gris si hay más de uno o hay algo en marcha; «Hoy», siempre; a igual fecha, por prioridad.
    Bajo «Hoy» la tarea dice solo la hora. Sin títulos al elegir tarea para un hueco.
 9. **Movimiento** solo con los muelles de `Motion`; «Reducir movimiento» lo quita. Contraste ≥ 4,5:1. Todo con teclado y VoiceOver.
 

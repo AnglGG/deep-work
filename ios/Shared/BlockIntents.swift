@@ -9,7 +9,7 @@ struct PauseBlockIntent: LiveActivityIntent {
         let agenda = try Place.store.update { a in
             if a.running(at: Place.now)?.openPause == nil { a.pause(now: Place.now, Place.calendar) } else { a.resume(now: Place.now, Place.calendar) }
         }
-        await BlockActivity.sync(agenda); Place.changed(); await Place.notices()
+        await BlockActivity.sync(agenda); Place.changed(); await Place.deliver(); await Place.notices()
         return .result()
     }
 }
@@ -18,7 +18,7 @@ struct FinishBlockIntent: LiveActivityIntent {
     static let isDiscoverable = false
     func perform() async throws -> some IntentResult {
         let agenda = try Place.store.update { $0.finish(now: Place.now, Place.calendar) }
-        await BlockActivity.sync(agenda); Place.changed(); await Place.notices()
+        await BlockActivity.sync(agenda); Place.changed(); await Place.deliver(); await Place.notices()
         return .result()
     }
 }

@@ -41,6 +41,8 @@ func interactionChecks(_ checks:Checks)throws{
     try checks.check("drag drafts start and end",grid.draft?.start==at(13.25) && grid.draft?.end==at(14.75))
     grid.commitDraft(more:false)
     try checks.check("an empty title creates nothing",created.count==1 && grid.draft==nil)
+    grid.beginDraft(at(13.5),at(14.5));grid.draftTitle="A medias";NotificationCenter.default.post(name:NSApplication.willTerminateNotification,object:nil)
+    try checks.check("⌘Q with a title half written creates it, as a click somewhere else",created.count==2 && titles[1]==("A medias",false) && grid.draft==nil);created.removeLast();titles.removeLast()
     grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:13.25)))
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,point(hour:14.7)));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:14.7)))
     grid.commitDraft(more:true)

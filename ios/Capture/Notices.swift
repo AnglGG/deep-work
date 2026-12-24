@@ -20,6 +20,10 @@ import UserNotifications
     /// The app's: goes to the Mac and back, with the time iOS gives for it, and opens the day at a block, or its call.
     var sync: () -> Task<Void, Never> = { Task {} }
     var open: (BlockNotice, _ join: Bool) -> Void = { _, _ in }
+    /// The app's: «Empezar» opens it, and there it says what it pushed, or that it has not begun.
+    var say: (String) -> Void = { _ in }
+    /// The app's: opens the list.
+    var list: () -> Void = {}
     /// Whether he is looking.
     var active: () -> Bool = { false }
     private var last: Task<Void, Never>?, again: Task<Void, Never>?
@@ -29,13 +33,11 @@ import UserNotifications
 
     func begin() {
         center.delegate = self
-        let yes = UNNotificationAction(identifier: "si", title: "Sí, apúntalo", options: [])
         let start = UNNotificationAction(identifier: "empezar", title: "Empezar", options: [.foreground]), later = UNNotificationAction(identifier: "luego", title: "En 15 min", options: [])
         let join = UNNotificationAction(identifier: "unirse", title: "Unirse", options: [.foreground])
-        center.setNotificationCategories([UNNotificationCategory(identifier: "regalo", actions: [yes], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
+        center.setNotificationCategories(Set(Self.due + Self.ahead + [UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: "bloque-justo", actions: [start], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [])])
+            UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [])]))
     }
     /// He has just put or moved something that will have its notice. iOS lets nobody say why in its own question, so ours goes first, once.
     func needed() async {
@@ -79,11 +81,26 @@ import UserNotifications
     func given() async -> [NoticeRecord] { await center.deliveredNotifications().map { Self.record($0.request) } }
     func cancel(_ ids: [String]) { center.removePendingNotificationRequests(withIdentifiers: ids) }
     func withdraw(_ ids: [String]) { center.removeDeliveredNotifications(withIdentifiers: ids) }
-    func add(_ notice: PlannedNotice, now: Date) async throws {
+    func correct(_ notice: PlannedNotice) async {
+        let content = Self.content(notice); content.sound = nil; content.interruptionLevel = .passive
+        try? await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
+    }
+    func lift(_ id: String) async {
+        guard let given = await center.deliveredNotifications().first(where: { $0.request.identifier == id }), let content = given.request.content.mutableCopy() as? UNMutableNotificationContent else { return }
+        content.sound = nil; content.interruptionLevel = .passive
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+    private static func content(_ notice: PlannedNotice) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = notice.title; content.body = notice.body; content.sound = .default; content.categoryIdentifier = notice.buttons
-        if let offer = notice.offer, let data = try? JSONEncoder().encode(offer) { content.userInfo = ["tarea": data] }
-        if let block = notice.block, let data = try? JSONEncoder().encode(block) { content.userInfo = ["bloque": data]; content.interruptionLevel = Self.level }
+        content.title = notice.title; content.body = notice.body; content.sound = .default; content.categoryIdentifier = notice.buttons; content.threadIdentifier = notice.pile
+        if !notice.things.isEmpty { content.userInfo = ["cosas": notice.things.map(\.id)] }
+        if let thing = notice.alone, let data = try? JSONEncoder().encode(thing) { content.userInfo["cosa"] = data }
+        if let ahead = notice.ahead, let data = try? JSONEncoder().encode(ahead) { content.userInfo = ["antes": data] }
+        if let block = notice.block, let data = try? JSONEncoder().encode(block) { content.userInfo = ["bloque": data]; content.interruptionLevel = level }
+        return content
+    }
+    func add(_ notice: PlannedNotice, now: Date) async throws {
+        let content = Self.content(notice)
         // Whole seconds, and never before its hour: it would be asked for again.
         var when = Place.calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: Date(timeIntervalSince1970: Place.real(notice.at).timeIntervalSince1970.rounded(.up)))
         // A block is an instant; a birthday, the morning of wherever he is.
@@ -95,31 +112,29 @@ import UserNotifications
     }
     private static func record(_ request: UNNotificationRequest) -> NoticeRecord {
         let content = request.content, block = block(content)
-        return NoticeRecord(id: request.identifier, title: content.title, body: content.body, buttons: content.categoryIdentifier, block: block,
-                            next: (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map { Place.now($0) }, old: block != nil && content.interruptionLevel != level)
+        return NoticeRecord(id: request.identifier, title: content.title, body: content.body, buttons: content.categoryIdentifier, block: block, things: content.userInfo["cosas"] as? [String] ?? [],
+                            next: (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map { Place.now($0) }, old: block != nil && request.trigger != nil && (content.interruptionLevel != level || content.threadIdentifier.isEmpty))
     }
     private static func block(_ content: UNNotificationContent) -> BlockNotice? { (content.userInfo["bloque"] as? Data).flatMap { try? JSONDecoder().decode(BlockNotice.self, from: $0) } }
-    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { notification.request.content.interruptionLevel == .passive ? [.list] : [.banner, .list] }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let request = response.notification.request, action = response.actionIdentifier
         do {
             if let block = Self.block(request.content) { return try await answer(action, block) }
-            guard action == "si", let task = (request.content.userInfo["tarea"] as? Data).flatMap({ try? JSONDecoder().decode(TaskEntry.self, from: $0) }) else { return }
-            try Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
-            _ = sync(); Place.changed(); await schedule()
+            try await settle(action, request.content)
         } catch {
             // Not written, or not even read: the notice again, that pressed had gone, with its buttons. He would think it was done.
             let why = error as NSError; Logger(subsystem: "local.angel.deepwork", category: "avisos").error("«\(action, privacy: .public)» no se ha guardado: \(why.domain, privacy: .public) \(why.code)")
+            if action == "empezar" { say("No se ha podido guardar") }
             guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
-            if action == "si" { content.title = "No se ha podido apuntar"; content.body = (request.content.userInfo["tarea"] as? Data).flatMap { try? JSONDecoder().decode(TaskEntry.self, from: $0) }?.title ?? "" }
-            else { content.body = "No se ha podido guardar. Prueba otra vez." }
+            content.body = "No se ha podido guardar. Prueba otra vez."
             try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
         }
     }
+    var reply: NoticeReply { NoticeReply(Place.store, now: { Place.now }, Place.calendar, sync: sync) }
     private func answer(_ action: String, _ block: BlockNotice) async throws {
-        let reply = NoticeReply(Place.store, now: { Place.now }, Place.calendar, sync: sync)
         switch action {
-        case "empezar": try await reply.start(block) { Place.changed(); show(block); await schedule() }
+        case "empezar": try await reply.start(block) { others in Place.changed(); show(block); if let others { say(others) }; await schedule() }
         case "luego": if let agenda = try await reply.later(block, saved: { Place.changed(); await schedule() }) { await full(block, agenda) }
         case "unirse": show(block, join: true)
         case UNNotificationDefaultActionIdentifier: show(block)
@@ -134,7 +149,7 @@ import UserNotifications
     /// The day filled up since it was offered: it says so, and the block still waits.
     private func full(_ block: BlockNotice, _ agenda: Agenda) async {
         let content = UNMutableNotificationContent()
-        content.title = agenda.block(block.id)?.title ?? ""; content.body = "No cabe más tarde sin pisar otro bloque"; content.categoryIdentifier = "bloque-justo"; content.interruptionLevel = Self.level
+        content.title = agenda.block(block.id)?.title ?? ""; content.body = "No cabe en 15 min."; content.categoryIdentifier = "bloque-justo"; content.threadIdentifier = PlannedNotice.blocks; content.interruptionLevel = Self.level
         if let data = try? JSONEncoder().encode(block) { content.userInfo = ["bloque": data] }
         try? await center.add(UNNotificationRequest(identifier: block.key, content: content, trigger: nil))
     }

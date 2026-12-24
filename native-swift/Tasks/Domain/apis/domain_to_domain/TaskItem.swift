@@ -65,6 +65,8 @@ public struct TaskItem: Codable, Hashable, Identifiable {
     /// How the origin repeats it: `TaskRepeat.yearly` for a yearly reminder, any other text otherwise (Todoist «every day»);
     /// nil when it does not repeat. Read-only, except a yearly reminder made through `TaskChange.create(…place:)`.
     public var repeats: String?
+    /// The language of those words (Todoist `lang`): needed to say them again.
+    public var repeatsLanguage: String?
     /// The task's description as plain text: Todoist `description`, read with every sync. Notion keeps it in the page body,
     /// read only when its card opens (`TaskSource.notes`), so a Notion task carries nil here. Written only when the task is created, with its link.
     /// Optional, so caches written before it existed still decode.

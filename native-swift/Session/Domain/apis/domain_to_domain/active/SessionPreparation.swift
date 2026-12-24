@@ -21,6 +21,8 @@ public protocol SessionPreparedCommands: AnyObject {
 public protocol SessionLifecycleCommands: AnyObject {
     func suspend() throws
     func recoverReview() throws
+    /// The app died with the session running: the last moment counted, in milliseconds. nil once it goes on, or ends.
+    var cutShort: Double? { get }
 }
 public func sessionPreparation(for reading: any SessionsReading) -> (any SessionPreparedCommands)? {
     reading as? ActiveSessions

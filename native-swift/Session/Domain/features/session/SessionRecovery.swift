@@ -8,6 +8,7 @@ extension ActiveSessions {
         if let index = record.segments?.indices.last, record.segments?[index].end == nil {
             record.segments?[index].end = record.checkpointAt ?? SessionTime.stamp(record.since ?? clock.now)
         }
+        cut = SessionTime.milliseconds(record.checkpointAt).map { (record.id, $0) }
         record.phase = "paused"
         record.since = nil
         active = record

@@ -87,6 +87,55 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(a.blocks, before.blocks)
         XCTAssertEqual(a.tasks.map(\.id), ["siri"] + before.tasks.map(\.id), "undo keeps what was written meanwhile")
     }
+    /// The rule is `DayGaps.later`, with its own checks: here, that the phone feeds it well, moves only that and can go back.
+    func testAMissedBlockGoesWhereItsButtonSaid() {
+        let late = at(18.2), before = Agenda(tasks: [TaskEntry(id: "t", title: "T", due: today), TaskEntry(id: "u", title: "U", due: today.adding(5, calendar)), TaskEntry(id: "w", title: "W", due: today, repeats: true)], blocks: [
+            Block(id: "x", title: "X", start: at(8), end: at(9)), Block(id: "largo", title: "Largo", start: at(9), end: at(13), tasks: ["t", "u", "w"]), Block(id: "hecho", title: "H", start: at(13), end: at(14), work: Work(start: at(13), end: at(14))),
+            Block(id: "a", title: "A", start: at(20), end: at(21)), Block(id: "b", title: "B", start: at(20.5), end: at(22)), Block(id: "r", title: "R", start: at(18), end: at(18.9), isEvent: true)])
+        var a = before
+        func says(_ id: String) -> String? { a.later(a.block(id)!, now: late, calendar).map { Spanish.move(a.block(id)!, to: $0, now: late, calendar, whole: true) } }
+        XCTAssertEqual(says("x"), "Mover a 19:00"); XCTAssertEqual(says("largo"), "Mover a mañana a las 9:00")
+        a.complete("t", true); XCTAssertNotNil(says("largo")); a.complete("u", true); a.complete("w", true); XCTAssertNil(says("largo"), "all of it done"); a = before
+        XCTAssertNil(says("hecho")); XCTAssertNil(says("a")); XCTAssertNil(says("r"))
+        a.blocks[0].join = URL(string: "https://meet.example.com/x"); XCTAssertNil(says("x"), "a call has somebody waiting in it"); a = before
+        XCTAssertTrue(a.moveLater("x", to: at(19), now: late.addingTimeInterval(30), calendar))
+        XCTAssertEqual(hours(a, "x"), [19, 20]); XCTAssertEqual(a.blocks.filter { $0.id != "x" }, before.blocks.filter { $0.id != "x" }, "nobody else moves")
+        XCTAssertTrue(a.moveLater("largo", to: at(9, 1), now: late, calendar))
+        XCTAssertEqual(a.block("largo")!.end, at(13, 1)); XCTAssertEqual(["t", "u", "w"].map { a.task($0)?.due }, [today.adding(1, calendar), today.adding(5, calendar), today], "one that repeats stays: Todoist would refuse all of it")
+        let undo = AgendaUndo(before: before, after: a); var changed = a; changed.blocks[1].end = at(12, 1); undo.apply(to: &changed)
+        XCTAssertEqual(changed.block("x"), before.block("x")); XCTAssertEqual(hours(changed, "largo"), [9, 12]); XCTAssertEqual(changed.task("t")?.due, today.adding(1, calendar), "with the block that stays")
+        XCTAssertNil(undo.apply(to: &a)); XCTAssertEqual(a, before)
+        a.blocks.append(Block(id: "nueva", title: "N", start: at(19), end: at(19.25), isEvent: true)); let taken = a
+        XCTAssertFalse(a.moveLater("x", to: at(19), now: late, calendar)); XCTAssertEqual(a, taken, "never to an hour it did not say")
+    }
+    func testToAnotherDay() {
+        let tasks = [TaskEntry(id: "t", title: "T", due: today), TaskEntry(id: "u", title: "U", due: today.adding(5, calendar)), TaskEntry(id: "v", title: "V", due: today, done: true)]
+        func own(_ id: String, _ from: Date, _ to: Date) -> Block { Block(id: id, title: id.uppercased(), start: from, end: to) }
+        var x = own("x", at(15.5), at(17)); x.tasks = ["t", "u", "v"]
+        let before = Agenda(tasks: tasks, blocks: [x, own("y", at(16, 1), at(17, 1)), own("z", at(22.5, 1), at(24, 1)), Block(id: "r", title: "R", start: at(18, 2), end: at(20, 2), isEvent: true)])
+        var a = before
+        func says(_ id: String) -> String? { a.tomorrow(a.block(id)!, now: now, calendar).map { Spanish.tomorrow($0, calendar) } }
+        XCTAssertEqual(says("x"), "Mañana a la misma hora"); XCTAssertNil(says("y"), "only from today or before"); XCTAssertNil(says("r"))
+        XCTAssertEqual(a.move("x", to: at(15.5, 1), now: now, calendar), 1, "it pushes the ones of that day")
+        XCTAssertEqual(a.block("x")?.start, at(15.5, 1)); XCTAssertEqual(a.block("x")?.end, at(17, 1)); XCTAssertEqual(hours(a, "y"), [17, 18])
+        XCTAssertEqual(a.taken("x", since: before, now: now, calendar), "Mañana a las 15:30. Y pasa a las 17:00")
+        XCTAssertEqual(["t", "u", "v"].map { a.task($0)?.due }, [today.adding(1, calendar), today.adding(5, calendar), today], "only what was due its day, and open")
+        AgendaUndo(before: before, after: a).apply(to: &a); XCTAssertEqual(a, before)
+        // From its sheet, with another length; and where it does not fit, nothing changes.
+        var plan = a.plan(for: a.block("x")!); plan.start = at(17.5, 2); plan.length = 3600
+        XCTAssertNotNil(a.save(plan, now: now, calendar)); XCTAssertEqual(a.block("x")?.start, at(20, 2)); XCTAssertEqual(a.block("x")?.end, at(21, 2)); XCTAssertEqual(a.task("t")?.due, today.adding(2, calendar))
+        XCTAssertEqual(a.taken("x", since: before, now: now, calendar), "El miércoles a las 20:00, X"); XCTAssertNil(before.taken("x", since: before, now: now, calendar))
+        // Another day chosen, and «Empezar»: it begins now, and that day is never touched.
+        a = before; plan.start = at(16, 1); XCTAssertNotNil(a.save(plan, starting: true, now: now, calendar)); a.start("x", now: now, calendar)
+        XCTAssertEqual(hours(a, "x"), [11.7, 12.7]); XCTAssertEqual(hours(a, "y"), [16, 17]); XCTAssertEqual(a.task("t")?.due, today)
+        a = before; plan.start = at(23.5, 1); XCTAssertNil(a.save(plan, now: now, calendar)); XCTAssertEqual(a, before)
+        a.blocks.append(Block(id: "m", title: "M", start: at(15, 1), end: at(16, 1), isEvent: true)); XCTAssertEqual(says("x"), "Mañana a las 16:00", "it says where it lands")
+        a.blocks.append(Block(id: "todo", title: "T", start: at(15, 1), end: at(24, 1), isEvent: true)); XCTAssertNil(says("x"), "no room: it is not offered to say no")
+        // Gone by: with room today both are there, one for each day; without it, only the button, though it says another hour.
+        a = before; XCTAssertEqual(a.later(x, now: at(17.75), calendar), at(17.75)); XCTAssertNotNil(a.tomorrow(x, now: at(17.75), calendar))
+        a.blocks.append(Block(id: "tarde", title: "T", start: at(17.5), end: at(24), isEvent: true))
+        XCTAssertEqual(a.later(x, now: at(17.75), calendar), at(17, 1)); XCTAssertNil(a.tomorrow(x, now: at(17.75), calendar), "«Mover a mañana» is there already")
+    }
     /// Found by the stories: the app closed when a block started late came over an earlier one of the file with no room after it.
     func testStartingLateWithTheDayFullDoesNotCrash() {
         var a = Agenda(blocks: [Block(id: "b", title: "B", start: at(23), end: at(23.75)), Block(id: "a", title: "A", start: at(20), end: at(21.5))])
@@ -212,7 +261,7 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(sample.preview(read("Dentista a las 17:00"), now: now, calendar).detail, "17:00 – 18:00. Llamar al gestor pasa a las 18:00")
         var a = sample
         a.capture(read("Cumpleaños de Luis el 14 de marzo"), now: now, calendar)
-        XCTAssertEqual(a.reminders.last?.person, "Luis"); XCTAssertEqual(a.reminders.last?.yearly, true)
+        XCTAssertEqual(a.reminders.last?.title, "Cumpleaños de Luis"); XCTAssertEqual(a.reminders.last?.yearly, true)
     }
     func testAlreadyWritten() {
         XCTAssertEqual(sample.similar(to: "factura de la LUZ", now: now), ["Mirar la factura de la luz"])
@@ -265,11 +314,7 @@ final class PhoneCoreTests: XCTestCase {
 
     func testNoticePlan() {
         let plan = NoticePlan.make(sample, now: at(8), calendar).filter { $0.block == nil }
-        XCTAssertEqual(plan.prefix(2).map(\.id), ["practica-2026-12-21", "vence-b"]); XCTAssertEqual(plan.first?.at, at(9))
-        let gift = plan.first { $0.offer != nil }
-        XCTAssertEqual(gift?.title, "Marta cumple en 3 días"); XCTAssertEqual(gift?.offer?.title, "Comprar el regalo de Marta")
-        var a = sample; a.tasks.append(gift!.offer!)
-        XCTAssertNil(NoticePlan.make(a, now: at(8), calendar).first { $0.offer?.id == gift!.offer!.id }, "it does not ask twice")
+        XCTAssertEqual(plan.first?.id, "hoy-2026-12-21"); XCTAssertEqual(plan.first?.at, NoticePlan.nine(today, calendar))
         let many = Agenda(tasks: (0..<100).map { TaskEntry(title: "\($0)", due: today.adding($0 + 1, calendar)) })
         XCTAssertEqual(NoticePlan.make(many, now: now, calendar).count, 64)
     }
@@ -299,6 +344,29 @@ final class PhoneCoreTests: XCTestCase {
         try Data("{".utf8).write(to: url)
         XCTAssertTrue(try store.read().tasks.isEmpty)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") })
+    }
+
+    // MARK: The sheet of a block
+
+    /// Half changed here while the Mac changed it too, perhaps days ago: only what he touched is his.
+    func testAHalfWrittenBlockDoesNotUndoWhatTheMacDid() {
+        let opened = BlockPlan(id: "x", title: "Estudiar", start: at(12), length: 3600, tasks: ["a", "b"])
+        var mine = opened; mine.tasks = ["b", "n"]; mine.fresh = [TaskEntry(id: "n", title: "Nueva")]
+        let mac = BlockPlan(id: "x", title: "Repasar", start: at(15), length: 1800, tasks: ["a", "b", "c"])
+        var both = mac; both.tasks = ["b", "c", "n"]; both.fresh = mine.fresh
+        XCTAssertEqual(mine.over(mac, from: opened), both)
+        mine.start = at(13); mine.title = "Leer"; both.start = at(13); both.title = "Leer"; XCTAssertEqual(mine.over(mac, from: opened), both)
+        XCTAssertEqual(opened.over(mac, from: opened), mac, "nothing touched, nothing changed")
+    }
+    /// «Terminar» with something just written in it: what he did is done, and that one is for later.
+    func testFinishingDoesNotTickWhatWasJustWritten() {
+        var a = Agenda(tasks: [TaskEntry(id: "hecha", title: "Hecha"), TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(10), end: at(12), tasks: ["hecha", "nueva"], work: Work(start: at(10)))])
+        a.finish(now: at(11), calendar, written: ["nueva"])
+        XCTAssertEqual(a.task("hecha")?.done, true); XCTAssertEqual(a.task("nueva")?.done, false); XCTAssertEqual(a.task("nueva")?.due, today)
+        a = Agenda(tasks: [TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(10), end: at(12), tasks: ["nueva"], work: Work(start: at(10)))])
+        a.finish(now: at(11), calendar, written: ["nueva"]); XCTAssertEqual(a.task("nueva")?.done, false)
+        a = Agenda(tasks: [TaskEntry(id: "hecha", title: "Hecha"), TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(8), end: at(9), tasks: ["hecha", "nueva"])])
+        a.didIt("x", written: ["nueva"]); XCTAssertEqual(a.task("hecha")?.done, true); XCTAssertEqual(a.task("nueva")?.done, false)
     }
 
     // MARK: Drawing

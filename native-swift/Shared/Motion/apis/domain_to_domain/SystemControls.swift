@@ -45,7 +45,8 @@ open class SystemButton: SpokenButton {
     private var isProminent = false { didSet { tint() } }
     /// Off, it is grey as any other: AppKit dims the words over a full tint until they cannot be read.
     open override var isEnabled: Bool { didSet { tint() } }
-    private func tint() { if isProminent { tintProminence = isEnabled ? .primary : .none } }
+    /// White, not the system's accent: blue beside the sky's blue and the origin's own colour, it was one more of them.
+    private func tint() { if isProminent { bezelColor = isEnabled ? Theme.text : nil; tintProminence = isEnabled ? .primary : .none } }
     /// No bezel until the pointer comes: an action inside a row or a card's bar.
     @discardableResult public func quiet() -> Self { bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; return self }
     @objc private func fire() { handler() }

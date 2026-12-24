@@ -15,7 +15,7 @@ enum Capturing {
             // Only the app can ask for the notices: it does with the first thing he does in it.
             if card.tint != .list { Place.shared?.set(true, forKey: "avisar") }
         }
-        if said != nil { Place.changed(); await Notices.shared.schedule() }
+        if said != nil { Place.changed(); await Place.deliver(); await Notices.shared.schedule() }
         return said
     }
 }
