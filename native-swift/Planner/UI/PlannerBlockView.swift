@@ -137,8 +137,9 @@ final class PlannerItemView: NSView {
     var radius: CGFloat { bounds.height < 30 ? 9 : 14 }
     var border: CGFloat { bounds.height < 22 ? 1.5 : 2 }
     var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? 13 : 16 }
-    /// An hour of the week holds its title and its hours only with less air over them.
-    var topInset: CGFloat { narrow ? (bounds.height < 72 ? 4 : 9) : 8 }
+    /// An hour of the week holds its title and its hours, two lines, only with less air over and under them.
+    var topInset: CGFloat { narrow ? (bounds.height < 72 ? weekAir : 9) : 8 }
+    private var weekAir: CGFloat { min(4, max(2, (bounds.height - 2 * PlannerText.narrowLine) / 2)) }
     var textWidth: CGFloat { max(1, visibleWidth - 2 * textInset) }
     /// The box keeps its true height: in one of half an hour or less it is the text that gets smaller, clear of the outline.
     var titleFont: NSFont { bounds.height < 22 ? PlannerText.lowFont : narrow || bounds.height < 28 ? PlannerText.narrowFont : PlannerText.titleFont }
@@ -204,7 +205,7 @@ final class PlannerItemView: NSView {
         let beside = textWidth - PlannerText.width(hours, trailingFont) - 20 - controlReserve - (statusMark == nil ? 0 : 18)
         return PlannerText.width(item.title, titleFont) > beside
     }
-    private var textBottom: CGFloat { bounds.height - (bounds.height < (narrow ? 72 : 60) ? 4 : 8) }
+    private var textBottom: CGFloat { bounds.height - (narrow && bounds.height < 72 ? weekAir : bounds.height < 60 ? 4 : 8) }
     /// The trailing text only where the title keeps some room beside it.
     var trailingShown: String? {
         trailing.flatMap { PlannerText.width($0, trailingFont) + 20 + 60 + joinReserve <= textWidth ? $0 : nil }
