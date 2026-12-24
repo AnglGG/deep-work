@@ -95,6 +95,21 @@ import SyncDomain
         guard let work = block.work, let before, before.work == nil else { return false }
         return work.end != nil && work.start == block.start && work.end == block.end && before.start == block.start && before.phase(at: now) == .missed
     }
+    /// A block under way that ends sooner. Because of its pauses, with a meeting behind: it goes with the last of those steps, as after a single one, for
+    /// the Mac to know why. Because he asked (a «+15 min» taken back): by itself (`asked`), also if he paused before it could leave.
+    static func shorter(_ ops: [SyncOp], _ line: [(ops: [SyncOp], title: String)], from old: Agenda, to new: Agenda) -> (asked: [(ops: [SyncOp], title: String)], ops: [SyncOp], line: [(ops: [SyncOp], title: String)]) {
+        func waited(_ work: Work) -> TimeInterval { work.pauses.reduce(0) { $0 + ($1.end?.timeIntervalSince($1.start) ?? 0) } }
+        func pauses(_ op: SyncOp, _ id: String) -> Bool { if case .pauseWork(id, _, _, _) = op { true } else { false } }
+        func starts(_ op: SyncOp, _ id: String) -> Bool { if case .startWork(id, _) = op { true } else { false } }
+        var asked: [(ops: [SyncOp], title: String)] = [], rest: [SyncOp] = [], line = line
+        for op in ops {
+            guard case let .changeBlock(id, from, to) = op, to.start == from.start, to.end < from.end, let was = old.block(id)?.work, was.end == nil, let block = new.block(id), let work = block.work else { rest.append(op); continue }
+            if waited(work) > waited(was), let last = line.lastIndex(where: { $0.ops.contains { pauses($0, id) || starts($0, id) } }) {
+                line[last].ops.insert(op, at: starts(line[last].ops[0], id) ? 0 : line[last].ops.count)
+            } else if waited(work) == waited(was), ops.contains(where: { pauses($0, id) }) { asked.append(([op], block.title)) } else { rest.append(op) }
+        }
+        return (asked, rest, line)
+    }
     /// What is new goes by itself: something the Mac refuses never takes it along. The rest is one order, whole or not at all, and says all it is about.
     static func orders(_ ops: [SyncOp], from old: Agenda, to new: Agenda) -> [(ops: [SyncOp], title: String)] {
         func made(_ op: SyncOp) -> [String]? {
@@ -168,8 +183,9 @@ import SyncDomain
             }
         }
         guard agenda != last else { return }
-        let now = now(), tangled = Self.tangled(from: last, to: agenda), ops = Self.ops(from: last, to: agenda, seen: shown, now: now, sessions: !tangled)
-        let orders = (ops.isEmpty ? [] : Self.orders(ops, from: last, to: agenda)) + (tangled ? Self.timeline(from: last, to: agenda, now: now) : [])
+        let now = now(), tangled = Self.tangled(from: last, to: agenda), all = Self.ops(from: last, to: agenda, seen: shown, now: now, sessions: !tangled)
+        let (asked, ops, line) = Self.shorter(all, tangled ? Self.timeline(from: last, to: agenda, now: now) : [], from: last, to: agenda)
+        let orders = asked + (ops.isEmpty ? [] : Self.orders(ops, from: last, to: agenda)) + line
         if !orders.isEmpty {
             let mark = UUID().uuidString
             try leaving(agenda, next: client.queueNext, mark: mark)

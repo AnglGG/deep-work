@@ -6,6 +6,12 @@ enum OrganizerUndoStep: Equatable {
     case unit(String)
 }
 
+/// A task asked for: its id and what undoes it from the first moment, and what becomes of it.
+struct NewTask {
+    let id: String, steps: [OrganizerUndoStep], sent: Task<(OrganizerWriteResult, [OrganizerUndoStep], String), Never>
+    var value: (OrganizerWriteResult, [OrganizerUndoStep], String) { get async { await sent.value } }
+}
+
 /// What became of one write in its origin.
 enum OrganizerWriteResult: Equatable {
     case applied

@@ -51,7 +51,7 @@ extension ShellNotchView {
         }
         let frame = NSRect(x: contentLeft, y: contentTop, width: contentWidth, height: CGFloat(state.contentHeight))
         if open && shown == .tasks && tasksView == nil {
-            let view = NotchTasksView(); tasksView = view; addSubview(view)
+            let view = NotchTasksView(); tasksView = view; stage.addSubview(view)
             view.marks = marks
             view.complete = { [weak self] id in self?.events.complete(id) }
             view.create = { [weak self] title in self?.events.create(title) }
@@ -66,7 +66,7 @@ extension ShellNotchView {
             view.undoNotice = feed.undo
         }
         if open && shown == .awake && keepAwakeView == nil {
-            let view = NotchKeepAwakeView(frame: frame); keepAwakeView = view; addSubview(view)
+            let view = NotchKeepAwakeView(frame: frame); keepAwakeView = view; stage.addSubview(view)
             view.toggled = { [weak self] on in self?.events.keepAwakeSwitch(on) }
             view.chose = { [weak self] index in self?.events.keepAwakeDuration(index) }
             view.displaySleepsChanged = { [weak self] sleeps in self?.events.keepAwakeDisplaySleeps(sleeps) }
@@ -111,7 +111,7 @@ extension ShellNotchView {
         button.setAccessibilityLabel(label); button.setAccessibilityRole(.radioButton)
         let handler = NotchHandler { [weak self] in self?.state.tab = tab }
         handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
-        tabButtons[tab] = button; addSubview(button)
+        tabButtons[tab] = button; stage.addSubview(button)
         return button
     }
     /// Typing a task holds the notch open; ending it folds the notch if the pointer already left.

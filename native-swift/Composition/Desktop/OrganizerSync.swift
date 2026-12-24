@@ -59,6 +59,10 @@ extension DesktopOrganizer {
     /// How long an order waits for Google's answer before it is given as done (Google's queue goes on, and a refusal
     /// is then said late, taking the rest of its order back).
     var patience: TimeInterval = 10
+    /// How long a pass waits for Todoist, Notion or Reminders when they take a change and do not answer. Then it goes on with the blocks and the other
+    /// orders: this one stays waiting, and it is looked at again as soon as they do.
+    var listPatience: TimeInterval = 5
+    static let slow = "Tus listas tardan en contestar"
     /// The phone was slower than this to reach the Mac: the hours it says are recorded apart.
     static let slack: TimeInterval = 120
 
@@ -110,13 +114,15 @@ extension DesktopOrganizer {
             guard let self, !stopped else { return }
             pending = false; passes += 1
             await desk.sync()
+            // Too soon after opening, and nothing says when it is not: it looks again by itself. For Google there is no need: what it says is drawn.
+            if desk.inboxCount > 0, organizer.tasks.refreshedAt == nil, unready != nil { changed() }
         }
     }
 
     /// Of those owed, the ones whose origin has already answered.
     private var landed: [String] {
         guard let owed = memory.owed, !owed.isEmpty, unready == nil else { return [] }
-        let going = Set(organizer.tasks.units.filter { $0.status.isPending || $0.status == .uncertain }.map(\.id))
+        let going = Set(organizer.tasks.moving.map(\.id))
         return owed.filter { !going.contains($0) }
     }
     /// One that its origin refused in the end goes the way of a late refusal of Google. Not one that is as it was asked: done on the phone
@@ -157,7 +163,8 @@ extension DesktopOrganizer {
         return DateInterval(start: start, end: calendar.date(byAdding: .day, value: Self.days, to: start)!)
     }
     var unready: String? {
-        guard organizer.stateLoaded, organizer.tasks.refreshedAt != nil else { return "Deep Work está arrancando en el Mac" }
+        // With the first reading stuck, the tasks of the last time are what there is. With none kept there would be an empty list.
+        guard organizer.stateLoaded, organizer.tasks.refreshedAt != nil || !organizer.tasks.items.isEmpty && organizer.tasks.stuck(for: listPatience) else { return "Deep Work está arrancando en el Mac" }
         let status = organizer.runtime.calendar.events(in: CalendarRange(start: range.start, end: range.end)).status
         return blocks == nil && ["loading", "error"].contains(status) ? "El Mac está leyendo Google Calendar" : nil
     }
@@ -334,6 +341,13 @@ extension DesktopOrganizer {
 
     func waits(_ step: String) -> Bool { organizer.tasks.moving.contains { $0.id == step } }
     func withdraw(_ step: String) async -> SyncResult? {
+        if let late = taken.removeValue(forKey: step) { return late }
+        // Asked for and not written anywhere yet, behind another change of its task: it cannot be taken back until it is.
+        guard waits(step) else { return asking.contains(step) ? .later(Self.slow) : nil }
+        guard let result = await soon(Self.undo + step, { await self.retract(step) }, late: { self.taken[step] = $0 }) else { return .later(Self.slow) }
+        return result
+    }
+    private func retract(_ step: String) async -> SyncResult? {
         guard waits(step), let unit = await organizer.tasks.undo(unitID: step) else { return nil }
         defer { organizer.render() }
         guard unit.status == .undone || unit.status == .undoing else { return nil }
@@ -364,11 +378,63 @@ extension DesktopOrganizer {
         return .done
     }
     func perform(_ step: SyncStep) async -> SyncResult {
-        // What the Mac itself is sending now counts as well. Blocks and sessions never wait for Todoist.
-        switch step.op {
-        case .createTask, .completeTask, .setDue, .setTitle, .setPriority, .deleteTask, .addReminder, .removeReminder: await organizer.tasks.landed()
-        default: break
+        // Blocks and sessions never wait for Todoist.
+        guard let task = Self.task(step.op) else { return await make(step) }
+        return await soon(step.id, {
+            // What the Mac itself is sending now of that task counts as well.
+            await self.organizer.tasks.landed(task)
+            return await self.make(step)
+        }) ?? .later(Self.slow)
+    }
+    private static func task(_ op: SyncOp) -> String? {
+        switch op {
+        case let .createTask(id, _, _, _), let .completeTask(id, _), let .setDue(id, _, _), let .setTitle(id, _, _), let .setPriority(id, _, _, _), let .deleteTask(id, _, _): id
+        case let .addReminder(reminder), let .removeReminder(reminder): reminder.id
+        default: nil
         }
+    }
+    private static let undo = "undo "
+    /// What was asked of the lists and is still going on, by step, and what taking one back came to after its pass had gone on.
+    private var asking: Set<String> = [], taken: [String: SyncResult] = [:]
+    func sending(_ order: String) -> String? {
+        let own = order + "/"
+        return asking.contains { $0.hasPrefix(own) || $0.hasPrefix(Self.undo + own) } ? Self.slow : nil
+    }
+    func has(_ step: String, detail: Bool) -> Bool {
+        organizer.tasks.units.contains { $0.id == step && $0.status == .applied } && (!detail || organizer.tasks.units.contains { $0.id == step + "/detail" })
+    }
+    @MainActor private final class Race<T> {
+        private var waiting: CheckedContinuation<T?, Never>?
+        init(_ waiting: CheckedContinuation<T?, Never>) { self.waiting = waiting }
+        var over: Bool { waiting == nil }
+        /// False: the other one got there first.
+        func end(_ value: T?) -> Bool { guard let waiting else { return false }; self.waiting = nil; waiting.resume(returning: value); return true }
+    }
+    /// `work`, or nil once an origin has it stuck. It goes on all the same, and when it ends the orders are looked at again: what it did is in the tasks'
+    /// ledger, by the step's name, as when the app dies half-way.
+    private func soon<T>(_ id: String, _ work: @escaping @MainActor () async -> T, late: @escaping @MainActor (T) -> Void = { _ in }) async -> T? {
+        guard asking.insert(id).inserted else { return nil }
+        return await withCheckedContinuation { waiting in
+            let race = Race<T>(waiting)
+            Task { [organizer] in
+                let value = await work()
+                asking.remove(id)
+                if !race.end(value), !stopped {
+                    late(value)
+                    await desk.sync(); while desk.syncing { try? await Task.sleep(nanoseconds: 5_000_000) }
+                    // Nobody came for it: whoever wanted it back has taken it out of its order.
+                    if id.hasPrefix(Self.undo) { taken[String(id.dropFirst(Self.undo.count))] = nil }
+                }
+                withExtendedLifetime(organizer) {}
+            }
+            Task { [organizer] in
+                while !race.over {
+                    if organizer.tasks.stuck(for: listPatience) { _ = race.end(nil) } else { try? await Task.sleep(nanoseconds: 50_000_000) }
+                }
+            }
+        }
+    }
+    private func make(_ step: SyncStep) async -> SyncResult {
         if let undone = step.undoes, let withdrawn = await withdraw(undone) { return withdrawn }
         if let withdrawn = await takeBack(step.op) { return withdrawn }
         let result: SyncResult
@@ -383,7 +449,7 @@ extension DesktopOrganizer {
             var made = await create(id, title, due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id)
             // The length goes last: a base with nowhere to keep it (Notion) stops there.
             let more = [detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }, detail?.minutes.map { TaskChange.setEstimate($0) }].compactMap { $0 }
-            if made == .done, !more.isEmpty {
+            if made == .done, !more.isEmpty, organizer.tasks.item(id: id) != nil {
                 // The task may still wait to go (seen here, not yet in its origin): this goes behind it, by itself, and the rest of
                 // the order (its block) does not wait for it.
                 let waits = organizer.tasks.units.contains { $0.id == step.id && $0.status.isPending }
@@ -450,6 +516,8 @@ extension DesktopOrganizer {
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
         let units = organizer.tasks.units
+        // Made already, and deleted since by him.
+        if units.contains(where: { $0.id == step && $0.status == .applied }) { return .done }
         // An earlier one of it may have got there and is still being taken back: that one first, or there would be two.
         if units.contains(where: { unit in unit.id != step && unit.status == .undoing && unit.writes.contains { if case .create = $0.change { $0.taskID == id } else { false } } }) { return .later("\(destination.label) no responde") }
         // Deleted from here before: it comes back whole, with what the client never saw of it.
@@ -552,7 +620,7 @@ extension DesktopOrganizer {
         if answers[order]!.isEmpty { answers[order] = nil }
         if let error = list.lazy.compactMap(\.error).first { return .refused(Self.words(error)) }
         list.forEach { $0.given = true }
-        let steps = organizer.tasks.units.filter { $0.status.isPending && $0.id.hasPrefix(order + "/") && !$0.id.hasSuffix("/back") }.map(\.id)
+        let steps = organizer.tasks.moving.filter { $0.status.isPending && $0.id.hasPrefix(order + "/") && !$0.id.hasSuffix("/back") }.map(\.id)
         let new = steps.filter { memory.owed?.contains($0) != true }
         if !new.isEmpty { memory.owed = (memory.owed ?? []) + new; try? store.save(SyncCoding.encode(memory)) }
         return .done
@@ -625,6 +693,7 @@ extension DesktopOrganizer {
 
     func sameDay(_ one: Date, _ other: Date) -> Bool { calendar.isDate(one, inSameDayAs: other) }
     private func lent(_ session: SessionRecord) -> Int { memory.lent?.session == session.id ? memory.lent!.minutes : 0 }
+    func keeps(_ id: String) -> Bool { organizer.runningBlock.map { $0.staysPut && (clientID($0) == id || $0.eventID == id) } == true }
     func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool {
         guard to.start == from.start, to.end < from.end, let open = organizer.openSession, let event = organizer.runningBlock, clientID(event) == id || event.eventID == id else { return false }
         return lent(open) >= Int(from.end.timeIntervalSince(to.end) / 60)
@@ -723,8 +792,8 @@ extension DesktopOrganizer {
             organizer.scheduleEndWarning(); return .done
         }
         if open != nil, memory.grown?[step.id] != nil { return .done }
-        // What was lent to the timer alone goes back from it alone, also with nobody in the block by now.
-        if let open, more < 0, !step.resumes, lent(open) >= -more { return lend(open) }
+        // What was lent to the timer alone goes back from it alone, also with nobody in the block by now. Never because of a pause next to a meeting.
+        if let open, more < 0, !step.resumes, !step.pauses, lent(open) >= -more { return lend(open) }
         if event.staysPut {
             let refusal = SyncResult.refused("Tiene \(event.hasOtherAttendees ? "invitados" : "una sala reservada"): cámbialo en el Mac")
             guard let open else { return refusal }

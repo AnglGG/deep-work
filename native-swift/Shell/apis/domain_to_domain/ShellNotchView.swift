@@ -2,11 +2,16 @@ import AppKit
 
 public final class ShellNotchView: NSView {
     public var state: ShellNotchState {
-        willSet { if newValue.isOpen != state.isOpen, !newValue.reduceMotion, fades, window != nil { beginFade(opening: newValue.isOpen) } }
-        didSet { stateChanged(from: oldValue) }
+        willSet { if newValue.isOpen != state.isOpen, !newValue.reduceMotion, fades, window != nil { beginFade(to: newValue) } }
+        didSet { stateChanged(from: oldValue); startFade() }
     }
     /// What it showed, leaving, while it opens or folds (stepped by the panel's spring).
     var fade: NotchFade?
+    var leaving: Leaving?
+    /// The fade under way is of an opening that began folded and at rest.
+    var fromFolded = false
+    /// Where its controls are: it draws nothing, and is what grows with the panel.
+    let stage = NotchStage()
     /// Set by the surface that steps it.
     var fades = false
     /// What the tabs show. Equal feeds change nothing; a new one updates only the tab that shows it.
@@ -63,6 +68,7 @@ public final class ShellNotchView: NSView {
         self.state = state; self.action = action
         super.init(frame: NSRect(x: 0, y: 0, width: state.width, height: state.height))
         wantsLayer = true
+        stage.wantsLayer = true; stage.frame = bounds; stage.autoresizingMask = [.width, .height]; addSubview(stage)
         // Always black: the theme tokens resolve to their dark values here.
         appearance = NSAppearance(named: .darkAqua)
         buildControls()
@@ -173,6 +179,11 @@ public final class ShellNotchView: NSView {
     }
     public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
     public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
+    /// While what is seen is a picture still growing, a press would fall on another task than the one under the pointer.
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit != nil && fade?.small == true ? self : hit
+    }
     public override func mouseDown(with event: NSEvent) {
         if state.shown && state.noticeInWings { openNotice() }
         else if state.presentation.phase == "finished" { action(.show) }
@@ -195,6 +206,10 @@ public final class ShellNotchView: NSView {
         let path = outline
         NSColor.black.setFill(); path.fill()
         guard state.shown || state.isOpen else { return }
+        if let reach = fade?.reach, reach < 1, let context = NSGraphicsContext.current?.cgContext {
+            // What it draws itself, as its controls: smaller around the middle of the top.
+            context.translateBy(x: bounds.width / 2 * (1 - reach), y: 0); context.scaleBy(x: reach, y: reach)
+        }
         let p = state.presentation
         if state.noticeInWings {
             // Left wing: the notice. Right wing: its fold button (see layoutControls).
