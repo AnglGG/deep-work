@@ -60,7 +60,7 @@ import WidgetKit
     /// What each save of this time did, and only that: the Mac may change other things while one writes.
     private var steps: [JottedUndo] = []
     private var without: Agenda { JottedUndo.without(session.made.map(\.id), steps, in: saved) }
-    private var began: Agenda?, left: Date?, forgets: Task<Void, Never>?
+    private var began: Agenda?, left: Date?, forgets: Task<Void, Never>?, goodbye: Task<Void, Never>?
     /// The system's undo: shaking the phone, or three fingers to the left.
     weak var system: UndoManager?
     /// The block being made or edited, while its panel is open.
@@ -533,6 +533,7 @@ import WidgetKit
     /// The app goes to the back, or may: whatever is written is finished. The sheet stays, for who only went to look something up.
     func leaving(_ phase: ScenePhase) {
         if phase != .active {
+            goodbye?.cancel(); goodbye = nil
             guard sheet == .capture else { return }
             left = left ?? .now; write(finished: true)
             if phase == .inactive, !session.made.isEmpty {
@@ -541,7 +542,8 @@ import WidgetKit
             }
             if phase == .background { let time = Moment(); Task { await JottedActivity.leave(after: 60); time.over() } }
         } else if let left {
-            Task { await JottedActivity.leave(after: 0) }
+            // Locking may say «active» for an instant between two «inactive»: the card would go just when it is about to be seen.
+            goodbye = Task { try? await Task.sleep(for: .milliseconds(300)); if !Task.isCancelled { await JottedActivity.leave(after: 0) } }
             self.left = nil; if sheet == .capture, left.timeIntervalSinceNow < -60 { close() } }
     }
     /// The app died with something half written: it is put where it goes, and nothing has to be done again.

@@ -199,6 +199,8 @@ struct TaskRow: View {
     var task: TaskEntry
     /// Listed under «Hoy», which already says it.
     var underToday = false
+    /// What the screen has to let go of before its sheet opens over it.
+    var before: () -> Void = {}
     /// When it is due goes at the other end, in a column of its own, only where there is something to say. With large text, under the title.
     private var aside: Bool { task.due != nil && !underToday && type <= .xLarge }
     private var first: Bool { task.priority == 1 }
@@ -208,7 +210,7 @@ struct TaskRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button { model.finish(task) } label: { Check(on: gone, ring: first ? .orange : .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
                 .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
-            Button { model.openTask(task.id) } label: {
+            Button { before(); model.openTask(task.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         if let p = task.priority { Text(String(repeating: "!", count: max(1, 4 - p))).foregroundStyle(.orange) }

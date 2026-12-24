@@ -271,8 +271,10 @@ final class FlowTests: XCTestCase {
         let field = app.searchFields.firstMatch
         func ready() { XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience), "ready to write") }
         launch(); picture("buscar-1-reposo"); bar("Buscar"); ready(); picture("buscar-2-abierta")
-        field.typeText("estudio"); XCTAssertTrue(find("encontrado-j1").appears(within: patience)); XCTAssertTrue(find("tarea-g").exists, "by its project"); picture("buscar-3-resultados")
-        tap("tarea-c"); tap("listo"); XCTAssertEqual(field.value as? String, "estudio")
+        field.typeText("estudio"); XCTAssertTrue(find("encontrado-j1").appears(within: patience)); XCTAssertTrue(find("tarea-g").appears(within: patience), "by its project"); picture("buscar-3-resultados")
+        tap("tarea-c"); XCTAssertTrue(find("listo").appears(within: patience)); XCTAssertTrue(app.keyboards.firstMatch.leaves(within: patience), "only the sheet")
+        tap("listo"); XCTAssertTrue(find("listo").leaves(within: patience)); XCTAssertFalse(app.keyboards.firstMatch.exists, "it is not asked for again")
+        XCTAssertEqual(field.value as? String, "estudio")
         tap("encontrado-j1"); title("Jueves 24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
         XCTAssertFalse(app.keyboards.firstMatch.exists); picture("buscar-4-dia")
         bar("Buscar"); XCTAssertEqual(field.value as? String, "estudio", "still there to open the next one"); ready()
