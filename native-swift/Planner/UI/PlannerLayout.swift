@@ -297,8 +297,9 @@ struct PlannerGeometry {
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         if days.contains(state.calendar.startOfDay(for: state.now)) {
             let hour = state.calendar.component(.hour, from: state.now)
-            if tall, let first = state.items.filter({ $0.kind != .session && days.contains(state.calendar.startOfDay(for: $0.start)) }).map({ state.calendar.component(.hour, from: $0.start) }).min() {
-                return Double(first <= hour ? max(first, hour - 3) : hour)
+            // From the hour before the first thing in sight, if that is not long ago: what is over it is empty.
+            if tall || !fits, let first = state.items.filter({ $0.kind != .session && days.contains(state.calendar.startOfDay(for: $0.start)) }).map({ state.calendar.component(.hour, from: $0.start) }).min() {
+                return Double(max(0, tall ? (first <= hour ? max(first, hour - 3) : hour) : min(hour, max(first - 1, hour - 4))))
             }
             return Double(fits ? min(dayStart, hour) : max(0, hour - 4))
         }
