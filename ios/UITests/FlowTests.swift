@@ -183,7 +183,7 @@ final class FlowTests: XCTestCase {
         let made = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bloque de trabajo'")).firstMatch
         XCTAssertTrue(made.appears(within: patience)); XCTAssertTrue(made.label.contains("de 13:00 a 14:00"))
         bar("Tareas"); rows(7); bar("Día")
-        tap("bloque-danza"); app.steppers.firstMatch.buttons.firstMatch.tap(); tap("plan-nombre"); XCTAssertTrue(app.keyboards.firstMatch.appears(within: patience)); find("plan-nombre").typeText(" y repaso\n"); tap("elegir-c"); picture("bloque-editar"); tap("plan-guardar")
+        tap("bloque-danza"); app.steppers.firstMatch.buttons.firstMatch.tap(); tap("plan-nombre"); XCTAssertTrue(app.keyboards.firstMatch.appears(within: patience)); find("plan-nombre").typeText(" y repaso\n"); down(to: "elegir-c"); tap("elegir-c"); picture("bloque-editar"); tap("plan-guardar")
         wait("bloque-danza", "Práctica 4 de Danza y repaso"); wait("bloque-danza", "de 15:30 a 16:45")
         tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
     }
@@ -286,14 +286,21 @@ final class FlowTests: XCTestCase {
         func stretch(_ what: XCUIElement, _ points: CGFloat) {
             let edge = what.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.93)); edge.press(forDuration: 0.6, thenDragTo: edge.withOffset(CGVector(dx: 0, dy: points)), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 1.2)
         }
+        // Away from the lower edge, where the day scrolls under the finger and the block grows by what it scrolls.
+        func up() {
+            for _ in 0..<6 where next.frame.maxY > 520 {
+                let hold = find("horas").coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.8)), far = min(300, next.frame.maxY - 480)
+                hold.press(forDuration: 0.05, thenDragTo: hold.withOffset(CGVector(dx: 0, dy: -far)), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 0.4)
+            }
+        }
         func hour() -> CGFloat { (next.frame.minY - block.frame.minY) / 2 } // Two hours apart.
         // With its only short block made an hour long, the day opens with hours as always.
-        again("15:20", ["-datos", "ejemplo"]); let tall = hour(); stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30")
+        again("15:20", ["-datos", "ejemplo"]); let tall = hour(); up(); stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30")
         again("15:20"); let usual = hour(), top = block.frame.minY; XCTAssertLessThan(usual, tall - 6)
         stretch(block, -usual * 1.25); wait("bloque-danza", "de 15:30 a 15:45"); picture("corto")
         XCTAssertEqual(hour(), tall, accuracy: 1, "taller hours"); XCTAssertEqual(block.frame.minY, top, accuracy: 6, "the block he is looking at does not move")
         // Twenty minutes into its three hours, it is ended: short by accident, and nothing else moves.
-        again("10:20", ["-datos", "ejemplo"]); for _ in 0..<4 where !(next.isHittable && next.frame.maxY < 640) { find("horas").swipeUp(velocity: .slow) }
+        again("10:20", ["-datos", "ejemplo"]); up()
         stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30"); again("10:21"); let before = hour(); XCTAssertEqual(before, usual, accuracy: 1); tap("terminar"); Thread.sleep(forTimeInterval: 1); XCTAssertEqual(hour(), before, accuracy: 1, "ending a block leaves the day as it was")
     }
     func testMoveStretchAndScroll() {
