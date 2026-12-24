@@ -10,13 +10,18 @@ struct PlannerPalette {
     /// The sky at an hour (11.7 = 11:42).
     static func sky(_ hour: Double, _ alpha: CGFloat = 1) -> NSColor { color(DayColor.at(hour: hour), alpha) }
     /// The ink that reads on that hour's fill: black or white, never under 4.5:1.
-    static func ink(on hour: Double) -> NSColor { DayColor.at(hour: hour).wantsBlackText ? Theme.black : Theme.white }
+    static func ink(on hour: Double, strength: CGFloat = 1) -> NSColor {
+        let c = DayColor.at(hour: hour), k = Double(strength)
+        return DayRGB(red: c.red * k, green: c.green * k, blue: c.blue * k).wantsBlackText ? Theme.black : Theme.white
+    }
+    /// How much of its colour what is done keeps.
+    static let behind: CGFloat = 0.55
     /// A planned block's title: its hour's colour, lightened at night.
     static func planned(_ hour: Double) -> NSColor { color(DayColor.title(hour: hour)) }
     /// Fills `path` with the sky from `from` (its top) to `to` (its bottom), over `rect` in a flipped view.
-    static func fillSky(_ path: NSBezierPath, in rect: NSRect, from: Double, to: Double) {
+    static func fillSky(_ path: NSBezierPath, in rect: NSRect, from: Double, to: Double, strength: CGFloat = 1) {
         guard rect.height > 0, !path.isEmpty else { return }
-        let colors = DayColor.gradient(from: from, to: to, steps: 9).map { color($0) }
+        let k = Double(strength), colors = DayColor.gradient(from: from, to: to, steps: 9).map { color(DayRGB(red: $0.red * k, green: $0.green * k, blue: $0.blue * k)) }
         NSGraphicsContext.saveGraphicsState(); path.addClip()
         NSGradient(colors: colors)?.draw(from: NSPoint(x: rect.minX, y: rect.minY), to: NSPoint(x: rect.minX, y: rect.maxY), options: [])
         NSGraphicsContext.restoreGraphicsState()
@@ -36,7 +41,7 @@ struct PlannerPalette {
     /// The quiet pills on the running block (+15 min, Pausar) and the bright one (Terminar).
     var pill: NSColor { Theme.night(0x2E2E31, high: 0x48484A) }
     var background: NSColor { Theme.surface }
-    /// What is planned in the week, before any work: its hour's colour, barely.
+    /// What is planned, before any work: its hour's colour, barely.
     func planned(at hour: Double) -> NSColor { background.blended(withFraction: 0.16, of: Self.sky(hour)) ?? background }
     /// Today's column in the week.
     var today: NSColor { Theme.text.withAlphaComponent(0.05) }

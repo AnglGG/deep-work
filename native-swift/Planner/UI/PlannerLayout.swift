@@ -14,6 +14,8 @@ enum PlannerText {
     static let actionFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
     /// The running block's countdown: large, or level with its title where there is no room for it.
     static let countdownFont = NSFont.monospacedDigitSystemFont(ofSize: 34, weight: .light)
+    /// In a block with no height for the big one.
+    static let middleCountdownFont = NSFont.monospacedDigitSystemFont(ofSize: 24, weight: .light)
     /// Line heights: title 15/20, sub 13/17, the week's titles 13/17.
     static let titleLine: CGFloat = 20, subLine: CGFloat = 17, narrowLine: CGFloat = 17
     /// A task's title in its row inside a block; the task in focus a little heavier.
@@ -250,6 +252,18 @@ struct PlannerGeometry {
     static let topPadding: CGFloat = 12, bottomPadding: CGFloat = 12
     /// The hour height that shows 8:00–24:00 in `viewport`, never under the minimum.
     static func hourHeight(viewport: CGFloat) -> CGFloat { max(minimumHourHeight, (viewport - topPadding - bottomPadding) / shownHours) }
+    /// The day (and three) with something short in it: half an hour is a row to read and press, a quarter does not run into the next.
+    /// The rest of the day is a scroll away. The week keeps its hours in view: there it is the shape that counts.
+    /// `opening`: what is done counts too; later on it does not, for something ended early is short by accident.
+    static func wantedHour(_ state: PlannerState, opening: Bool) -> CGFloat {
+        guard airy, state.mode != .week else { return 0 }
+        let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
+        let shortest = state.items.filter { $0.kind != .session && (opening || $0.session == nil && !$0.active) && days.contains(state.calendar.startOfDay(for: $0.start)) }.map { $0.end.timeIntervalSince($0.start) / 3600 }.filter { $0 >= 0.25 }.min() ?? 1
+        return shortest < 0.9 ? min(tallestHour, 56 / shortest) : 0
+    }
+    static let tallestHour: CGFloat = 108
+    /// Off only in the checks that measure the usual scale.
+    nonisolated(unsafe) static var airy = true
     let hourHeight: CGFloat
     /// The hours' room at the left of the columns, the margin at their right and the air between days.
     let gutter: CGFloat, trailing: CGFloat, gap: CGFloat
@@ -299,10 +313,15 @@ struct PlannerGeometry {
     /// Where a day opens. `fits` (8:00–24:00 is all in view): 8:00, or earlier when it is earlier now or a block starts
     /// before. In a lower window: with today visible, the whole hour 4 h before now (12:40 → 8:00; before 4:00, 0:00);
     /// otherwise the first visible block's hour, or 8:00.
-    static func openingHour(_ state: PlannerState, fits: Bool = false) -> Double {
+    /// `tall`: the hours are taller than the window needs. The day opens where it begins, if that is not long ago.
+    static func openingHour(_ state: PlannerState, fits: Bool = false, tall: Bool = false) -> Double {
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         if days.contains(state.calendar.startOfDay(for: state.now)) {
             let hour = state.calendar.component(.hour, from: state.now)
+            // From the hour before the first thing in sight, if that is not long ago: what is over it is empty.
+            if tall || !fits, let first = state.items.filter({ $0.kind != .session && days.contains(state.calendar.startOfDay(for: $0.start)) }).map({ state.calendar.component(.hour, from: $0.start) }).min() {
+                return Double(max(0, tall ? (first <= hour ? max(first, hour - 3) : hour) : min(hour, max(first - 1, hour - 4))))
+            }
             return Double(fits ? min(dayStart, hour) : max(0, hour - 4))
         }
         let starts = state.items.filter { item in
@@ -401,17 +420,19 @@ struct PlannerGeometry {
     }
     /// The hour at `y` in `day` (its colour), whatever day it is.
     func hour(y: CGFloat) -> Double { Double((y - Self.topPadding) / hourHeight) + Double(firstHour) }
-    /// Box of `start…end` in a column: 1.5 px below its hour and 3 px shorter, so two in a row keep a clean cut.
+    /// The air between two boxes one after the other, half over and half under each.
+    var air: CGFloat { days.count == 7 ? 3 : 6 }
+    /// Box of `start…end` in a column, with its air.
     func box(_ start: Date, _ end: Date, day: Int, x: CGFloat, width: CGFloat, minimum: CGFloat) -> NSRect {
         let top = y(max(start, days[day]), day: day), bottom = y(min(end, dayEnd(day)), day: day)
-        return NSRect(x: x, y: top + 1.5, width: width, height: max(bottom - top - 3, minimum))
+        return NSRect(x: x, y: top + air / 2, width: width, height: max(bottom - top - air, minimum))
     }
     /// Real fill of `start…end`, inset as a box; at least 3 px.
     func fill(_ start: Date, _ end: Date, day: Int, x: CGFloat, width: CGFloat) -> NSRect? {
         let from = max(start, days[day]), to = min(end, dayEnd(day))
         guard to > from else { return nil }
         let top = y(from, day: day), bottom = y(to, day: day)
-        return NSRect(x: x, y: top + 1.5, width: width, height: max(bottom - top - 3, 3))
+        return NSRect(x: x, y: top + air / 2, width: width, height: max(bottom - top - air, 3))
     }
     /// Where the boxes of `day` go across its column: all of it but the gap to the next day. A draft takes the same span.
     func itemSpan(_ day: Int) -> (x: CGFloat, width: CGFloat) { (columnX(day), max(1, columnWidth - gap)) }
@@ -475,7 +496,7 @@ struct PlannerGeometry {
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
-                    pauses: pauses, topHour: hour(y: frame.minY - 1.5), scale: hourHeight, week: days.count == 7))
+                    pauses: pauses, topHour: hour(y: frame.minY - air / 2), scale: hourHeight, week: days.count == 7))
             }
         }
         // A block finished early whose freed hours now hold another item (a new block made there): its outline stops

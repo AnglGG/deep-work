@@ -9,13 +9,16 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
                PlannerBlockPart(id:"t3",title:"Llamar al gestor")]
     var focus=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true,subtitle:"Práctica 4 de Danza · Revisar presupuesto · Llamar al gestor")
     focus.parts=parts
-    // An hour for three tasks: the bands that fit and «+N».
+    // An hour, where its hours leave no room for a task.
     var tight=PlannerItem(id:"tight",kind:.block,title:"Correo",start:at(18),end:at(19),depth:.shallow,editable:true)
     tight.parts=parts
+    // An hour and a half with five: those that fit, and «+N».
+    var market=PlannerItem(id:"market",kind:.block,title:"Preparar la feria",start:at(11),end:at(12.5),depth:.deep,editable:true)
+    market.parts=(0..<5).map{PlannerBlockPart(id:"c\($0)",title:"Página \($0+1) del catálogo")}
     var short=PlannerItem(id:"short",kind:.block,title:"Repaso corto",start:at(19.5),end:at(20),depth:.deep,editable:true,subtitle:"Llamar al gestor")
     short.parts=[parts[2]]
     let empty=PlannerItem(id:"empty",kind:.block,title:"Bloque sin tareas",start:at(9),end:at(10.5),depth:.deep,editable:true)
-    let items=[focus,tight,short,empty]
+    let items=[focus,tight,market,short,empty]
 
     // Bands stay inside their block in Día and 3 días, wide and narrow, light and dark.
     for (mode,width) in [(PlannerMode.day,CGFloat(1440)),(.threeDays,1440),(.day,560),(.threeDays,560)]{ for dark in [true]{
@@ -23,7 +26,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         let window=host(view,dark:dark);view.scroll(toHour:14)
         let name="\(dark ? "dark":"light")-\(mode == .day ? "day":"3days")-\(Int(width)) bands"
         var inside=true
-        for id in ["focus","tight"]{
+        for id in ["focus","market"]{
             let item=view.grid.itemViews[id]!,inner=item.bounds
             guard let layout=item.bandLayout else{inside=false;continue}
             inside=inside && inner.contains(layout.area) && layout.bands.bands.allSatisfy{inner.contains($0.rect) && layout.area.contains($0.rect)}
@@ -36,10 +39,11 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
                 && rects.allSatisfy{$0.height==layout.bands.rowHeight} && rects.first.map{$0.minY==layout.area.minY} ?? false
         }
         try checks.check(name+": inside the block, in order, without overlap",inside)
-        let focusLayout=view.grid.itemViews["focus"]!.bandLayout!,tightLayout=view.grid.itemViews["tight"]!.bandLayout!
-        try checks.check(name+": a 2 h block shows its three tasks; one hour shows what fits and «+N»",
-            focusLayout.bands.bands.count==3 && focusLayout.bands.more==0 && tightLayout.bands.more>0 && tightLayout.bands.bands.count>=1
-            && tightLayout.bands.bands.count+tightLayout.bands.more==3)
+        let focusLayout=view.grid.itemViews["focus"]!.bandLayout!,low=view.grid.itemViews["tight"]!
+        try checks.check(name+": a 2 h block shows its three tasks; one of an hour says when it is before any of them: \(low.lines.map(\.text))",
+            focusLayout.bands.bands.count==3 && focusLayout.bands.more==0 && (low.narrow || low.bandLayout==nil && low.lines.last?.text=="18:00 – 19:00 · 3 tareas"))
+        let many=view.grid.itemViews["market"]!.bandLayout!.bands
+        try checks.check(name+": with more tasks than room, those that fit and «+N»: \(many.bands.count) +\(many.more)",many.bands.count>=1 && many.more>0 && many.bands.count+many.more==5)
         try checks.check(name+": a short block or one without tasks keeps its plain lines",
             view.grid.itemViews["short"]!.bandLayout==nil && view.grid.itemViews["empty"]!.bandLayout==nil)
         try snapshot(view,root.appendingPathComponent("\(dark ? "dark":"light")-\(mode == .day ? "day":"3days")-\(Int(width))-block-bands.png"))
@@ -82,7 +86,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     let buttons=block.subviews.filter{$0 is PlannerStartButton}
     try checks.check("one start control for a block with three tasks",buttons.count==1 && buttons[0]===play && !play.isHidden)
     try checks.check("the control sits beside the block's hours, clear of its title and its rows, «Empezar bloque»",
-        play.frame.width>=24 && play.frame.height>=24 && play.frame.maxX<=block.trailingLeft && play.frame.minX>=block.textInset+block.titleWidth-0.5
+        play.frame.width>=24 && play.frame.height>=24 && play.frame.maxX<=block.bounds.width-4 && play.frame.minX>=block.textInset+block.titleWidth-0.5
         && play.frame.minY+play.discRect.maxY<=block.bandLayout!.area.minY+1 && play.toolTip==PlannerStartButton.startLabel && !play.running)
 
     // A click on the control starts the block; a press that drags moves it (even from the top, where a resize would start).
