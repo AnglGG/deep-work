@@ -565,6 +565,10 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try again.undo(kept.id); pass()
     try check("sync: a birthday is a yearly reminder, apart from the list, and can be taken back", shown && !listed && yearly == TaskRepeat.yearly && memos.items.isEmpty && again.notices.isEmpty)
 
+    // What he answers to those is kept here for a phone that begins again.
+    try again.perform([.note(key: "reyes", value: "si")]); pass(); try again.perform([.note(key: "reyes", value: "nunca")]); pass()
+    try check("sync: an answer is kept, the last one", again.picture.answers == ["reyes": "nunca"] && again.notices.isEmpty)
+
     // Weeks before they are shown, for the notices that come in time; from what is kept here, and no further.
     // By days, not hours: this one is the eve of the clocks going back.
     func on(_ days: Int) -> Date { organizer.calendar.date(byAdding: .day, value: days, to: fixture.today)! }

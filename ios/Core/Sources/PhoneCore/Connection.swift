@@ -156,6 +156,7 @@ import SyncDomain
             case let .createTask(id, _, _, _): [id]
             case let .createBlock(id, _, _, tasks): [id] + tasks.map(\.id)
             case let .addReminder(reminder): [reminder.id]
+            case .note: op.touches
             default: nil
             }
         }
@@ -183,6 +184,7 @@ import SyncDomain
                 case let .setTitle(_, _, title): say(title)
                 case let .editBlock(_, _, _, text): say(text.title)
                 case let .addReminder(reminder), let .removeReminder(reminder): say(reminder.title)
+                case .note: say("Tu respuesta a un aviso")
                 default: for id in op.touches { say(new.task(id)?.title ?? old.task(id)?.title ?? new.block(id)?.title ?? old.block(id)?.title) }
                 }
             }
@@ -245,7 +247,7 @@ import SyncDomain
         if let mine {
             // Of what the picture no longer shows, what is known of it.
             let new = client.picture; shown.blocks.removeAll { old in new.blocks.contains { $0.id == old.id } || mine.block(old.id) == nil }
-            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days
+            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days; shown.answers = new.answers
             try remember(mine)
         }
     }
@@ -351,6 +353,8 @@ import SyncDomain
         }
         func reminder(_ r: Reminder) -> SyncReminder { SyncReminder(id: r.id, title: r.title, due: SyncDue(day: r.day.description, time: r.minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }), yearly: r.yearly) }
         rest += old.reminders.filter { old in !new.reminders.contains(old) && (gone.contains(old.id) || new.reminders.contains { $0.id == old.id }) }.map { .removeReminder(reminder($0)) } + new.reminders.filter { !old.reminders.contains($0) }.map { .addReminder(reminder($0)) }
+        // Also the ones from before the Mac kept them; to one that does not, nothing.
+        if let kept = seen.answers { rest += (new.answers ?? [:]).mapValues(\.code).filter { kept[$0.key] != $0.value }.sorted { $0.key < $1.key }.map { .note(key: $0.key, value: $0.value) } }
         // One after the other, as they were.
         return tasks + stops + blocks + begun.sorted { $0.at < $1.at }.flatMap(\.ops) + starts + rest
     }
@@ -406,8 +410,9 @@ import SyncDomain
         }
         func dates(_ list: [SyncReminder]) -> [Reminder] { list.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } } }
         var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: dates(picture.reminders))
-        agenda.further = picture.further.map(dates); agenda.answers = mine.answers
-        agenda.unclear = mine.unclear; agenda.later = mine.later
+        agenda.further = picture.further.map(dates); agenda.unclear = mine.unclear; agenda.later = mine.later
+        // The phone's own go first: the Mac only gives them back to one that began again.
+        agenda.answers = picture.answers.map { $0.compactMapValues(AheadAnswer.init(code:)).merging(mine.answers ?? [:]) { $1 } }.flatMap { $0.isEmpty ? nil : $0 } ?? mine.answers
         agenda.mac = picture.alerts?.map { MacNotice(block: $0.block, start: $0.start, given: $0.given, since: $0.since) }
         if let work = picture.work, let since = work.since, !picture.blocks.contains(where: { $0.id == work.block }) {
             // One that only counts up says no end: three hours, so that a Mac gone quiet does not silence the day.
