@@ -84,6 +84,8 @@ struct OrganizerState: Codable, Equatable {
     var googleNotice: OrganizerNotice?
     /// Tasks whose «done» has been sent and has no answer yet.
     var completing: Set<String> = []
+    /// Whether the last one discarded has been looked for since the app opened (`takeUpDiscarded`).
+    var discardLooked = false
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
     /// The event in the editor as it was when it opened; and as it was when he was told that it had changed, with what he was told.
     var editing: (seen: CalendarEvent, now: CalendarEvent?, told: [String])?
@@ -489,6 +491,7 @@ struct OrganizerState: Codable, Equatable {
             context: columnContext(now: now))
         renderStatus()
         rendered()
+        takeUpDiscarded()
         followOvertime()
         followMeetings()
         notices?.follow()

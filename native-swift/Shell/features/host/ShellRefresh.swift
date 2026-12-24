@@ -44,13 +44,15 @@ extension ShellHost {
     public var notice: String { view.notice.stringValue }
     public var offers: Bool { undoAction != nil }
     /// `id`: the place kept with `holdUndo` when the change was made, or the step whose notice says something new.
-    public func offerUndo(_ message: String, id: UUID? = nil, action: @escaping () throws -> Void) {
+    /// `own`: it takes back nothing that is anywhere else, so what changes elsewhere does not make it stale.
+    public func offerUndo(_ message: String, id: UUID? = nil, own: Bool = false, action: @escaping () throws -> Void) {
         // Forgotten while it waited for its answer: it is said, without a way back out of order.
         if let id, lateSteps.remove(id) != nil { notify(message, expiresAfter: 8); return }
         // Something newer was done while its answer came: it is said, and the button stays with the last thing done.
         if let id, undoSteps.contains(where: { $0.id == id }), undoSteps.last?.id != id { fillUndo(id, message, action: action); notify(message, expiresAfter: 8); return }
         let id = id ?? UUID()
         offer(message, button: "Deshacer", seconds: 8, id: id, action: action)
+        if own, let place = undoSteps.firstIndex(where: { $0.id == id }) { undoSteps[place].own = true }
     }
     /// A change whose «Deshacer» comes with its answer keeps its place in the order from the moment it is made.
     /// The notice of the one before goes: pressed now, its «Deshacer» would take that one back and not this.
@@ -85,7 +87,8 @@ extension ShellHost {
     public func shows(_ id: UUID?) -> Bool { id != nil && noticeStep == id }
     /// Something changed elsewhere, or a change could not be taken back: ⌘Z never jumps over it to an older one.
     public func forgetUndo() {
-        lateSteps.formUnion(undoSteps.map(\.id)); undoSteps = []; if noticeUndoes { notify("") }
+        let own = undoSteps.filter(\.own)
+        lateSteps.formUnion(undoSteps.filter { !$0.own }.map(\.id)); undoSteps = own; if noticeUndoes, !own.contains(where: { $0.id == noticeStep }) { notify("") }
     }
     /// ⌘Z undoes `action` with no notice of the shell's own (the caller shows its toast, BloqueGestos 5); it keeps
     /// working after the toast goes, until the next notice.
