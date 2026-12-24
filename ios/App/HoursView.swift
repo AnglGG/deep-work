@@ -10,6 +10,8 @@ struct HoursView: View {
     @State private var position = ScrollPosition()
     @State private var scroll = ScrollHandle()
     @State private var viewport: CGFloat = 0
+    /// What is due and has just been completed, while it says so.
+    @State private var leaving: String?
     var day: Day
     /// What is covered at the bottom: the bar, or half the screen while a block is being made.
     var foot: CGFloat
@@ -84,19 +86,28 @@ struct HoursView: View {
                     }.padding(.top, 6).padding(.horizontal, 20)
                 }
                 ForEach(dates) { row($0, symbol: $0.urgent ? "gift" : "bell") }
-                // All that is due that day, in one line that opens the list.
+                // All that is due that day, in one line that opens the list. Its circle completes the first, and the next one comes.
                 if let first = due.first {
-                    Button { model.tab = .tasks } label: { row(first, symbol: "checklist", detail: due.count > 1 ? "y \(due.count - 1) más" : nil) }.buttonStyle(.plain).accessibilityIdentifier("vencen")
+                    Button { model.tab = .tasks } label: { row(first, symbol: nil, detail: due.count > 1 ? "y \(due.count - 1) más" : nil).opacity(leaving == first.id ? 0.4 : 1) }.buttonStyle(.plain).accessibilityIdentifier(model.day == day ? "vencen" : "vencen-\(day)")
+                        .overlay(alignment: .leading) {
+                            Button { finish(first.id) } label: { Check(on: leaving == first.id, ring: .quiet.opacity(0.7)).imageScale(.large).frame(width: gutter - 10, alignment: .trailing).padding(.trailing, 12).frame(minHeight: 44).contentShape(.rect) }
+                                .buttonStyle(.plain).accessibilityLabel("Completar \(first.title)").accessibilityIdentifier(model.day == day ? "vence-hecha" : "vence-hecha-\(day)")
+                        }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 4).dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
     private var dayNotices: [DayNotice] { model.agenda.notices(on: day, now: model.now, model.calendar) }
-    private func row(_ n: DayNotice, symbol: String, detail: String? = nil) -> some View {
+    private func finish(_ id: String) {
+        guard leaving == nil, let task = model.agenda.task(id) else { return }
+        leaving = id; Haptic.complete()
+        Task { try? await Task.sleep(for: .seconds(0.6)); model.done(task); leaving = nil }
+    }
+    private func row(_ n: DayNotice, symbol: String?, detail: String? = nil) -> some View {
         // On the grid of the day under it: the symbol where the hours end and the words where the blocks' words begin.
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: gutter - 10, alignment: .trailing).accessibilityHidden(true)
-            Text(n.title).lineLimit(1).padding(.leading, 24)
+            Image(systemName: symbol ?? "circle").opacity(symbol == nil ? 0 : 1).foregroundStyle(.secondary).frame(width: gutter - 10, alignment: .trailing).accessibilityHidden(true)
+            Text(n.title).lineLimit(scale > 1.4 ? 3 : 1).padding(.leading, 24)
             Spacer(minLength: 8)
             Text(detail ?? n.detail).foregroundStyle(n.urgent ? .orange : .secondary).fixedSize()
         }.padding(.trailing, 30).font(.subheadline).padding(.vertical, 4).contentShape(.rect).accessibilityElement(children: .combine)
