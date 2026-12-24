@@ -212,6 +212,8 @@ final class FlowTests: XCTestCase {
         app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
         tap("hoy"); XCTAssertTrue(find("pausar").settles(within: patience))
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); over()
+        // The day goes to what was written down: back to now before touching anything.
+        XCTAssertTrue(find("bloque-gestor").settles(within: patience)); bar("Día"); XCTAssertTrue(find("terminar").settles(within: patience))
         tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); tap("elegir-k2"); tap("plan-guardar")
         // An hour, the usual length: it says what is in it and has its buttons without opening it.
         let made = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'accion-' AND label BEGINSWITH 'Empezar, Bloque de trabajo'")).firstMatch
