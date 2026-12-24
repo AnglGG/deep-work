@@ -9,7 +9,7 @@ final class UnclearTests: XCTestCase {
     func testWhatItCouldMean() {
         XCTAssertEqual(labels("Cena el viernes 14"), ["2027-01-14", "2027-01-15"], "that 14th, or the Friday beside it"); XCTAssertEqual(labels("Dentista el lunes o el martes"), ["2026-12-22", "2026-12-28"])
         XCTAssertEqual(reader.question("Cena el viernes 14", now: now, calendar: calendar, projects: [])?.why, "El 14 de enero cae en jueves"); XCTAssertEqual(labels("Cena el viernes 14 de mayo"), [], "that one is a Friday")
-        XCTAssertEqual(labels("Repasar el contrato del estudio", ["Estudio de danza", "Tienda"]), ["Estudio de danza"])
+        XCTAssertEqual(labels("Repasar el contrato del estudio", ["Estudio de danza", "Tienda"]), [], "the project is not asked: the answer would not reach the Mac")
         for clear in ["Cena el viernes", "Cena el viernes 25", "Pan y pilas", "Pagar 14 cajas", "Llamar a Marta mañana a las 10"] { XCTAssertEqual(labels(clear, ["Estudio de danza"]), [], clear) }
     }
     func testAskedLaterOnceADayAndTakenBackToo() {

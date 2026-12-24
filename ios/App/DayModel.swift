@@ -60,7 +60,7 @@ import WidgetKit
     /// What each save of this time did, and only that: the Mac may change other things while one writes.
     private var steps: [JottedUndo] = []
     private var without: Agenda { JottedUndo.without(session.made.map(\.id), steps, in: saved) }
-    private var began: Agenda?, still: Task<Void, Never>?, left: Date?, forgets: Task<Void, Never>?
+    private var began: Agenda?, left: Date?, forgets: Task<Void, Never>?
     /// The system's undo: shaking the phone, or three fingers to the left.
     weak var system: UndoManager?
     /// The block being made or edited, while its panel is open.
@@ -506,15 +506,13 @@ import WidgetKit
     /// Always blank: what was being written before is in its place already.
     func openCapture() { finishCapture(); sheet = .capture }
     private static let journal = "apuntando"
-    /// A letter more. It is on this phone at once; it goes to the list, and out to the Mac, when the line is finished or after a pause: not «Llam», «Llamar a M».
+    /// A letter more. It is on this phone at once; it goes to the list, and out to the Mac, when the line is finished, the sheet is closed or the app is left: never «Llam».
     func typed(_ finished: Bool) {
-        keepDraft(); still?.cancel()
-        if finished { write(finished: false); return }
-        still = Task { [weak self] in try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { self?.write(finished: false) } }
+        keepDraft()
+        if finished { write(finished: false) }
     }
     private func keepDraft() { Place.shared?.set(session.isEmpty ? nil : try? JSONEncoder().encode(session), forKey: Self.journal) }
     @discardableResult private func write(finished: Bool) -> Bool {
-        still?.cancel()
         var next = session, before = saved
         // Read first: most of the times nothing is new, and nothing has to be written.
         var copy = saved; next.write(to: &copy, finished: finished, with: Capturing.reader, now: now, calendar)

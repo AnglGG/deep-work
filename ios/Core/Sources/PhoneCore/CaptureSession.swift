@@ -56,8 +56,8 @@ public struct CaptureSession: Codable, Equatable, Sendable {
     public init(_ text: String = "") { self.text = text }
     public var isEmpty: Bool { made.isEmpty && text.allSatisfy(\.isWhitespace) }
 
-    /// Brings `agenda` to what is written. `finished`: nothing more is coming. Until then the line under the cursor waits if it has an hour: half
-    /// written («a las 1…») it would move the day for nothing.
+    /// Brings `agenda` to what is written. `finished`: nothing more is coming. Until then the line under the cursor waits, kept only in the session: half
+    /// written it would go out to the lists («Llamar a M»), or move the day for nothing («a las 1…»).
     @discardableResult public mutating func write(to agenda: inout Agenda, finished: Bool, with reader: CaptureReading, now: Date, _ calendar: Calendar) -> [CapturePreview] {
         let lines = CaptureLines.split(text), open = finished || text.last?.isNewline != false ? nil : lines.indices.last
         var left = made, kept: [Int: Made] = [:]
@@ -67,11 +67,12 @@ public struct CaptureSession: Codable, Equatable, Sendable {
         for (i, line) in lines.enumerated() {
             if let same = kept[i] { next.append(same); continue }
             let what = reader.whole(line, now: now, calendar: calendar, projects: agenda.projects)
-            if i == open { if case .list = what.target {} else { if !left.isEmpty { next.append(left.removeFirst()) }; continue } }
+            if i == open { if !left.isEmpty { next.append(left.removeFirst()) }; continue }
             // What this line was before being changed. Its task goes on being the same one.
             let old = left.isEmpty ? nil : left.removeFirst()
-            if let old, case .list(let due) = what.target, agenda.task(old.id)?.done == false {
-                agenda.rename(old.id, what.title); agenda.setDue(old.id, due); agenda.setProject(old.id, what.project)
+            // Of another project it is another task: nothing changes the project of one that the Mac has already.
+            if let old, case .list(let due) = what.target, agenda.task(old.id)?.done == false, reader.whole(old.line, now: now, calendar: calendar, projects: agenda.projects).project == what.project {
+                agenda.rename(old.id, what.title); agenda.setDue(old.id, due)
                 agenda.note(unclear: line, old.id, now: now, calendar, with: reader)
                 let card = CapturePreview(list: due, now: now, calendar)
                 next.append(Made(id: old.id, line: line, title: what.title, place: card.saved)); cards.append(card); continue
@@ -189,7 +190,6 @@ private extension Array {
     func windows(of size: Int) -> [[Element]] { size > count ? [] : (0...(count - size)).map { Array(self[$0..<$0 + size]) } }
 }
 extension Agenda {
-    public mutating func setProject(_ id: String, _ project: String) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].project = project } }
     /// Takes away what was written down, whatever it became.
     public mutating func drop(_ id: String) {
         if let block = block(id) { let own = block.tasks.filter { task($0)?.title == block.title }; removeBlock(id); own.forEach { removeTask($0) } }

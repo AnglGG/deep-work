@@ -50,6 +50,23 @@ import XCTest
         XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.due, SyncDue(day: "2026-12-18", time: "10:00"))
         store.update { $0.setDue("luz", nil) }; await phone.sync(); try await mac.work(clock); await phone.sync(); XCTAssertNil(try XCTUnwrap(mac.picture.tasks.first { $0.id == "luz" }).due)
     }
+    /// What is written goes out when its line is finished, and its project with it, also when it is said later: one task on each side, never two nor none.
+    func testTheProjectOfWhatIsWrittenReachesTheMac() async throws {
+        for asleep in [false, true] {
+            let (mac, store, phone) = try await pair(); var session = CaptureSession()
+            mac.picture.tasks.append(SyncTask(id: "caja", title: "Contar la caja", project: "Tienda")); try await mac.work(clock); await phone.sync()
+            func write(_ text: String, finished: Bool) async throws {
+                session.text = text; store.update { session.write(to: &$0, finished: finished, with: CaptureParserReader(), now: clock, calendar) }
+                await phone.sync(); if !asleep { try await mac.work(clock); await phone.sync() }
+            }
+            try await write("Comprar etiquetas", finished: false); XCTAssertTrue(mac.transport.parcels.isEmpty, "half written, it stays here"); XCTAssertFalse(mac.picture.tasks.contains { $0.title == "Comprar etiquetas" })
+            try await write("Comprar etiquetas", finished: true); try await write("Comprar etiquetas para la tienda", finished: true)
+            for _ in 0..<2 { try await mac.work(clock); await phone.sync() }
+            XCTAssertEqual(mac.picture.tasks.filter { $0.title.hasPrefix("Comprar etiquetas") }.map(\.project), ["Tienda"], asleep ? "asleep" : "awake")
+            XCTAssertEqual(store.read().tasks.filter { $0.title.hasPrefix("Comprar etiquetas") }.map(\.project), ["Tienda"], asleep ? "asleep" : "awake")
+            XCTAssertTrue(phone.failures.isEmpty); try? FileManager.default.removeItem(at: folder)
+        }
+    }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {
         await phone.sync(); let mine = store.read()
