@@ -6,6 +6,8 @@ import XCTest
 @MainActor private final class Mac {
     let transport = MemorySyncTransport()
     var picture: SyncPicture, number = 0, refuse = false, holds = false, refuses: (SyncOrder) -> Bool = { _ in false }
+    /// It publishes only its days, as the real one: of a block beyond them the phone hears nothing, and its tasks are `later`.
+    var short = false
     init(_ picture: SyncPicture) { self.picture = picture }
     func work(_ now: Date) async throws {
         var answers: [SyncAnswer] = [], waiting: [String: String] = [:]
@@ -17,6 +19,12 @@ import XCTest
             answers.append(SyncAnswer(order: order.id, device: order.device, outcome: refuse ? .refused("Google no contesta") : .done))
         }
         number += 1
+        var picture = picture
+        if short {
+            let end = picture.days.end, near = Set(picture.blocks.filter { $0.span.start < end }.flatMap(\.tasks).map(\.id)), far = Set(picture.blocks.filter { $0.span.start >= end }.flatMap(\.tasks).map(\.id)).subtracting(near)
+            picture.blocks.removeAll { $0.span.start >= end }
+            for i in picture.tasks.indices where far.contains(picture.tasks[i].id) { picture.tasks[i].later = true }
+        }
         try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: number, takenAt: now, picture: picture, answers: answers, waiting: waiting)))
     }
 }
@@ -69,6 +77,18 @@ import XCTest
         XCTAssertEqual(start(), far); XCTAssertEqual(phone.failures.count, 1); mac.refuse = false
         store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync(); try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
         XCTAssertEqual(start(), later); XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later)
+    }
+    /// The date of a task goes with its block: refused, both come back, also where the picture does not reach.
+    func testARefusedFarBlockGivesItsTaskTheDateBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar), next = today.adding(21, calendar); mac.short = true
+        store.update { a in a.setDue("luz", far); _ = a.save(BlockPlan(start: far.at(minutes: 600, calendar), length: 3600, tasks: ["luz"]), now: clock, calendar) }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        let id = try XCTUnwrap(store.read().blocks.first { $0.tasks == ["luz"] }).id; XCTAssertEqual(store.read().task("luz")?.due, far)
+        store.update { _ = $0.move(id, to: next.at(minutes: 600, calendar), now: clock, calendar) }; await phone.sync()
+        XCTAssertEqual(store.read().task("luz")?.due, next, "while it is on its way it is where he left it")
+        mac.refuse = true; try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(phone.failures.count, 1); XCTAssertEqual(store.read().block(id)?.start, far.at(minutes: 600, calendar))
+        XCTAssertEqual(store.read().task("luz")?.due, far); XCTAssertEqual(store.read().task("luz")?.time, "10:00")
     }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {

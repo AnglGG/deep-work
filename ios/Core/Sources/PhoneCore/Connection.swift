@@ -373,9 +373,10 @@ import SyncDomain
     /// The Mac's picture as this phone's agenda. `mine` gives what the picture leaves out: other days, where the pauses were, and the blocks of `waiting`:
     /// yesterday's moved to today is nowhere until the Mac answers.
     static func agenda(_ picture: SyncPicture, over mine: Agenda, waiting: Set<String> = [], now: Date, _ calendar: Calendar) -> Agenda {
-        var tasks = picture.tasks.filter { !$0.later }.map {
-            TaskEntry(id: $0.id, title: $0.title, project: $0.project, due: $0.due.flatMap { Day($0.day) }, priority: $0.priority < 4 ? $0.priority : nil, done: $0.done, link: $0.link.flatMap(URL.init), repeats: $0.repeats, time: $0.due?.time)
+        func entry(_ task: SyncTask) -> TaskEntry {
+            TaskEntry(id: task.id, title: task.title, project: task.project, due: task.due.flatMap { Day($0.day) }, priority: task.priority < 4 ? task.priority : nil, done: task.done, link: task.link.flatMap(URL.init), repeats: task.repeats, time: task.due?.time)
         }
+        var tasks = picture.tasks.filter { !$0.later }.map(entry)
         let blocks = picture.blocks.map { b -> Block in
             for t in b.tasks where !tasks.contains(where: { $0.id == t.id }) { tasks.append(TaskEntry(id: t.id, title: t.title, project: b.project, done: t.done)) }
             var block = Block(id: b.id, title: b.title, project: b.project, start: b.span.start, end: b.busyUntil, isEvent: !b.own, tasks: b.tasks.map(\.id), join: b.meet.flatMap(URL.init))
@@ -411,10 +412,12 @@ import SyncDomain
             beyond[i].work!.end = end; beyond[i].end = end
         }
         beyond.removeAll { b in !waiting.contains(b.id) && b.end > picture.days.start && b.start < picture.days.end }
-        // Every open task is in the picture, also the ones that wait beyond its days: one that is not has been done or deleted there.
+        // Every open task is in the picture, also the ones that wait beyond its days, as it is there and with what is on its way: the date that went with
+        // a block comes back if it is refused. One that is not has been done or deleted there.
         for id in beyond.flatMap(\.tasks) where !tasks.contains(where: { $0.id == id }) {
-            guard var task = mine.task(id) else { continue }
-            if !waiting.contains(id) { task.done = !picture.tasks.contains { $0.id == id && !$0.done } }
+            let there = picture.tasks.first { $0.id == id }
+            guard var task = there.map(entry) ?? mine.task(id) else { continue }
+            if there == nil, !waiting.contains(id) { task.done = true }
             tasks.append(task)
         }
         func dates(_ list: [SyncReminder]) -> [Reminder] { list.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } } }
