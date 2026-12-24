@@ -28,6 +28,14 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     }
     try checks.check("week: the hour is in its place in every block: \(grid.itemViews.values.filter(misplaced).map{$0.lines.map(\.text)})",!grid.itemViews.values.contains(where:misplaced) && texts("j1")==["8:00","Correos"])
     try checks.check("week: whose it is, where there is a line to spare: \(texts("v2"))",texts("v2").joined(separator:" · ")=="Conectar pagos · 9:00 – 12:00 · Tienda")
+    // Under way, or ended before its time, at any minute: the colour cuts no line for having one more.
+    var cutLines:[String]=[]
+    for length in [80,90,105]{for ended in [false,true]{for minute in 5..<length{
+        var one=block("n","Conectar pagos",9,9+Double(length)/60,2);one.session=span(9,9+Double(minute)/60,day:2);if ended{one.finished=true;one.realMinutes=minute}else{one.active=true;one.countdown = .running(until:one.end)}
+        var state=week;state.now=at(ended ? 20:9+Double(minute)/60,day:2);state.items=[one];view.update(state);let box=grid.itemViews["n"]!
+        for edge in box.edges{for line in box.lines where line.top+0.6<edge.lowerBound && line.top+line.height-0.6>edge.upperBound{cutLines.append("\(length) \(ended) \(minute) \(line.text)")}}
+    }}}
+    view.update(week);try checks.check("week: the colour cuts no line, one more or not: \(cutLines.count) \(cutLines.prefix(4))",cutLines.isEmpty)
     let coming=grid.itemViews["x3"]!,over=grid.itemViews["l3"]!
     try checks.check("week: what others have to come is read before what is over",coming.titleColor==coming.palette.foreground && over.titleColor==over.palette.muted)
     try checks.check("week: thin outlines, but the one that runs",grid.itemViews["v2"]!.border==1 && grid.itemViews["x0"]!.border==2)

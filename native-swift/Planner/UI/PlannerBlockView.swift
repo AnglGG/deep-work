@@ -249,8 +249,8 @@ final class PlannerItemView: NSView {
     /// Room kept at the right of the title for its control, so showing it never covers or reflows the title.
     var controlReserve: CGFloat { ownReserve + joinReserve }
     private var joinReserve: CGFloat { shows(.join, \.join).map { $0.fittingWidth + 14 } ?? 0 }
-    /// In the week ▶ comes with the pointer at the foot of the block, where no word reaches; in a low one, over the end of its title while the pointer is there.
-    private var playAtFoot: Bool { narrow && !underWay && !finishable && bounds.height >= PlannerStartButton.hit + (restingLines.last.map { $0.top + $0.height } ?? 0) }
+    /// In the week ▶ comes with the pointer at the foot of the block, where no word reaches but whose it is; in a low one, over the end of its title while the pointer is there.
+    private var playAtFoot: Bool { narrow && !underWay && !finishable && bounds.height >= PlannerStartButton.hit + (restingLines.last(where: { $0.text != whose }).map { $0.top + $0.height } ?? 0) }
     private var ownReserve: CGFloat {
         if offersAction, let didIt = shows(.didIt, \.didIt) { return didIt.fittingWidth + 16 + (shows(.move, \.move).map { $0.fittingWidth + 8 } ?? 0) }
         if smallPills { return trailingLeft - (shows(.pause, \.pause)?.frame.minX ?? trailingLeft) + 8 }
@@ -511,9 +511,9 @@ final class PlannerItemView: NSView {
         } else if let text = secondLine, top + PlannerText.subLine <= bottom {
             lines.append(Line(text: PlannerText.ellipsized(text, width: max(titleWidth, min(textWidth, rowRight(NSRect(x: 0, y: top, width: 1, height: PlannerText.subLine)) - textInset)), font: PlannerText.subFont),
                               role: .sub, font: PlannerText.subFont, x: textInset, top: top, height: PlannerText.subLine))
-            // The week has no room for it beside the hours, but often a line to spare under them.
+            // The week has no room for it beside the hours, but often a line to spare under them: not where the colour ends inside, for the others step aside into it.
             top += PlannerText.subLine
-            if narrow, !changing, draft == nil, let whose, !text.hasSuffix(whose), top + PlannerText.subLine <= bottom, PlannerText.width(whose, PlannerText.subFont) <= textWidth {
+            if narrow, !changing, draft == nil, edges.isEmpty, let whose, !text.hasSuffix(whose), top + PlannerText.subLine <= bottom, PlannerText.width(whose, PlannerText.subFont) <= textWidth {
                 lines.append(Line(text: whose, role: .sub, font: PlannerText.subFont, x: textInset, top: top, height: PlannerText.subLine))
             }
         }
