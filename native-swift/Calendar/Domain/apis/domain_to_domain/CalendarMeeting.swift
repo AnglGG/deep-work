@@ -7,9 +7,18 @@ public enum CalendarMeeting {
 
     /// The event's own video link, or the first Zoom, Teams or Meet meeting in its place, url or notes. Only https.
     public static func link(_ event: CalendarEvent) -> URL? {
-        if let url = https(event.meetURL) { return url }
-        return [event.location, event.url, event.notes].lazy.flatMap(links).first(where: isMeeting)
+        let texts = [event.meetURL, event.location, event.url, event.notes]
+        if let known = lock.withLock({ found[texts] }) { return known }
+        let url = https(event.meetURL) ?? texts.dropFirst().lazy.flatMap(links).first(where: isMeeting)
+        lock.withLock {
+            if found.count >= 1024 { found.removeAll(keepingCapacity: true) }
+            found.updateValue(url, forKey: texts)
+        }
+        return url
     }
+    /// Asked for every meeting still to come each time the window is drawn: each one's words are read once.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var found: [[String]: URL?] = [:]
     /// The meetings that can be joined at `now`, each from five minutes before its start until it ends. Where only one fits,
     /// the first: the one that starts last, so the one about to begin goes before the one under way.
     public static func open(in events: [CalendarEvent], now: Date) -> [(event: CalendarEvent, url: URL)] {

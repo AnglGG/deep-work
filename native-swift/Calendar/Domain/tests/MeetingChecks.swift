@@ -19,6 +19,16 @@ func meetingChecks(_ checks:Checks)throws{
     }
     try checks.check("Join: Google's link must be https too",link{$0.meetURL="http://meet.google.com/abc"}==nil)
 
+    // The words of each are read once: the same event with others is another question, also from several threads at once.
+    let gone=link{$0.notes="https://zoom.us/j/9"},other=link{$0.notes="https://zoom.us/j/8"},none=link{$0.notes="Sala 3"},back=link{$0.notes="https://zoom.us/j/9"}
+    try checks.check("Join: a link changed, taken off or put back is seen",gone=="https://zoom.us/j/9" && other=="https://zoom.us/j/8" && none==nil && back==gone)
+    let guarding=NSLock();nonisolated(unsafe) var right=0
+    let rooms=(0..<2000).map{index in var value=event("a");value.notes="https://zoom.us/j/\(index + 100)";return value}
+    DispatchQueue.concurrentPerform(iterations:8){_ in
+        for (index,room) in rooms.enumerated() where CalendarMeeting.link(room)?.absoluteString=="https://zoom.us/j/\(index + 100)"{guarding.withLock{right+=1}}
+    }
+    try checks.check("Join: asked from several threads at once, each gets its own",right==16000)
+
     func meet(_ id:String,_ start:Double,_ end:Double,_ change:(inout CalendarEvent)->Void={_ in})->CalendarEvent{
         var value=event(id,start,end);value.meetURL="https://meet.google.com/"+id;change(&value);return value
     }
