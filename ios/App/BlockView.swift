@@ -159,7 +159,7 @@ struct BlockView: View {
                     // Whose it is goes after when it is, whole or not at all.
                     if let whose { Text(line + whose).fixedSize() }
                     Text(line)
-                }.font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.line = $0 }.padding(.trailing, small ? smallWidth : row ? actionWidth + extra : 0).offset(y: lift[1]) }
+                }.font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.line = $0 }.padding(.trailing, headed ? 118 * scale : small ? smallWidth : row ? actionWidth + extra : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
             }.contentTransition(.identity).frame(maxHeight: large ? wordsRoom : wraps ? height - (offer?.spot == .bottom ? 40 : 18 + foot) * scale : nil, alignment: large && tight ? .center : .top).padding(.horizontal, 14).padding(.top, tight ? (large ? 2 * scale : max(0, (height - 22 * scale) / 2)) : (beside ? 6 : room < 60 && !large ? max(2, (room - 40) / 2) : 10) * scale)
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
