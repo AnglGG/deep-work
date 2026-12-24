@@ -65,16 +65,15 @@ final class CaptureTests: XCTestCase {
         find("campo").typeText(" con el dentista\n\n"); tab("Tareas")
         XCTAssertTrue(there("Pedir cita con el dentista").appears(within: patience)); XCTAssertFalse(there("Pedir cita").exists, "the same one, written on")
     }
-    /// Locked with something written: the lock screen says what went in for a moment, and takes it back without opening anything.
+    /// Locked with something written: the lock screen says what went in, over the running block, and back in the app nothing has changed.
+    /// Touched, it opens the app where it can be taken back: locked, iOS does nothing with the buttons of a live activity, so it has none.
     func testOnTheLockScreen() {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = NSSelectorFromString("pressLockButton")
         launch(); open(); find("campo").typeText("Llamar a Marta mañana a las 10\nEnviar la factura el lunes\nPan y pilas"); XCUIDevice.shared.perform(lock); Thread.sleep(forTimeInterval: 1.5)
-        XCUIDevice.shared.press(.home); let said = system.staticTexts["3 cosas apuntadas"].firstMatch
-        XCTAssertTrue(said.appears(within: patience)); picture("bloqueo-1"); let back = system.buttons["Deshacer"].firstMatch
-        // With another card behind, the first touch only opens the pile: it is iOS's.
-        back.tap(); if !said.leaves(within: 3) { back.tap() }; XCTAssertTrue(said.leaves(within: patience)); picture("bloqueo-2")
-        app.activate(); XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String ?? "", "", "it is not written any more")
-        find("campo").typeText("\n"); tab("Tareas"); XCTAssertTrue(find("tarea-b").appears(within: patience)); XCTAssertFalse(there("Pan y pilas").exists)
+        XCUIDevice.shared.press(.home); XCTAssertTrue(system.staticTexts["3 cosas apuntadas"].firstMatch.appears(within: patience)); XCTAssertFalse(system.buttons["Deshacer"].firstMatch.exists); picture("bloqueo-1")
+        app.activate(); XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String, "Pan y pilas", "one goes on where one was")
+        find("campo").typeText("\n\n"); tab("Tareas"); XCTAssertTrue(listed(there("Pan y pilas")))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Pan y pilas'")).count, 1)
     }
     /// A notice of the block about to begin would cover the title in the picture.
     private func quiet() {

@@ -175,12 +175,6 @@ import WidgetKit
         if let fresh = try? store.opened(now: Place.now, calendar), fresh != saved, fresh.lost != true || saved.lost == true {
             together { now = Place.now; saved = fresh }
         }
-        // Taken back from the lock screen: it is not written here any more.
-        if let gone = Place.shared?.stringArray(forKey: UndoJottedIntent.undone) {
-            Place.shared?.removeObject(forKey: UndoJottedIntent.undone)
-            // What was dictated is another thing: the line half written here stays.
-            if session.made.contains(where: { gone.contains($0.id) }) { session = CaptureSession(); began = nil; steps = []; keepDraft() }
-        }
         if sheet != .capture { recover() }
         if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }
         let agenda = saved; Task { await BlockActivity.sync(agenda) }
@@ -533,7 +527,7 @@ import WidgetKit
             guard sheet == .capture else { return }
             left = left ?? .now; write(finished: true)
             if phase == .inactive, !session.made.isEmpty {
-                Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: began == nil ? nil : without, after: saved)), forKey: UndoJottedIntent.key)
+                Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: began == nil ? nil : without, after: saved)), forKey: JottedActivity.key)
                 JottedActivity.show(session.made.compactMap { saved.jotted($0.id, now: now, calendar) })
             }
             if phase == .background { let time = Moment(); Task { await JottedActivity.leave(after: 60); time.over() } }
@@ -566,6 +560,16 @@ import WidgetKit
         // One thing with its hour: there it is. With several, one stays where one was.
         if made.count == 1, let block = blocks.first { together(nil) { day = Day(block.start, calendar); target = Target(day: day, hour: block.start.hour) } }
         if !blocks.isEmpty || made.contains(where: { one in saved.task(one.id)?.due != nil || saved.reminders.contains { $0.id == one.id } }) { askForNotices() }
+    }
+    /// From the lock screen, to what it said was written down, and to take it back. Still being written, it is in the sheet with its own «Deshacer».
+    func showJotted() {
+        reload()
+        guard sheet != .capture, let kept = Place.shared?.data(forKey: JottedActivity.key).flatMap({ try? JSONDecoder().decode(JottedUndo.self, from: $0) }) else { return }
+        let there = kept.made.filter { saved.jotted($0, now: now, calendar) != nil }; var before = saved; kept.apply(to: &before)
+        guard !there.isEmpty else { return }
+        sheet = nil
+        if there.count == 1, let block = saved.block(there[0]) { tab = .day; day = Day(block.start, calendar); target = Target(day: day, hour: block.start.hour) } else { tab = .tasks }
+        say(there.count == 1 ? saved.jotted(there[0], now: now, calendar)!.said : "\(there.count) cosas apuntadas", undo: AgendaUndo(before: before, after: saved))
     }
     // MARK: What was not clear
 
