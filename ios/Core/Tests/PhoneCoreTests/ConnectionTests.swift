@@ -433,13 +433,14 @@ import XCTest
     func testALostFileDeletesNothingOnTheMac() async throws {
         let (mac, _, _) = try await pair(), url = folder.appendingPathComponent("agenda.json"), file = FileAgendaStore(url: url), own = folder.appendingPathComponent("own")
         let phone = try Connection(store: file, transport: mac.transport, folder: own, calendar: calendar) { [unowned self] in clock }
-        await phone.sync(); let before = mac.picture; XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertNil(phone.trouble)
+        _ = try file.update { $0.answers = ["reyes": .never] }; await phone.sync(); let before = mac.picture; XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertNil(phone.trouble)
         for damage in [{ try Data("{".utf8).write(to: url) }, { try FileManager.default.removeItem(at: url) }] {
             try damage()
-            _ = try file.update { $0.tasks.append(TaskEntry(id: "pan", title: "Comprar pan")) }
+            _ = try file.update { $0.tasks.append(TaskEntry(id: "pan", title: "Comprar pan")); $0.answers = ["navidad": .yes] }
             await phone.sync(); try await mac.work(clock); await phone.sync()
             XCTAssertEqual(mac.picture.blocks, before.blocks); XCTAssertEqual(Set(mac.picture.tasks.map(\.id)), Set(before.tasks.map(\.id) + ["pan"]))
             XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertNotNil(try file.read().task("pan")); XCTAssertNotNil(phone.trouble)
+            XCTAssertEqual(try file.read().answers, ["reyes": .never, "navidad": .yes], "«No, nunca» is for good")
         }
     }
     func testOfflineAndRestartLoseNothing() async throws {

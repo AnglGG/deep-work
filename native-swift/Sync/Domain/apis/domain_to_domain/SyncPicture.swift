@@ -135,13 +135,15 @@ public struct SyncPicture: Codable, Equatable, Sendable {
     public var blocks: [SyncBlock]
     public var work: SyncWork?
     public var reminders: [SyncReminder]
+    /// Dates still too far to be shown, for the notices that come well before them. nil: a Mac that does not send them.
+    public var further: [SyncReminder]?
     /// Done today, in the order it was done. `completeTask(done: false)` reopens one.
     public var doneToday: [SyncDone]
     /// nil: none, or a Mac that does not know of them.
     public var alerts: [SyncAlert]?
     public init(days: SyncSpan, tasks: [SyncTask] = [], blocks: [SyncBlock] = [], work: SyncWork? = nil, reminders: [SyncReminder] = [],
-                doneToday: [SyncDone] = [], alerts: [SyncAlert]? = nil) {
-        self.doneToday = doneToday; self.alerts = alerts
+                doneToday: [SyncDone] = [], alerts: [SyncAlert]? = nil, further: [SyncReminder]? = nil) {
+        self.further = further; self.doneToday = doneToday; self.alerts = alerts
         self.days = days; self.tasks = tasks; self.blocks = blocks; self.work = work; self.reminders = reminders
     }
 

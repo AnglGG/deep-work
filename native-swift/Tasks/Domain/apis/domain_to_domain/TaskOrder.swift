@@ -55,7 +55,7 @@ public struct TaskMemo: Equatable, Identifiable {
     }
 
     /// `deliveries`: tasks whose own date is a deadline. Yearly reminders show a month ahead, deadlines two weeks.
-    public static func upcoming(_ items: [TaskItem], deliveries: Set<String> = [], today: Date, calendar: Calendar) -> [TaskMemo] {
+    public static func upcoming(_ items: [TaskItem], deliveries: Set<String> = [], today: Date, calendar: Calendar, yearly ahead: Int = 30) -> [TaskMemo] {
         items.compactMap { item -> TaskMemo? in
             guard !item.completed else { return nil }
             let yearly = item.repeats == TaskRepeat.yearly
@@ -63,7 +63,7 @@ public struct TaskMemo: Equatable, Identifiable {
                 : deliveries.contains(item.id) ? item.due?.date
                 // A deadline on the task's own day is already said in the list.
                 : item.deadline == item.due?.date ? nil : item.deadline
-            guard let day, let left = TaskDates.days(from: today, to: day, calendar: calendar), left <= (yearly ? 30 : 14) else { return nil }
+            guard let day, let left = TaskDates.days(from: today, to: day, calendar: calendar), left <= (yearly ? ahead : 14) else { return nil }
             return TaskMemo(id: item.id, title: item.title, day: day, daysLeft: left, yearly: yearly)
         }.sorted { ($0.day, $0.title) < ($1.day, $1.title) }
     }
