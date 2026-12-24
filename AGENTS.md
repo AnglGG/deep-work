@@ -11,6 +11,7 @@ zsh scripts/turno.sh zsh scripts/check.sh --all      # todo, y la app empaquetad
 zsh scripts/turno.sh zsh scripts/verify.sh GRUPO…    # grupos sueltos; --list los nombra
 zsh scripts/turno.sh zsh scripts/build.sh            # build/Deep Work.app firmada; ni la abre ni la instala
 zsh scripts/turno.sh python3 scripts/bench.py        # memoria, CPU en reposo y ms por gesto, con una copia temporal de los datos
+zsh scripts/turno.sh python3 scripts/mando.py abrir a   # la app oculta con datos de ejemplo; luego `python3 scripts/mando.py a tocar X Y`: una captura tras cada orden
 ```
 
 - Cómo se ve de verdad (cristal, sombras, menús, foco), que una ventana oculta no enseña: `zsh scripts/visor.sh [escena,…]` abre la app
