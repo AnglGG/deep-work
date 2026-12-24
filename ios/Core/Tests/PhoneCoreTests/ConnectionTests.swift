@@ -114,6 +114,31 @@ import XCTest
         try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
         XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later); XCTAssertEqual(store.read().block(id)?.start, later)
     }
+    /// Taken away here and refused, it is still on the Mac, and here, with its task. Asked for again and taken, it goes for good.
+    func testAFarBlockWhoseRemovalIsRefusedComesBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600, tasks: ["luz"]), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync(); let before = try XCTUnwrap(store.read().block(id))
+        store.update { $0.removeBlock(id) }; await phone.sync(); XCTAssertNil(store.read().block(id))
+        mac.refuse = true; try await mac.work(clock); await phone.sync(); mac.refuse = false
+        XCTAssertEqual(store.read().block(id), before); XCTAssertEqual(store.read().task("luz")?.done, false)
+        await phone.sync(); XCTAssertTrue(mac.transport.parcels.isEmpty, "and it is no change of here")
+        phone.answer(try XCTUnwrap(phone.failures.first), retry: true); await phone.sync(); XCTAssertNil(store.read().block(id))
+        try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
+        XCTAssertFalse(mac.picture.blocks.contains { $0.id == id }); XCTAssertNil(store.read().block(id)); XCTAssertTrue(phone.failures.isEmpty)
+    }
+    /// A move refused and asked for again: taken, it is there also where the picture does not reach.
+    func testAFarMoveAskedForAgainIsSeen() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar), later = far.addingTimeInterval(7200); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        mac.refuse = true; try await mac.work(clock); await phone.sync(); mac.refuse = false; XCTAssertEqual(store.read().block(id)?.start, far)
+        phone.answer(try XCTUnwrap(phone.failures.first), retry: true); await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later); XCTAssertEqual(store.read().block(id)?.start, later)
+    }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {
         await phone.sync(); let mine = store.read()
