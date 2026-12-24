@@ -35,7 +35,7 @@ final class NotchFade {
         }
         // Opening it is over the controls that come; folding, under those that leave.
         cover.zPosition = opening ? 1000 : 0
-        cover.masksToBounds = true; shape.actions = ["path": NSNull(), "position": NSNull(), "bounds": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]
+        cover.name = "fade"; cover.masksToBounds = true; shape.actions = ["path": NSNull(), "position": NSNull(), "bounds": NSNull(), "onOrderIn": NSNull(), "onOrderOut": NSNull()]
         veil.backgroundColor = Theme.black.cgColor; ghost.contents = picture; ghost.contentsScale = scale; ghost.bounds.size = size
         cover.addSublayer(veil); cover.addSublayer(ghost)
     }

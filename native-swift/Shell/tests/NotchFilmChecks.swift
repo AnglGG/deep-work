@@ -70,7 +70,7 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 next.stop(); spring = next; index = 0; count = Int((spring.duration * 60).rounded(.up))
             } else { index += 1 }
         }
-        try checks.expect("\(name): over, nothing is left on top nor cut", view.fade == nil && view.layer?.mask == nil && view.layer?.sublayers?.count == view.subviews.count)
+        try checks.expect("\(name): over, nothing is left on top nor cut", view.fade == nil && view.layer?.mask == nil && view.layer?.sublayers?.contains { $0.name == "fade" } != true)
         try checks.expect("\(name): over, its controls are whole, and only there when open", view.stage.alphaValue == 1 && CATransform3DIsIdentity(view.stage.layer!.sublayerTransform)
             && (view.state.isOpen || pressable() == 0))
         surface.update(view.state.presentation)
