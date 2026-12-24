@@ -84,6 +84,8 @@ struct OrganizerState: Codable, Equatable {
     var googleNotice: OrganizerNotice?
     /// Tasks whose «done» has been sent and has no answer yet.
     var completing: Set<String> = []
+    /// Whether the last one discarded has been looked for since the app opened (`takeUpDiscarded`).
+    var discardLooked = false
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
     /// The event in the editor as it was when it opened; and as it was when he was told that it had changed, with what he was told.
     var editing: (seen: CalendarEvent, now: CalendarEvent?, told: [String])?
@@ -489,6 +491,7 @@ struct OrganizerState: Codable, Equatable {
             context: columnContext(now: now))
         renderStatus()
         rendered()
+        takeUpDiscarded()
         followOvertime()
         followMeetings()
         notices?.follow()
@@ -829,7 +832,7 @@ struct OrganizerState: Codable, Equatable {
                 unit = tasks.units.first { $0.id == unitID } ?? unit
             }
             switch unit.status {
-            case .undone: restore()
+            case .undone: restore(); tellMissing(unit)
             // Still on its way: the local marks wait for the engine's answer, however late (`settlePendingUndos`).
             case .undoing: pendingUndos[unitID] = restore; shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
             // Refused in the meantime: there is nothing of it.
@@ -847,10 +850,15 @@ struct OrganizerState: Codable, Equatable {
             guard let unit = tasks.units.first(where: { $0.id == unitID }) else { pendingUndos[unitID] = nil; continue }
             switch unit.status {
             case .undoing: continue
-            case .undone: pendingUndos[unitID] = nil; restore()
+            case .undone: pendingUndos[unitID] = nil; restore(); tellMissing(unit)
             default: pendingUndos[unitID] = nil; shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit))
             }
         }
+    }
+    /// A deleted task that is back without all it had under it.
+    func tellMissing(_ unit: TaskWriteUnit) {
+        let missing = unit.writes.map(\.missing).reduce(0, +)
+        if missing > 0 { shell?.notify("«\(unit.title)» ha vuelto sin \(missing == 1 ? "una de sus subtareas" : "\(missing) de sus subtareas"): su lista no la\(missing == 1 ? "" : "s") ha aceptado.") }
     }
     static func undoRefusal(_ unit: TaskWriteUnit) -> String {
         unit.writes.contains { $0.undo == .failed("repeats") } ? "No se pudo deshacer: se repite y ya ha pasado a su siguiente fecha." : undoRefusal(unit.status)

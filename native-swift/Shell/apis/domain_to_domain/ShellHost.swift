@@ -16,7 +16,7 @@ public final class ShellHost: NSObject {
     var undoAction: (() throws -> Void)?
     /// What ⌘Z takes back, in the order it was done, whether or not its notice is still up. `action` nil: that change still waits
     /// for its answer.
-    struct UndoStep { let id: UUID; var message: String, action: (() throws -> Void)? }
+    struct UndoStep { let id: UUID; var message: String, action: (() throws -> Void)?, own = false }
     var undoSteps: [UndoStep] = []
     /// Steps gone with a forgotten order: an answer that comes late does not put one back in.
     var lateSteps: Set<UUID> = []
