@@ -78,7 +78,10 @@ extension Agenda {
         guard let i = index(id), !blocks[i].isEvent, blocks[i].work == nil else { return }
         if let other = running(at: now), let j = index(other.id) { close(j, at: other.openPause?.start ?? now) }
         // On the Mac and past its time: it ends now, that he goes on to something else.
-        for j in blocks.indices where j != i && blocks[j].work?.onMac == true && blocks[j].work!.end == nil { close(j, at: now) }
+        for j in blocks.indices where j != i && blocks[j].work?.onMac == true && blocks[j].work!.end == nil {
+            // What is known of it, until the Mac says how long it was.
+            let counted = blocks[j].workedTime(at: now); close(j, at: blocks[j].openPause?.start ?? now); blocks[j].work!.counted = counted
+        }
         let block = blocks[i], left = block.end.timeIntervalSince(now)
         let end = block.phase(at: now) == .due && left >= 900 ? block.end : now.addingTimeInterval(block.end.timeIntervalSince(block.start))
         blocks[i].start = now; blocks[i].end = min(end, Day(now, calendar).end(calendar)); blocks[i].work = Work(start: now)
@@ -99,7 +102,8 @@ extension Agenda {
         settle(now: now, calendar)
         guard let block = running(at: now), block.openPause != nil, let i = index(block.id) else { return }
         let end = block.projectedEnd(at: now)
-        blocks[i].work!.pauses[blocks[i].work!.pauses.count - 1].end = now
+        // Gone on with from here: it ends by this clock.
+        blocks[i].work!.pauses[blocks[i].work!.pauses.count - 1].end = now; blocks[i].work!.onMac = nil
         blocks[i].end = end
         stretch(block.id, to: end, now: now, calendar)
     }
@@ -208,7 +212,7 @@ public struct AgendaUndo: Equatable, Sendable {
         for i in agenda.blocks.indices {
             guard let old = before.blocks.first(where: { $0.id == agenda.blocks[i].id }), old == agenda.blocks[i], old.work != nil, old.work!.end == nil, old.openPause == nil,
                   let ended = after.block(old.id)?.work?.end, now.timeIntervalSince(ended) >= 1 else { continue }
-            agenda.blocks[i].work!.pauses.append(Pause(start: ended, end: now)); agenda.blocks[i].end = old.end.addingTimeInterval(now.timeIntervalSince(ended))
+            agenda.blocks[i].work!.pauses.append(Pause(start: ended, end: now)); agenda.blocks[i].work!.onMac = nil; agenda.blocks[i].end = old.end.addingTimeInterval(now.timeIntervalSince(ended))
         }
         Self.revert(&agenda.reminders, before.reminders, after.reminders)
         // The steps already done of a block that comes back left the file with it.
