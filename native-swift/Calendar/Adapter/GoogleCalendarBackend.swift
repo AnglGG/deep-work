@@ -557,6 +557,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         var changed: Bool = true
         /// The token it asked from; nil: it read everything.
         var began: String?
+        /// Asked only for what changed: what Google says was removed.
+        var gone: Set<String> = []
     }
 
     /// Runs incremental `syncToken` delta if available (handling 410 Gone with clean full resync),
@@ -577,11 +579,11 @@ final class GoogleCalendarBackend: CalendarBackend {
                 if items.isEmpty {
                     return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, events: [], etags: [:], changed: false, began: syncToken)
                 }
-                var exotic: [String: (range: CalendarRange, events: [CalendarEvent])] = [:]
+                var exotic: [String: (range: CalendarRange, events: [CalendarEvent])] = [:], gone: Set<String> = []
                 for item in items {
                     guard let rec = rawRecord(item, calendarID: calendarID) else { continue }
                     if rec.isDeletedRoot {
-                        raw[rec.event.eventID] = nil
+                        raw[rec.event.eventID] = nil; gone.insert(rec.event.eventID)
                         // Also drop any cached overrides of a deleted master
                         raw.removeOverrides(of: rec.event.eventID)
                     } else {
@@ -597,7 +599,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 }
                 let exoticMap = exotic.mapValues(\.events)
                 let mat = GoogleCalendarRecurrence.materialize(raw: raw, exotic: exoticMap, rangeStart: range.start, rangeEnd: range.end)
-                return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, exotic: exotic, events: mat.events, etags: mat.etags, changed: true, began: syncToken)
+                return FetchResult(syncToken: nextToken ?? syncToken, raw: raw, exotic: exotic, events: mat.events, etags: mat.etags, changed: true, began: syncToken, gone: gone)
             } catch HTTPError.gone {
                 // 410 Gone: discard expired syncToken and run a clean full sync (atomic swap on caller).
                 return try fetchFull(calendarID: calendarID, range: range)
@@ -691,7 +693,11 @@ final class GoogleCalendarBackend: CalendarBackend {
             for own in ownWrites where own.number > since && own.calendarID == id {
                 let there = raw[own.eventID], removed = own.record?.event.cancelled ?? true
                 // One it brings in another version was changed after; Google's own hole in a series says more than ours.
-                guard removed ? there?.event.cancelled != true : there?.etag == own.was else { continue }
+                // Another reading may have brought it before its own answer came, and then `was` is not nil. Asked only for what changed, Google says
+                // what was removed: missing without a word, and still here, this one is from before it. One that read everything cannot tell.
+                let unheard = there == nil && result.began != nil && rawByCalendar[id]?[own.eventID] != nil
+                    && result.gone.isDisjoint(with: [own.eventID, own.record?.event.seriesID ?? own.eventID])
+                guard removed ? there?.event.cancelled != true : there?.etag == own.was || unheard else { continue }
                 if found.index(forKey: own.eventID) == nil { found.updateValue(there, forKey: own.eventID) }
                 raw[own.eventID] = own.record
             }
