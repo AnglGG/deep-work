@@ -60,9 +60,20 @@ import SyncDomain
         shown = client.picture
         if let data = try sent.load() { last = try SyncCoding.decode(Agenda.self, data) } else { last = try store.read(); try sent.save(SyncCoding.encode(last)) }
         // The app died between the two files: what had already left, or arrived, is not a change of here to send again.
-        guard let step = try going.load().flatMap({ try? SyncCoding.decode(Step.self, $0) }), try SyncCoding.encode(step.from) == SyncCoding.encode(last) else { return }
         // Written by a version without marks, the number has to do.
-        if try step.mark.map(client.saved) ?? step.next.map({ client.queueNext > $0 }) ?? (SyncCoding.encode(store.read()) == SyncCoding.encode(step.agenda)) { last = step.agenda; behind = true }
+        if let step = try going.load().flatMap({ try? SyncCoding.decode(Step.self, $0) }), try SyncCoding.encode(step.from) == SyncCoding.encode(last),
+           try step.mark.map(client.saved) ?? step.next.map({ client.queueNext > $0 }) ?? (SyncCoding.encode(store.read()) == SyncCoding.encode(step.agenda)) { last = step.agenda; behind = true }
+        // Files from before the hour of a date was kept: the photo already here has it.
+        let whole = Self.timed(last, shown), photo = shown
+        if whole != last { last = whole; behind = true }
+        if let mine = try? store.read(), Self.timed(mine, photo) != mine { _ = try? store.update { $0 = Self.timed($0, photo) } }
+    }
+    private static func timed(_ agenda: Agenda, _ picture: SyncPicture) -> Agenda {
+        var agenda = agenda
+        for i in agenda.tasks.indices where agenda.tasks[i].time == nil {
+            if let due = picture.tasks.first(where: { $0.id == agenda.tasks[i].id })?.due, due.day == agenda.tasks[i].due?.description { agenda.tasks[i].time = due.time }
+        }
+        return agenda
     }
     /// Written down before the agenda leaves (`next`: the number of its first order; `mark`: what its orders are saved with) or a new one from the Mac is put in the file. `from`: what it was before.
     private struct Step: Codable { var from: Agenda, agenda: Agenda, next: Int?, mark: String? }
@@ -233,19 +244,25 @@ import SyncDomain
         }
     }
 
+    /// The last day the Mac's picture covers. nil: none has come.
+    public var lastDay: Day? { client.photoAt == nil ? nil : Day(client.picture.days.end.addingTimeInterval(-1), calendar) }
+
     // MARK: Out
 
     /// The changes that lead from one agenda to the other, over the Mac's picture the first came from.
     /// `sessions`: with what was measured; without it, `timeline` tells it.
     static func ops(from old: Agenda, to new: Agenda, seen: SyncPicture, now: Date, sessions: Bool = true, _ calendar: Calendar = .current) -> [SyncOp] {
         var tasks: [SyncOp] = [], stops: [SyncOp] = [], blocks: [SyncOp] = [], starts: [SyncOp] = [], begun: [(at: Date, ops: [SyncOp])] = [], rest: [SyncOp] = []
-        func due(_ task: TaskEntry) -> SyncDue? { task.due.map { SyncDue(day: $0.description) } }
-        // `seen` adds what the agenda leaves out: the time of a date, the end of a block that finished early.
+        func due(_ task: TaskEntry) -> SyncDue? { task.due.map { SyncDue(day: $0.description, time: task.time) } }
+        // `seen` adds what the agenda leaves out: the end of a block that finished early.
         func seenDue(_ task: TaskEntry) -> SyncDue? { seen.tasks.first { $0.id == task.id }.map(\.due) ?? due(task) }
-        // It goes to another day at the hour it had, that this phone does not show; not to today at one already past (as on the Mac).
+        // It goes to another day at the hour it had, that this phone does not show. By itself, not to today at one already past (as on the Mac); with its block, always.
         let clock = calendar.dateComponents([.hour, .minute], from: now), passed = String(format: "%02d:%02d", clock.hour!, clock.minute!), today = Day(now, calendar)
         func moved(_ task: TaskEntry, _ before: TaskEntry) -> SyncDue? {
-            task.due.map { day in SyncDue(day: day.description, time: seenDue(before)?.time.flatMap { day == today && $0 <= passed ? nil : $0 }) }
+            task.due.map { day in
+                let block = new.blocks.contains { $0.tasks.contains(task.id) && Day($0.start, calendar) == day }
+                return SyncDue(day: day.description, time: (task.time ?? seenDue(before)?.time).flatMap { !block && day == today && $0 <= passed ? nil : $0 })
+            }
         }
         func inside(_ block: Block, _ agenda: Agenda) -> [SyncBlockTask] { block.tasks.compactMap { agenda.task($0) }.map { SyncBlockTask(id: $0.id, title: $0.title, done: $0.done) } }
         func slipped(_ work: Work?) -> TimeInterval { work?.pauses.reduce(0) { $0 + ($1.end?.timeIntervalSince($1.start) ?? 0) } ?? 0 }
@@ -338,7 +355,7 @@ import SyncDomain
     /// yesterday's moved to today is nowhere until the Mac answers.
     static func agenda(_ picture: SyncPicture, over mine: Agenda, waiting: Set<String> = [], now: Date, _ calendar: Calendar) -> Agenda {
         var tasks = picture.tasks.filter { !$0.later }.map {
-            TaskEntry(id: $0.id, title: $0.title, project: $0.project, due: $0.due.flatMap { Day($0.day) }, priority: $0.priority < 4 ? $0.priority : nil, done: $0.done, link: $0.link.flatMap(URL.init))
+            TaskEntry(id: $0.id, title: $0.title, project: $0.project, due: $0.due.flatMap { Day($0.day) }, priority: $0.priority < 4 ? $0.priority : nil, done: $0.done, link: $0.link.flatMap(URL.init), repeats: $0.repeats, time: $0.due?.time)
         }
         let blocks = picture.blocks.map { b -> Block in
             for t in b.tasks where !tasks.contains(where: { $0.id == t.id }) { tasks.append(TaskEntry(id: t.id, title: t.title, project: b.project, done: t.done)) }

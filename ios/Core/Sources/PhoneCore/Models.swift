@@ -47,8 +47,12 @@ public struct TaskEntry: Codable, Hashable, Identifiable, Sendable {
     public var done: Bool
     /// The page it came from.
     public var link: URL?
-    public init(id: String = UUID().uuidString, title: String, project: String = "", due: Day? = nil, priority: Int? = nil, done: Bool = false, link: URL? = nil) {
-        self.link = link; self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done
+    /// Todoist repeats it and would refuse another day.
+    public var repeats: Bool?
+    /// The hour of its date, «09:00». Not drawn: it goes back to its origin with the day.
+    public var time: String?
+    public init(id: String = UUID().uuidString, title: String, project: String = "", due: Day? = nil, priority: Int? = nil, done: Bool = false, link: URL? = nil, repeats: Bool? = nil, time: String? = nil) {
+        self.link = link; self.repeats = repeats; self.time = time; self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done
     }
 }
 

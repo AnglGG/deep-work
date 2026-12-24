@@ -99,6 +99,90 @@ import XCTest
         XCTAssertEqual(mac.picture.tasks.first { $0.id == "pan" }?.title, "Comprar pan"); XCTAssertEqual(store.read().task("pan")?.title, "Comprar pan")
         XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.title, "Pagar la factura")
     }
+    /// Its tasks go to the new day with their hours, also one whose hour is already over there.
+    func testATaskKeepsItsHour() {
+        let yesterday = today.adding(-1, calendar), day = SyncDue(day: yesterday.description, time: "23:00")
+        let old = Agenda(tasks: [TaskEntry(id: "tarde", title: "T", due: yesterday, time: "23:00"), TaskEntry(id: "pronto", title: "P", due: yesterday, time: "09:00")],
+                         blocks: [Block(id: "x", title: "X", start: yesterday.at(minutes: 600, calendar), end: yesterday.at(minutes: 660, calendar), tasks: ["tarde", "pronto"])])
+        let seen = SyncPicture(days: SyncSpan(start: at(0), end: at(24)), tasks: [SyncTask(id: "tarde", title: "T", due: day), SyncTask(id: "pronto", title: "P", due: SyncDue(day: yesterday.description, time: "09:00"))])
+        var new = old; let to = new.later(new.block("x")!, now: clock, calendar)!
+        XCTAssertTrue(new.moveLater("x", to: to, now: clock, calendar)); XCTAssertEqual(Day(to, calendar), today)
+        XCTAssertEqual(Connection.ops(from: old, to: new, seen: seen, now: clock, calendar).filter { if case .setDue = $0 { true } else { false } }, [.setDue(task: "tarde", from: day, to: SyncDue(day: today.description, time: "23:00")),
+            .setDue(task: "pronto", from: SyncDue(day: yesterday.description, time: "09:00"), to: SyncDue(day: today.description, time: "09:00"))])
+        // By hand it keeps it too, but not to today at one gone by.
+        var alone = old; alone.blocks = []; let start = alone; alone.setDue("tarde", today); alone.setDue("pronto", today)
+        XCTAssertEqual(Connection.ops(from: start, to: alone, seen: seen, now: clock, calendar), [.setDue(task: "tarde", from: day, to: SyncDue(day: today.description, time: "23:00")), .setDue(task: "pronto", from: SyncDue(day: yesterday.description, time: "09:00"), to: SyncDue(day: today.description))])
+    }
+    /// Yesterday's block, with a task due then at 23:00, to today and back. The Mac takes no day already past, whatever its hour, unless it is what an order of here moved.
+    func testUndoIsSentAsTheUndoOfThatOrder() async throws {
+        let (mac, store, phone) = try await pair(), yesterday = today.adding(-1, calendar), was = SyncDue(day: yesterday.description, time: "23:00")
+        mac.picture.days = SyncSpan(start: yesterday.start(calendar), end: today.adding(14, calendar).start(calendar)); mac.picture.tasks[0].due = was
+        mac.picture.blocks.append(SyncBlock(id: "ayer", title: "Ayer", span: SyncSpan(start: yesterday.at(minutes: 600, calendar), end: yesterday.at(minutes: 660, calendar)), tasks: [SyncBlockTask(id: "luz", title: "Mirar la factura")]))
+        mac.refuses = { order in order.undoes == nil && order.ops.contains { if case let .setDue(_, _, to?) = $0 { to.day < "2026-12-21" } else { false } } }
+        try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(store.read().task("luz")?.time, "23:00", "the hour comes with the photo")
+        let before = store.read(), to = before.later(before.block("ayer")!, now: clock, calendar)!
+        store.update { XCTAssertTrue($0.moveLater("ayer", to: to, now: clock, calendar)) }
+        let after = store.read(); await phone.sync()
+        let first = try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }
+        try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.tasks[0].due, SyncDue(day: today.description, time: "23:00")); XCTAssertEqual(first.count, 1)
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0) }; await phone.sync()
+        let back = try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }
+        XCTAssertEqual(back.map(\.undoes), first.map(\.id)); XCTAssertEqual(back.first?.ops, first.first?.undoing(at: clock))
+        try await mac.work(clock); await phone.sync()
+        XCTAssertTrue(phone.failures.isEmpty); XCTAssertEqual(mac.picture.tasks[0].due, was)
+        XCTAssertEqual(store.read().block("ayer")?.start, before.block("ayer")?.start); XCTAssertEqual(store.read().task("luz"), before.task("luz"))
+        // Asked for by hand, the same hour again is a new change and not the undo of an undo.
+        store.update { XCTAssertTrue($0.moveLater("ayer", to: to, now: clock, calendar)) }; await phone.sync()
+        XCTAssertEqual(try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data).undoes }, [nil])
+    }
+    /// Somebody invited since: the block cannot be moved from here, so its task stays with it, and it is said.
+    func testUndoLeavesTheTaskWithABlockThatStays() async throws {
+        let (mac, store, phone) = try await pair(), yesterday = today.adding(-1, calendar)
+        mac.picture.days = SyncSpan(start: yesterday.start(calendar), end: today.adding(14, calendar).start(calendar)); mac.picture.tasks[0].due = SyncDue(day: yesterday.description, time: "23:00")
+        mac.picture.blocks.append(SyncBlock(id: "ayer", title: "Ayer", span: SyncSpan(start: yesterday.at(minutes: 600, calendar), end: yesterday.at(minutes: 660, calendar)), tasks: [SyncBlockTask(id: "luz", title: "Mirar la factura")]))
+        try await mac.work(clock); await phone.sync()
+        let before = store.read(), to = before.later(before.block("ayer")!, now: clock, calendar)!
+        store.update { XCTAssertTrue($0.moveLater("ayer", to: to, now: clock, calendar)) }
+        let after = store.read(); await phone.sync()
+        mac.picture.blocks[mac.picture.blocks.count - 1].own = false; try await mac.work(clock); await phone.sync()
+        let there = store.read(); XCTAssertEqual(there.block("ayer")?.isEvent, true); XCTAssertEqual(there.task("luz")?.due, today)
+        var says: String?; store.update { says = AgendaUndo(before: before, after: after).apply(to: &$0) }; await phone.sync()
+        XCTAssertEqual(says, "Ayer ha cambiado y se queda donde está")
+        XCTAssertEqual(store.read(), there); XCTAssertTrue(mac.transport.parcels.isEmpty); XCTAssertTrue(phone.failures.isEmpty)
+    }
+    /// Just updated, before the first sync: the files of before have no hours, and the photo of before does.
+    func testFilesWithoutHoursTakeThemFromThePhoto() async throws {
+        let (mac, store, phone) = try await pair(), sent = folder.appendingPathComponent("sent.json")
+        func bare(_ agenda: Agenda) -> Agenda { var agenda = agenda; for i in agenda.tasks.indices { agenda.tasks[i].time = nil }; return agenda }
+        XCTAssertNil(phone.trouble); store.update { $0 = bare($0) }
+        try SyncCoding.encode(bare(SyncCoding.decode(Agenda.self, Data(contentsOf: sent)))).write(to: sent)
+        let updated = try Connection(store: store, transport: mac.transport, folder: folder, calendar: calendar) { [unowned self] in clock }
+        XCTAssertEqual(store.read().task("luz")?.time, "10:00")
+        await updated.sync(); XCTAssertTrue(mac.transport.parcels.isEmpty, "and it is no change of here")
+    }
+    /// One order, whole or not at all: the block, the one it pushes there and its task's day; and back.
+    func testABlockGoesToAnotherDay() async throws {
+        let (mac, store, phone) = try await pair(), next = today.adding(1, calendar)
+        XCTAssertEqual(phone.lastDay, today.adding(13, calendar))
+        store.update { a in
+            _ = a.save(BlockPlan(start: at(17), length: 3600, tasks: ["luz"]), now: clock, calendar); a.setDue("luz", today)
+            _ = a.save(BlockPlan(title: "Otra", start: next.at(minutes: 17 * 60, calendar), length: 3600), now: clock, calendar)
+        }
+        try await settle(mac, store, phone)
+        let before = store.read(), id = before.blocks.first { $0.tasks == ["luz"] }!.id, other = before.blocks.first { $0.title == "Otra" }!.id
+        store.update { $0.move(id, to: next.at(minutes: 17 * 60, calendar), now: clock, calendar) }
+        let after = store.read(); await phone.sync()
+        let orders = try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }
+        XCTAssertEqual(orders.count, 1)
+        XCTAssertEqual(orders.first?.ops.filter { if case .changeBlock = $0 { true } else { false } }.flatMap(\.touches).sorted(), [id, other].sorted())
+        XCTAssertTrue(orders.first?.ops.contains { if case let .setDue(task, _, to) = $0 { task == "luz" && to?.day == next.description } else { false } } == true)
+        try await settle(mac, store, phone)
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, next.at(minutes: 17 * 60, calendar)); XCTAssertEqual(mac.picture.blocks.first { $0.id == other }?.span.start, next.at(minutes: 18 * 60, calendar))
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0) }; try await settle(mac, store, phone)
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, at(17)); XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.due?.day, today.description); XCTAssertTrue(phone.failures.isEmpty)
+    }
     func testEditsReachTheMac() async throws {
         let (mac, store, phone) = try await pair()
         store.update { $0.rename("luz", "  Pagar la  factura "); $0.setPriority("luz", 1) }; try await settle(mac, store, phone)

@@ -19,9 +19,16 @@ public struct PlannedNotice: Equatable, Sendable {
     public var block: BlockNotice?
     /// «En 15 min» has where to put it.
     public var later = false
+    /// What today's notice speaks of.
+    public var things: [DayThing] = []
+    /// How iOS piles them up. The day's, put right, goes on top again: in one pile it hid the block's, that is the one with «Empezar».
+    public var pile: String { block == nil ? "dia" : Self.blocks }
+    public static let blocks = "bloques"
+    /// The only thing it speaks of, that its buttons can settle.
+    public var alone: DueThing?
 }
 
-/// Birthdays (three days before and that day), due dates, and the hour of each block. Nothing else ever notifies.
+/// The dates (`DateNotices`) and the hour of each block. Nothing else ever notifies.
 public enum NoticePlan {
     /// How long the iPhone waits for a Mac that said «this one is mine»: if it died meanwhile, the notice still comes.
     public static let patience: TimeInterval = 120
@@ -30,23 +37,8 @@ public enum NoticePlan {
     /// iOS keeps 64 at most: the closest win, whatever they are, and the last blocks give way until there are four dates. `pending`: the ids it has now; `known`: every one it has
     /// ever had. A notice whose moment went by comes only if it is still waiting, or for a meeting not begun that was never heard of.
     public static func make(_ agenda: Agenda, now: Date, _ calendar: Calendar, pending: Set<String> = [], known: Set<String> = [], limit: Int = 64) -> [PlannedNotice] {
-        let today = Day(now, calendar); var all: [PlannedNotice] = []
-        for r in agenda.reminders {
-            let days = r.yearly ? [r.next(from: today, calendar), r.next(from: r.next(from: today, calendar).adding(1, calendar), calendar)] : [r.day]
-            for day in days {
-                let gift = r.person.map { TaskEntry(id: "regalo-\(r.id)-\(day.year)", title: "Comprar el regalo de \($0)", due: day) }
-                let bought = gift.map { g in agenda.tasks.contains { $0.id == g.id } } ?? true
-                all.append(PlannedNotice(id: "\(r.id)-\(day)-antes", title: r.person.map { "\($0) cumple en 3 días" } ?? "\(r.title), en 3 días",
-                                         body: bought ? "" : "¿Apunto comprar el regalo?", at: day.adding(-3, calendar).at(minutes: 10 * 60, calendar), offer: bought ? nil : gift))
-                all.append(PlannedNotice(id: "\(r.id)-\(day)", title: r.person.map { "Hoy cumple \($0)" } ?? r.title,
-                                         body: r.minutes.map { "Hoy a las " + Spanish.clock(minutes: $0) } ?? "", at: day.at(minutes: 9 * 60, calendar)))
-            }
-        }
-        for task in agenda.pending(at: now) { if let due = task.due {
-            all.append(PlannedNotice(id: "vence-\(task.id)", title: task.title, body: "Es para hoy", at: due.at(minutes: 9 * 60, calendar)))
-        } }
         func closest(_ list: [PlannedNotice]) -> [PlannedNotice] { list.filter { $0.at > now }.sorted { ($0.at, $0.id) < ($1.at, $1.id) } }
-        let dates = closest(all), hours = closest(agenda.blocks.compactMap { notice(of: $0, in: agenda, now: now, calendar, pending, known) })
+        let dates = closest(dates(agenda, now: now, calendar)), hours = closest(agenda.blocks.compactMap { notice(of: $0, in: agenda, now: now, calendar, pending, known) })
         let among = closest(dates + hours).prefix(limit).count { $0.block == nil }, days = max(among, min(4, dates.count))
         return closest(dates.prefix(days) + hours.prefix(limit - days).map { hour in
             var hour = hour, copy = agenda; hour.later = copy.postpone(hour.block!, now: hour.at, calendar); return hour
@@ -93,11 +85,12 @@ extension Agenda {
         settle(now: now, calendar)
         if waits(notice, now), Day(notice.start, calendar) == Day(now, calendar) { start(notice.id, now: now, calendar) }
     }
-    /// «En 15 min». False, and nothing changes: it no longer waits, it fits nowhere, or another block would be left under it for want of room, that nobody would see from here.
+    /// «En 15 min». False, and nothing changes: it no longer waits, there is a meeting there and it would end up further on, or another block would be left under it for
+    /// want of room. From here nobody would see it.
     @discardableResult public mutating func postpone(_ notice: BlockNotice, now: Date, _ calendar: Calendar) -> Bool {
         settle(now: now, calendar)
-        var copy = self
-        guard waits(notice, now), Day(notice.start, calendar) == Day(now, calendar), copy.move(notice.id, to: DayPush.later(than: notice.start, now: now), now: now, calendar) != nil,
+        var copy = self; let hour = DayPush.later(than: notice.start, now: now)
+        guard waits(notice, now), Day(notice.start, calendar) == Day(now, calendar), copy.move(notice.id, to: hour, now: now, calendar) != nil, copy.block(notice.id).map({ abs($0.start.timeIntervalSince(hour)) < 1 }) == true,
               !copy.blocks.contains(where: { now in !now.isEvent && copy.overlaps(now) && block(now.id).map { !overlaps($0) } ?? true }) else { return false }
         self = copy; return true
     }

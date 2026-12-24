@@ -36,7 +36,8 @@ struct Fingers {
         case 3, 4: guard let block = ahead else { return nil }; name = "empezar \(block.title)"; says = false; a.start(block.id, now: now, calendar)
         case 5, 6: guard running != nil else { return nil }; name = "pausar o seguir"; says = false; widget(&a, now, calendar)
         case 7: guard running != nil else { return nil }; name = "terminar"; a.finish(now: now, calendar)
-        case 8: guard let block = ahead, block.phase(at: now) == .missed else { return nil }; name = "lo hice \(block.title)"; a.didIt(block.id)
+        case 8: guard let block = ahead, block.phase(at: now) == .missed else { return nil }
+            if let to = a.later(block, now: now, calendar), dice.chance(50) { name = "mover a su hueco \(block.title)"; a.moveLater(block.id, to: to, now: now, calendar) } else { name = "lo hice \(block.title)"; a.didIt(block.id) }
         case 9: guard let block = ahead else { return nil }; name = "a la lista \(block.title)"; if block.tasks.contains(where: { a.task($0)?.done == false }) { binned.insert(block.title) }; a.sendToList(block.id, due: block.tasks.isEmpty ? today : nil)
         case 10: guard let block = ahead else { return nil }; name = "quitar \(block.title)"; binned.insert(block.title); a.removeBlock(block.id)
         case 11: guard let task = open else { return nil }; name = "hecha \(task.title)"; a.complete(task.id, true)

@@ -14,4 +14,7 @@ public struct NoticeMemory {
     /// The blocks' notices still to give that iOS does not have: refused, or kept quiet by a session that would last longer than the block.
     public var owed: Set<String> { Set(defaults?.stringArray(forKey: "pendientes") ?? []) }
     public func owe(_ keys: Set<String>) { if keys != owed { defaults?.set(keys.sorted(), forKey: "pendientes") } }
+    /// Refused while iOS took others: it is a matter of theirs, not of the notices.
+    public var odd: Set<String> { Set(defaults?.stringArray(forKey: "raros") ?? []) }
+    public func note(odd ids: Set<String>) { if ids != odd { defaults?.set(ids.sorted(), forKey: "raros") } }
 }
