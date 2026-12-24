@@ -124,7 +124,7 @@ private struct FrontCell: View {
         HStack(spacing: 10) {
             Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: symbol).foregroundStyle(.orange) }.accessibilityHidden(true)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) { said.lineLimit(1).fixedSize(); Spacer(minLength: 0); HStack(spacing: 8) { offer }.lineLimit(1).fixedSize() }
+                HStack(spacing: 0) { said.lineLimit(1).fixedSize(); Spacer(minLength: 6); HStack(spacing: 8) { offer }.lineLimit(1).fixedSize() }
                 // A long name, or large text: what does not fit goes under it.
                 VStack(alignment: .leading, spacing: 6) { said; ViewThatFits(in: .horizontal) { HStack(spacing: 10) { offer }.lineLimit(1).fixedSize(); VStack(alignment: .leading, spacing: 6) { offer } } }.frame(maxWidth: .infinity, alignment: .leading)
             }.font(.callout).frame(minHeight: 32)
