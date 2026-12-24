@@ -136,7 +136,7 @@ final class PlannerItemView: NSView {
     var narrow: Bool { visibleWidth < 200 }
     var radius: CGFloat { bounds.height < 30 ? 9 : 14 }
     var border: CGFloat { bounds.height < 22 ? 1.5 : 2 }
-    var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? 13 : 16 }
+    var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? (visibleWidth < 130 ? 9 : 13) : 16 }
     /// An hour of the week holds its title and its hours, two lines, only with less air over and under them.
     var topInset: CGFloat { narrow ? (bounds.height < 72 ? weekAir : 9) : bounds.height < 56 ? dayAir : 8 }
     private var dayAir: CGFloat { max(2, (bounds.height - PlannerText.titleLine - PlannerText.subLine) / 2) }
@@ -421,7 +421,7 @@ final class PlannerItemView: NSView {
         // In the week, what the title leaves free says the hours, whole or not at all.
         if narrow {
             let text = changing || look == .running ? PlannerText.range(item, calendar) : hours
-            let fitting = text.flatMap { text in [text, text.replacingOccurrences(of: " – ", with: "–")].first { PlannerText.width($0, PlannerText.subFont) <= textWidth } }
+            let fitting = text.flatMap { text in [text, text.replacingOccurrences(of: " – ", with: "–"), look == .done ? text : startText].first { PlannerText.width($0, PlannerText.subFont) <= textWidth } }
             return fitting ?? (changing ? text : nil)
         }
         if hoursBelow { return [said, item.parts.isEmpty ? nil : item.parts.count == 1 ? "1 tarea" : "\(item.parts.count) tareas"].compactMap { $0 }.joined(separator: PlannerText.separator) }

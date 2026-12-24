@@ -288,7 +288,8 @@ struct PlannerGeometry {
             let left = lead + (max(0, width - lead - tail) - inner) / 2
             return (left + 68, width - left - inner + (roomy ? 32 : 12), 0)
         case .threeDays: return (roomy ? 84 : 60, roomy ? 32 : 12, roomy ? 12 : 6)
-        case .week: return (roomy ? 48 : 52, roomy ? 48 : 8, roomy ? 12 : 4)
+        // In a small window the words need what the margins would take.
+        case .week: return width >= 1080 ? (48, 48, 12) : (roomy ? 48 : 52, roomy ? 14 : 8, roomy ? 6 : 4)
         }
     }
     init(state: PlannerState, width: CGFloat, hourHeight: CGFloat = 60) {
