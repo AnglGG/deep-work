@@ -92,7 +92,7 @@ extension DesktopOrganizer {
             if let refusal { self?.shell?.notify("No se pudo borrar «\(item.title)»: \(refusal).") }
             var undo: (() -> Void)?
             if refusal == nil, let unitID = stored?.id {
-                undo = { [weak self] in self?.shell?.dropUndo(UUID(uuidString: unitID)); Task { _ = await self?.tasks.undo(unitID: unitID); self?.render() }; return }
+                undo = { [weak self] in self?.shell?.dropUndo(UUID(uuidString: unitID)); Task { if let unit = await self?.tasks.undo(unitID: unitID) { self?.tellMissing(unit) }; self?.render() }; return }
             }
             settled(refusal.map { "No se pudo borrar: " + $0 }, undo)
             self?.render()

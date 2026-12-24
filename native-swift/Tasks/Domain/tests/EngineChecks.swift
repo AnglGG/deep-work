@@ -413,6 +413,16 @@ private func deleteChecks(_ checks: Checks, _ root: URL) async throws {
         none && half == .undoing && h.engine.status(of: whole.id) == .undone && one("Cajas")?.parentOriginID == one("Mudanza")?.originID && one("Cajas") != nil
         && one("Cinta")?.parentOriginID == one("Cajas")?.originID && one("Cinta") != nil && one("Hecha") == nil
         && family.map { h.engine.store.item(id: $0)?.title } == ["Mudanza", "Cajas", "Cinta"] && h.engine.store.item(id: family[2])?.parentID == family[1])
+
+    // One of them refused: the task and the others are back all the same, and how many are missing is known. One closed elsewhere meanwhile is not.
+    h.source.seed("q", title: "Viaje"); for (id, title) in [("q1", "Billetes"), ("q2", "Maleta"), ("q3", "Cerrada")] { h.source.seed(id, title: title); h.source.edit(id) { $0.parentOriginID = "q" } }
+    await h.engine.refresh(); let trip = h.local("q").id, packing = unit("Borrar Viaje", [TaskWrite(.delete, taskID: trip)]); h.source.edit("q3") { $0.completed = true }
+    _ = await h.engine.confirm(units: [packing])
+    h.source.beforeApply = { h.source.applyErrors = [.rejected(status: 400, message: "no")] }
+    let trimmed = await h.engine.undo(unitID: packing.id); await h.engine.refresh()
+    try checks.check("A subtask its origin refuses does not keep the rest from coming back, and it is counted",
+        trimmed?.status == .undone && trimmed?.writes[0].missing == 1 && h.engine.store.item(id: trip)?.title == "Viaje" && (one("Billetes") == nil) != (one("Maleta") == nil) && one("Cerrada") == nil
+        && (one("Billetes") ?? one("Maleta"))?.parentOriginID == one("Viaje")?.originID)
 }
 
 private func restartChecks(_ checks: Checks, _ root: URL) async throws {
