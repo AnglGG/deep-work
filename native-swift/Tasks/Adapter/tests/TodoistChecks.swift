@@ -36,6 +36,7 @@ final class FakeTodoist {
                 let id = "n\(items.count + 1)"
                 items[id] = ["id": id, "content": args["content"]!, "project_id": "p1", "section_id": args["section_id"] ?? NSNull(),
                              "priority": 1, "labels": [String](), "checked": false, "updated_at": "u\(token)"]
+                if let due = args["due"] as? [String: Any] { items[id]?["due"] = due }
                 mapping[command["temp_id"] as! String] = id
             case "item_close": items[args["id"] as! String]?["checked"] = true
             case "item_update":

@@ -669,14 +669,14 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         let again = try story.ask([.createTask(id: old.id, title: old.title, due: old.due)]); try round(); if !away { try round() }
         let between = there("Tarea 3").count
         try story.phone.undo(again.id); try round(); story.todoist.fate = { nil }; story.todoist.deaf = { false }
-        spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; for _ in 0..<3 { try round(); spin(timeout: 0.2) { false } }
+        spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; for _ in 0..<3 { try story.run("releer") { await story.organizer.refresh() }; try round(); spin(timeout: 0.2) { false } }
         try check("lists: deleted, brought back and that undone, it is deleted (\(name): \(between), \(there("Tarea 3").count), \(story.phone.notices.map(\.reason)))", between == 1 && there("Tarea 3").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Tarea 3" } && story.phone.notices.isEmpty)
     }
     // The same with a day: put there, put back, and that undone, all while its list does not answer.
     try begin("day-away"); let moving = task(3), later = SyncDue(day: OrganizerFixture.day(story.now, 5)); story.todoist.fate = { (false, .network("sin red")) }
     _ = try story.ask([.setDue(task: moving.id, from: moving.due, to: later)]); try round(); try round()
     let undoing = try story.ask([.setDue(task: moving.id, from: later, to: moving.due)]); try round(); try story.phone.undo(undoing.id); try round(); story.todoist.fate = { nil }
-    spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; for _ in 0..<3 { try round(); spin(timeout: 0.2) { false } }
+    spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; for _ in 0..<3 { try story.run("releer") { await story.organizer.refresh() }; try round(); spin(timeout: 0.2) { false } }
     try check("lists: a day put back while its list was silent, and that undone, is the first one (\(there("Tarea 3").first?.due?.date ?? "-"))", there("Tarea 3").first?.due?.date == later.day && story.phone.notices.isEmpty)
 
     // Opened with it silent from the first reading: the tasks of the last time are there, and the blocks go on. Nobody asks the Mac: its
