@@ -8,7 +8,7 @@ final class ShareController: UIViewController {
         super.viewDidLoad()
         overrideUserInterfaceStyle = .dark; view.backgroundColor = .black
         Task {
-            let host = UIHostingController(rootView: ShareView(piece: await piece(), agenda: try? Place.store.read()) { [weak self] in
+            let host = UIHostingController(rootView: ShareView(await piece(), agenda: try? Place.store.read()) { [weak self] in
                 self?.extensionContext?.completeRequest(returningItems: nil)
             })
             host.view.backgroundColor = .black; addChild(host); host.view.frame = view.bounds; host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -33,15 +33,16 @@ private struct ShareView: View {
     @State var piece: SharedPiece
     /// nil: it could not be read, and what is written would not be saved.
     @State var agenda: Agenda?
-    let close: () -> Void
+    let about: String, close: () -> Void
     @State private var failed = false
     @State private var refused = false
+    init(_ piece: SharedPiece, agenda: Agenda?, close: @escaping () -> Void) { _piece = State(initialValue: piece); _agenda = State(initialValue: agenda); about = piece.link?.url.absoluteString ?? piece.text; self.close = close }
     var body: some View {
         Group {
             if let agenda {
-                CaptureView(agenda: agenda, now: Place.now, link: $piece.link, text: piece.text, cancel: close) { text in
-                    Task { do { _ = try await Capturing.save(text, link: piece.link); close() } catch { failed = true } }
-                }
+                CaptureView(agenda: agenda, now: Place.now, link: $piece.link, text: piece.text, cancel: close, save: { text in
+                    Task { do { _ = try await Capturing.save(text, link: piece.link); CaptureView.forget(Place.shared, about); close() } catch { failed = true } }
+                }, draft: Place.shared, about: about)
             } else {
                 NavigationStack { UnreadView { agenda = try? Place.store.read() }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark", action: close) } } }
             }

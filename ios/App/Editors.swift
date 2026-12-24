@@ -5,12 +5,15 @@ import SwiftUI
 struct TaskSheet: View {
     @Environment(DayModel.self) private var model
     var task: TaskEntry
-    @State private var title = ""
+    @State private var title: String
     @State private var selection: TextSelection?
     @State private var picking = false
     @State private var tall: CGFloat = 320
     @FocusState private var naming: Bool
     @Environment(\.scenePhase) private var phase
+
+    /// With its title from the first frame: written a moment later, the sheet grew after it was up.
+    init(task: TaskEntry) { self.task = task; _title = State(initialValue: task.title) }
 
     var body: some View {
         ScrollView {
@@ -24,7 +27,7 @@ struct TaskSheet: View {
                 ViewThatFits(in: .horizontal) { HStack(spacing: 8) { chips }; VStack(alignment: .leading, spacing: 8) { chips } }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
                 if picking, let due = task.due {
-                    DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { model.setDue(task, Day($0, model.calendar)) }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange).transition(.opacity)
+                    DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { model.setDue(task, Day($0, model.calendar)); withAnimation(Move.smooth) { picking = false } }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange).transition(.opacity)
                 }
                 // Its own row, no bigger than the rest: it is there to be seen, and most tasks go without.
                 Button { model.openPlan(for: task) } label: { Label("Poner hora", systemImage: "calendar.badge.clock").fontWeight(.semibold) }
@@ -37,7 +40,7 @@ struct TaskSheet: View {
         .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).presentationDetents([.height(tall)]).presentationDragIndicator(.hidden)
         // It opens to go on writing; the next tap puts the cursor where it falls.
         .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.endIndex) } } }
-        .onAppear { title = task.title }.onDisappear { model.rename(task, title) }
+        .onDisappear { model.rename(task, title) }
         // A change from the Mac does not step on what is being written; and what is written is kept if the app is left.
         .onChange(of: task.title) { if !naming { title = task.title } }
         .onChange(of: phase) { if phase != .active { model.rename(task, title) } }
@@ -45,7 +48,7 @@ struct TaskSheet: View {
     }
     private var name: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Button { model.done(task) } label: { Check(on: task.done).font(.title2).contentShape(.rect.inset(by: -8)) }.buttonStyle(.plain).accessibilityLabel("Completar").accessibilityIdentifier("ficha-Hecha")
+            Button { if task.done { model.step(task) } else { model.done(task) } } label: { Check(on: task.done).font(.title2).contentShape(.rect.inset(by: -8)) }.buttonStyle(.plain).accessibilityLabel(task.done ? "Desmarcar" : "Completar").accessibilityIdentifier("ficha-Hecha")
             VStack(alignment: .leading, spacing: 4) {
                 TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.title2.weight(.semibold)).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
                     .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); naming = false; model.rename(task, title) } }
@@ -57,11 +60,12 @@ struct TaskSheet: View {
         let due = task.due.map { Spanish.when($0, today: model.today, model.calendar).capitalizedFirst }, urgency = task.priority.map { "Prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "Sin prioridad"
         Menu {
             DueButtons(task: task)
-            Button("Elegir día…", systemImage: "calendar.badge.plus") { if task.due == nil { model.setDue(task, model.today) }; withAnimation(Move.smooth) { picking = true } }
-        } label: { Label(due ?? "Sin fecha", systemImage: "calendar").foregroundStyle(task.due.map { $0 < model.today ? Color.red : $0 == model.today ? .orange : .primary } ?? .primary) }
+            Button(picking ? "Cerrar el calendario" : "Elegir día…", systemImage: "calendar.badge.plus") { if task.due == nil { model.setDue(task, model.today) }; withAnimation(Move.smooth) { picking.toggle() } }
+        } // The colour, only in the mark: words in red or orange are not read well on the grey.
+            label: { Label { Text(due ?? "Sin fecha") } icon: { Image(systemName: "calendar").foregroundStyle(task.due.map { $0 < model.today ? Color.red : $0 == model.today ? .orange : .primary } ?? .primary) } }
             .accessibilityLabel("Fecha, " + (due ?? "ninguna")).accessibilityIdentifier("tarea-fecha")
         Menu { Picker("Prioridad", selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() } }
-            label: { Label(urgency, systemImage: "exclamationmark").foregroundStyle(task.priority == nil ? Color.primary : .orange) }
+            label: { Label { Text(urgency) } icon: { Image(systemName: "exclamationmark").foregroundStyle(task.priority == nil ? Color.primary : .orange) } }
             .accessibilityLabel(urgency).accessibilityIdentifier("prioridad")
         if let link = task.link, let name = task.linkName { Link(destination: link) { Label(name, systemImage: "safari").lineLimit(1) }.accessibilityIdentifier("ficha-abrir") }
     }

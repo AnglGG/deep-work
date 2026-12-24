@@ -323,25 +323,30 @@ extension DesktopOrganizer {
     func createTaskInBlock(_ blockID: String, title: String, minutes: Int) {
         guard let event = event(blockID), let start = CalendarDates.parse(event.start) else { return }
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
-        let place = shell?.holdUndo()
+        let making = createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil), id = making.id
+        // In the block from the first moment, on disk with it, and with its «Deshacer»: its list may take minutes to answer.
+        let before = state.blockTasks[blockID]
+        addBlockTask(blockID, task: id, undo: false)
+        let linked = (before ?? []).isEmpty ? state.blockTasks[blockID]?.first?.taskID : nil
+        var undone = false
+        let leave: () -> Void = { [weak self] in
+            guard let self else { return }
+            let blockID = runtime.calendar.currentID(blockID)
+            // Only the task it created leaves the list: tasks added meanwhile stay.
+            var current = state.blockTasks[blockID] ?? []
+            current.removeAll { $0.taskID == id }
+            if let linked, linked != id, current.count == 1, current.first?.taskID == linked { current = [] }
+            state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState()
+            leaveFocus(of: [id], in: blockID); render()
+        }
+        let place = offerUndo("\(Self.quoted(title)) creada en el bloque.") { [weak self] in
+            undone = true; self?.undoUnits(making.steps); leave()
+        }
         Task {
-            let (result, steps, id) = await createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil)
-            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard Self.reached(result), tasks.item(id: id) != nil else { shell?.dropUndo(place); render(); return }
-            let before = state.blockTasks[blockID]
-            addBlockTask(blockID, task: id, undo: false)
-            let linked = (before ?? []).isEmpty ? state.blockTasks[blockID]?.first?.taskID : nil
-            offerUndo("\(Self.quoted(title)) creada en el bloque.", place: place) { [weak self] in
-                guard let self else { return }
-                let blockID = runtime.calendar.currentID(blockID)
-                // Only the task it created leaves the list: tasks added meanwhile stay.
-                var current = state.blockTasks[blockID] ?? []
-                current.removeAll { $0.taskID == id }
-                if let linked, linked != id, current.count == 1, current.first?.taskID == linked { current = [] }
-                state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState()
-                leaveFocus(of: [id], in: blockID); render()
-                Task { await self.undoUnits(steps) }
-            }
+            let (result, _, _) = await making.value
+            guard !undone, !Self.reached(result) || tasks.item(id: id) == nil else { render(); return }
+            leave(); shell?.dropUndo(place)
+            if case let .failed(reason) = result { shell?.notify(reason) }
         }
     }
 
