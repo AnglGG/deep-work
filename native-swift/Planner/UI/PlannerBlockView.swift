@@ -452,17 +452,18 @@ final class PlannerItemView: NSView {
     }
     /// The title with the hour it begins, where the hours do not fit under it: before it, or after its last word; on the hour, «8» where «8:00» does
     /// not fit. Never at the cost of a letter, but where the title is cut anyway: there the hour goes first. nil when it has no place.
-    private func leading(_ whole: [String], rows: Int, room: CGFloat, rest: CGFloat, bottom: CGFloat) -> (hour: String, titles: [String], after: Bool)? {
+    private func leading(_ whole: [String], rows: Int, room: CGFloat, rest: CGFloat, bottom: CGFloat) -> (hour: String, font: NSFont, titles: [String], after: Bool)? {
         guard oneLine || CGFloat(whole.count) * titleLine + PlannerText.subLine > bottom || secondLine == nil else { return nil }
         let hours = [startText] + (startText.hasSuffix(":00") ? [String(startText.dropLast(3))] : []), fits = whole.last?.hasSuffix("…") == false || whole.last.map { item.title.hasSuffix($0) } == true
-        for hour in hours {
-            let taken = PlannerText.width(hour, startFont)
+        // A smaller hour before a shorter one: «9:45» has nothing to leave out.
+        for (hour, font) in hours.flatMap({ hour in (startFont == PlannerText.lowSubFont ? [startFont] : [startFont, PlannerText.lowSubFont]).map { (hour, $0) } }) {
+            let taken = PlannerText.width(hour, font)
             // Under the first line there is no ▶ to keep room for.
-            if let lines = PlannerText.wrap(item.title, first: room - taken - 5, width: rest, font: titleFont), lines.count <= rows { return (hour, lines, false) }
-            if fits, whole.count > 1, let last = whole.last, PlannerText.width(last, titleFont) + 6 + taken <= rest { return (hour, whole, true) }
+            if let lines = PlannerText.wrap(item.title, first: room - taken - 5, width: rest, font: titleFont), lines.count <= rows { return (hour, font, lines, false) }
+            if fits, whole.count > 1, let last = whole.last, PlannerText.width(last, titleFont) + 5 + taken <= rest { return (hour, font, whole, true) }
         }
         guard !fits, rows > 1, let lines = PlannerText.wrap(item.title, first: room - PlannerText.width(startText, startFont) - 5, width: rest, font: titleFont) else { return nil }
-        return (startText, Array(lines.prefix(rows - 1)) + [PlannerText.ending(lines[rows - 1], width: rest, font: titleFont)], false)
+        return (startText, startFont, Array(lines.prefix(rows - 1)) + [PlannerText.ending(lines[rows - 1], width: rest, font: titleFont)], false)
     }
     private var startFont: NSFont { titleFont == PlannerText.lowFont ? PlannerText.lowSubFont : PlannerText.subFont }
     /// Every line where it belongs, before stepping aside.
@@ -489,11 +490,11 @@ final class PlannerItemView: NSView {
         // No line to spare under it: the week says when it begins before the title, which still has to fit whole.
         let start = narrow && draft == nil && !stuck && (!changing || oneLine) ? leading(titles, rows: rows, room: room, rest: textWidth - (x - textInset), bottom: layout == nil ? bottom - top : 0) : nil
         let begins = start?.titles, after = start?.after == true
-        if let start, !after { lines.append(Line(text: start.hour, role: .sub, font: startFont, x: x, top: top, height: titleLine)) }
+        if let start, !after { lines.append(Line(text: start.hour, role: .sub, font: start.font, x: x, top: top, height: titleLine)) }
         for (index, title) in (begins ?? titles).enumerated() {
-            lines.append(Line(text: title, role: .title, font: titleFont, x: start != nil && !after && index == 0 ? x + PlannerText.width(start!.hour, startFont) + 5 : x, top: top, height: titleLine)); top += titleLine
+            lines.append(Line(text: title, role: .title, font: titleFont, x: start != nil && !after && index == 0 ? x + PlannerText.width(start!.hour, start!.font) + 5 : x, top: top, height: titleLine)); top += titleLine
         }
-        if let start, after, let last = start.titles.last { lines.append(Line(text: start.hour, role: .sub, font: startFont, x: x + PlannerText.width(last, titleFont) + 6, top: top - titleLine, height: titleLine)) }
+        if let start, after, let last = start.titles.last { lines.append(Line(text: start.hour, role: .sub, font: start.font, x: x + PlannerText.width(last, titleFont) + 5, top: top - titleLine, height: titleLine)) }
         if begins != nil, layout == nil { return lines }
         if oneLine {
             // One line: when it is goes after its name, and gives way to it.

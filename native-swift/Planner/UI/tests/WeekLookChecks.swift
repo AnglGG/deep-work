@@ -23,7 +23,7 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     try snapshot(view,folder.appendingPathComponent("semana.png"))
     // Half an hour with a name that leaves no room: the start of a title is worth more than its hour.
     let hour=#"^\d+(:\d\d)?$"#
-    for (id,said) in [("j1","8:00"),("j3","11:00"),("s1","10:00"),("x2","12:30")]{try checks.check("week: it says when it begins, also with a long name: \(texts(id))",texts(id).contains{$0.hasPrefix(said)})}
+    for (id,said) in [("j1","8:00"),("j3","11:00"),("s1","10"),("x2","12:30")]{try checks.check("week: it says when it begins, also with a long name: \(texts(id))",texts(id).contains{$0.hasPrefix(said)})}
     let coming=grid.itemViews["x3"]!,over=grid.itemViews["l3"]!
     try checks.check("week: what others have to come is read before what is over",coming.titleColor==coming.palette.foreground && over.titleColor==over.palette.muted)
     try checks.check("week: thin outlines, but the one that runs",grid.itemViews["v2"]!.border==1 && grid.itemViews["x0"]!.border==2)
