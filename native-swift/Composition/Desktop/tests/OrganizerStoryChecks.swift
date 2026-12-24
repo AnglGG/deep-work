@@ -467,8 +467,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try reopen(no, looking: false); spin(timeout: 3) { shown(id) == nil && shown("block2") != nil && story.runtime.calendar.refusals.count == 2 }
     story.organizer.refusalSeconds = 0.2; look(); let first = notice(); spin(timeout: 3) { !notice().isEmpty && notice() != first }; let second = notice(); spin(timeout: 3) { notice().isEmpty }
     try check("several, one after the other, each until it has been read", [first, second].sorted().map { $0.components(separatedBy: ":")[0] } == ["Google no creó «Cena» (hoy a las 20", "Google no quitó «Bloque 2» (hoy a las 16"] && notice().isEmpty)
-    try reopen({ nil }); spin(timeout: 0.3) { false }
-    try check("read, they are gone for good", notice().isEmpty)
+    try reopen({ nil }); spin(timeout: 0.3) { false }; let still = notice(); story.app.shell.undoNotice()
+    let back = story.organizer.screen.blockEditor?.written.title; story.organizer.screen.blockEditor?.onCancel(); try reopen({ nil }); spin(timeout: 0.3) { false }
+    try check("read, they are gone for good, but for what he wrote, that waits until he takes it", still.hasPrefix("Google no creó «Cena»") && back == "Cena" && notice().isEmpty)
 
     try begin("phone"); try round()
     let lot = try story.ask([.changeBlock(id: "block1", from: span(13), to: span(17)), .changeBlock(id: "block2", from: span(16), to: span(20))]); try round()
@@ -795,6 +796,10 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     // A damaged one is set aside and the app opens all the same.
     story.close(); try Data("{".utf8).write(to: file()); try story.open(); let folder = try FileManager.default.contentsOfDirectory(atPath: file().deletingLastPathComponent().path)
     try check("kept: damaged, it is set aside", !FileManager.default.fileExists(atPath: file().path) && folder.contains { $0.hasPrefix("tasks-en-camino.ilegible") })
+    // So are the blocks' own file and what waits for Google, and he is told: nothing else would.
+    let quietly = !story.organizer.screen.detail.contains("Datos de los bloques") && !story.organizer.screen.detail.contains("Cambios para Google"); story.close()
+    try Data("{".utf8).write(to: story.root.appendingPathComponent("Organizer/organizer-state.json")); try story.open(); story.organizer.render()
+    try check("kept: with the blocks' file damaged it is said (\(story.organizer.screen.detail))", quietly && story.organizer.screen.detail.contains("Datos de los bloques"))
 }
 
 /// Nothing is lost in silence with the app closed in between: the day of a task goes where Google left its block, and what its list refused is said until read.
@@ -824,6 +829,25 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         try check("late: dead before Google answered, the task is where its block is (\(name): \(there("Tarea 2").first?.due?.date ?? "-"))", before == day(0) && start("block1") == block && there("Tarea 2").first?.due?.date == day(task) && quiet())
     }
 
+    // Refused at once, with the window put away: it is said when he comes, with its name, and also if the app was closed before.
+    try begin("hidden"); story.app.shell.windowVisible = false; story.organizer.refusalSeconds = 60; story.todoist.fate = { (false, .rejected(status: 403, message: "no")) }
+    story.organizer.createFromColumn(title: "Suelta", due: nil); spin(timeout: 5) { quiet() && !story.organizer.tasks.refused.isEmpty }
+    story.google.fate = { (false, 400) }; story.organizer.anchor = hour(0, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(0, 14), end: hour(0, 16))
+    spin(timeout: 5) { !story.runtime.calendar.waits("block1") && !story.runtime.calendar.refusals.isEmpty }; story.app.shell.notify("")
+    story.google.fate = { nil }; story.close(); try story.open(); story.organizer.refusalSeconds = 0.3; look()
+    var heard: [String] = []; spin(timeout: 5) { let now = story.app.shell.notice; if !now.isEmpty, heard.last != now { heard.append(now) }; return heard.count > 1 && now.isEmpty }
+    try check("late: refused with nobody looking, both are said when he comes (\(heard))", heard.contains { $0.hasPrefix("Google no movió «Bloque 1»") } && heard.contains { $0.hasPrefix("Todoist no creó «Suelta»") } && start("block1") == hour(0, 13))
+    // The same with the app open all the time: he was in another one, and is back.
+    try begin("elsewhere"); story.app.shell.windowVisible = true; story.app.shell.applicationActive = false; story.organizer.refusalSeconds = 0.3; story.google.fate = { (false, 400) }
+    story.organizer.anchor = hour(0, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(0, 14), end: hour(0, 16))
+    spin(timeout: 5) { !story.runtime.calendar.waits("block1") && !story.runtime.calendar.refusals.isEmpty }; story.organizer.render(); story.app.shell.notify(""); look()
+    let back = spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no movió «Bloque 1»") }; spin(timeout: 5) { story.runtime.calendar.refusals.isEmpty }
+    try check("late: refused while he was in another app, it is said when he is back", back && story.runtime.calendar.refusals.isEmpty)
+    // In front of him it is said once, by whoever asked.
+    try begin("seen"); look(); story.organizer.refusalSeconds = 0.3; story.google.fate = { (false, 400) }; story.organizer.anchor = hour(0, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(0, 14), end: hour(0, 16))
+    let told = spin(timeout: 5) { story.app.shell.notice.contains("Google rechazó") }; spin(timeout: 0.3) { false }
+    try check("late: refused in front of him, it is not kept for later (\(story.app.shell.notice))", told && story.runtime.calendar.refusals.isEmpty)
+
     // Moved again once open, with Google still silent: it is one trip.
     try begin("again"); try link(); story.google.fate = busy; story.organizer.changeBlock("block1", start: hour(1, 13), end: hour(1, 15)); try story.revive(try story.moment())
     story.organizer.anchor = hour(1, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(2, 13), end: hour(2, 15)); story.google.fate = { nil }
@@ -847,6 +871,91 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     story.todoist.fate = { nil }; story.app.shell.undoNotice(); spin(timeout: 10) { quiet() && there("Apuntada").count == 1 }
     try check("late: «Reintentar» makes it again, as it was", there("Apuntada").map(\.priority) == [1] && story.organizer.tasks.refused.isEmpty)
     story.close(); try story.open(); look(); try check("late: and it is not said twice", story.app.shell.notice.isEmpty)
+}
+
+/// What he writes in the block's editor outlives the app, and Google's «no».
+@MainActor func organizerDraftChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    var story = try MacStory(0, root.appendingPathComponent("start"), calm: true); defer { story.close() }
+    let today = Calendar.current.startOfDay(for: story.now)
+    func hour(_ h: Double) -> Date { today.addingTimeInterval(h * 3600) }
+    func look() { story.app.shell.windowVisible = true; story.app.shell.applicationActive = true; story.organizer.render() }
+    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; story.organizer.anchor = hour(12); look()
+        try story.wait("los bloques") { story.organizer.render(); return story.organizer.event("block1") != nil } }
+    func editor() -> PlannerBlockEditor? { story.organizer.screen.blockEditor }
+    func within(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + within($0) } }
+    func write(title: String? = nil, notes: String? = nil) {
+        guard let editor = editor() else { return }
+        if let title, let field = within(editor).compactMap({ $0 as? NSTextField }).first(where: { $0.accessibilityLabel() == "Título" }) { field.stringValue = title; editor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field)) }
+        if let notes, let text = within(editor).compactMap({ $0 as? NSTextView }).first(where: { $0.accessibilityLabel() == "Descripción" }) { text.string = notes; editor.textDidChange(Notification(name: NSText.didChangeNotification, object: text)) }
+        spin(timeout: 0.05) { false }
+    }
+    func file() -> URL { story.root.appendingPathComponent("Organizer/editor.json") }
+    func there() -> Bool { FileManager.default.fileExists(atPath: file().path) }
+    func died() throws { try story.revive(try story.moment()); story.organizer.anchor = hour(12) }
+    func named(_ title: String) -> [[String: Any]] { story.google.events.values.filter { $0["summary"] as? String == title } }
+
+    // A new one, half written.
+    try begin("new"); story.organizer.openEditor(story.organizer.newDraft(start: hour(18), end: hour(19), title: "")); spin(timeout: 0.05) { false }; let blank = there()
+    write(title: "Preparar la charla", notes: "Tres ideas"); let kept = there()
+    try died(); let hidden = editor() == nil; look()
+    try check("draft: dead with a new block half written, it is there when he comes back", !blank && kept && hidden && editor()?.written.title == "Preparar la charla" && editor()?.written.notes == "Tres ideas" && editor()?.written.start == hour(18))
+    write(notes: "Tres ideas y un final"); try died(); look()
+    try check("draft: …with what he added after it", editor()?.written.notes == "Tres ideas y un final")
+    editor().map { $0.onSave($0.written) }; spin(timeout: 5) { named("Preparar la charla").count == 1 }
+    try check("draft: saved, it is in Google once and nothing is left", named("Preparar la charla").count == 1 && !there() && editor() == nil)
+    try died(); look(); try check("draft: …and it does not open again", editor() == nil)
+
+    // One there was: only what he changed is his.
+    try begin("old"); story.organizer.editBlock("block1"); write(notes: "Llevar el informe"); try died(); story.google.edit("block1") { $0["summary"] = "Cambiado fuera" }
+    story.runtime.calendar.syncNow(force: true); try story.wait("el nombre") { story.organizer.render(); return story.organizer.event("block1")?.title == "Cambiado fuera" }; look()
+    editor().map { $0.onSave($0.written) }; spin(timeout: 5) { story.google.events["block1"]?["description"] as? String == "Llevar el informe" }
+    try check("draft: of a block there was, it goes over what was changed elsewhere", story.google.events["block1"]?["description"] as? String == "Llevar el informe" && story.google.events["block1"]?["summary"] as? String == "Cambiado fuera")
+    // Left by him, it is gone; and another block is not opened over one half written.
+    try begin("left"); story.organizer.editBlock("block1"); write(notes: "Nada"); editor()?.onCancel(); let left = !there()
+    story.organizer.editBlock("block1"); write(notes: "A medias"); try story.revive(try story.moment()); story.organizer.anchor = hour(12)
+    try story.wait("los bloques") { story.organizer.render(); return story.organizer.event("block2") != nil }; story.organizer.editBlock("block2")
+    try check("draft: cancelled, it goes; and opening another block does not write over it", left && editor()?.draft.id == "block1" && editor()?.written.notes == "A medias")
+    editor()?.onCancel()
+    story.close(); try Data("{".utf8).write(to: file()); try story.open(); look()
+    let folder = try FileManager.default.contentsOfDirectory(atPath: file().deletingLastPathComponent().path)
+    try check("draft: damaged, it is set aside and the app opens", editor() == nil && !there() && folder.contains { $0.hasPrefix("editor-ilegible") })
+
+    // Google says no in front of him: it waits as long as it takes, also with the app closed in between.
+    try begin("refused"); story.organizer.refusalSeconds = 0.3; story.google.fate = { (false, 400) }
+    story.organizer.openEditor(story.organizer.newDraft(start: hour(18), end: hour(19), title: "")); write(title: "Preparar la charla", notes: "Tres ideas"); editor().map { $0.onSave($0.written) }
+    let said = spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no creó «Preparar la charla»") }; spin(timeout: 5) { story.app.shell.notice.isEmpty }; spin(timeout: 0.5) { false }
+    let quiet = story.app.shell.notice.isEmpty
+    story.google.fate = { nil }; try died(); story.organizer.refusalSeconds = 60; look(); let again = story.app.shell.notice; story.app.shell.undoNotice()
+    try check("draft: refused, it is said, and what he wrote waits for him also after closing (\(again))", said && quiet && again.hasPrefix("Google no creó «Preparar la charla»") && editor()?.written.notes == "Tres ideas" && there() && story.runtime.calendar.refusals.isEmpty)
+    editor().map { $0.onSave($0.written) }; spin(timeout: 5) { named("Preparar la charla").count == 1 }
+    try check("draft: …and saved again it gets there", named("Preparar la charla").first?["description"] as? String == "Tres ideas" && !there())
+    // The same with a change.
+    try begin("changed"); story.organizer.refusalSeconds = 60; story.google.fate = { (false, 400) }; story.organizer.editBlock("block1"); write(notes: "Llevar el informe"); editor().map { $0.onSave($0.written) }
+    let no = spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no cambió «Bloque 1»") }; story.google.fate = { nil }; story.app.shell.undoNotice(); let back = editor()?.written.notes
+    editor().map { $0.onSave($0.written) }; spin(timeout: 5) { story.google.events["block1"]?["description"] as? String == "Llevar el informe" }
+    try check("draft: a change Google refused comes back with what he wrote", no && back == "Llevar el informe" && story.google.events["block1"]?["description"] as? String == "Llevar el informe" && !there())
+
+    // One for Todoist does not become Google's by being opened again.
+    try begin("todoist"); var plan = story.organizer.newDraft(start: hour(18), end: hour(19), title: ""); plan.destination = "todoist"; story.organizer.openEditor(plan); write(title: "Comprar pan"); try died(); look()
+    let place = editor()?.written.destination; editor().map { $0.onSave($0.written) }; spin(timeout: 5) { story.todoist.items.values.contains { $0.title == "Comprar pan" } }
+    try check("draft: one for Todoist is still for Todoist", place == "todoist" && story.todoist.items.values.filter { $0.title == "Comprar pan" }.count == 1 && named("Comprar pan").isEmpty && !there())
+    // Two changes in a row, and no to both: neither is lost.
+    try begin("both"); story.organizer.refusalSeconds = 60; story.google.fate = { (false, 503) }
+    story.organizer.editBlock("block1"); write(notes: "Llevar el informe"); editor().map { $0.onSave($0.written) }; spin(timeout: 0.3) { false }
+    story.organizer.editBlock("block1"); write(title: "Con otro nombre"); editor().map { $0.onSave($0.written) }; story.google.fate = { (false, 400) }
+    spin(timeout: 10) { !story.runtime.calendar.waits("block1") }; story.google.fate = { nil }
+    for _ in 0..<2 where !story.runtime.calendar.refusals.isEmpty { story.organizer.tellingRefusal = false; story.app.shell.notify(""); story.organizer.render(); story.app.shell.undoNotice(); editor().map { $0.onSave($0.written) }; spin(timeout: 5) { !story.runtime.calendar.waits("block1") } }
+    try check("draft: two changes refused in a row, both can be saved again", story.google.events["block1"]?["description"] as? String == "Llevar el informe" && story.google.events["block1"]?["summary"] as? String == "Con otro nombre" && story.runtime.calendar.refusals.isEmpty)
+    // Done again by hand, it is not said any more.
+    try begin("by hand"); story.organizer.refusalSeconds = 0.3; story.google.fate = { (false, 400) }; story.organizer.editBlock("block1"); write(notes: "Llevar el informe"); editor().map { $0.onSave($0.written) }
+    spin(timeout: 5) { !story.runtime.calendar.refusals.isEmpty }; let waits = !story.runtime.calendar.refusals.isEmpty; story.google.fate = { nil }; spin(timeout: 5) { story.app.shell.notice.isEmpty }
+    story.organizer.editBlock("block1"); write(notes: "Llevar el informe"); editor().map { $0.onSave($0.written) }; spin(timeout: 5) { story.google.events["block1"]?["description"] as? String == "Llevar el informe" }; try died(); look(); spin(timeout: 0.3) { false }
+    try check("draft: written again by hand, it is not said again (\(story.app.shell.notice))", waits && story.runtime.calendar.refusals.isEmpty && !story.app.shell.notice.contains("Bloque 1"))
+    // Saved in the instant it died: it is not offered as if it had not been.
+    try begin("instant"); story.organizer.openEditor(story.organizer.newDraft(start: hour(18), end: hour(19), title: "")); write(title: "Preparar la charla"); let paper = try Data(contentsOf: file())
+    editor().map { $0.onSave($0.written) }; spin(timeout: 5) { named("Preparar la charla").count == 1 }; story.close(); try paper.write(to: file()); try story.open(); story.organizer.anchor = hour(12)
+    try story.wait("el bloque") { story.organizer.render(); return !story.organizer.read(DateInterval(start: today, duration: 86400)).events.filter { $0.title == "Preparar la charla" }.isEmpty }; look()
+    try check("draft: saved in the instant it died, it is not opened again", editor() == nil && !there())
 }
 
 /// What the app does not read of an event (its room, attachments, other reminders, visibility, the call of another company) is

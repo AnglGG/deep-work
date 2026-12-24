@@ -92,9 +92,16 @@ struct OrganizerState: Codable, Equatable {
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// A refusal kept until he has read it has the turn on the notice (`tellRefusals`), and how long reading it takes.
     var tellingRefusal = false, refusalSeconds: TimeInterval = 10
+    /// Those that came with the app open and him somewhere else.
+    var missedRefusals: Set<String> = []
+    /// The day each refusal with something written was last told, and those of what was saved from the editor, or made, with the app open.
+    var toldToday: [String: Date] = [:], written: Set<String> = []
+    var editorFile = EditorFile()
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
     /// needs signing in again (Reconectar).
     var googleCache: [CalendarEvent] = []
+    /// Said once that what is being captured cannot be written down.
+    var draftFailed = false
     var googleUpdated: Date?
     /// Google status of the last planner read (the calendar screen's own schedule is not refreshed here).
     private(set) var calendarQuery = CalendarQuery()
@@ -167,6 +174,8 @@ struct OrganizerState: Codable, Equatable {
     var meetingWake: Timer?
     var running: Bool { timer != nil }
     private var observers: [NSObjectProtocol] = []
+    /// Said in the sync detail until the app is closed: its file could not be read on opening, or cannot be written now.
+    private var stateProblem: String?, stateUnsaved = false
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
     var calendar: Calendar { services.calendar }
 
@@ -204,6 +213,7 @@ struct OrganizerState: Codable, Equatable {
         guard let data = try? Data(contentsOf: stateURL) else { return OrganizerState() }
         if let state = try? JSONDecoder().decode(OrganizerState.self, from: data) { return state }
         // Damaged: a copy stays beside it, as the next change writes over it.
+        stateProblem = "no se ha podido leer qué tareas iban en cada bloque ni otros ajustes; hay una copia del archivo en la carpeta de Deep Work"
         try? FileManager.default.copyItem(at: stateURL, to: services.directory.appendingPathComponent("organizer-state-ilegible-\(Int(Date().timeIntervalSince1970)).json"))
         return OrganizerState()
     }
@@ -254,6 +264,8 @@ struct OrganizerState: Codable, Equatable {
         // Read again here: Ajustes may have changed them while the keychain answered.
         (catalog, projectsFile) = services.savedProjects?() ?? (value.catalog, value.projectsFile)
         tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar, sleep: services.pause))
+        // Open since before: from now on it knows his lists.
+        capture.context = captureContext(); capture.rows = captureRows()
         renderStatus()
     }
 
@@ -344,7 +356,8 @@ struct OrganizerState: Codable, Equatable {
         do {
             try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(state).write(to: stateURL, options: .atomic)
-        } catch { shell?.notify("No se pudo guardar el estado del organizador.") }
+            if stateUnsaved { stateUnsaved = false; renderSoon() }
+        } catch { shell?.notify("No se pudo guardar el estado del organizador."); if !stateUnsaved { stateUnsaved = true; renderSoon() } }
     }
 
     // MARK: Rendering
@@ -495,7 +508,7 @@ struct OrganizerState: Codable, Equatable {
         followOvertime()
         followMeetings()
         notices?.follow()
-        settleFollows(); tellRefusals()
+        settleFollows(); takeUpDraft(); tellRefusals()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read.
@@ -643,6 +656,8 @@ struct OrganizerState: Codable, Equatable {
         if let problem = tasks.persistError ?? tasks.loadError {
             lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error))
         }
+        if let problem = runtime.calendar.queueProblem { lines.append(OrganizerStatusLine(name: "Cambios para Google", note: problem, tone: .error)) }
+        if let problem = stateUnsaved ? "no se puede guardar en el disco lo que cambias en los bloques" : stateProblem { lines.append(OrganizerStatusLine(name: "Datos de los bloques", note: problem, tone: .error)) }
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
         screen.setStatus(lines)
@@ -971,10 +986,9 @@ struct OrganizerState: Codable, Equatable {
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
         let place = shell?.holdUndo(), making = createTask(title: title, due: due, origin: destination.origin, minutes: nil)
         Task {
-            let (result, steps, _) = await making.value
+            let (_, steps, id) = await making.value
             render()
-            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard !steps.isEmpty else { shell?.dropUndo(place); return }
+            guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(place); return }
             offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in self?.undoUnits(steps) }
         }
     }

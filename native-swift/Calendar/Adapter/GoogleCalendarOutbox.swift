@@ -52,6 +52,10 @@ final class GoogleCalendarOutbox {
     private var generationCounter = 0
     /// Copies taken away again before they left → the one they brought back.
     private var twins: [String: String] = [:]
+    /// What was waiting could not be read on opening; what is waiting cannot be written now.
+    private var damaged: String?, unsaved: String?
+    /// What he has to know of this file: with it wrong, a change shown as done may not get to Google.
+    var problem: String? { lock.withLock { unsaved ?? damaged } }
     /// The checks do not wait between tries.
     var haste = 1.0
 
@@ -64,6 +68,7 @@ final class GoogleCalendarOutbox {
         guard let file, let data = try? Data(contentsOf: file) else { return }
         guard let decoded = try? JSONDecoder().decode([GoogleOutboxOp].self, from: data) else {
             // Unreadable: set aside, never replaced by the next change.
+            damaged = "no se han podido leer los cambios que faltaban por subir; comprueba en Google los últimos que hiciste"
             try? FileManager.default.moveItem(at: file, to: file.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json"))
             return
         }
@@ -81,8 +86,11 @@ final class GoogleCalendarOutbox {
     private func persistLocked() {
         guard let file else { return }
         let all = refused + (inFlight.map { [$0] } ?? []) + ops
+        // Only this way out leaves it as good.
+        unsaved = "no se puede guardar en el disco lo que cambias; no cierres la app hasta que esté en Google"
         if all.isEmpty {
             try? FileManager.default.removeItem(at: file)
+            if !FileManager.default.fileExists(atPath: file.path) { unsaved = nil }
             return
         }
         guard let data = try? JSONEncoder().encode(all) else { return }
@@ -90,7 +98,7 @@ final class GoogleCalendarOutbox {
         try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let tmp = file.deletingLastPathComponent().appendingPathComponent("." + file.lastPathComponent + ".tmp")
         guard manager.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-        if rename(tmp.path, file.path) != 0 { try? manager.removeItem(at: tmp) }
+        if rename(tmp.path, file.path) != 0 { try? manager.removeItem(at: tmp) } else { unsaved = nil }
     }
 
     func nextGeneration() -> Int {

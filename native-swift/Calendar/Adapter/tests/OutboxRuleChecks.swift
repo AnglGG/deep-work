@@ -61,8 +61,9 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Nor does clearing what was left of a sign-out take it away", GoogleCalendarOutbox(directory: folderNow).untold.count == 1)
     t.story.backend.keepRefusal(said[0].id, for: []); try t.story.die()
     try checks.check("Told, it is forgotten for good", t.story.backend.outbox.untold.isEmpty)
-    t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.move(t.onScreen("Bloque 1")!, 21); try t.net(.fine); let told = t.failed.count; try t.story.die()
-    try checks.check("With the app open whoever asked is answered, and it is not said again", told == 1 && t.story.backend.outbox.untold.isEmpty)
+    t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.move(t.onScreen("Bloque 1")!, 21); try t.net(.fine); let told = t.failed.count, now = t.story.backend.refusals
+    now.forEach { t.story.backend.keepRefusal($0.id, for: []) }; try t.story.die()
+    try checks.check("With the app open whoever asked is answered, it is kept until it has been read, and it is not said again", told == 1 && now.map(\.live) == [true] && t.story.backend.outbox.untold.isEmpty)
     // Refused without having changed there: Google, asked for what is new, would never say that it is still there.
     t = try Table(root); t.story.google.force412EventID = "ev1"; try t.remove(t.onScreen("Bloque 1")!); try t.story.die(arrived: false)
     t.story.gate.blind = true; try t.net(.fine); try t.story.spin("el rechazo en disco") { !t.story.backend.outbox.untold.isEmpty && !t.story.backend.refreshing }
@@ -112,6 +113,12 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     block.eventID = ""; block.seriesID = ""; block.originalStart = ""; _ = try CalendarAsker.$instead.withValue("ev1") { try t.story.backend.createInBackground(block) { _ in } }
     try checks.check("Removed there after all, it is brought back", try t.there("Bloque 1") == [10] && t.onScreen("Bloque 1").map { $0.eventID != "ev1" } == true)
     let folder = root.appendingPathComponent("outbox-damaged"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try Data("[{".utf8).write(to: folder.appendingPathComponent("google-calendar-outbox.json")); _ = GoogleCalendarOutbox(directory: folder)
-    try checks.check("A queue that cannot be read is set aside, not lost", try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") })
+    try Data("[{".utf8).write(to: folder.appendingPathComponent("google-calendar-outbox.json")); let queue = GoogleCalendarOutbox(directory: folder)
+    try checks.check("A queue that cannot be read is set aside, not lost, and it is said", try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.contains("ilegible") } && queue.problem?.contains("no se han podido leer") == true)
+    let full = root.appendingPathComponent("outbox-full"); try FileManager.default.createDirectory(at: full, withIntermediateDirectories: true)
+    let stuck = GoogleCalendarOutbox(directory: full), clean = stuck.problem == nil
+    func add(_ id: String) { stuck.enqueue(GoogleOutboxOp(opID: id, kind: .patch, calendarID: "cal", eventID: id, generation: 0, event: CalendarEvent(eventID: id, calendarID: "cal", title: id, start: "", end: ""), createdAt: Date())) }
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: full.path); add("uno"); let why = stuck.problem
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: full.path); add("dos")
+    try checks.check("A queue that cannot be written says so while it lasts", clean && why?.contains("no se puede guardar") == true && stuck.problem == nil && GoogleCalendarOutbox(directory: full).snapshotAll().count == 2)
 }

@@ -215,6 +215,32 @@ func keyboardChecks(_ checks: Checks) throws {
         && realView.priorityChip.accessibilityValue() as? String == "Prioridad")
     try checks.check("where it goes is read by VoiceOver", realView.outcomeView.accessibilityLabel() == "A la lista, Todoist")
 
+    // A click somewhere else is not «no»: what is written waits.
+    let (draftPanel, draftView) = makePanel(); var drafts: [CaptureDraft?] = []; draftView.onDraft = { drafts.append($0) }
+    draftView.link = CaptureLink(url: "https://example.com/a", title: "Una página"); type("Llamar a Ana", into: draftView); draftView.chosenPriority = 1
+    let written = CaptureDraft(text: "Llamar a Ana", priority: 1, url: "https://example.com/a", linkTitle: "Una página")
+    draftView.leave(); try checks.check("left without saving, all of it is still there", draftView.text == "Llamar a Ana" && draftView.draft == written && drafts.last == written)
+    draftView.goOn(); (draftView.field.currentEditor() as! NSTextView).insertText(" mañana", replacementRange: NSRange(location: NSNotFound, length: 0))
+    try checks.check("and typing goes on with it instead of replacing it", draftView.text == "Llamar a Ana mañana")
+    draftView.searchApart(); draftView.search(); type("/contrato", into: draftView); let found = draftView.lines.contains(where: \.selectable); draftView.leave()
+    try checks.check("a search in between does not take it away", found && draftView.text == "Llamar a Ana mañana" && draftView.chosenPriority == 1 && draftView.link?.title == "Una página")
+    // As the window does when it opens a result: it takes the keyboard before the panel has finished.
+    draftView.searchApart(); draftView.search(); type("/contrato", into: draftView); var opened = 0; draftView.onOpenResult = { _ in opened += 1; draftView.leave() }; command(#selector(NSResponder.insertNewline(_:)), draftView)
+    try checks.check("nor does opening what was found", opened == 1 && draftView.text == "Llamar a Ana mañana" && drafts.last == draftView.draft)
+    draftView.search(); let sought = draftView.text; draftView.leave()
+    try checks.check("⌘F over what is written looks for it and gives it back", sought == "/Llamar a Ana mañana" && draftView.text == "Llamar a Ana mañana" && draftView.chosenPriority == 1 && drafts.last == draftView.draft)
+    draftView.search(); type("", into: draftView); try checks.check("…also when the search is rubbed out", draftView.text == "Llamar a Ana mañana")
+    draftView.search(); type("Otra cosa", into: draftView); draftView.leave(); try checks.check("…and what is written instead stands", draftView.text == "Otra cosa")
+    type("", into: draftView); try checks.check("emptied by hand, the next one starts clean", draftView.link == nil && draftView.chosenPriority == nil && drafts.last == .some(nil))
+    type("Llamar a Ana mañana", into: draftView)
+    var savedDrafts = 0, why: String? = "Un momento"; draftView.onCreateTask = { _ in savedDrafts += 1 }; draftView.unready = { _ in why }
+    command(#selector(NSResponder.insertNewline(_:)), draftView)
+    try checks.check("with nowhere to save it, it says so and keeps it", savedDrafts == 0 && draftView.footer.text == "Un momento" && draftView.text == "Llamar a Ana mañana")
+    why = nil; command(#selector(NSResponder.insertNewline(_:)), draftView)
+    try checks.check("saved, there is nothing left", savedDrafts == 1 && draftView.text.isEmpty && draftView.draft == nil && drafts.last == .some(nil))
+    type("Otra", into: draftView); command(#selector(NSResponder.cancelOperation(_:)), draftView)
+    try checks.check("esc does take it away", draftView.text.isEmpty && drafts.last == .some(nil) && !draftPanel.isVisible)
+
     // Typing cost with a large task list.
     let many = (0..<3000).map { CaptureRow(id: "\($0)", title: "Tarea \($0) para llamar a Bazar", detail: "Todoist") }
     realView.rows = many

@@ -7,6 +7,7 @@ public typealias CaptureProject = CaptureDomain.CaptureProject
 public typealias CaptureDestination = CaptureDomain.CaptureDestination
 public typealias CaptureLink = CaptureDomain.CaptureLink
 public typealias CaptureTask = CaptureDomain.CaptureTask
+public typealias CaptureIntent = CaptureDomain.CaptureIntent
 public typealias CaptureBlock = CaptureDomain.CaptureBlock
 public typealias CaptureBirthday = CaptureDomain.CaptureBirthday
 public typealias CaptureRow = CaptureDomain.CaptureRow
