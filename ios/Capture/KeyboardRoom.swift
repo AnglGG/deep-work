@@ -22,9 +22,9 @@ struct KeyboardRoom: ViewModifier {
                 if now > 150 { came = true; UserDefaults.standard.set(Double(now), forKey: Self.key) }
                 follow(now)
             }
-            // One on the table brings none here: its room is given back.
+            // One on the table says so with its bar. If nothing at all comes, the room is given back; late enough not to take it from one still loading.
             .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { _ in
-                Task { try? await Task.sleep(for: .seconds(0.6)); if !came { follow(0) } }
+                Task { try? await Task.sleep(for: .seconds(3)); if !came { follow(0) } }
             }
     }
     private func follow(_ now: CGFloat) {
