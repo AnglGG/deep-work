@@ -324,7 +324,7 @@ import WidgetKit
         if plan?.id != nil { askIfAhead() }
         // The day behind went along with a day that was not saved: back to where the block is.
         let block = plan?.id.flatMap { saved.block($0) }
-        together(nil) { if let came, let block, Day(block.start, calendar) == came { day = came }; plan = nil }
+        together(nil) { if let came { day = block.map { Day($0.start, calendar) } ?? came }; plan = nil }
         came = nil
     }
     /// The day the block's sheet was opened on, once another is chosen in it. Never drawn.

@@ -51,7 +51,7 @@ import XCTest
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../App")
         let text = try String(contentsOf: app.appendingPathComponent("DayModel.swift"), encoding: .utf8)
         // Never drawn: the system's undo, the way to the Mac, what waits or was asked, and the day a sheet goes back to.
-        let hidden: Set = ["system", "connection", "lastSync", "ticking", "hiding", "opened"]
+        let hidden: Set = ["system", "connection", "lastSync", "ticking", "hiding", "came"]
         for line in text.split(separator: "\n") {
             // What is worked out from the rest is not kept, unless it only watches itself (`didSet`).
             guard line.wholeMatch(of: #/    (@?\w+(\(\w+\))? )*var .*/#) != nil, line.contains("didSet") || line.contains("willSet") || line.firstMatch(of: #/var \w+[^={]*\{/#) == nil else { continue }
