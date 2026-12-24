@@ -20,10 +20,13 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     view.scroll(toHour:7.5)
     let grid=view.grid
     func texts(_ id:String)->[String]{grid.itemViews[id]!.lines.map(\.text)}
-    for tint in [0,0.10,0.16] as [CGFloat]{
-        PlannerPalette.plannedTint=tint;grid.itemViews.values.forEach{$0.needsDisplay=true};try snapshot(view,folder.appendingPathComponent("tinte-\(Int(tint*100)).png"))
-    }
-    PlannerPalette.plannedTint=0
+    try snapshot(view,folder.appendingPathComponent("semana.png"))
+    // Half an hour with a name that leaves no room: the start of a title is worth more than its hour.
+    let hour=#"^\d+(:\d\d)?$"#
+    for (id,said) in [("j1","8:00"),("j3","11:00"),("s1","10:00"),("x2","12:30")]{try checks.check("week: it says when it begins, also with a long name: \(texts(id))",texts(id).contains{$0.hasPrefix(said)})}
+    let coming=grid.itemViews["x3"]!,over=grid.itemViews["l3"]!
+    try checks.check("week: what others have to come is read before what is over",coming.titleColor==coming.palette.foreground && over.titleColor==over.palette.muted)
+    try checks.check("week: thin outlines, but the one that runs",grid.itemViews["v2"]!.border==1 && grid.itemViews["x0"]!.border==2)
     let all=items.map{($0.id,$0.title,texts($0.id))}
     let without=all.filter{ _,_,lines in !lines.contains{$0.range(of:#"\d:\d\d|\d h|\d min"#,options:.regularExpression) != nil}}
     // Only where the whole title already takes all the room there is.
@@ -56,4 +59,11 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     var past=week;past.anchor=at(0,day:-14);view.update(past);try checks.check("week: another week has no today",grid.todayColumn==nil)
     past=week;past.mode = .day;view.update(past);try checks.check("day: neither line nor column",grid.dayLines.isEmpty && grid.todayColumn==nil)
     window.close()
+    // The narrowest window, as the jury saw it: nobody without an hour while its whole name leaves room for one.
+    let tight=PlannerView(state:week);tight.frame=NSRect(x:0,y:0,width:820,height:560);let small=host(tight);defer{small.close()}
+    var few=week;few.items=[block("a","Check email",8,8.5,3),event("b","Final project meeting",9.75,10.75,3),block("c","Pick up Samuel from school",10,11,5),block("d","Preparar pedidos",11,12,4),block("e","Family picnic",11,12,1)]
+    tight.update(few)
+    for id in ["a","b","c","d","e"]{let box=tight.grid.itemViews[id]!,said=box.lines.map(\.text)
+        try checks.check("week: at 820 it says its hour: \(said)",said.contains{$0.range(of:hour,options:.regularExpression) != nil || $0.contains("11:00")});try whole(box,"820 "+id)}
+    try snapshot(tight,folder.appendingPathComponent("estrecha.png"))
 }

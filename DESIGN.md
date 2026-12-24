@@ -9,7 +9,8 @@ trabajado. Si algo no se usa casi a diario o añade un concepto que aprender, no
 paneles, etiquetas ni IA dentro.
 
 1. **Siempre oscuro.** Fondo `#000`, tinta `#F5F5F7`, secundario `#98989D`, superficies y eventos de otros `#1C1C1E`.
-2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 2 px y título de ese color sobre negro.
+2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 2 px y título de ese color sobre negro;
+   en la semana (votado, 24/12/2026), contorno de 1 px y un 16 % de ese color detrás. Cada bloque de la semana dice su hora. De lo ajeno, lo que está por venir se lee en blanco y lo pasado, en gris.
    Pasado sin medir: contorno `#48484C` y «Lo hice», con «Mover a 17:00» al lado: el primer hueco (`DayGaps.later`). El color no dice tipo, proyecto ni calendario.
 3. **Bloque en marcha.** Se llena de arriba abajo hasta ahora, con halo suave y cuenta atrás grande si mide ≥ 96 pt; +15 min,
    Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio.
