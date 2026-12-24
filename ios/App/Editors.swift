@@ -5,7 +5,7 @@ import SwiftUI
 struct TaskSheet: View {
     @Environment(DayModel.self) private var model
     var task: TaskEntry
-    @State private var title: String
+    @State private var title: TitleEdit
     @State private var selection: TextSelection?
     @State private var picking = false
     @State private var tall: CGFloat = 320
@@ -13,7 +13,7 @@ struct TaskSheet: View {
     @Environment(\.scenePhase) private var phase
 
     /// With its title from the first frame: written a moment later, the sheet grew after it was up.
-    init(task: TaskEntry) { self.task = task; _title = State(initialValue: task.title) }
+    init(task: TaskEntry) { self.task = task; _title = State(initialValue: TitleEdit(task.title)) }
 
     var body: some View {
         ScrollView {
@@ -32,13 +32,15 @@ struct TaskSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).presentationDetents([.height(tall)]).presentationDragIndicator(.hidden)
         // It opens to go on writing; the next tap puts the cursor where it falls.
-        .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.endIndex) } } }
-        .onDisappear { model.rename(task, title) }
+        .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.text.endIndex) } } }
+        .onDisappear { keep() }
         // A change from the Mac does not step on what is being written; and what is written is kept if the app is left.
-        .onChange(of: task.title) { if !naming { title = task.title } }
-        .onChange(of: phase) { if phase != .active { model.rename(task, title) } }
+        .onChange(of: task.title) { title.arrived(task.title) }
+        .onChange(of: phase) { if phase != .active { keep() } }
         .onChange(of: task.due) { if task.due == nil { picking = false } }
     }
+    /// Only what he wrote: untouched, the name it has now on the Mac stays.
+    private func keep() { if let written = title.change { model.rename(task, written); if model.saved.task(task.id)?.title == written { title.saved() } } }
     /// Another day of the month is a choice, and the calendar goes; the wheel of months and years only changes those, and it stays to choose the day.
     /// From the 31st they may bring the last of a shorter month: that is not a choice either.
     private func pick(_ day: Day) {
@@ -50,8 +52,8 @@ struct TaskSheet: View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Button { if task.done { model.step(task) } else { model.done(task) } } label: { Check(on: task.done).font(.title2).contentShape(.rect.inset(by: -8)) }.buttonStyle(.plain).accessibilityLabel(task.done ? "Desmarcar" : "Completar").accessibilityIdentifier("ficha-Hecha")
             VStack(alignment: .leading, spacing: 4) {
-                TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.title2.weight(.semibold)).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
-                    .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); naming = false; model.rename(task, title) } }
+                TextField("Título", text: $title.text, selection: $selection, axis: .vertical).font(.title2.weight(.semibold)).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
+                    .onChange(of: title.text) { if title.text.contains("\n") { title.text = title.text.replacingOccurrences(of: "\n", with: ""); naming = false; keep() } }
                 if !task.project.isEmpty { Text(task.project).foregroundStyle(.secondary) }
             }
         }
