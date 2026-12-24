@@ -137,7 +137,7 @@ private struct FrontCell: View {
         case let .date(r, _): r.yearly ? "gift" : "bell"
         case let .asks(one):
             switch one.kind {
-            case .birthday, .anniversary, .christmas, .kings: "gift"
+            case .birthday, .anniversary, .christmas, .kings, .father, .mother: "gift"
             case .valentine: "heart"
             case .trip: "suitcase"
             case .papers: "person.text.rectangle"

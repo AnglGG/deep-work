@@ -55,6 +55,8 @@ extension DesktopOrganizer {
         var aside: [String: Aside]?
         /// Tasks' changes that had not left yet when their order was given as done, by step.
         var owed: [String]?
+        /// What he answered on the phone to the dates said before they come.
+        var answers: [String: String]?
     }
     static let days = 14, far = 70
     /// Marks of what a client created, in the event's private url: they find it again if the app died right after.
@@ -191,7 +193,7 @@ extension DesktopOrganizer {
         }
         return SyncPicture(days: SyncSpan(start: range.start, end: range.end),
             tasks: open.map { task($0, later: planned.contains($0.id) && !inBlocks.contains($0.id)) }, blocks: blocks, work: work(),
-            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts(), further: further(now))
+            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts(), further: further(now), answers: memory.answers ?? [:])
     }
     /// The yearly dates and the days of the calendar of the next ten weeks that the phone does not get yet: papers are said eight before. From what this
     /// Mac keeps of the calendar, once an hour.
@@ -534,6 +536,7 @@ extension DesktopOrganizer {
             result = .done
         case let .addReminder(reminder): result = await keep(reminder, step)
         case let .removeReminder(reminder): result = await settle(reminder, step)
+        case let .note(key, value): remember { $0.answers = ($0.answers ?? [:]).merging([key: value]) { $1 } }; result = .done
         }
         // Drawn before answering: the photo that says «done» has it.
         organizer.render()
