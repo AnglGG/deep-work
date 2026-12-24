@@ -338,9 +338,9 @@ import TasksDomain
         for task in new.tasks {
             guard let before = old.task(task.id) else {
                 // To a Mac from before it is said in its name: it would make it once, and nobody would know.
-                let rule = task.rule.flatMap { TaskRule($0) }, knows = seen.repeats == true
+                let rule = task.rule.flatMap { TaskRule($0) }, knows = seen.repeats == true, said = knows ? "" : rule.map { " (\($0.spanish))" } ?? ""
                 let detail = SyncTaskDetail(project: task.project.isEmpty ? nil : task.project, priority: task.priority, link: task.link?.absoluteString, repeats: knows ? rule?.text : nil)
-                tasks.append(.createTask(id: task.id, title: task.title + (knows ? "" : rule.map { " (\($0.spanish))" } ?? ""), due: due(task), detail: detail == SyncTaskDetail() ? nil : detail))
+                tasks.append(.createTask(id: task.id, title: task.title.hasSuffix(said) ? task.title : task.title + said, due: due(task), detail: detail == SyncTaskDetail() ? nil : detail))
                 if task.done { rest.append(.completeTask(id: task.id, done: true)) }
                 continue
             }
