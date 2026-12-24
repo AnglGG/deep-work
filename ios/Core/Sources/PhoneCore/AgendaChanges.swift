@@ -101,19 +101,23 @@ extension Agenda {
         stretch(block.id, to: end, now: now, calendar)
     }
     /// Ends the running block now. One task: done. Several: the ones left go back to the list for today.
+    /// `written`: put in it this very moment, to be done some other time.
     @discardableResult
-    public mutating func finish(now: Date, _ calendar: Calendar) -> Block? {
+    public mutating func finish(now: Date, _ calendar: Calendar, written: Set<String> = []) -> Block? {
         settle(now: now, calendar)
         guard let block = running(at: now), let i = index(block.id) else { return nil }
         close(i, at: block.openPause?.start ?? now)
-        if block.tasks.count == 1 { complete(block.tasks[0], true) } else { date(block.tasks, Day(now, calendar)) }
+        let own = block.tasks.filter { !written.contains($0) }
+        if own.count == 1 { complete(own[0], true); date(block.tasks.filter(written.contains), Day(now, calendar)) } else { date(block.tasks, Day(now, calendar)) }
         return blocks[i]
     }
     /// «Lo hice»: a past block nobody measured counts as planned.
-    public mutating func didIt(_ id: String) {
+    /// `written`: as in `finish`.
+    public mutating func didIt(_ id: String, written: Set<String> = []) {
         guard let i = index(id), !blocks[i].isEvent, blocks[i].work == nil else { return }
         blocks[i].work = Work(start: blocks[i].start, end: blocks[i].end)
-        if blocks[i].tasks.count == 1 { complete(blocks[i].tasks[0], true) }
+        let own = blocks[i].tasks.filter { !written.contains($0) }
+        if own.count == 1 { complete(own[0], true) }
     }
 
     // MARK: Tasks and reminders
@@ -172,7 +176,7 @@ extension Agenda {
 }
 
 /// A work block while it is being made or edited: one task, several, or none.
-public struct BlockPlan: Equatable, Sendable {
+public struct BlockPlan: Codable, Equatable, Sendable {
     /// nil: it does not exist yet.
     public var id: String?
     /// Empty: `Agenda.name(for:)` says it.
@@ -185,6 +189,17 @@ public struct BlockPlan: Equatable, Sendable {
         self.id = id; self.title = title; self.start = start; self.length = length; self.tasks = tasks
     }
     public var end: Date { start.addingTimeInterval(length) }
+    /// Only what he has touched since `opened`, over the block as it is `now`: the Mac may have changed it with the sheet open, or days ago.
+    public func over(_ now: BlockPlan, from opened: BlockPlan) -> BlockPlan {
+        var plan = now
+        if title != opened.title { plan.title = title }
+        if start != opened.start { plan.start = start }
+        if length != opened.length { plan.length = length }
+        plan.tasks.removeAll { opened.tasks.contains($0) && !tasks.contains($0) }
+        plan.tasks += tasks.filter { !opened.tasks.contains($0) && !plan.tasks.contains($0) }
+        plan.fresh = fresh
+        return plan
+    }
 }
 
 /// One «Deshacer» gives back exactly what the change touched, and nothing written meanwhile (from Siri, the widget or the Mac).

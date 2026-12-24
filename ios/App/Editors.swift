@@ -52,6 +52,7 @@ struct BlockSheet: View {
     @Environment(DayModel.self) private var model
     @Environment(\.dynamicTypeSize) private var type
     @State private var fresh = ""
+    @State private var leaving = false
     @FocusState private var writing: Bool
 
     var body: some View {
@@ -59,6 +60,7 @@ struct BlockSheet: View {
             let block = plan.id.flatMap { model.saved.block($0) }, phase = block?.phase(at: model.now), measured = block?.work != nil
             NavigationStack {
                 List {
+                    if let problem = model.planProblem { Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityIdentifier("plan-problema") } }
                     if !measured {
                         Section {
                             // Read from the model, never from the plan this was drawn with: typing fast, letters were lost.
@@ -90,25 +92,29 @@ struct BlockSheet: View {
                 }
                 .labelStyle(RowLabel()).navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { model.close() }.accessibilityIdentifier("cancelar") }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { if model.planTouched { leaving = true } else { model.close() } }.confirmationDialog("¿Descartar lo escrito?", isPresented: $leaving) { discard }.accessibilityIdentifier("cancelar") }
                     ToolbarItem(placement: .confirmationAction) { Button(plan.id == nil ? "Poner" : "Guardar", systemImage: "checkmark") { add(); model.savePlan() }.accessibilityIdentifier("plan-guardar") }
                     if let block, let phase { actions(block, phase) }
                 }
             }
+            // Not by the finger with something written in it: it leaves by its buttons, that ask.
+            .interactiveDismissDisabled(model.planTouched)
+            .onAppear { fresh = model.planText }
+            .onChange(of: fresh) { model.planText = fresh; model.keepPlan() }.onChange(of: model.plan) { model.keepPlan() }
             .presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
     }
     @ToolbarContentBuilder private func actions(_ block: Block, _ phase: Phase) -> some ToolbarContent {
         if phase == .running || phase == .paused {
             ToolbarItemGroup(placement: .bottomBar) {
-                Button("+15 min") { model.close(); model.extend(block) }.accessibilityIdentifier("ficha-+15 min")
-                Button(phase == .paused ? "Seguir" : "Pausar") { model.close(); model.togglePause() }.accessibilityIdentifier("ficha-pausar")
+                Button("+15 min") { first { model.close(); model.extend(block) } }.accessibilityIdentifier("ficha-+15 min")
+                Button(phase == .paused ? "Seguir" : "Pausar") { first { model.close(); model.togglePause() } }.accessibilityIdentifier("ficha-pausar")
             }
             ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) { Button("Terminar") { model.finish() }.accessibilityIdentifier("ficha-Terminar") }
+            ToolbarItem(placement: .bottomBar) { Button("Terminar") { add(); let written = written; first { model.finish(written: written) } }.accessibilityIdentifier("ficha-Terminar") }
         } else {
             ToolbarSpacer(.flexible, placement: .bottomBar)
-            if phase == .missed { ToolbarItem(placement: .bottomBar) { Button("Lo hice") { model.didIt(block.id) }.accessibilityIdentifier("ficha-Lo hice") } }
+            if phase == .missed { ToolbarItem(placement: .bottomBar) { Button("Lo hice") { add(); let written = written; model.planAtItsHour(); first { model.didIt(block.id, written: written) } }.accessibilityIdentifier("ficha-Lo hice") } }
             else { ToolbarItem(placement: .bottomBar) { Button("Empezar") { add(); model.savePlan(starting: true) }.accessibilityIdentifier("ficha-Empezar") } }
         }
     }
@@ -128,8 +134,12 @@ struct BlockSheet: View {
             .accessibilityElement(children: .ignore).accessibilityLabel((completes ? (task.done ? "Desmarcar " : "Completar ") : on ? "Quitar " : "Añadir ") + [task.title, choice.detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityIdentifier("elegir-\(task.id)")
     }
+    private var discard: some View { Button("Descartar", role: .destructive) { model.discardPlan() } }
+    private var written: Set<String> { Set(model.plan?.fresh.map(\.id) ?? []) }
+    /// What is written goes with it.
+    private func first(_ action: () -> Void) { add(); if model.planSaved() { action() } }
     private func add() {
-        let text = fresh.trimmingCharacters(in: .whitespacesAndNewlines); fresh = ""
+        let text = fresh.trimmingCharacters(in: .whitespacesAndNewlines); fresh = ""; model.planText = ""
         if !text.isEmpty { model.add(text) }
     }
 }
