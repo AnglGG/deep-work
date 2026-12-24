@@ -47,8 +47,12 @@ public struct TaskEntry: Codable, Hashable, Identifiable, Sendable {
     public var done: Bool
     /// The page it came from.
     public var link: URL?
-    public init(id: String = UUID().uuidString, title: String, project: String = "", due: Day? = nil, priority: Int? = nil, done: Bool = false, link: URL? = nil) {
-        self.link = link; self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done
+    /// Todoist repeats it and would refuse another day.
+    public var repeats: Bool?
+    /// The hour of its date, «09:00». Not drawn: it goes back to its origin with the day.
+    public var time: String?
+    public init(id: String = UUID().uuidString, title: String, project: String = "", due: Day? = nil, priority: Int? = nil, done: Bool = false, link: URL? = nil, repeats: Bool? = nil, time: String? = nil) {
+        self.link = link; self.repeats = repeats; self.time = time; self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done
     }
 }
 
@@ -156,12 +160,6 @@ public struct Reminder: Codable, Hashable, Identifiable, Sendable {
         }
         return on(today.year) >= today ? on(today.year) : on(today.year + 1)
     }
-    /// «Marta» from «Cumpleaños de Marta».
-    public var person: String? {
-        guard yearly, let range = title.range(of: "cumpleaños de ", options: [.caseInsensitive, .diacriticInsensitive]) else { return nil }
-        let name = title[range.upperBound...].trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? nil : name
-    }
 }
 
 /// The notice of a block the Mac keeps for itself. `given`: he has seen it there. `since`: on its screen from then, later than its hour.
@@ -195,10 +193,14 @@ public struct Agenda: Codable, Equatable, Sendable {
     /// Written here with something that could mean two things, and when he last left it for another day.
     public var unclear: [Unclear]?
     public var later: Date?
+    /// Dates that are not shown yet: only for the notices that come before them.
+    public var further: [Reminder]?
+    /// What he said to those: by the name of one that everybody knows, for good, or by the date.
+    public var answers: [String: AheadAnswer]?
     mutating func note(removed id: String) { if removed?.contains(id) != true { removed = (removed ?? []) + [id] } }
     public init(tasks: [TaskEntry] = [], blocks: [Block] = [], reminders: [Reminder] = []) {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
     /// The same to the eye: `removed` is only for the Mac.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil }
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
 }
