@@ -151,6 +151,14 @@ public enum HourScale {
     }
 }
 
+/// How much further than it is drawn a low block is touched: into the free room over and under it, never over another one.
+public enum TouchRoom {
+    public static func free(_ own: ClosedRange<CGFloat>, among others: [ClosedRange<CGFloat>]) -> (up: CGFloat, down: CGFloat) {
+        (others.filter { $0.lowerBound < own.lowerBound }.map { max(0, own.lowerBound - $0.upperBound) }.min() ?? .infinity,
+         others.filter { $0.lowerBound >= own.lowerBound }.map { max(0, $0.lowerBound - own.upperBound) }.min() ?? .infinity)
+    }
+}
+
 /// Where a day opens, so that its upper edge cuts nothing in two.
 public enum EdgeRule {
     /// A little higher than wanted if something is cut there; the same place if that is more than `most` away, or now would be out of sight.
