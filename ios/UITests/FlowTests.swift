@@ -12,6 +12,8 @@ private extension XCUIElement {
     }
     func appears(within seconds: TimeInterval) -> Bool { soon(seconds) { exists } }
     func leaves(within seconds: TimeInterval) -> Bool { soon(seconds) { !exists } }
+    /// Seen whole, where it stays: while a day slides in it is there already, and cannot be pressed.
+    func settles(within seconds: TimeInterval) -> Bool { soon(seconds) { exists && isHittable } }
 }
 
 /// The main flows, on the prototype's Monday at 11:42.
@@ -195,11 +197,10 @@ final class FlowTests: XCTestCase {
     }
     /// A day opens where it begins, and says who had to move.
     func testDaysOpenAtTheirStart() {
-        launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
+        launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").settles(within: patience))
         let gift = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Cumpleaños de Marta'")).firstMatch; XCTAssertTrue(gift.appears(within: patience)); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(gift.isHittable, "cumple"); picture("jueves")
         app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
-        // Asked once, it answered while the day was still changing.
-        tap("hoy"); let pause = find("pausar"); XCTAssertTrue(pause.soon(patience) { pause.exists && pause.isHittable }, "at this hour")
+        tap("hoy"); XCTAssertTrue(find("pausar").settles(within: patience))
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); tap("guardar")
         tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); tap("elegir-k2"); tap("plan-guardar")
         // An hour, the usual length: it says what is in it and has its buttons without opening it.
