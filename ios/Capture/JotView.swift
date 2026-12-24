@@ -26,7 +26,7 @@ struct JotView: View {
         let parts = one == nil ? [] : Capturing.reader.whole(session.current, now: now, calendar: Place.calendar, projects: agenda.projects).parts
         VStack(alignment: .leading, spacing: 0) {
             above
-            CaptureField(text: Binding { session.current } set: { session.current = $0; typed($0.contains(where: \.isNewline)) }, parts: parts, color: UIColor(tone), size: big, many: true, back: { session.reopen(); typed(false) }) { enter() }
+            CaptureField(text: Binding { session.current } set: { session.current = $0; typed($0.contains(where: \.isNewline)) }, parts: parts, color: UIColor(tone), size: big, many: true, waits: KeyboardRoom.last != nil, back: { session.reopen(); typed(false) }) { enter() }
                 .overlay(alignment: .topLeading) {
                     if session.current.isEmpty { Text(session.text.isEmpty ? "Apunta lo que sea" : "Otra cosa").font(.system(size: big, weight: .bold)).tracking(-0.022 * big).foregroundStyle(Color(hex: 0x7C7C82)).lineLimit(1).minimumScaleFactor(0.6).allowsHitTesting(false).accessibilityHidden(true).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
                 }
@@ -40,6 +40,7 @@ struct JotView: View {
                 .opacity(one == nil || parts.isEmpty ? 0 : one?.jotted.hour == nil ? 0.5 : 1).animation(Move.smooth, value: tone).animation(Move.smooth, value: parts.isEmpty).allowsHitTesting(false).accessibilityHidden(true)
         }
         .overlay(alignment: .top) { ways }
+        .modifier(KeyboardRoom())
         .background(.black)
         .presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(.black)
         .accessibilityAction(.escape) { done() }
