@@ -53,7 +53,7 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("day shows only its own day",Set(placed.keys)==Set(monday.map(\.id)))
     try checks.check("block and the event inside it sit side by side",placed["sem"]!.lanes==2 && placed["meeting"]!.lanes==2 && !placed["sem"]!.frame.intersects(placed["meeting"]!.frame))
     let m=placed["mail"]!,h=geometry.hourHeight
-    try checks.check("boxes sit 1.5 pt under their line, 3 pt shorter",m.frame.minY==geometry.y(at(11.25),day:0)+1.5 && m.frame.height==0.75*h-3)
+    try checks.check("boxes sit half their air under their line, and are shorter by all of it",m.frame.minY==geometry.y(at(11.25),day:0)+geometry.air/2 && m.frame.height==0.75*h-geometry.air)
     try checks.check("overrun fill leaves the outline",m.fills.count==1 && m.fills[0].maxY>m.frame.maxY+15)
     let s=placed["sem"]!
     try checks.check("an unplanned session takes its whole column",placed["call"]!.frame.minX==geometry.columnX(0) && placed["call"]!.frame.width==geometry.itemSpan(0).width)

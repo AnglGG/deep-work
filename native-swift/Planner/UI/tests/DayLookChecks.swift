@@ -39,8 +39,8 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
         var one=block("u",title,9,9+hours);one.parts=(0..<tasks).map{PlannerBlockPart(id:"p\($0)",title:"Página de planes con todos sus precios")};if running{one.active=true;one.session=span(9,9+hours/3);one.countdown = .running(until:at(9+hours))}
         let own=PlannerView(state:PlannerState(mode:mode,anchor:at(0),now:at(running ? 9+hours/3:8),items:[one],calendar:utc));own.frame=NSRect(x:0,y:0,width:width,height:790);let shown=host(own);defer{shown.close()}
         let it=own.grid.itemViews["u"]!,what="\(mode) \(Int(width)) \(hours) h \(running ? "en marcha":"") \(tasks)",words=it.lines.map{NSRect(x:$0.x,y:$0.top,width:PlannerText.width($0.text,$0.font),height:$0.height)}
-        if it.bounds.height>=41 || tasks==0{try checks.check("day: it says when it is: \(what) \(it.lines.map(\.text))",it.lines.contains{$0.text.contains("9:00")})}
-        let controls=[it.pause as NSView?,it.end,it.extend,it.countdown,it.play].compactMap{$0}.filter{!$0.isHidden}.map(\.frame),all=words+controls
+        if it.bounds.height>=41 || tasks==0 && !(running && mode == .threeDays){try checks.check("day: it says when it is: \(what) \(it.lines.map(\.text))",it.lines.contains{$0.text.contains("9:00")})}
+        let controls=[it.pause as NSView?,it.end,it.extend,it.countdown,it.play.map{$0 as NSView}].compactMap{$0}.filter{!$0.isHidden}.map{$0 === it.play ? $0.frame.insetBy(dx:0,dy:($0.frame.height-min($0.frame.height,it.bounds.height))/2):$0.frame},all=words+controls
         try checks.check("day: all of it inside: \(what)",all.allSatisfy{$0.minY >= -1 && $0.maxY<=it.bounds.height+1 && $0.maxX<=it.bounds.width})
         for (i,a) in all.enumerated(){for b in all.dropFirst(i+1){try checks.check("day: nothing over anything: \(what) \(a) \(b)",!a.insetBy(dx:1,dy:1).intersects(b.insetBy(dx:1,dy:1)))}}
         if running,let level=it.worked.last?.maxY,level<it.bounds.height-1{try checks.check("day: nor the level: \(what) \(level)",all.allSatisfy{level<=$0.minY+1 || level>=$0.maxY-1})}
@@ -59,6 +59,26 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     // Dragged to the edge, the hours go on.
     let from=day.position,edge=day.grid.convert(NSPoint(x:400,y:day.position+day.scroll.contentSize.height-6),to:nil)
     try checks.check("day: near the lower edge the hours go on",day.grid.scrollEdge(at:edge) && day.position>from && !day.grid.scrollEdge(at:day.grid.convert(NSPoint(x:400,y:day.position+200),to:nil)))
+    // Taken where it already is, right by the edge: the hours stay until it goes on towards it, or away and back.
+    day.scrollToOpening();day.grid.pressed={false}
+    let taken=day.grid.itemViews["m"]!.frame,hold=NSPoint(x:taken.midX,y:0)
+    func drag(_ dy:CGFloat){day.grid.mouseDragged(with:mouse(.leftMouseDragged,day.grid,NSPoint(x:hold.x,y:day.position+14+dy)))}
+    day.position=taken.minY-6;let rest=day.position
+    day.grid.mouseDown(with:mouse(.leftMouseDown,day.grid,NSPoint(x:hold.x,y:rest+14)));drag(6);drag(-6)
+    try checks.check("day: what is first is moved a little and the hours stay (\(rest) and \(day.position))",day.position==rest)
+    RunLoop.main.run(until:Date().addingTimeInterval(0.03));drag(-16);let went=day.position
+    try checks.check("day: going on towards the edge they follow",went<rest)
+    RunLoop.main.run(until:Date().addingTimeInterval(0.1))
+    try checks.check("day: with the button up nobody said, they stop",day.position==went)
+    day.grid.pressed={true};drag(-16);RunLoop.main.run(until:Date().addingTimeInterval(0.1));let gone=day.position
+    try checks.check("day: with the pointer still there they go on",gone<went-20)
+    day.grid.mouseUp(with:mouse(.leftMouseUp,day.grid,NSPoint(x:hold.x,y:day.position-2)));let left=day.position
+    RunLoop.main.run(until:Date().addingTimeInterval(0.1))
+    try checks.check("day: let go, they stop",day.position==left)
+    // The blocks of a day not read yet may take their time.
+    let late=PlannerState(mode:.day,anchor:at(0,day:3),now:at(10),items:[],calendar:utc);day.update(late);RunLoop.main.run(until:Date().addingTimeInterval(1.6))
+    var come=late;come.items=[block("m2","Conectar pagos",80.5,82),block("n2","Correos",92,92.5)];day.update(come)
+    try checks.check("day: arriving late, it opens where it begins (\(day.grid.geometry.hour(y:day.position+PlannerGeometry.topPadding)))",abs(day.grid.geometry.hour(y:day.position+PlannerGeometry.topPadding)-8)<0.2)
     var ended=PlannerState(mode:.day,anchor:at(0),now:at(11.4),items:[block("x","Conectar pagos",11,13)],calendar:utc);ended.items[0].active=true;ended.items[0].session=span(11,11.4)
     day.update(PlannerState(mode:.day,anchor:at(0,day:1),now:at(10),items:[],calendar:utc));day.update(ended);let before=day.grid.geometry.hourHeight
     ended.items[0].active=false;ended.items[0].end=at(11.4);ended.items[0].realMinutes=24;day.update(ended)

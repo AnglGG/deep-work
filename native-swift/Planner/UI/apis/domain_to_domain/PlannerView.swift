@@ -269,8 +269,9 @@ public final class PlannerView: NSView {
         scroll.frame = NSRect(x: 0, y: y, width: bounds.width, height: viewport)
         let old = grid.geometry, tall = grid.hourHeight, range = "\(state.mode) \(state.anchor.timeIntervalSince1970)", same = stretch?.range == range
         // Decided as a range opens, with its first blocks: a new day is drawn empty for a moment. Then it only grows.
-        let holds = state.items.contains { $0.kind != .session && old.dayIndex($0.start) != nil }, opening = !same || !stretch!.decided
-        let first = same && opening && holds && ProcessInfo.processInfo.systemUptime - stretch!.since < 1.5
+        let there = state.items.lazy.filter { $0.kind != .session && old.dayIndex($0.start) != nil }.prefix(2).count, holds = there > 0, opening = !same || !stretch!.decided
+        // Several at once are the day that arrives, however late; one alone, after a moment, is his first block.
+        let first = same && opening && holds && untouched && (there > 1 || ProcessInfo.processInfo.systemUptime - stretch!.since < 1.5)
         stretch = Stretch(range: range, hour: max(same ? stretch!.hour : 0, PlannerGeometry.wantedHour(state, opening: opening)), decided: holds || same && stretch!.decided, since: same ? stretch!.since : ProcessInfo.processInfo.systemUptime)
         grid.hourHeight = max(PlannerGeometry.hourHeight(viewport: viewport), stretch!.hour)
         grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: grid.geometry.height)

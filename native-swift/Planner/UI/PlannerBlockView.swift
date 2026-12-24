@@ -171,7 +171,7 @@ final class PlannerItemView: NSView {
         return inside
     }
     /// One line has no room over nor under an edge near the middle of its box: the work's edges give way by the least that
-    /// lets it through whole, 6 pt between the two at most: a week's block says no minutes. nil when nothing cuts it, or nothing that near helps.
+    /// lets it through whole, 7.5 pt between the two at most: a week's block says no minutes. nil when nothing cuts it, or nothing that near helps.
     private func clearOfTitle(_ from: CGFloat, _ to: CGFloat) -> (from: CGFloat, to: CGFloat)? {
         let height = bounds.height, line = titleLine, rest = titleTop, bottom = height + 1
         func cut(_ from: CGFloat, _ to: CGFloat) -> Bool {
@@ -185,7 +185,7 @@ final class PlannerItemView: NSView {
         var best: (from: CGFloat, to: CGFloat)?, least = CGFloat.infinity
         for a in [from, 0, under, over] { for b in [to, under, over, height] where b - a >= 3 {
             let moved = abs(a - from) + abs(b - to)
-            if moved <= 6, moved < least, !cut(a, b) { best = (a, b); least = moved }
+            if moved <= 7.5, moved < least, !cut(a, b) { best = (a, b); least = moved }
         } }
         return best
     }
@@ -246,8 +246,8 @@ final class PlannerItemView: NSView {
     private var beside: Bool { visibleWidth >= 560 }
     private var head: CGFloat { beside ? 54 : 94 }
     var largePills: Bool { large && draft == nil }
-    /// Between 40 and 96 pt: Pausar and Terminar level with the title.
-    var smallPills: Bool { look == .running && !large && bounds.height >= 34 && visibleWidth >= 380 && draft == nil }
+    /// From 30 pt, three quarters of an hour in the lowest window: Pausar and Terminar level with the title.
+    var smallPills: Bool { look == .running && !large && bounds.height >= 30 && visibleWidth >= 380 && draft == nil }
     /// Its hour is now and it has not begun.
     private var underWay: Bool { item.kind == .block && next && item.start <= now && item.end > now && calendar.isDate(item.start, inSameDayAs: now) }
     var restsVisible: Bool {
@@ -292,7 +292,7 @@ final class PlannerItemView: NSView {
         }
         pause?.title = item.paused ? "Seguir" : "Pausar"
         if let pause, let end {
-            let height: CGFloat = large ? 32 : min(26, bounds.height - 6)
+            let height: CGFloat = large ? 32 : min(26, bounds.height - 4)
             var right = large && !beside ? visibleWidth - 12 : (countdown.map { $0.isHidden ? visibleWidth - textInset : $0.frame.minX } ?? 0) - 16
             let top = large ? (beside ? 12 : 54) : (bounds.height - height) / 2
             for pill in [end, pause, extend].compactMap({ $0 }) {
@@ -582,7 +582,7 @@ final class PlannerItemView: NSView {
     var bandLayout: BandLayout? {
         guard item.kind == .block, !item.parts.isEmpty || draft != nil, !oneLine, !narrow || visibleWidth >= 90 else { return nil }
         // Under the hours and the buttons of the one that runs, never among them.
-        let line = PlannerText.subLine, first = large && !beside ? head - line : titleTop + titleLine
+        let line = PlannerText.subLine, first = large ? max(head - (beside ? 0 : line), titleTop + titleLine) - (beside ? line : 0) : titleTop + titleLine
         let roomy = bounds.height - 8, tight = bounds.height - 3
         // When it is goes before any task: without room for both, the tasks are only counted.
         let said: CGFloat = narrow || (large && !beside) ? 0 : line
