@@ -143,7 +143,7 @@ private func mainDays() -> [PlannerItem] {
         try check("look hoy: hidden window", !view.window.isVisible)
     }
 
-    // Calendario24h: one day from 0:00 to 24:00; it opens with 8:00 on top (12:40 − 4 h) and scrolls down to a 23:00–23:59 block.
+    // Calendario24h: one day from 0:00 to 24:00; with half an hour in it its hours are tall, and it opens three before now, 9:00 (12:40 − 3 h), and scrolls down to a 23:00–23:59 block.
     do {
         let items = mainDays().filter { $0.start < look(0, day: 1) } + [
             block("b-danza", "Leer el tema 6 · Danza", 21.5, 22.5, sub: "Universidad · 1 h"),
@@ -155,7 +155,7 @@ private func mainDays() -> [PlannerItem] {
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("calendario-24h-abre.png"), scrollTo: nil)
         let clip = view.planner.scroll.contentView.bounds, grid = view.planner.grid.frame
-        try check("look calendario-24h: opens with 8:00 on top", abs(clip.minY - (view.planner.grid.geometry.y(hour: 8) - 12)) < 1)
+        try check("look calendario-24h: opens three hours before now (\(view.planner.grid.geometry.hour(y: clip.minY + 12)), \(view.planner.grid.geometry.hourHeight) pt an hour)", abs(clip.minY - (view.planner.grid.geometry.y(hour: 9) - 12)) < 1)
         try view.render(root.appendingPathComponent("calendario-24h-final.png"), scrollTo: 24)
         let end = view.planner.scroll.contentView.bounds
         try check("look calendario-24h: scrolled to the end the 23:00–23:59 block fits whole", abs(end.maxY - grid.height) < 1

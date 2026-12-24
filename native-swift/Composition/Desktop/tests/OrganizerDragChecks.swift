@@ -31,15 +31,16 @@ import CalendarDomain
     }
     func ms(_ work: () -> Void) -> Double { let start = CFAbsoluteTimeGetCurrent(); work(); return (CFAbsoluteTimeGetCurrent() - start) * 1000 }
 
-    let origin = NSPoint(x: frame.midX, y: frame.minY + 20)
+    // In hours, not in points: how tall they are depends on what the day has. It lands on the next block, that makes room for it.
+    let origin = NSPoint(x: frame.midX, y: frame.minY + 20), far = grid.geometry.hourHeight * 2.4
     grid.mouseDown(with: mouse(.leftMouseDown, origin))
     var steps: [Double] = []
     for step in 1...40 {
-        let point = NSPoint(x: origin.x, y: origin.y + CGFloat(step) * 3)
+        let point = NSPoint(x: origin.x, y: origin.y + CGFloat(step) * far / 40)
         steps.append(ms { grid.mouseDragged(with: mouse(.leftMouseDragged, point)); grid.window?.displayIfNeeded() })
     }
     service.writeDelay = 0.3
-    let drop = ms { grid.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: origin.x, y: origin.y + 120))); grid.window?.displayIfNeeded() }
+    let drop = ms { grid.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: origin.x, y: origin.y + far))); grid.window?.displayIfNeeded() }
     // Also what says that the drop did not wait: with Google's answer here it would be «saved».
     try check("Pending feedback belongs to the dragged event", grid.itemViews[block.eventID]?.item.writeStatus == .pending
         && grid.itemViews[block.eventID]?.accessibilityLabel()?.contains("Guardando") == true)
@@ -47,7 +48,7 @@ import CalendarDomain
     let shell = fixture.app.shell!
     let saved = spin(timeout: 3) { shell.view.notice.stringValue.hasPrefix("Bloque movido. «") }
     try check("The dropped block stays where it was dropped while Google answers", placed.map { $0 > fixture.at(15, 15) } ?? false)
-    try check("Google's answer brings «Bloque movido.» with its undo", saved && shell.undoAction != nil && grid.itemViews[block.eventID]?.item.writeStatus == .saved)
+    try check("Google's answer brings «Bloque movido.» with its undo («\(shell.view.notice.stringValue)», from \(placed.map { ($0.timeIntervalSince(fixture.today) / 3600) } ?? 0))", saved && shell.undoAction != nil && grid.itemViews[block.eventID]?.item.writeStatus == .saved)
     try shell.undoAction?()
     try check("«Deshacer» puts the block back", service.events.first { $0.eventID == block.eventID }?.start == block.start)
     // Google refuses: the block goes back and the reason is shown.
