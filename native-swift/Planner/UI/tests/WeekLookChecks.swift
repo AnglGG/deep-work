@@ -27,6 +27,7 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     let coming=grid.itemViews["x3"]!,over=grid.itemViews["l3"]!
     try checks.check("week: what others have to come is read before what is over",coming.titleColor==coming.palette.foreground && over.titleColor==over.palette.muted)
     try checks.check("week: thin outlines, but the one that runs",grid.itemViews["v2"]!.border==1 && grid.itemViews["x0"]!.border==2)
+    view.select("v2");try checks.check("week: the chosen one has the thick one",grid.itemViews["v2"]!.border==2);view.select(nil)
     let all=items.map{($0.id,$0.title,texts($0.id))}
     let without=all.filter{ _,_,lines in !lines.contains{$0.range(of:#"\d:\d\d|\d h|\d min"#,options:.regularExpression) != nil}}
     // Only where the whole title already takes all the room there is.
@@ -66,4 +67,13 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     for id in ["a","b","c","d","e"]{let box=tight.grid.itemViews[id]!,said=box.lines.map(\.text)
         try checks.check("week: at 820 it says its hour: \(said)",said.contains{$0.range(of:hour,options:.regularExpression) != nil || $0.contains("11:00")});try whole(box,"820 "+id)}
     try snapshot(tight,folder.appendingPathComponent("estrecha.png"))
+    // Done until any minute, or with a mark before its name: the hour goes with the last word, whatever crosses them.
+    var apart:[Int]=[]
+    for minute in 15..<60{
+        var one=block("d","Preparar pedidos",11,12,1,done:true);one.finished=true;one.session=span(11,11+Double(minute)/60,day:1);one.realMinutes=minute;few.items=[one];tight.update(few)
+        let box=tight.grid.itemViews["d"]!,resting=box.restingLines,drawn=box.lines
+        for i in resting.indices.dropFirst() where resting[i].top==resting[i-1].top && drawn[i].top != drawn[i-1].top{apart.append(minute)}
+    }
+    try checks.check("week: the hour never parts from the word it follows: \(apart)",apart.isEmpty)
+    var marked=block("d","Preparar pedidos",11,12,1);marked.writeStatus = .failed;few.items=[marked];tight.update(few);try whole(tight.grid.itemViews["d"]!,"820 marca")
 }
