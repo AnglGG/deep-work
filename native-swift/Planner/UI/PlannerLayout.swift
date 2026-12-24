@@ -5,8 +5,6 @@ enum PlannerText {
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
     static let subFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-    /// The hour before a title in the week.
-    static let weekHourFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     /// Titles of the week's narrow columns, and of a block too low for the full size.
     static let narrowFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
     /// A box of under 22 pt (half an hour in a small window).

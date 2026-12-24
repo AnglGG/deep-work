@@ -24,18 +24,33 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
         PlannerPalette.plannedTint=tint;grid.itemViews.values.forEach{$0.needsDisplay=true};try snapshot(view,folder.appendingPathComponent("tinte-\(Int(tint*100)).png"))
     }
     PlannerPalette.plannedTint=0
-    let all=items.filter{!$0.active}.map{($0.id,$0.title,texts($0.id))}
+    let all=items.map{($0.id,$0.title,texts($0.id))}
     let without=all.filter{ _,_,lines in !lines.contains{$0.range(of:#"\d:\d\d|\d h|\d min"#,options:.regularExpression) != nil}}
     try checks.check("week: every block says when it is or how long it took: \(without)",without.isEmpty)
     let cut=all.filter{$0.2.contains{$0.hasSuffix("…")}}
     try checks.check("week: no title is cut: \(cut)",cut.isEmpty)
-    for box in grid.itemViews.values{
+    func whole(_ box:PlannerItemView,_ what:String)throws{
         try checks.check("week: every line inside its box: \(box.item.title)",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height+1})
-        for line in box.lines{try checks.check("week: and none runs over its side: \(line.text)",line.x+PlannerText.width(line.text,line.font)<=box.bounds.width-2)}
+        for line in box.lines{try checks.check("week: and none runs over its side: \(what) \(line.text)",line.x+PlannerText.width(line.text,line.font)<=box.bounds.width-2)}
+        // What shares a row keeps air between: the hour, then the title.
+        for (a,b) in zip(box.lines,box.lines.dropFirst()) where a.top==b.top{try checks.check("week: the hour does not touch the title: \(what) \(a.text) \(b.text)",a.x+PlannerText.width(a.text,a.font)+4<=b.x)}
     }
+    for box in grid.itemViews.values{try whole(box,box.item.id)}
+    // The same, where it is hardest: narrow digits, a mark before the title, tasks inside, a quarter of an hour, and while it moves.
+    var hard:[PlannerItem]=[]
+    for (index,start) in [11.0,11.25,21.25,10.0].enumerated(){hard.append(block("h\(index)","Correos",start,start+0.5,index))}
+    var failed=block("falla","Recoger el pedido de la imprenta",14,15,4);failed.writeStatus = .failed;hard.append(failed)
+    var full=block("tareas","Conectar pagos",14,17,5);full.parts=[PlannerBlockPart(id:"p1",title:"Página de planes",done:false),PlannerBlockPart(id:"p2",title:"Correo de bienvenida",done:true)];hard.append(full)
+    hard.append(block("cuarto","Correos",9,9.25,5));hard.append(block("mueve","Correos",9,9.5,6))
+    var state=week;state.items=hard;view.update(state)
+    grid.itemViews["mueve"]!.changing=true
+    for box in grid.itemViews.values{try whole(box,box.item.id)}
+    try snapshot(view,folder.appendingPathComponent("dificil.png"))
+    for id in ["h0","h1","h2","h3","falla","tareas","cuarto","mueve"]{try checks.check("week: it says when it is: \(id) \(texts(id))",texts(id).contains{$0.range(of:#"\d:\d\d"#,options:.regularExpression) != nil})}
+    grid.itemViews["mueve"]!.changing=false;view.update(week)
     let g=grid.geometry
     try checks.check("week: a line between each two days, clear of the blocks",grid.dayLines.count==6 && grid.dayLines.allSatisfy{line in grid.placements.allSatisfy{!$0.frame.intersects(line)}})
-    try checks.check("week: today's column stands out, only it",grid.todayColumn.map{$0.minX<=g.columnX(2) && $0.maxX>=g.columnX(3)-g.gap && $0.maxX<=g.columnX(3)}==true)
+    try checks.check("week: today's column stands out, only it",grid.todayColumn.map{$0.minX<=g.columnX(2) && $0.minX>=g.columnX(2)-g.gap && $0.maxX>=g.columnX(3)-g.gap && $0.maxX<=g.columnX(3)}==true)
     var past=week;past.anchor=at(0,day:-14);view.update(past);try checks.check("week: another week has no today",grid.todayColumn==nil)
     past=week;past.mode = .day;view.update(past);try checks.check("day: neither line nor column",grid.dayLines.isEmpty && grid.todayColumn==nil)
     window.close()

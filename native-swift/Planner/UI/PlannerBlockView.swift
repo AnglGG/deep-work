@@ -5,10 +5,10 @@ import MotionSystem
 /// someone else's event is a quiet grey, and a block whose time passed unmeasured offers «Lo hice». The body lets mouse
 /// events through to the grid (move, resize); only its controls take clicks.
 final class PlannerItemView: NSView {
-    var placement: PlannerPlacement { didSet { writtenHours = nil; refresh() } }
+    var placement: PlannerPlacement { didSet { writtenHours = nil; writtenStart = nil; refresh() } }
     var palette: PlannerPalette
     var now: Date { didSet { writtenHours = nil } }
-    var calendar: Calendar { didSet { writtenHours = nil } }
+    var calendar: Calendar { didSet { writtenHours = nil; writtenStart = nil } }
     var hovered = false { didSet { if hovered != oldValue { refreshControls(); needsDisplay = true } } }
     var related = false { didSet { if oldValue != related { needsDisplay = true } } }
     /// Selected (BloqueGestos 2): an ink outline.
@@ -138,7 +138,7 @@ final class PlannerItemView: NSView {
     var border: CGFloat { bounds.height < 22 ? 1.5 : 2 }
     var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? 13 : 16 }
     /// An hour of the week holds its title and its hours only with less air over them.
-    var topInset: CGFloat { narrow ? (bounds.height < 60 ? 4 : 9) : 8 }
+    var topInset: CGFloat { narrow ? (bounds.height < 72 ? 4 : 9) : 8 }
     var textWidth: CGFloat { max(1, visibleWidth - 2 * textInset) }
     /// The box keeps its true height: in one of half an hour or less it is the text that gets smaller, clear of the outline.
     var titleFont: NSFont { bounds.height < 22 ? PlannerText.lowFont : narrow || bounds.height < 28 ? PlannerText.narrowFont : PlannerText.titleFont }
@@ -189,7 +189,8 @@ final class PlannerItemView: NSView {
         return text
     }
     /// Written once for each placement: where the title ends asks for them again and again, at every layout and drawing.
-    private var writtenHours: String??
+    private var writtenHours: String??, writtenStart: String?
+    private var start: String { if let writtenStart { return writtenStart }; let text = PlannerText.clock(item.start, calendar); writtenStart = text; return text }
     private func writeHours() -> String? {
         switch look {
         case .running: nil
@@ -203,7 +204,7 @@ final class PlannerItemView: NSView {
         let beside = textWidth - PlannerText.width(hours, trailingFont) - 20 - controlReserve - (statusMark == nil ? 0 : 18)
         return PlannerText.width(item.title, titleFont) > beside
     }
-    private var textBottom: CGFloat { bounds.height - (bounds.height < 60 ? 4 : 8) }
+    private var textBottom: CGFloat { bounds.height - (bounds.height < (narrow ? 72 : 60) ? 4 : 8) }
     /// The trailing text only where the title keeps some room beside it.
     var trailingShown: String? {
         trailing.flatMap { PlannerText.width($0, trailingFont) + 20 + 60 + joinReserve <= textWidth ? $0 : nil }
@@ -284,8 +285,10 @@ final class PlannerItemView: NSView {
         }
         let hit = PlannerStartButton.hit, middle = titleTop + titleLine / 2
         let right = trailingLeft < visibleWidth - textInset ? trailingLeft - 10 : visibleWidth - max(4, textInset - 6)
-        play?.frame = NSRect(x: right - hit, y: middle - hit / 2, width: hit, height: hit)
-        play?.discSize = min(PlannerStartButton.disc, max(12, bounds.height - 6))
+        let disc = min(PlannerStartButton.disc, max(12, bounds.height - 6))
+        // Clear of the outline above it, where the title is close to the top.
+        play?.frame = NSRect(x: right - hit, y: (placement.short ? middle : max(middle, disc / 2 + border + 2)) - hit / 2, width: hit, height: hit)
+        play?.discSize = disc
         // In half an hour they stay inside the outline; in a quarter, as tall as the system draws the lowest one.
         let tall = max(PlannerPill.lowHeight, min(24, bounds.height - 4))
         // At the edge when no hours are beside it: the title keeps its air.
@@ -409,15 +412,14 @@ final class PlannerItemView: NSView {
         }
         return item.project ?? item.source ?? (item.parts.isEmpty ? item.subtitle : nil)
     }
-    /// When it begins, and the title around it, where the hours do not fit under the title. nil when the title would lose a letter to it,
-    /// or a level of work inside the box would part the two.
-    private func leading(rows: Int, taken: Int, room: CGFloat, bottom: CGFloat) -> (String, [String])? {
-        guard hours != nil, look != .running, placement.short || CGFloat(taken) * titleLine + PlannerText.subLine > bottom || secondLine == nil, edges.isEmpty else { return nil }
-        let start = PlannerText.clock(item.start, calendar)
+    /// The title around the hour it begins, where the hours do not fit under it; nil when it would lose a letter to it.
+    private func leading(rows: Int, taken: Int, room: CGFloat, rest: CGFloat, bottom: CGFloat) -> [String]? {
+        guard placement.short || CGFloat(taken) * titleLine + PlannerText.subLine > bottom || secondLine == nil else { return nil }
         // Under the first line there is no ▶ to keep room for.
-        guard let lines = PlannerText.wrap(item.title, first: room - PlannerText.width(start, titleFont) - 5, width: textWidth, font: titleFont), lines.count <= rows else { return nil }
-        return (start, lines)
+        guard let lines = PlannerText.wrap(item.title, first: room - PlannerText.width(start, startFont) - 5, width: rest, font: titleFont), lines.count <= rows else { return nil }
+        return lines
     }
+    private var startFont: NSFont { titleFont == PlannerText.lowFont ? PlannerText.lowSubFont : PlannerText.subFont }
     /// Every line where it belongs, before stepping aside.
     var restingLines: [Line] {
         var lines: [Line] = [], top = titleTop
@@ -440,13 +442,12 @@ final class PlannerItemView: NSView {
         let titles = rows == 1 ? [PlannerText.compactTitle(item.title, width: shown, font: titleFont)]
             : PlannerText.wrap(item.title, width: shown, font: titleFont, maxLines: rows)
         // No line to spare under it: the week says when it begins before the title, which still has to fit whole.
-        if narrow, layout == nil, draft == nil, !changing, !stuck, let (start, wrapped) = leading(rows: rows, taken: titles.count, room: room, bottom: bottom - top) {
-            let indent = PlannerText.width(start, titleFont) + 5
-            lines.append(Line(text: start, role: .sub, font: titleFont == PlannerText.lowFont ? PlannerText.lowSubFont : PlannerText.weekHourFont, x: x, top: top, height: titleLine))
-            for (index, title) in wrapped.enumerated() { lines.append(Line(text: title, role: .title, font: titleFont, x: index == 0 ? x + indent : x, top: top, height: titleLine)); top += titleLine }
-            return lines
+        let begins = narrow && draft == nil && !stuck && (!changing || placement.short) ? leading(rows: rows, taken: titles.count, room: room, rest: textWidth - (x - textInset), bottom: layout == nil ? bottom - top : 0) : nil
+        if let begins { lines.append(Line(text: start, role: .sub, font: startFont, x: x, top: top, height: titleLine)) }
+        for (index, title) in (begins ?? titles).enumerated() {
+            lines.append(Line(text: title, role: .title, font: titleFont, x: begins != nil && index == 0 ? x + PlannerText.width(start, startFont) + 5 : x, top: top, height: titleLine)); top += titleLine
         }
-        for title in titles { lines.append(Line(text: title, role: .title, font: titleFont, x: x, top: top, height: titleLine)); top += titleLine }
+        if begins != nil, layout == nil { return lines }
         guard !placement.short else { return lines }
         if let layout {
             if let sub = layout.subTop, let text = item.project ?? item.source {
@@ -508,7 +509,10 @@ final class PlannerItemView: NSView {
     private var shifts: [CGFloat] = [], shiftClock = MotionClock()
     private func settledShifts(_ lines: [Line]) -> [CGFloat] {
         // A task's row carries 2 pt of air at each side of its words. A title alone may lean on the outline: the air is in its line.
-        Self.aside(lines.map { $0.isPart ? ($0.top + 2, $0.height - 4) : ($0.top, $0.height) }, edges: edges, bottom: bounds.height + (lines.count == 1 ? 1 : -3))
+        // The hour a title begins with goes where the title goes.
+        let led = lines.count > 1 && lines[0].role == .sub, words = led ? Array(lines.dropFirst()) : lines
+        let shifts = Self.aside(words.map { $0.isPart ? ($0.top + 2, $0.height - 4) : ($0.top, $0.height) }, edges: edges, bottom: bounds.height + (words.count == 1 ? 1 : -3))
+        return led ? [shifts[0]] + shifts : shifts
     }
     /// The lines glide to their new place when the level reaches one (the spring of «Movimiento»; at once with «Reducir movimiento»).
     private func follow() {
@@ -523,8 +527,9 @@ final class PlannerItemView: NSView {
         }, stop: { [weak self] in guard let self else { return }; shifts = settledShifts(restingLines); needsDisplay = true })
     }
     /// The lines as drawn now.
-    var lines: [Line] {
-        let resting = restingLines, moved = shifts.count == resting.count ? shifts : settledShifts(resting)
+    var lines: [Line] { settled(restingLines) }
+    private func settled(_ resting: [Line]) -> [Line] {
+        let moved = shifts.count == resting.count ? shifts : settledShifts(resting)
         return zip(resting, moved).map { line, shift in var line = line; line.top += shift; return line }
     }
     /// The task whose circle is under `point`.
@@ -626,8 +631,8 @@ final class PlannerItemView: NSView {
             NSBezierPath(continuousRect: bar, radius: 2).fill()
         }
         // Each word takes the ink of the ground under it, also where the level crosses the big countdown.
-        let lines = lines
-        PlannerItemView.twoTone(fills, in: bounds, ground: { drawText(lines, on: false) }, sky: { drawText(lines, on: true) })
+        let resting = restingLines, lines = settled(resting), shift = (lines.first?.top ?? 0) - (resting.first?.top ?? 0)
+        PlannerItemView.twoTone(fills, in: bounds, ground: { drawText(lines, shift, on: false) }, sky: { drawText(lines, shift, on: true) })
         drawDraftRow()
     }
     /// Draws `ground` outside the fills and `sky` inside them.
@@ -660,9 +665,9 @@ final class PlannerItemView: NSView {
         }
     }
     var restColor: NSColor { look == .event || look == .unmeasured ? palette.muted : palette.foreground }
-    private func drawText(_ lines: [Line], on sky: Bool) {
+    private func drawText(_ lines: [Line], _ shift: CGFloat, on sky: Bool) {
         func color(_ y: CGFloat, _ rest: NSColor) -> NSColor { sky ? PlannerPalette.ink(on: hour(y)) : rest }
-        let middle = titleTop + titleLine / 2, shift = (lines.first?.top ?? 0) - (restingLines.first?.top ?? 0)
+        let middle = titleTop + titleLine / 2
         if let statusMark {
             let failed = item.writeStatus == .failed || item.stale || clashes
             PlannerText.draw(statusMark, x: textInset, top: titleTop + shift, height: titleLine, font: titleFont, color: failed && !sky ? palette.warning : color(middle, restColor))
