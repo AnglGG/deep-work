@@ -14,6 +14,12 @@ import WidgetKit
         if Place.cloud != nil, let model { Task { await model.subscribe() } }
     }
     func wake() { open(); model?.wake() }
+    /// Something done outside the app, or answering a notice, goes to the Mac now: iOS may stop the app before the task begins.
+    @discardableResult func deliver() -> Task<Void, Never> {
+        open()
+        let time = Moment()
+        return Task { await model?.synced(); time.over() }
+    }
 }
 
 /// What the screen shows and every action on it. The rules are in PhoneCore; this only applies them and saves.
@@ -80,7 +86,8 @@ import WidgetKit
         guard let saved = try? store.opened(now: now, Place.calendar) else { return nil }
         self.store = store; self.saved = saved; self.now = now; day = Day(now, Place.calendar)
         connect()
-        Place.listen { [weak self] in self?.reload() }
+        // Written by another process (Compartir) with this one asleep: it leaves as soon as it wakes.
+        Place.listen { [weak self] in guard let self else { return }; let was = saved; reload(); if saved != was { sync() } }
     }
 
     /// What the last time left known is said from the first frame. Without its files (no room to write them) it is tried again.
