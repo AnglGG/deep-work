@@ -104,7 +104,9 @@ import WidgetKit
         if connection == nil {
             connection = try? Connection(store: store, container: Place.cloud, folder: .applicationSupportDirectory.appendingPathComponent("Sync"), calendar: Place.calendar) { Place.now }
         }
-        failures = connection?.failures ?? []; problem = connection?.trouble
+        failures = connection?.failures ?? []
+        // What is waiting for the Mac cannot be read: nothing would leave, and nobody would say it.
+        problem = connection == nil ? "Lo que haces aquí no está saliendo hacia el Mac: cierra Deep Work y ábrelo otra vez, o libera espacio" : connection?.trouble
     }
 
     // MARK: Clock and file

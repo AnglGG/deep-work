@@ -5,18 +5,19 @@ import XCTest
 /// A Mac that applies every order and publishes, over the transport in memory.
 @MainActor private final class Mac {
     let transport = MemorySyncTransport()
-    var picture: SyncPicture, number = 0, refuse = false, refuses: (SyncOrder) -> Bool = { _ in false }
+    var picture: SyncPicture, number = 0, refuse = false, holds = false, refuses: (SyncOrder) -> Bool = { _ in false }
     init(_ picture: SyncPicture) { self.picture = picture }
     func work(_ now: Date) async throws {
-        var answers: [SyncAnswer] = []
+        var answers: [SyncAnswer] = [], waiting: [String: String] = [:]
         for parcel in transport.parcels.values.sorted(by: { $0.at < $1.at }) {
             let order = try SyncCoding.decode(SyncOrder.self, parcel.parcel.data)
+            if holds { waiting[order.id] = "Todoist no responde"; continue }
             let refuse = refuse || refuses(order)
             if !refuse { picture.apply(order) }
             answers.append(SyncAnswer(order: order.id, device: order.device, outcome: refuse ? .refused("Google no contesta") : .done))
         }
         number += 1
-        try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: number, takenAt: now, picture: picture, answers: answers)))
+        try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: number, takenAt: now, picture: picture, answers: answers, waiting: waiting)))
     }
 }
 
@@ -60,6 +61,21 @@ import XCTest
         XCTAssertEqual(a.blocks.map(\.id), ["pagos", "comer", "danza"]); XCTAssertEqual(a.pending(at: clock).map(\.id), ["luz"])
         XCTAssertEqual(a.task("k0")?.done, true); XCTAssertEqual(a.block("comer")?.isEvent, true)
         XCTAssertEqual(a.block("comer")?.join?.host(), "meet.example.com")
+    }
+    /// The Mac off for days: it is said, and no longer once it answers. Not after one night.
+    func testItSaysThatTheMacDoesNotAnswer() async throws {
+        let (mac, store, phone) = try await pair(), began = clock
+        store.update { $0.rename("luz", "Pagar la factura"); $0.setPriority("k1", 1) }; await phone.sync()
+        clock = began.addingTimeInterval(10 * 3600); await phone.sync(); XCTAssertNil(phone.trouble)
+        clock = began.addingTimeInterval(26 * 3600); await phone.sync()
+        XCTAssertEqual(phone.trouble?.hasPrefix("1 cambio no ha llegado al Mac. Última noticia suya: "), true, phone.trouble ?? "-"); XCTAssertEqual(phone.trouble?.hasSuffix("a las 11:42"), true)
+        // Opened again, it says nothing until it has asked.
+        XCTAssertNil(try Connection(store: store, transport: mac.transport, folder: folder, calendar: calendar) { [unowned self] in clock }.trouble)
+        // The Mac has it, and it is Todoist that does not answer: that one is not lost.
+        mac.holds = true; try await mac.work(clock); await phone.sync(); clock = clock.addingTimeInterval(20 * 3600); await phone.sync(); XCTAssertNil(phone.trouble); mac.holds = false
+        try await mac.work(clock); await phone.sync(); XCTAssertNil(phone.trouble)
+        clock = clock.addingTimeInterval(40 * 3600); await phone.sync(); XCTAssertEqual(phone.trouble?.hasPrefix("Sin noticias del Mac desde "), true, phone.trouble ?? "-")
+        try await mac.work(clock); await phone.sync(); XCTAssertNil(phone.trouble)
     }
     /// An empty day would look like a free one.
     func testItSaysWhenTheMacHasNotSentAnythingYet() async throws {
