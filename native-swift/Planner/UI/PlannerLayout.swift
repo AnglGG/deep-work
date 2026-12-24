@@ -129,13 +129,16 @@ enum PlannerText {
     /// Asked for the same few titles and hours dozens of times on each layout: each is measured once.
     static func width(_ text: String, _ font: NSFont) -> CGFloat {
         let key = Measured(text: text, font: ObjectIdentifier(font))
-        if let known = measured[key] { return known }
+        if let known = lock.withLock({ measured[key] }) { return known }
         let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
-        if measured.count >= 2048 { measured.removeAll(keepingCapacity: true); fonts = [:] }
-        measured[key] = width; fonts[key.font] = font
+        lock.withLock {
+            if measured.count >= 2048 { measured.removeAll(keepingCapacity: true); fonts = [:] }
+            measured[key] = width; fonts[key.font] = font
+        }
         return width
     }
     private struct Measured: Hashable { var text: String, font: ObjectIdentifier }
+    private static let lock = NSLock()
     nonisolated(unsafe) private static var measured: [Measured: CGFloat] = [:]
     /// Kept while their widths are, so an identifier never names another font.
     nonisolated(unsafe) private static var fonts: [ObjectIdentifier: NSFont] = [:]
