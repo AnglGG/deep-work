@@ -59,7 +59,7 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("day shows only its own day",Set(placed.keys)==Set(monday.map(\.id)))
     try checks.check("block and the event inside it sit side by side",placed["sem"]!.lanes==2 && placed["meeting"]!.lanes==2 && !placed["sem"]!.frame.intersects(placed["meeting"]!.frame))
     let m=placed["mail"]!,h=geometry.hourHeight
-    try checks.check("boxes sit 1.5 pt under their line, 3 pt shorter",m.frame.minY==geometry.y(at(11.25),day:0)+1.5 && m.frame.height==0.75*h-3)
+    try checks.check("boxes sit half their air under their line, and are shorter by all of it",m.frame.minY==geometry.y(at(11.25),day:0)+geometry.air/2 && m.frame.height==0.75*h-geometry.air)
     try checks.check("overrun fill leaves the outline",m.fills.count==1 && m.fills[0].maxY>m.frame.maxY+15)
     let s=placed["sem"]!
     try checks.check("an unplanned session takes its whole column",placed["call"]!.frame.minX==geometry.columnX(0) && placed["call"]!.frame.width==geometry.itemSpan(0).width)
@@ -74,8 +74,8 @@ func logicChecks(_ checks:Checks)throws{
     var early=state(.day);early.now=at(3)
     var past=state(.day);past.anchor=at(0,day:-1)
     var later=state(.day,items:weekItems());later.anchor=at(0,day:1)
-    try checks.check("today opens four hours before now, never before 0:00",PlannerGeometry.openingHour(state(.day))==9 &&
-        PlannerGeometry.openingHour({var s=state(.day);s.now=at(12+40/60.0);return s}())==8 && PlannerGeometry.openingHour(early)==0)
+    try checks.check("today opens four hours before now, or where its first block begins; before that, at now",PlannerGeometry.openingHour(state(.day))==9 &&
+        PlannerGeometry.openingHour({var s=state(.day);s.now=at(12+40/60.0);return s}())==8 && PlannerGeometry.openingHour(early)==3 && PlannerGeometry.openingHour({var s=state(.day,items:[]);s.now=at(3);return s}())==0)
     try checks.check("with 8:00–24:00 in view a day opens at 8:00, or earlier when it is earlier now",PlannerGeometry.openingHour(state(.day),fits:true)==8 && PlannerGeometry.openingHour(early,fits:true)==3
         && PlannerGeometry.hourHeight(viewport:820)==49.75 && PlannerGeometry.hourHeight(viewport:300)==PlannerGeometry.minimumHourHeight)
     try checks.check("another day opens at its first block, or 8:00",PlannerGeometry.openingHour(later)==9 && PlannerGeometry.openingHour(past)==8)
@@ -104,7 +104,7 @@ func logicChecks(_ checks:Checks)throws{
         var dst=state(.day,items:[item]);dst.calendar=madrid;dst.anchor=local(12)
         let g=PlannerGeometry(state:dst,width:648),p=g.placements([item])[0],line=g.y(hour:9)
         try checks.check(name+": 09:00 sits on the 9:00 line and a drop there returns 09:00",g.days==[local(0)] && g.y(local(9),day:0)==line && g.y(local(12),day:0)==g.y(hour:12) &&
-            p.frame.minY==line+1.5 && p.frame.height==g.hourHeight-3 && g.snap(day:0,y:line)==local(9) && g.time(at:NSPoint(x:100,y:line+5))?.date==local(9) &&
+            p.frame.minY==line+g.air/2 && p.frame.height==g.hourHeight-g.air && g.snap(day:0,y:line)==local(9) && g.time(at:NSPoint(x:100,y:line+5))?.date==local(9) &&
             g.snap(day:0,y:line+10,rule:.down)==local(9) && g.snap(day:0,y:g.height)==local(g.lastHour))
     }
     try checks.check("snapping to 15 minutes",geometry.snap(day:0,y:geometry.y(hour:9.5)+5)==at(9.5) && geometry.time(at:NSPoint(x:20,y:100))==nil)

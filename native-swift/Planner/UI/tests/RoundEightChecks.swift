@@ -43,7 +43,7 @@ private func freedTimeChecks(_ folder:URL,_ checks:Checks)throws{
         let frame=grid.itemViews["past"]!.frame
         func point(_ hour:Double)->NSPoint{NSPoint(x:frame.midX,y:grid.geometry.y(hour:hour))}
         try checks.check(name+" r8 freed: the finished block keeps its planned outline to 12:45 and frees the time after 12:00",
-            frame.maxY>=grid.geometry.y(hour:12.75)-2 && earlyBlock().freedFrom==at(12) && earlyBlock().occupiedEnd==at(12) && liveBlock().freedFrom==nil)
+            frame.maxY>=grid.geometry.y(hour:12.75)-grid.geometry.air/2-0.5 && earlyBlock().freedFrom==at(12) && earlyBlock().occupiedEnd==at(12) && liveBlock().freedFrom==nil)
         // Worked part: the task joins the finished block, as before.
         grid.showDrop(at:point(11.5),taskID:"todoist:9")
         try checks.check(name+" r8 freed: over its worked hours the preview and the drop still go into the block",grid.dropPreview?.action=="Añadir al bloque"

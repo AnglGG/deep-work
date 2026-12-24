@@ -8,17 +8,29 @@ extension PlannerGrid {
     /// Every mark under and over the boxes, each at its own place. What has the same `key` as before keeps its picture.
     func layoutMarks() {
         ground.frame = bounds; overlay.frame = bounds
+        ground.showToday(todayColumn, color: palette.today)
         ground.show(groundMarks); overlay.show(overlayMarks)
         let lined = placing || Theme.systemIncreasesContrast
         ground.showLines(lined ? geometry.days.indices.flatMap { index -> [NSRect] in
             let span = geometry.itemSpan(index)
             return (geometry.firstHour...geometry.lastHour).map { NSRect(x: span.x, y: geometry.y(hour: Double($0)), width: span.width, height: 1) }
-        } : weekLines, color: lined ? palette.line : palette.line.withAlphaComponent(0.6))
+        } + dayLines : weekLines + dayLines, color: lined ? palette.line : palette.line.withAlphaComponent(0.6))
     }
     /// Seven days share one column of hours: a line at each of them takes the eye across, under the boxes.
     var weekLines: [NSRect] {
         guard state.mode == .week else { return [] }
         return (geometry.firstHour..<geometry.lastHour).filter { $0 % 2 == 0 }.map { NSRect(x: geometry.columnX(0), y: geometry.y(hour: Double($0)), width: geometry.right - geometry.columnX(0), height: 1) }
+    }
+    /// And one between each two days: with few blocks the columns had no edges.
+    var dayLines: [NSRect] {
+        guard state.mode == .week else { return [] }
+        return (1..<geometry.days.count).map { NSRect(x: (geometry.columnX($0) - geometry.gap / 2).rounded(), y: 0, width: 1, height: bounds.height) }
+    }
+    /// Today's column, a little lighter than the rest of the week.
+    var todayColumn: NSRect? {
+        guard state.mode == .week, let index = geometry.dayIndex(state.now) else { return nil }
+        let left = (geometry.columnX(index) - geometry.gap / 2).rounded() + (index == 0 ? 0 : 1)
+        return NSRect(x: left, y: 0, width: (geometry.columnX(index + 1) - geometry.gap / 2).rounded() - left, height: bounds.height)
     }
     private var groundMarks: [PlannerMark] {
         var marks: [PlannerMark] = []
@@ -32,7 +44,7 @@ extension PlannerGrid {
             // same sky, never a step.
             for rect in placement.fills where rect.minY < placement.frame.minY - 1 || rect.maxY > placement.frame.maxY + 1 {
                 let from = geometry.hour(y: rect.minY), to = geometry.hour(y: rect.maxY)
-                marks.append(PlannerMark(rect, key: "\(from) \(to)") { PlannerPalette.fillSky(NSBezierPath(continuousRect: rect, radius: 9), in: rect, from: from, to: to) })
+                marks.append(PlannerMark(rect, key: "\(from) \(to)") { PlannerPalette.fillSky(NSBezierPath(continuousRect: rect, radius: 9), in: rect, from: from, to: to, strength: placement.item.active ? 1 : PlannerPalette.behind) })
             }
         }
         // A draft for a task in a block is one of the block's rows (the block draws it).
@@ -55,7 +67,13 @@ extension PlannerGrid {
         var marks = deadlineMarks()
         if let line = nowLine { marks.append(PlannerMark(line, key: "now") { [palette] in palette.now.setFill(); NSBezierPath(roundedRect: line, xRadius: 0.75, yRadius: 0.75).fill() }) }
         if let label = nowLabel {
-            marks.append(PlannerMark(label.rect, key: label.text) { [palette, nowFont] in (label.text as NSString).draw(at: label.rect.origin, withAttributes: [.font: nowFont, .foregroundColor: palette.now]) })
+            // The brightest thing of the column: now is found before anything else.
+            let room = geometry.gutter - 2 - (geometry.days.count == 7 ? 2 : 8), wide = min(room, label.rect.width + 14)
+            let pill = NSRect(x: max(1, min(label.rect.maxX + 7, room + 1) - wide), y: label.rect.minY - 3, width: wide, height: label.rect.height + 6)
+            marks.append(PlannerMark(pill, key: label.text) { [palette, nowFont] in
+                palette.now.setFill(); NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+                (label.text as NSString).draw(at: NSPoint(x: pill.midX - label.rect.width / 2, y: label.rect.minY), withAttributes: [.font: nowFont, .foregroundColor: palette.onForeground])
+            })
         }
         if let drop = dropMark { marks.append(drop) }
         return marks
@@ -63,8 +81,8 @@ extension PlannerGrid {
     /// The hour labels drawn (24:00 has none): each with its rect, without the one the now label covers.
     private static let hourSizes = (0...24).map { ("\($0):00" as NSString).size(withAttributes: [.font: PlannerText.labelFont]) }
     var hourLabels: [(hour: Int, rect: NSRect)] {
-        let now = nowLabel?.rect.insetBy(dx: 0, dy: -2)
-        return (geometry.firstHour..<geometry.lastHour).filter { placing || $0 % 2 == 0 }.compactMap { hour in
+        let now = nowLabel?.rect.insetBy(dx: 0, dy: -4)
+        return (geometry.firstHour..<geometry.lastHour).filter { placing || $0 % 2 == 0 || geometry.hourHeight >= 72 }.compactMap { hour in
             let size = Self.hourSizes[hour]
             let rect = NSRect(x: geometry.labelRight - size.width, y: geometry.y(hour: Double(hour)) - size.height / 2, width: size.width, height: size.height)
             return now.map { rect.intersects($0) } == true ? nil : (hour, rect)
@@ -169,7 +187,7 @@ final class PlannerMarks: NSView {
         }
     }
     private var spots: [Spot] = []
-    private var lines: CAShapeLayer?
+    private var lines: CAShapeLayer?, today: CALayer?
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
@@ -187,6 +205,16 @@ final class PlannerMarks: NSView {
             if spot.frame != frame { spot.frame = frame }
             if !same { spot.needsDisplay = true }
         }
+    }
+    /// A colour the screen fills, no picture of it.
+    func showToday(_ rect: NSRect?, color: NSColor) {
+        guard let rect else { today?.removeFromSuperlayer(); today = nil; return }
+        wantsLayer = true
+        let shape = today ?? CALayer()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        shape.frame = rect; shape.backgroundColor = Theme.cgColor(color, for: effectiveAppearance); shape.zPosition = -2
+        if today == nil { layer?.addSublayer(shape); today = shape }
+        CATransaction.commit()
     }
     /// The hour lines while something is being placed: shapes the screen draws, no picture of them.
     func showLines(_ rects: [NSRect], color: NSColor) {
