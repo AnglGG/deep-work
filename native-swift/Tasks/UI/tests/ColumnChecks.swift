@@ -273,6 +273,11 @@ func editorChecks(_ checks: Checks) throws {
     column.keepsDates = { _ in false }; essay.beginEditing()
     try checks.check("Where dates cannot be kept the chip says so", essay.editor?.date.isEnabled == false && essay.editor?.date.toolTip?.contains("no guarda fechas") == true)
     essay.endEditing()
+    column.keepsDates = { _ in true }; essay.beginEditing(); type(essay.editor!.title, "Ensayo sin fila"); column.update(items: dayItems().filter { $0.id != "essay" }, today: today); settle()
+    try checks.check("Its row gone from the list, what was written is saved", written() == [[.setTitle("Ensayo sin fila")]])
+    column.update(items: dayItems(), today: today); let again = column.rows["essay"]!
+    again.beginEditing(); type(again.editor!.title, "Ensayo al cerrar"); NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    try checks.check("⌘Q with it open saves it there and then", written() == [[.setTitle("Ensayo al cerrar")]])
 }
 
 func tokenChecks(_ checks: Checks) throws {
