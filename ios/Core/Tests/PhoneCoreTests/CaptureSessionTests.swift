@@ -67,4 +67,11 @@ final class CaptureSessionTests: XCTestCase {
         XCTAssertEqual(agenda.blocks.map(\.id), [id], "looking changes nothing"); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(agenda.blocks.map { calendar.component(.hour, from: $0.start) }, [11])
         session.finishLine(); session.remove(session.finished.first!); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(titles, ["De antes"]); XCTAssertEqual(session.made.count, 1)
     }
+    /// «Deshacer» on the lock screen, that only has what was kept apart: the day is as it was before.
+    func testTakenBackFromTheLockScreen() throws {
+        agenda.blocks = [Block(id: "gestor", title: "Llamar al gestor", start: now.addingTimeInterval(7080), end: now.addingTimeInterval(8880))] // 13:40 – 14:10.
+        let before = agenda; type("Pan\nDentista a las 13:30", finished: true); XCTAssertNotEqual(agenda.block("gestor")?.start, before.block("gestor")?.start, "it made room")
+        let kept = try JSONDecoder().decode(JottedUndo.self, from: JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: before, after: agenda)))
+        kept.apply(to: &agenda); XCTAssertEqual(agenda.tasks, before.tasks); XCTAssertEqual(agenda.blocks, before.blocks)
+    }
 }

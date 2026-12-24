@@ -22,7 +22,7 @@ struct JotView: View {
 
     var body: some View {
         let lines = session.preview(over: agenda, with: Capturing.reader, now: now, Place.calendar), one = lines.count == 1 ? lines.first : nil
-        let tone = one.map { Self.tone($0.jotted) } ?? (lines.isEmpty ? .clear : .quiet)
+        let tone = one.map { Color.tone($0.jotted) } ?? (lines.isEmpty ? .clear : .quiet)
         let parts = one == nil ? [] : Capturing.reader.whole(session.current, now: now, calendar: Place.calendar, projects: agenda.projects).parts
         VStack(alignment: .leading, spacing: 0) {
             above
@@ -86,20 +86,8 @@ struct JotView: View {
         .foregroundStyle(tone == .clear ? .quiet : tone).frame(minHeight: 26, alignment: .leading).padding(.top, 9).contentTransition(.opacity)
         .opacity(words.isEmpty ? 0 : 1).accessibilityElement(children: .combine).accessibilityHidden(words.isEmpty).accessibilityAddTraits(.updatesFrequently).accessibilityIdentifier("destino")
     }
-    /// The colour of its hour, light enough to be read; orange with only a day.
-    static func tone(_ one: Jotted) -> Color { one.hour.map { Color(DayColor.title(hour: $0)) } ?? (one.place.isEmpty ? .quiet : .amber) }
 }
 
-/// The two shapes, small: the outline of a block, or the circle of a task.
-struct Mark: View {
-    var hour: Double?, color: Color, size: CGFloat
-    var body: some View {
-        Group {
-            if hour != nil { RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(color, lineWidth: 2).frame(width: size * 1.1, height: size * 0.76) }
-            else { Circle().strokeBorder(color, lineWidth: 1.6).frame(width: size * 0.94, height: size * 0.94) }
-        }.alignmentGuide(.firstTextBaseline) { $0[.bottom] + (hour == nil ? -1 : -2) }.accessibilityHidden(true)
-    }
-}
 /// Something written down, as it will be seen in the day or in the list.
 struct JottedRow: View {
     var jotted: Jotted, fresh = false

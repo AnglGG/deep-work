@@ -164,6 +164,19 @@ extension Agenda {
         return reminders.first { $0.id == id }.map { Jotted(id: id, title: $0.title, place: when($0.day), said: "Te aviso " + Spanish.when($0.day, today: today, calendar), project: "") }
     }
 }
+/// What takes back what was written that time, also from another process: what it made goes, and who made room for it returns if nobody has moved it since.
+public struct JottedUndo: Codable, Equatable, Sendable {
+    public struct Move: Codable, Equatable, Sendable { var id: String, from: Date, to: Date }
+    var made: [String], moved: [Move]
+    public init(_ made: [String], before: Agenda?, after: Agenda) {
+        self.made = made
+        moved = (before?.blocks ?? []).compactMap { old in after.block(old.id).flatMap { $0.start != old.start ? Move(id: old.id, from: old.start, to: $0.start) : nil } }
+    }
+    public func apply(to agenda: inout Agenda) {
+        made.forEach { agenda.drop($0) }
+        for move in moved { if let i = agenda.blocks.firstIndex(where: { $0.id == move.id && $0.start == move.to && $0.work == nil }) { let long = agenda.blocks[i].end.timeIntervalSince(move.to); agenda.blocks[i].start = move.from; agenda.blocks[i].end = move.from.addingTimeInterval(long) } }
+    }
+}
 private extension Array {
     func windows(of size: Int) -> [[Element]] { size > count ? [] : (0...(count - size)).map { Array(self[$0..<$0 + size]) } }
 }

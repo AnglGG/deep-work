@@ -1,0 +1,38 @@
+import ActivityKit
+import AppIntents
+import Foundation
+import PhoneCore
+
+/// What has just been written down, on the lock screen for a moment: to see that it is there, and to take it back.
+struct JottedActivity: ActivityAttributes {
+    struct ContentState: Codable, Hashable { var items: [Jotted], count: Int, undone = false }
+
+    /// Asked for while the app is still in front: from the back iOS does not let it. It is not seen until it leaves.
+    @MainActor static func show(_ items: [Jotted]) {
+        guard !items.isEmpty else { return }
+        let content = ActivityContent(state: ContentState(items: Array(items.prefix(4)), count: items.count), staleDate: nil)
+        if let card = Activity<JottedActivity>.activities.first(where: { $0.activityState == .active }) { Task { await card.update(content) } }
+        else if ActivityAuthorizationInfo().areActivitiesEnabled { _ = try? Activity.request(attributes: JottedActivity(), content: content) }
+    }
+    /// It goes by itself: a minute, or at once if one is back in the app.
+    static func leave(after seconds: TimeInterval) async {
+        for card in Activity<JottedActivity>.activities { await card.end(card.content, dismissalPolicy: seconds > 0 ? .after(.now.addingTimeInterval(seconds)) : .immediate) }
+    }
+}
+/// «Deshacer» without opening anything: only what was written that time.
+struct UndoJottedIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Quitar lo recién apuntado"
+    static let isDiscoverable = false
+    static let key = "apuntado-ahora", undone = "apuntado-deshecho"
+    func perform() async throws -> some IntentResult {
+        guard let kept = Place.shared?.data(forKey: Self.key).flatMap({ try? JSONDecoder().decode(JottedUndo.self, from: $0) }) else { return .result() }
+        let agenda = try Place.store.update { kept.apply(to: &$0) }
+        Place.shared?.removeObject(forKey: Self.key); Place.shared?.set(true, forKey: Self.undone)
+        for card in Activity<JottedActivity>.activities {
+            var state = card.content.state; state.undone = true
+            await card.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4)))
+        }
+        await BlockActivity.sync(agenda); Place.changed(); await Place.notices()
+        return .result()
+    }
+}

@@ -50,6 +50,15 @@ final class CaptureTests: XCTestCase {
     func testSaidOnlyTheFirstTimes() {
         app.launchArguments = ["-datos", "ejemplo", "-vecesApuntar", "3"] + same; app.launch(); open(); find("campo").typeText("Pan"); XCTAssertTrue(find("destino").appears(within: patience)); XCTAssertFalse(find("ya-guardado").exists)
     }
+    /// Locked with something written: the lock screen says what went in for a moment, and takes it back without opening anything.
+    func testOnTheLockScreen() {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = NSSelectorFromString("pressLockButton")
+        launch(); open(); find("campo").typeText("Llamar a Marta mañana a las 10\nEnviar la factura el lunes\nPan y pilas"); XCUIDevice.shared.perform(lock); Thread.sleep(forTimeInterval: 1.5)
+        XCUIDevice.shared.press(.home); let said = system.staticTexts["3 cosas apuntadas"].firstMatch
+        XCTAssertTrue(said.appears(within: patience)); picture("bloqueo-1"); system.buttons["Deshacer"].firstMatch.tap(); XCTAssertTrue(said.leaves(within: patience)); picture("bloqueo-2")
+        app.activate(); XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String ?? "", "", "it is not written any more")
+        find("campo").typeText("\n"); tab("Tareas"); XCTAssertTrue(find("tarea-b").appears(within: patience)); XCTAssertFalse(there("Pan y pilas").exists)
+    }
     func testWithTheLargestText() {
         app.launchArguments = ["-datos", "ejemplo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + same; app.launch(); open()
         find("campo").typeText("Llamar a Marta mañana a las 10\nEnviar la factura el lunes"); XCTAssertTrue(find("destino").isHittable); picture("apuntar-grande")

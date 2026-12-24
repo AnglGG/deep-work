@@ -6,7 +6,7 @@ import WidgetKit
 
 @main
 struct DeepWorkWidgets: WidgetBundle {
-    var body: some Widget { NowWidget(); BlockLiveActivity(); CaptureControl() }
+    var body: some Widget { NowWidget(); BlockLiveActivity(); JottedLiveActivity(); CaptureControl() }
 }
 
 /// Opens the field from Control Centre, the lock screen or the action button.

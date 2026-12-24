@@ -148,6 +148,8 @@ import WidgetKit
         if let fresh = try? store.opened(now: Place.now, calendar), fresh != saved, fresh.lost != true || saved.lost == true {
             together { now = Place.now; saved = fresh }
         }
+        // Taken back from the lock screen: it is not written here any more.
+        if Place.shared?.bool(forKey: UndoJottedIntent.undone) == true { Place.shared?.removeObject(forKey: UndoJottedIntent.undone); session = CaptureSession(); began = nil; keepDraft() }
         if sheet != .capture { recover() }
         if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }
         let agenda = saved; Task { await BlockActivity.sync(agenda) }
@@ -416,9 +418,18 @@ import WidgetKit
         session = next; keepDraft(); return true
     }
     /// The app goes to the back, or may: whatever is written is finished. The sheet stays, for who only went to look something up.
-    func leaving(_ away: Bool) {
-        if away { if sheet == .capture { left = left ?? .now; write(finished: true) } }
-        else if let left { self.left = nil; if sheet == .capture, left.timeIntervalSinceNow < -60 { close() } }
+    func leaving(_ phase: ScenePhase) {
+        if phase != .active {
+            guard sheet == .capture else { return }
+            left = left ?? .now; write(finished: true)
+            if phase == .inactive, !session.made.isEmpty {
+                Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: began, after: saved)), forKey: UndoJottedIntent.key)
+                JottedActivity.show(session.made.compactMap { saved.jotted($0.id, now: now, calendar) })
+            }
+            if phase == .background { let time = Moment(); Task { await JottedActivity.leave(after: 60); time.over() } }
+        } else if let left {
+            Task { await JottedActivity.leave(after: 0) }
+            self.left = nil; if sheet == .capture, left.timeIntervalSinceNow < -60 { close() } }
     }
     /// The app died with something half written: it is put where it goes, and nothing has to be done again.
     private func recover() {
