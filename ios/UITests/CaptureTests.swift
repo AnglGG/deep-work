@@ -27,7 +27,7 @@ final class CaptureTests: XCTestCase {
     /// Pulled down, it is saved: each line goes up in its shape, several in a sentence are several, and they can be changed or taken back.
     func testPulledDownItIsSaved() {
         launch(); open(); let field = find("campo"); picture("apuntar-1-vacia")
-        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora")
+        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertTrue(find("ya-guardado").exists, "the first times")
         field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); picture("apuntar-3-bloque")
         field.typeText("Enviar la factura el lunes\nCena con Luis el sábado a las 21\nComprar pan y pagar la luz\n"); XCTAssertTrue(find("apuntado-Pagar la luz").appears(within: patience)); picture("apuntar-4-varias")
         // Rubbed out from an empty line, the last one comes back to be written on.
@@ -45,6 +45,10 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String, "Pedir cita")
         find("campo").typeText(" con el dentista\n\n"); tab("Tareas")
         XCTAssertTrue(there("Pedir cita con el dentista").appears(within: patience)); XCTAssertFalse(there("Pedir cita").exists, "the same one, written on")
+    }
+    /// How it is closed is said three times, and then never again.
+    func testSaidOnlyTheFirstTimes() {
+        app.launchArguments = ["-datos", "ejemplo", "-vecesApuntar", "3"] + same; app.launch(); open(); find("campo").typeText("Pan"); XCTAssertTrue(find("destino").appears(within: patience)); XCTAssertFalse(find("ya-guardado").exists)
     }
     func testWithTheLargestText() {
         app.launchArguments = ["-datos", "ejemplo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + same; app.launch(); open()

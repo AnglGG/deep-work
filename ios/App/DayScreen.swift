@@ -21,7 +21,7 @@ struct RootView: View {
         .tabViewBottomAccessory(isEnabled: model.toast != nil) { if let toast = model.toast { ToastView(toast: toast) } }
         .sheet(item: $model.sheet, onDismiss: { covered = model.sheet != nil; model.closed() }) { sheet in
             switch sheet {
-            case .capture: JotView(agenda: model.saved, now: model.now, session: $model.session, recent: model.recent, typed: model.typed, done: model.close, takeBack: model.takeBack)
+            case .capture: JotView(agenda: model.saved, now: model.now, session: $model.session, recent: model.recent, isNew: model.timesWritten < 3, typed: model.typed, done: model.close, takeBack: model.takeBack)
             case .task(let id): if let task = model.saved.task(id) { TaskSheet(task: task) }
             case .plan: if model.plan != nil { BlockSheet() }
             }

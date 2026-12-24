@@ -9,6 +9,8 @@ struct JotView: View {
     @Binding var session: CaptureSession
     /// What was written a moment ago, to look at it or to change it.
     var recent: [CaptureSession.Made] = []
+    /// The first times, how it is closed is said; then never again.
+    var isNew = false
     /// `finished`: the line is over. `done`: everything is.
     var typed: (_ finished: Bool) -> Void, done: () -> Void, takeBack: (CaptureSession.Made) -> Void
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 33
@@ -37,6 +39,9 @@ struct JotView: View {
             RadialGradient(colors: [tone.opacity(0.3), .clear], center: .init(x: 0.5, y: 0.72), startRadius: 0, endRadius: 270).frame(height: 420)
                 .opacity(one == nil || parts.isEmpty ? 0 : one?.jotted.hour == nil ? 0.5 : 1).animation(Move.smooth, value: tone).animation(Move.smooth, value: parts.isEmpty).allowsHitTesting(false).accessibilityHidden(true)
         }
+        .overlay(alignment: .top) {
+            if isNew, !session.isEmpty { Text("Ya está guardado. Baja la hoja cuando quieras").font(.footnote).foregroundStyle(Color.second).multilineTextAlignment(.center).padding(.horizontal, 22).padding(.top, 22).transition(.opacity).accessibilityIdentifier("ya-guardado") }
+        }.animation(Move.smooth, value: session.isEmpty)
         .background(.black)
         .presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(.black)
         .accessibilityAction(.escape) { done() }
