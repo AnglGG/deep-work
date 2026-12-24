@@ -15,6 +15,7 @@ struct RootView: View {
             Tab("Día", systemImage: "calendar.day.timeline.left", value: DayModel.Tab.day) { DayScreen() }.accessibilityIdentifier("dia")
             // The badge says what cannot wait, not how much there is.
             Tab("Tareas", systemImage: "checklist", value: DayModel.Tab.tasks) { TasksScreen() }.badge(model.urgent).accessibilityIdentifier("lista")
+            Tab("Buscar", systemImage: "magnifyingglass", value: DayModel.Tab.search, role: .search) { SearchScreen() }.accessibilityIdentifier("buscar")
             Tab("Apuntar", systemImage: "plus", value: DayModel.Tab.capture, role: .prominent) { Color.clear }.accessibilityIdentifier("apuntar")
         }
         .tabViewBottomAccessory(isEnabled: model.toast != nil) { if let toast = model.toast { ToastView(toast: toast) } }

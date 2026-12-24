@@ -198,7 +198,8 @@ final class FlowTests: XCTestCase {
         launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
         let gift = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Cumpleaños de Marta'")).firstMatch; XCTAssertTrue(gift.appears(within: patience)); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(gift.isHittable, "cumple"); picture("jueves")
         app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
-        tap("hoy"); XCTAssertTrue(find("pausar").appears(within: patience)); XCTAssertTrue(find("pausar").isHittable)
+        // Asked once, it answered while the day was still changing.
+        tap("hoy"); let pause = find("pausar"); XCTAssertTrue(pause.soon(patience) { pause.exists && pause.isHittable }, "at this hour")
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); tap("guardar")
         tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); tap("elegir-k2"); tap("plan-guardar")
         // An hour, the usual length: it says what is in it and has its buttons without opening it.
@@ -221,6 +222,21 @@ final class FlowTests: XCTestCase {
         tap("tarea-c"); app.swipeUp(); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
         tap("tarea-b"); app.swipeUp(); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
         tap("plan-guardar"); XCTAssertTrue(find("tarea-b").leaves(within: patience))
+    }
+    /// Touch, write, and touch what is found: three steps from the day.
+    func testSearch() {
+        continueAfterFailure = true
+        let field = app.searchFields.firstMatch
+        func ready() { XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience), "ready to write") }
+        launch(); picture("buscar-1-reposo"); bar("Buscar"); ready(); picture("buscar-2-abierta")
+        field.typeText("estudio"); XCTAssertTrue(find("encontrado-j1").appears(within: patience)); XCTAssertTrue(find("tarea-g").exists, "by its project"); picture("buscar-3-resultados")
+        tap("tarea-c"); tap("listo"); XCTAssertEqual(field.value as? String, "estudio")
+        tap("encontrado-j1"); title("Jueves 24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
+        XCTAssertFalse(app.keyboards.firstMatch.exists); picture("buscar-4-dia")
+        bar("Buscar"); XCTAssertEqual(field.value as? String, "estudio", "still there to open the next one"); ready()
+        field.typeText(" zzz"); XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'zzz'")).firstMatch.appears(within: patience)); picture("buscar-5-nada")
+        launch("ejemplo", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]); picture("buscar-6-grande-reposo"); bar("Buscar"); ready(); field.typeText("estudio\n")
+        XCTAssertTrue(find("encontrado-x1").appears(within: patience)); picture("buscar-7-grande")
     }
     private func slide(_ id: String, right: Bool) {
         let row = find(id), y = row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)); XCTAssertTrue(row.appears(within: patience), id)
