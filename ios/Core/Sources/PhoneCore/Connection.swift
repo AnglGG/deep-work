@@ -30,7 +30,23 @@ import SyncDomain
         if case let .blocked(reason)? = client.problem { return reason }
         if client.needsUpdate { return "Actualiza Deep Work en el iPhone" }
         if recovered { return "Se dañó el archivo del iPhone y lo he recuperado: revisa lo último que apuntaste" }
-        return real && client.problem == nil && client.photoAt == nil ? "Abre Deep Work en el Mac para ver aquí tu día" : nil
+        if real, client.problem == nil, client.photoAt == nil { return "Abre Deep Work en el Mac para ver aquí tu día" }
+        return silence
+    }
+    /// A night with the Mac asleep is nothing to say; more than that, and what he does here is not getting there, or the day he sees is an old one.
+    private static let patience: TimeInterval = 18 * 3600, quiet: TimeInterval = 36 * 3600
+    private var asked: Date?
+    private var silence: String? {
+        let now = now()
+        // Only once it has been asked: when the app opens, what it has is of the last time.
+        guard let heard = client.photoAt, let asked, (0..<300).contains(now.timeIntervalSince(asked)) else { return nil }
+        let last = Spanish.when(Day(heard, calendar), today: Day(now, calendar), calendar) + " a las \(Spanish.clock(heard, calendar))"
+        // Not those the Mac has and says why they wait (Todoist does not answer).
+        let lost = client.pending.filter { client.waiting[$0.id] == nil }, waiting = lost.count
+        if let first = lost.map(\.at).min(), now.timeIntervalSince(first) > Self.patience, heard.timeIntervalSince(first) < Self.patience {
+            return (waiting == 1 ? "1 cambio no ha llegado" : "\(waiting) cambios no han llegado") + " al Mac. Última noticia suya: \(last)"
+        }
+        return now.timeIntervalSince(heard) > Self.quiet ? "Sin noticias del Mac desde \(last): puede que esto no sea lo último" : nil
     }
 
     /// Without `transport`, one in memory.
@@ -164,7 +180,7 @@ import SyncDomain
     public func sync() async {
         do {
             try send()
-            await client.sync()
+            await client.sync(); asked = now()
             try bring()
         } catch {} // Still on disk: the next pass tries again.
     }
