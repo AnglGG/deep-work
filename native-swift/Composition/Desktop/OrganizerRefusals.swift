@@ -2,6 +2,7 @@ import CalendarDomain
 import Foundation
 import PlannerUI
 import SyncDomain
+import TasksDomain
 
 /// The list of a block that a change alters or takes away, as it was: it never goes to Google, that may still say no after the app has been closed.
 struct HeldList: Codable, Equatable {
@@ -22,11 +23,14 @@ extension DesktopOrganizer {
         }
         guard !tellingRefusal, let shell, shell.windowVisible, shell.applicationActive else { return }
         let late = sync?.desk.unheard, refusal = late == nil ? runtime.calendar.refusals.first(where: { $0.steps == [""] }) : nil
-        guard let text = late.map({ Self.words(order: $0.order, title: $0.title, reason: $0.reason) }) ?? refusal.map({ Self.words($0, when: sinceText) }) else { return }
+        let unit = late == nil && refusal == nil ? tasks.refused.first : nil
+        guard let text = late.map({ Self.words(order: $0.order, title: $0.title, reason: $0.reason) }) ?? refusal.map({ Self.words($0, when: sinceText) }) ?? unit.map(words) else { return }
         tellingRefusal = true
         let free = shell.notice.isEmpty || shell.notice == text || shell.notice == old && !shell.offers
         if free, let refusal, retry(refusal) != nil {
             shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.askAgain(refusal) }
+        } else if free, let unit, unit.status != .unconfirmed, Self.creation(unit) != nil {
+            shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.makeAgain(unit) }
         } else if free { shell.notify(text, expiresAfter: refusalSeconds + 2) }
         let shown = shell.notice
         DispatchQueue.main.asyncAfter(deadline: .now() + refusalSeconds) { [weak self] in
@@ -34,11 +38,33 @@ extension DesktopOrganizer {
             tellingRefusal = false
             // Read: it was in front of Ángel all this time. Otherwise it is said again when he is back.
             if free, shell.notice == text, shell.windowVisible, shell.applicationActive {
-                if let late { sync?.desk.heard(late.order) } else if let refusal { runtime.calendar.keepRefusal(refusal.id, for: []) }
+                if let late { sync?.desk.heard(late.order) } else if let refusal { runtime.calendar.keepRefusal(refusal.id, for: []) } else if let unit { tasks.heard(unit.id) }
                 shell.notify("")
             }
             tellRefusals(over: shown)
         }
+    }
+
+    private static func creation(_ unit: TaskWriteUnit) -> (title: String, due: TaskDue?, origin: TaskOrigin, place: String?, link: String?)? {
+        unit.writes.lazy.compactMap { write in if case let .create(title, due, origin, _, place, link) = write.change { (title, due, origin, place, link) } else { nil } }.first
+    }
+    /// «Todoist no creó «Llamar al gestor»: …», of what its list refused after he had been told that it waited.
+    private func words(_ unit: TaskWriteUnit) -> String {
+        let made = Self.creation(unit), source = made.map { OrganizerText.source(origin: $0.origin) } ?? unit.writes.first.flatMap { tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
+        // It may be there: it is not said that it is not.
+        if unit.status == .unconfirmed { return "«\(unit.title)»: \(Self.refusal(unit, source: source) ?? "")." }
+        return "\(source) no \(made == nil ? "guardó el cambio de" : "creó") «\(unit.title)»: \(Self.refusal(unit, source: source) ?? "no lo aceptó")."
+    }
+    /// «Reintentar»: the same task, with the priority and the length that were going behind it.
+    private func makeAgain(_ unit: TaskWriteUnit) {
+        guard let made = Self.creation(unit) else { return }
+        tasks.heard(unit.id)
+        var priority: Int?, minutes: Int?
+        for change in tasks.units.filter({ $0.dependsOn.contains(unit.id) }).flatMap(\.writes).map(\.change) {
+            switch change { case let .setPriority(value): priority = value; case let .setEstimate(value): minutes = value; default: break }
+        }
+        let making = createTask(title: made.title, due: made.due, origin: made.origin, minutes: minutes, place: made.place, priority: priority, link: made.link); render()
+        Task { if case let (.failed(reason), _, _) = await making.value { shell?.notify(reason) }; render() }
     }
 
     /// Its order goes back whole and is told as any late refusal (`SyncDesk.refuse`); one nobody remembers is told here as a gesture of his.

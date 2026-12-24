@@ -65,6 +65,8 @@ En `Composition/Desktop`: `OrganizerPlan` (eventos → bloques), `OrganizerBlock
 `zsh scripts/turno.sh swift test --package-path ios/Core --scratch-path build/ios-core`. El simulador se apaga al acabar.
 Los recorridos del iPhone: `zsh ios/recorridos.sh` (coge turno él solo). Si ya pasaron con este mismo contenido, en cualquier checkout, lo dice y no
 los repite; `--otra-vez` los pasa igual, por ejemplo si quieres sus fotos.
+Lo que falla se repite una vez en el mismo turno; si pasa sin cambiar nada, se dice («⚠︎») y queda en `~/Library/Logs/deep-work-recorridos.jsonl`: es un
+fallo que sale a veces, y con «‼︎» hay que mirarlo. Si aun así falla, la próxima pasada con el mismo contenido hace solo lo que faltaba.
 
 Reglas de módulos: los de tipo `rules` solo importan Foundation; los de interfaz no guardan datos; solo `Composition` conecta
 dominios. Los servicios reales se construyen solo en `DesktopProduction`/`OrganizerProduction`; las pruebas usan dobles.
@@ -76,6 +78,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 | `~/Library/Application Support/Deep Work/state.json`: sesiones, ajustes, diarios de cambios (versión 1) | `CompatibleDocument` |
 | `…/Deep Work/Organizer/organizer-state.json`: vínculos sesión–tarea–bloque | `OrganizerState` |
 | `…/Deep Work/Organizer/tasks.json`: caché de tareas y escrituras pendientes | `TaskStore` |
+| `…/Deep Work/Organizer/tasks-en-camino.json`: lo que se acaba de hacer y el motor aún no ha recogido | `OrganizerTasks` |
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
 | `…/Deep Work/Calendar/`: caché de Google y de los calendarios del Mac, y cola de escrituras pendientes | `Calendar/Adapter` |
 | `~/Developer/t3-workspaces/organizador/omb/registro/`: registro diario; lo lee el informe semanal | `OrganizerFocus` |
