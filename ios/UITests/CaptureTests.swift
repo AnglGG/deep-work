@@ -32,7 +32,7 @@ final class CaptureTests: XCTestCase {
     /// Pulled down, it is saved: each line goes up in its shape, several in a sentence are several, and they can be changed or taken back.
     func testPulledDownItIsSaved() {
         launch(); open(); let field = find("campo"); picture("apuntar-1-vacia")
-        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertEqual(find("ya-guardado").label, "Se guarda al bajar la hoja", "the first times, and the X would leave it out")
+        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertEqual(find("ya-guardado").label, "Se apunta con Intro o al bajar la hoja", "the first times")
         field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); Thread.sleep(forTimeInterval: 0.8); XCTAssertTrue(find("ya-guardado").label.hasPrefix("Ya está guardado")); picture("apuntar-3-bloque")
         field.typeText("Enviar la factura el lunes\nCena con Luis el sábado a las 21\nComprar pan y pagar la luz\n"); XCTAssertTrue(find("apuntado-Pagar la luz").appears(within: patience)); picture("apuntar-4-varias")
         // Rubbed out from an empty line, the last one comes back to be written on.
@@ -47,8 +47,10 @@ final class CaptureTests: XCTestCase {
     /// The two ways back: «Deshacer» takes away the last one and who had moved for it returns; the X leaves without the line being written, and it can come back.
     func testTheTwoWaysBack() {
         launch(); open(); let field = find("campo"), way = find("cerrar"), undo = find("deshacer-apuntado"); XCTAssertTrue(way.isHittable); XCTAssertFalse(undo.exists)
-        field.typeText("Dentista a las 17"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Llamar al gestor pasa a las 18:00") }); picture("apuntar-mueve")
-        field.typeText("\n"); XCTAssertTrue(undo.appears(within: patience)); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-deshacer"); undo.tap()
+        // Never «guardado» of what the X in sight would throw away.
+        func agree(_ leaves: Bool) { XCTAssertEqual(way.label, leaves ? "Cerrar sin apuntarlo" : "Cerrar"); XCTAssertEqual(find("ya-guardado").label.contains("guardado"), !leaves) }
+        field.typeText("Dentista a las 17"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Llamar al gestor pasa a las 18:00") }); picture("apuntar-mueve"); agree(true)
+        field.typeText("\n"); XCTAssertTrue(undo.appears(within: patience)); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-deshacer"); agree(false); undo.tap()
         XCTAssertTrue(find("apuntado-Dentista").leaves(within: patience)); XCTAssertTrue(undo.leaves(within: patience))
         field.typeText("Pan y pilas"); way.tap(); XCTAssertTrue(app.staticTexts["Sin apuntar"].firstMatch.appears(within: patience)); picture("sin-apuntar")
         let gestor = find("bloque-gestor"); XCTAssertTrue(gestor.appears(within: patience)); XCTAssertTrue(gestor.label.contains("17:30"), "back at its hour")
