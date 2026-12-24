@@ -16,7 +16,7 @@ struct TasksScreen: View {
             List {
                 if !unclear.isEmpty { ClearUp(list: unclear) }
                 ForEach(Array(front.enumerated()), id: \.element.id) { i, row in
-                    FrontCell(row: row).padding(.horizontal, 14).listRowInsets(.vertical, 10)
+                    FrontCell(row: row).padding(.horizontal, 8).listRowInsets(.vertical, 6)
                         .listRowBackground(UnevenRoundedRectangle(topLeadingRadius: i == 0 ? 16 : 0, bottomLeadingRadius: i == front.count - 1 ? 16 : 0, bottomTrailingRadius: i == front.count - 1 ? 16 : 0, topTrailingRadius: i == 0 ? 16 : 0, style: .continuous).fill(Color.surface).padding(.horizontal, 12))
                         .listRowSeparator(.hidden)
                 }
@@ -27,7 +27,7 @@ struct TasksScreen: View {
                 if !rest.isEmpty { if !dated.isEmpty || !front.isEmpty { heading("Sin fecha", quiet: true) }; ForEach(rest) { TaskRow(task: $0) } }
                 if !later.isEmpty { heading("Más adelante", first: tasks.isEmpty && front.isEmpty, quiet: true); ForEach(later) { if case let .date(r, day) = $0 { reminder(r, day) } } }
             }
-            .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black)
+            .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black).modifier(FadesUnderBar())
             .overlay { if tasks.isEmpty && front.isEmpty && later.isEmpty {
                 if model.agenda.alone == true { ContentUnavailableView("Aún no ha llegado nada del Mac", systemImage: "icloud", description: Text("Abre Deep Work en el Mac para ver aquí tus tareas.")) }
                 else { ContentUnavailableView("Nada pendiente", systemImage: "checkmark.circle", description: Text("Lo que apuntes con + sale aquí.")) }
@@ -96,40 +96,59 @@ private struct ClearUp: View {
 private struct ReminderWhen: View {
     @Environment(DayModel.self) private var model
     var reminder: Reminder, day: Day
-    var body: some View {
+    @MainActor static func said(_ reminder: Reminder, _ day: Day, _ model: DayModel) -> String {
         let left = day.days(since: model.today, model.calendar), hour = reminder.minutes.map { ", " + Spanish.clock(minutes: $0) } ?? ""
-        let when = left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)
-        Text(when + hour).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary)
+        return (left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)) + hour
+    }
+    var body: some View {
+        let left = day.days(since: model.today, model.calendar)
+        Text(Self.said(reminder, day, model)).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary)
     }
 }
-/// Something that is today, or that can be dealt with now: what it is, and its button.
+/// Under the bar of tabs nothing is read, as in the day: through its glass the words were seen bent.
+private struct FadesUnderBar: ViewModifier {
+    @State private var foot: CGFloat = 0
+    func body(content: Content) -> some View {
+        content.contentMargins(.bottom, 18, for: .scrollContent).onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { foot = $0 }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 36); Color.black.frame(height: max(0, foot - 18)) }
+                    .ignoresSafeArea(.container, edges: .bottom).allowsHitTesting(false).accessibilityHidden(true)
+            }
+    }
+}
+/// Something that is today, or that can be dealt with now, in one line: what it is, and at its end when, or its button.
 private struct FrontCell: View {
     @Environment(DayModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var type
     var row: FrontRow
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(spacing: 10) {
             Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: symbol).foregroundStyle(.orange) }.accessibilityHidden(true)
-            switch row {
-            case let .date(r, day):
-                // With large text the button goes under it: beside, it left no room for a word.
-                (type > .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))) {
-                    VStack(alignment: .leading, spacing: 2) { Text(r.title); ReminderWhen(reminder: r, day: day) }
-                        .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
-                    if !r.yearly { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
-                }
-            case let .asks(one):
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(one.title).accessibilityLabel(one.title + ". " + one.detail).accessibilityIdentifier("pide-\(one.id)")
-                    button(one.button) { model.answer(one, .write) }.accessibilityIdentifier("apuntar-\(one.id)")
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { said.lineLimit(1).fixedSize(); Spacer(minLength: 0); HStack(spacing: 8) { offer }.lineLimit(1).fixedSize() }
+                // A long name, or large text: what does not fit goes under it.
+                VStack(alignment: .leading, spacing: 6) { said; ViewThatFits(in: .horizontal) { HStack(spacing: 10) { offer }.lineLimit(1).fixedSize(); VStack(alignment: .leading, spacing: 6) { offer } } }.frame(maxWidth: .infinity, alignment: .leading)
+            }.font(.callout).frame(minHeight: 32)
         }
         .swipeActions {
             switch row {
             case let .date(r, _): Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green)
             case let .asks(one): Button("Ya está", systemImage: "checkmark") { model.answer(one, .done) }.tint(.green)
             }
+        }
+    }
+    @ViewBuilder private var said: some View {
+        switch row {
+        case let .date(r, day): Text(r.title).accessibilityLabel(r.title + ", " + ReminderWhen.said(r, day, model)).accessibilityIdentifier("recordatorio-\(r.id)")
+        case let .asks(one): Text(one.title).accessibilityLabel(one.title + ". " + one.detail).accessibilityIdentifier("pide-\(one.id)")
+        }
+    }
+    @ViewBuilder private var offer: some View {
+        switch row {
+        case let .date(r, day):
+            // Today, its hour is enough; VoiceOver says both.
+            Group { if day == model.today, let minutes = r.minutes { Text(Spanish.clock(minutes: minutes)).font(.subheadline).foregroundStyle(.orange) } else { ReminderWhen(reminder: r, day: day) } }.accessibilityHidden(true)
+            if !r.yearly { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
+        case let .asks(one): button(one.button) { model.answer(one, .write) }.accessibilityIdentifier("apuntar-\(one.id)")
         }
     }
     private var symbol: String {
@@ -147,7 +166,7 @@ private struct FrontCell: View {
         }
     }
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action).font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.orange).contentShape(.rect.inset(by: -6))
+        Button(title, action: action).font(.footnote.weight(.semibold)).multilineTextAlignment(.leading).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(.orange).contentShape(.rect.inset(by: -9))
     }
 }
 
