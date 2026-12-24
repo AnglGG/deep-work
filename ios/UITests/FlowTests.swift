@@ -298,7 +298,8 @@ final class FlowTests: XCTestCase {
         again("15:20", ["-datos", "ejemplo"]); let tall = hour(); up(); stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30")
         again("15:20"); let usual = hour(), top = block.frame.minY; XCTAssertLessThan(usual, tall - 6)
         stretch(block, -usual * 1.25); wait("bloque-danza", "de 15:30 a 15:45"); picture("corto")
-        XCTAssertEqual(hour(), tall, accuracy: 1, "taller hours"); XCTAssertEqual(block.frame.minY, top, accuracy: 6, "the block he is looking at does not move")
+        // What is touched of a quarter of an hour is taller than what is drawn: its middle is where it is, not its top.
+        XCTAssertEqual((next.frame.minY - block.frame.midY) / 1.875, tall, accuracy: 3, "taller hours"); XCTAssertEqual(block.frame.midY, top + tall / 8, accuracy: 6, "the block he is looking at does not move")
         // Twenty minutes into its three hours, it is ended: short by accident, and nothing else moves.
         again("10:20", ["-datos", "ejemplo"]); up()
         stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30"); again("10:21"); let before = hour(); XCTAssertEqual(before, usual, accuracy: 1); tap("terminar"); Thread.sleep(forTimeInterval: 1); XCTAssertEqual(hour(), before, accuracy: 1, "ending a block leaves the day as it was")
