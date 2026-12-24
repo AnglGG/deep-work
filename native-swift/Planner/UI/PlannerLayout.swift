@@ -14,6 +14,8 @@ enum PlannerText {
     static let actionFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
     /// The running block's countdown: large, or level with its title where there is no room for it.
     static let countdownFont = NSFont.monospacedDigitSystemFont(ofSize: 34, weight: .light)
+    /// In a block with no height for the big one.
+    static let middleCountdownFont = NSFont.monospacedDigitSystemFont(ofSize: 24, weight: .light)
     /// Line heights: title 15/20, sub 13/17, the week's titles 13/17.
     static let titleLine: CGFloat = 20, subLine: CGFloat = 17, narrowLine: CGFloat = 17
     /// A task's title in its row inside a block; the task in focus a little heavier.
@@ -129,13 +131,16 @@ enum PlannerText {
     /// Asked for the same few titles and hours dozens of times on each layout: each is measured once.
     static func width(_ text: String, _ font: NSFont) -> CGFloat {
         let key = Measured(text: text, font: ObjectIdentifier(font))
-        if let known = measured[key] { return known }
+        if let known = lock.withLock({ measured[key] }) { return known }
         let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
-        if measured.count >= 2048 { measured.removeAll(keepingCapacity: true); fonts = [:] }
-        measured[key] = width; fonts[key.font] = font
+        lock.withLock {
+            if measured.count >= 2048 { measured.removeAll(keepingCapacity: true); fonts = [:] }
+            measured[key] = width; fonts[key.font] = font
+        }
         return width
     }
     private struct Measured: Hashable { var text: String, font: ObjectIdentifier }
+    private static let lock = NSLock()
     nonisolated(unsafe) private static var measured: [Measured: CGFloat] = [:]
     /// Kept while their widths are, so an identifier never names another font.
     nonisolated(unsafe) private static var fonts: [ObjectIdentifier: NSFont] = [:]
@@ -156,6 +161,17 @@ enum PlannerText {
             if width(String(characters[..<middle]) + "…", font) <= available { low = middle } else { high = middle - 1 }
         }
         return String(characters[..<low]) + "…"
+    }
+    /// The whole text in lines, the first of them narrower; nil where a word does not fit in its line.
+    static func wrap(_ text: String, first: CGFloat, width available: CGFloat, font: NSFont) -> [String]? {
+        var lines: [String] = [], current = ""
+        for word in text.split(separator: " ").map(String.init) {
+            let candidate = current.isEmpty ? word : current + " " + word
+            if width(candidate, font) <= (lines.isEmpty ? first : available) { current = candidate; continue }
+            guard !current.isEmpty, width(word, font) <= available else { return nil }
+            lines.append(current); current = word
+        }
+        return lines + [current]
     }
     /// Word wrapping that never splits a word: a word wider than the line is cut with «…», and with `maxLines`
     /// the last visible line ends with «…» when text is left over. `breaksLongWords` keeps the card's notes whole
@@ -220,6 +236,8 @@ struct PlannerPlacement: Equatable {
     var uncovered: CGFloat? = nil
     /// The hour at the box's top and the points an hour takes: the colour of any point inside it.
     var topHour: Double = 0, scale: CGFloat = 60
+    /// One of seven columns: its outline is thin and what is planned has its hour's colour behind.
+    var week = false
     /// Less than 36 px: one row, the title cut with «…».
     var short: Bool { frame.height < 36 }
 }
@@ -234,6 +252,18 @@ struct PlannerGeometry {
     static let topPadding: CGFloat = 12, bottomPadding: CGFloat = 12
     /// The hour height that shows 8:00–24:00 in `viewport`, never under the minimum.
     static func hourHeight(viewport: CGFloat) -> CGFloat { max(minimumHourHeight, (viewport - topPadding - bottomPadding) / shownHours) }
+    /// The day (and three) with something short in it: half an hour is a row to read and press, a quarter does not run into the next.
+    /// The rest of the day is a scroll away. The week keeps its hours in view: there it is the shape that counts.
+    /// `opening`: what is done counts too; later on it does not, for something ended early is short by accident.
+    static func wantedHour(_ state: PlannerState, opening: Bool) -> CGFloat {
+        guard airy, state.mode != .week else { return 0 }
+        let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
+        let shortest = state.items.filter { $0.kind != .session && (opening || $0.session == nil && !$0.active) && days.contains(state.calendar.startOfDay(for: $0.start)) }.map { $0.end.timeIntervalSince($0.start) / 3600 }.filter { $0 >= 0.25 }.min() ?? 1
+        return shortest < 0.9 ? min(tallestHour, 56 / shortest) : 0
+    }
+    static let tallestHour: CGFloat = 108
+    /// Off only in the checks that measure the usual scale.
+    nonisolated(unsafe) static var airy = true
     let hourHeight: CGFloat
     /// The hours' room at the left of the columns, the margin at their right and the air between days.
     let gutter: CGFloat, trailing: CGFloat, gap: CGFloat
@@ -263,7 +293,8 @@ struct PlannerGeometry {
             let left = lead + (max(0, width - lead - tail) - inner) / 2
             return (left + 68, width - left - inner + (roomy ? 32 : 12), 0)
         case .threeDays: return (roomy ? 84 : 60, roomy ? 32 : 12, roomy ? 12 : 6)
-        case .week: return (roomy ? 48 : 52, roomy ? 48 : 8, roomy ? 12 : 4)
+        // In a small window the words need what the margins would take.
+        case .week: return width >= 1080 ? (48, 48, 12) : (roomy ? 48 : 52, roomy ? 14 : 8, roomy ? 6 : 4)
         }
     }
     init(state: PlannerState, width: CGFloat, hourHeight: CGFloat = 60) {
@@ -282,10 +313,15 @@ struct PlannerGeometry {
     /// Where a day opens. `fits` (8:00–24:00 is all in view): 8:00, or earlier when it is earlier now or a block starts
     /// before. In a lower window: with today visible, the whole hour 4 h before now (12:40 → 8:00; before 4:00, 0:00);
     /// otherwise the first visible block's hour, or 8:00.
-    static func openingHour(_ state: PlannerState, fits: Bool = false) -> Double {
+    /// `tall`: the hours are taller than the window needs. The day opens where it begins, if that is not long ago.
+    static func openingHour(_ state: PlannerState, fits: Bool = false, tall: Bool = false) -> Double {
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         if days.contains(state.calendar.startOfDay(for: state.now)) {
             let hour = state.calendar.component(.hour, from: state.now)
+            // From the hour before the first thing in sight, if that is not long ago: what is over it is empty.
+            if tall || !fits, let first = state.items.filter({ $0.kind != .session && days.contains(state.calendar.startOfDay(for: $0.start)) }).map({ state.calendar.component(.hour, from: $0.start) }).min() {
+                return Double(max(0, tall ? (first <= hour ? max(first, hour - 3) : hour) : min(hour, max(first - 1, hour - 4))))
+            }
             return Double(fits ? min(dayStart, hour) : max(0, hour - 4))
         }
         let starts = state.items.filter { item in
@@ -384,17 +420,19 @@ struct PlannerGeometry {
     }
     /// The hour at `y` in `day` (its colour), whatever day it is.
     func hour(y: CGFloat) -> Double { Double((y - Self.topPadding) / hourHeight) + Double(firstHour) }
-    /// Box of `start…end` in a column: 1.5 px below its hour and 3 px shorter, so two in a row keep a clean cut.
+    /// The air between two boxes one after the other, half over and half under each.
+    var air: CGFloat { days.count == 7 ? 3 : 6 }
+    /// Box of `start…end` in a column, with its air.
     func box(_ start: Date, _ end: Date, day: Int, x: CGFloat, width: CGFloat, minimum: CGFloat) -> NSRect {
         let top = y(max(start, days[day]), day: day), bottom = y(min(end, dayEnd(day)), day: day)
-        return NSRect(x: x, y: top + 1.5, width: width, height: max(bottom - top - 3, minimum))
+        return NSRect(x: x, y: top + air / 2, width: width, height: max(bottom - top - air, minimum))
     }
     /// Real fill of `start…end`, inset as a box; at least 3 px.
     func fill(_ start: Date, _ end: Date, day: Int, x: CGFloat, width: CGFloat) -> NSRect? {
         let from = max(start, days[day]), to = min(end, dayEnd(day))
         guard to > from else { return nil }
         let top = y(from, day: day), bottom = y(to, day: day)
-        return NSRect(x: x, y: top + 1.5, width: width, height: max(bottom - top - 3, 3))
+        return NSRect(x: x, y: top + air / 2, width: width, height: max(bottom - top - air, 3))
     }
     /// Where the boxes of `day` go across its column: all of it but the gap to the next day. A draft takes the same span.
     func itemSpan(_ day: Int) -> (x: CGFloat, width: CGFloat) { (columnX(day), max(1, columnWidth - gap)) }
@@ -458,7 +496,7 @@ struct PlannerGeometry {
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
-                    pauses: pauses, topHour: hour(y: frame.minY - 1.5), scale: hourHeight))
+                    pauses: pauses, topHour: hour(y: frame.minY - air / 2), scale: hourHeight, week: days.count == 7))
             }
         }
         // A block finished early whose freed hours now hold another item (a new block made there): its outline stops
@@ -475,7 +513,7 @@ struct PlannerGeometry {
             let frame = box(own.item.start, next, day: own.day, x: own.frame.minX, width: own.frame.width, minimum: Self.minimumHeight)
             result[index] = PlannerPlacement(item: own.item, day: own.day, lane: own.lane, lanes: own.lanes, cascaded: own.cascaded,
                 frame: frame, fills: own.fills, pauses: own.pauses.map { ($0.rect.intersection(frame), $0.minutes) },
-                topHour: own.topHour, scale: own.scale)
+                topHour: own.topHour, scale: own.scale, week: own.week)
         }
         for index in result.indices where result[index].cascaded {
             let own = result[index]

@@ -357,6 +357,8 @@ import WidgetKit
     private func leave(_ task: TaskEntry) { if sheet == .task(task.id) { close() } }
     func rename(_ task: TaskEntry, _ title: String) { if saved.task(task.id).map({ $0.title != title }) ?? false, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { change { $0.rename(task.id, title) } } }
     func setPriority(_ task: TaskEntry, _ priority: Int?) { change { $0.setPriority(task.id, priority) } }
+    /// A date still to come, answered from the list: the same as from its notice, which goes too.
+    func answer(_ row: AheadRow, _ button: AheadButton) { change(button == .write ? "Apuntado" : "Ya está") { [now, calendar] in $0.answer(row.offer, button, now: now, calendar) }; Haptic.complete() }
     func remove(_ reminder: Reminder) { change(reminder.yearly ? "Quitado" : "Hecho") { $0.removeReminder(reminder.id) }; Haptic.complete() }
 
     // MARK: A block, new or not

@@ -42,9 +42,15 @@ class TestTurn(unittest.TestCase):
             self.assertFalse(alive(child))
 
     def test_what_it_worked_on_is_counted_by_kind(self):
-        spent = collections.Counter()
-        self.assertEqual(run(['sh', '-c', 'sh -c "sleep 0.5; : /checks/uno"'], 5, spent=spent, every=0.1), 0)
-        self.assertGreater(spent['pruebas'], 0.1)
+        # It ends once it has been counted: with the Mac full, one that lasted half a second had ended before the first look.
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); counted = Path(folder.name) / 'contado'
+        class Spent(collections.Counter):
+            def __setitem__(self, kind, seconds):
+                super().__setitem__(kind, seconds)
+                if kind == 'pruebas': counted.touch()
+        spent = Spent()
+        self.assertEqual(run(['sh', '-c', f'sh -c "until [ -e {counted} ]; do sleep 0.05; done; : /checks/uno"'], 60, spent=spent, every=0.1), 0)
+        self.assertGreater(spent['pruebas'], 0)
 
     def test_each_turn_leaves_who_how_long_it_waited_and_its_code(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -67,7 +73,7 @@ class TestTurn(unittest.TestCase):
             def run_nice(): return subprocess.run([sys.executable, '-c', f"""import sys; sys.path.insert(0, {str(PROJECT / 'scripts')!r}); import turno
 turno.turn.__defaults__ = (lambda running=1: True, 0.05)  # Whatever this Mac has left now.
 sys.exit(turno.main(['9', 'sh', '-c', 'exit $(ps -o nice= -p $$)']))"""], env=env).returncode
-            usual = os.nice(0); self.assertEqual(run_nice(), min(19, usual + 10))  # 19 is the last: inside a turn it is already near.
+            usual = os.nice(0); env['TURNO_SOLO'] = '1'; self.assertEqual(run_nice(), min(19, usual + 10)); del env['TURNO_SOLO']  # 19 is the last: inside a turn it is already near.
             with open(Path(folder) / turno.LANES[0], 'a') as first:
                 turno.fcntl.flock(first, turno.fcntl.LOCK_EX); self.assertEqual(run_nice(), min(19, usual + 15))
             self.assertEqual([json.loads(line)['orden'][:5] for line in Path(folder, 'x').read_text().splitlines()], ['sh -c'] * 2)
@@ -112,13 +118,23 @@ class TestLanes(unittest.TestCase):
         for file in locks: file.close()
         self.held.remove(locks)
 
-    def test_five_at_most_and_each_only_if_there_is_room_for_it(self):
-        first = self.go(self.MAC); self.assertTrue(first)
+    def test_four_of_the_mac_at_most_and_each_only_if_there_is_room_for_it(self):
+        held = [self.go(self.MAC, room=False)]; self.assertTrue(held[0])  # With the Mac empty it always goes in.
         self.assertIsNone(self.go(self.MAC, room=False))
-        for running in range(1, 5):
-            self.assertIsNone(self.go(self.MAC, room=[each for each in range(1, 5) if each != running])); self.assertTrue(self.go(self.MAC, room=[running]))
+        for running in range(1, 4):
+            self.assertIsNone(self.go(self.MAC, room=[each for each in range(1, 5) if each != running])); held.append(self.go(self.MAC, room=[running])); self.assertTrue(held[-1])
         self.assertIsNone(self.go(self.MAC))
-        self.leave(first); self.assertTrue(self.go(self.MAC, room=False))
+        for each in held: self.leave(each)
+        self.assertTrue(self.go(self.MAC, room=False))
+
+    def test_one_of_the_mac_never_takes_the_lane_of_the_simulator(self):
+        macs = [self.go(self.MAC) for _ in range(3)]; self.assertNotIn(turno.LANES[0], [Path(each[0].name).name for each in macs])
+        # Neither those that run nor those that came before and wait hold it back.
+        phone = self.go(self.PHONE, before=[self.MAC, self.MAC]); self.assertEqual(Path(phone[0].name).name, turno.LANES[0])
+
+    def test_beside_the_simulator_one_of_the_mac_that_has_waited_enough_goes_in_without_room(self):
+        self.go(self.PHONE); new, old = {**self.MAC, 'since': time.time() - 5}, {**self.MAC, 'since': time.time() - turno.OVERTAKEN - 5}
+        self.assertIsNone(self.go(new, room=False)); self.assertTrue(self.go(old, room=False)); self.assertIsNone(self.go(old, room=False))  # Only one.
 
     def test_each_one_more_asks_for_more(self):
         for idle in (0, 400):
@@ -138,10 +154,10 @@ class TestLanes(unittest.TestCase):
 
     def test_beside_a_simulator_three_at_most(self):
         phone = self.go(self.PHONE); self.assertTrue(all(self.go(self.MAC) for _ in range(3))); self.assertIsNone(self.go(self.MAC))
-        self.leave(phone); self.assertTrue(self.go(self.MAC)); self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
+        self.leave(phone); self.assertTrue(self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
 
     def test_a_simulator_waits_with_its_lane_until_only_three_are_beside(self):
-        first, second, *rest = (self.go(self.MAC) for _ in range(5)); self.assertTrue(all(rest)); self.leave(first); got = []
+        second, *rest = (self.go(self.MAC) for _ in range(4)); self.assertTrue(second and all(rest)); got = []
         phone = threading.Thread(target=lambda: got.append(turno.grant(self.PHONE, [], lambda running: True, every=0.02)), daemon=True); phone.start()
         # Seen in what it writes: trying the lock could take it from the phone at that very moment.
         for _ in range(500):
@@ -158,8 +174,7 @@ class TestLanes(unittest.TestCase):
             self.assertTrue(self.go(self.MAC))
 
     def test_without_the_second_a_simulator_only_in_the_first_lane_so_never_two(self):
-        first = self.go(self.MAC); self.assertIsNone(self.go(self.PHONE))
-        self.leave(first); self.assertTrue(self.go(self.PHONE)); self.assertIsNone(self.go(self.PHONE)); self.assertTrue(self.go(self.MAC))
+        self.assertTrue(self.go(self.MAC)); self.assertTrue(self.go(self.PHONE)); self.assertIsNone(self.go(self.PHONE)); self.assertTrue(self.go(self.MAC))
 
     def test_the_second_simulator_is_for_who_takes_the_given_one_and_while_nobody_is_at_the_mac(self):
         EITHER, away = {**self.PHONE, 'either': True}, {'second': lambda: True}
@@ -193,11 +208,13 @@ class TestLanes(unittest.TestCase):
             self.assertTrue(self.go(EITHER, **away)); self.leave(first); self.assertIsNone(self.go(self.PHONE))
             os.utime(turno.FOLDER / turno.SECOND_LOCK, (time.time() - 21,) * 2); self.assertTrue(self.go(self.PHONE))
 
-    def test_the_second_needs_the_plug_memory_and_nobody_at_the_mac(self):
-        def may(battery='AC', memory=60, idle=600, there=True):
+    def test_the_second_needs_the_plug_and_memory_more_with_someone_at_the_mac(self):
+        def may(battery='AC', memory=60, idle=600, there=True, on=False):
             said = {'pmset': f"Now drawing from '{battery} Power'", 'sysctl': str(memory), 'ioreg': f'"HIDIdleTime" = {int(idle * 1e9)}'}
-            with mock.patch.multiple(turno, real=lambda: True, there=lambda: there, read=lambda name, *_, **__: said[name]): return turno.second()
-        self.assertEqual([may(), may(battery='Battery'), may(memory=39), may(idle=30), may(there=False)], [True, False, False, False, False])
+            with mock.patch.multiple(turno, real=lambda: True, there=lambda: there, simulated=lambda _: [1] if on else [], read=lambda name, *_, **__: said[name]): return turno.second()
+        self.assertEqual([may(), may(battery='Battery'), may(memory=39), may(there=False)], [True, False, False, False])
+        # To start it with someone at the Mac, more; already on, less: what it takes is not there any more.
+        self.assertEqual([may(idle=30, memory=45), may(idle=30, memory=44), may(idle=30, memory=35, on=True), may(memory=34, on=True), may(battery='Battery', on=True)], [True, False, True, False, False])
         self.assertFalse(turno.second())  # Not the real queue.
 
     def test_a_simulator_written_in_any_of_its_scripts_is_the_only_one_it_can_use(self):
@@ -209,7 +226,7 @@ class TestLanes(unittest.TestCase):
             with self.subTest(text): self.assertEqual(turno.needs(['zsh', str(outer)]).get('either', False), either)
 
     def test_first_come_first_served(self):
-        self.assertIsNone(self.go(self.MAC, before=[self.MAC])); self.assertIsNone(self.go(self.PHONE, before=[self.MAC]))
+        self.assertIsNone(self.go(self.MAC, before=[self.MAC])); self.assertIsNone(self.go(self.PHONE, before=[self.PHONE]))
         # The one that waits for the simulator's lane is not overtaken in it; in the other, that it cannot use, it loses nothing.
         second = self.go(self.MAC, before=[self.PHONE]); self.assertTrue(second[0].name.endswith(turno.LANES[1]))
         self.assertTrue(self.go(self.PHONE))
@@ -371,7 +388,7 @@ class TestPower(unittest.TestCase):
                 mock.patch.object(turno, 'real', return_value=True), mock.patch.object(turno, 'newborn', return_value=False), mock.patch.object(turno, 'queue', return_value=[{'since': 0, **self.PHONE}]), \
                 mock.patch.object(turno, 'power', side_effect=[(True, 80, True), (True, 80, True), (True, 30, False), (True, 80, False)]) as asked:
             held = turno.turn(['true'], 1, room=lambda running: False, every=0.01)[1]
-            self.assertTrue(held[0].name.endswith(turno.LANES[0])); self.assertEqual(asked.call_count, 4); [file.close() for file in held]
+            self.assertTrue(held[0].name.endswith(turno.LANES[1])); self.assertEqual(asked.call_count, 4); [file.close() for file in held]
         self.assertEqual(said.getvalue().count('cerrado y con batería'), 1)
 
     def test_on_battery_there_is_no_room_beside_another(self):

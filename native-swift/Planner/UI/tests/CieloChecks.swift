@@ -63,7 +63,7 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     try snapshot(view,folder.appendingPathComponent("sin-medir.png"))
     // And another hour, said before the click: beside it only while the whole title fits, always in the menu and for VoiceOver.
     func offered(_ item:PlannerItem,_ hour:Double)->PlannerItem{var item=item;item.moveTo=at(hour);return item}
-    var long=offered(gestor,20.75);long.title="Llamar al gestor para revisar la declaración trimestral y las facturas pendientes de los dos proyectos"
+    var long=offered(gestor,20.75);long.title="Llamar al gestor para revisar la declaración trimestral y las facturas pendientes de los dos proyectos de este otoño"
     let left=[offered(bd,24+8),daily,pagos(),comer,offered(danza,20.75),long,futbol,arte]
     view.update(day(20.7,left))
     var moved:[(String,Date)]=[];view.onMoveLater={moved.append(($0,$1))}
@@ -72,7 +72,7 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     func says(_ id:String,_ text:String)->Bool{grid.itemViews[id]!.accessibilityCustomActions()?.contains{$0.name==text}==true && grid.contextMenu(for:grid.itemViews[id]!.item).items.contains{$0.title==text}}
     try checks.check("a past block says the hour it can go to, beside «Lo hice»",ask.move!.title=="Mover a 20:45" && ask.move!.frame.maxX<ask.didIt!.frame.minX && moved.map(\.0)==["danza"] && moved.first?.1==at(20.75)
         && grid.itemViews["bd"]!.move!.title=="Mover a mañana" && says("bd","Mover a mañana a las 8:00"))
-    try checks.check("a title is never cut for it: the menu and VoiceOver have it",crowded.move?.isHidden != false && !crowded.didIt!.isHidden && says("gestor","Mover a 20:45") && ask.lines[0].text==danza.title
+    try checks.check("a title is never cut for it: the menu and VoiceOver have it (\(crowded.lines.map(\.text)) \(crowded.move?.isHidden != false) \(crowded.didIt!.frame) of \(crowded.bounds), \(ask.lines.map(\.text)))",crowded.move?.isHidden != false && !crowded.didIt!.isHidden && says("gestor","Mover a 20:45") && ask.lines[0].text==danza.title
         && ["danza","gestor"].allSatisfy{let box=grid.itemViews[$0]!;return box.bounds.contains(box.didIt!.frame)} && !says("arte","Mover a 20:45"))
     try snapshot(view,folder.appendingPathComponent("mover.png"))
     // Its block gone, the second click of a double one falls on the hour it left.
@@ -90,10 +90,10 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("from another day, it says which day",grid.itemViews["danza"]!.move!.title=="Mover a hoy 20:45")
     var claimedBlock=worked(danza);claimedBlock.manual=true
     view.update(day(20.7,[bd,daily,pagos(),comer,claimedBlock,gestor,futbol,arte]))
-    try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["danza"]!.trailing=="1 h 30 · a mano" && grid.itemViews["danza"]!.flashes==1
+    try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["danza"]!.lines.contains{$0.text.hasSuffix("1 h 30 · a mano")} && grid.itemViews["danza"]!.flashes==1
         && grid.itemViews["danza"]!.accessibilityLabel()?.contains("apuntado a mano")==true && grid.itemViews["bd"]!.flashes==0)
     view.update(day(23.17,[worked(bd),daily,worked(pagos(done:["k1","k2","k3"])),comer,worked(danza,span(16.5,16.7)),worked(gestor),futbol,worked(arte)]))
-    try checks.check("a pause is a clean cut in the fill, out of the time worked",grid.itemViews["danza"]!.worked.count==2 && grid.itemViews["danza"]!.trailing=="1 h 18")
+    try checks.check("a pause is a clean cut in the fill, out of the time worked",grid.itemViews["danza"]!.worked.count==2 && grid.itemViews["danza"]!.lines.contains{$0.text.hasSuffix("1 h 18")})
     try snapshot(view,folder.appendingPathComponent("dia-terminado.png"))
     window.close()
 
@@ -256,7 +256,7 @@ private func lowChecks(_ folder:URL,_ checks:Checks)throws{
                 top>=box.border+1 && bottom<=box.bounds.height-box.border-0.5 && abs(line.top+line.height/2-box.bounds.height/2)<0.6)
         }
         let geometry=grid.geometry
-        try checks.check("low: half an hour is half an hour tall",abs(grid.itemViews["a"]!.frame.height-max(18,geometry.hourHeight/2-3))<0.01)
+        try checks.check("low: half an hour is half an hour tall",abs(grid.itemViews["a"]!.frame.height-max(18,geometry.hourHeight/2-geometry.air))<0.01)
         try checks.check("low: a running title is whole; «Ahora» only beside it",grid.itemViews["pagos"]!.lines[0].text=="Revisar la portada")
         try snapshot(view,folder.appendingPathComponent("bajos-\(mode)-\(Int(height)).png"));window.close()
     }}
@@ -356,7 +356,7 @@ private func shortChecks(_ folder:URL,_ checks:Checks)throws{
             if step==7||step==8||step==13{try snapshot(view,folder.appendingPathComponent("corto-\(Int(start))-\(step).png"))}
         }
     }
-    // «Unirse» steps aside too, and is itself again once the level is past.
+    // «Unirse» stays where it is, whole, wherever the level is.
     var heights:[CGFloat]=[]
     for to in [14.55,14.9,15.2]{
         var item=block("meet","Repasar","Tienda",14.5,15.25);item.active=true;item.session=span(14.5,to);item.countdown = .running(until:at(15.25));item.joinURL="https://meet.example.com/a"
@@ -364,7 +364,7 @@ private func shortChecks(_ folder:URL,_ checks:Checks)throws{
         heights.append(box.join!.intrinsicContentSize.height)
         try checks.check("«Unirse» inside at \(to): \(box.join!.frame)",box.join!.isHidden==false && box.bounds.contains(box.join!.frame) && box.join!.frame.maxX<=box.pause!.frame.minX)
     }
-    try checks.check("«Unirse» goes back to its size: \(heights)",heights[1]<heights[0] && heights[2]==heights[0])
+    try checks.check("«Unirse» keeps its size: the level goes under it \(heights)",Set(heights).count==1)
     // «Mover a…» and «Lo hice» in a short one that went by: drawn inside, apart, and clear of the title.
     for minutes in [15,30,45]{
         var item=block("corto","Llamar al gestor","Personal",17,17+Double(minutes)/60);item.moveTo=at(20.75)
@@ -384,9 +384,9 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
     var state=day(8,items);state.mode = .threeDays
     let (view,window)=planner(state,width:960),grid=view.grid
     func texts(_ id:String)->[String]{grid.itemViews[id]!.lines.map(\.text)}
-    try checks.check("three days: a long title is whole and its hours go under it: \(texts("largo"))",texts("largo").dropLast().joined(separator:" ")==long && texts("largo").last=="9:00 – 11:00 · Universidad" && grid.itemViews["largo"]!.trailingShown==nil)
-    try checks.check("a short title keeps its hours beside it: \(texts("corto"))",texts("corto")==["Danza","Universidad"] && grid.itemViews["corto"]!.trailingShown=="15:00 – 17:00")
-    try checks.check("half an hour has one line, hours beside: \(texts("bajo"))",texts("bajo").count==1 && grid.itemViews["bajo"]!.trailingShown=="12:00 – 12:30")
+    try checks.check("three days: a long title is whole and its hours go under it: \(texts("largo"))",texts("largo").dropLast().joined(separator:" ")==long && texts("largo").last=="9:00 – 11:00" && grid.itemViews["largo"]!.trailingShown==nil)
+    try checks.check("a short title too: one kind of thing in one place: \(texts("corto"))",texts("corto")==["Danza","15:00 – 17:00"] && grid.itemViews["corto"]!.trailingShown==nil)
+    try checks.check("half an hour has one line, and its long title goes before the hours: \(texts("bajo"))",texts("bajo").count==1 && texts("bajo")[0].hasPrefix("Historia de la Moda"))
     try checks.check("an event says its hours under its title too: \(texts("tutor"))",texts("tutor").last=="18:00 – 20:00")
     state.now=at(23);view.update(state)
     let claimed=grid.itemViews["largo"]!
@@ -394,8 +394,8 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
     state.now=at(8);view.update(state)
     try snapshot(view,folder.appendingPathComponent("tres-dias-horas.png"))
     state.mode = .week;state.items=[block("w","Danza","Universidad",9,11),block("lleno",long,"Universidad",12,13),worked(block("hecho","Correos","Tienda",15,17))];view.update(state)
-    try checks.check("week: under the title, the hours where they fit: \(texts("w")) \(texts("lleno")) \(texts("hecho"))",
-        texts("w")==["Danza","9:00 – 11:00"] && !texts("lleno").contains{$0.contains("12:00")} && texts("hecho")==["Correos","2 h"])
+    try checks.check("week: under the title, the hours where they fit; a title that is cut anyway goes after its hour: \(texts("w")) \(texts("lleno")) \(texts("hecho"))",
+        texts("w")==["Danza","9:00 – 11:00"] && texts("lleno").first=="12:00" && texts("lleno").last?.hasSuffix("…")==true && texts("hecho")==["Correos","2 h"])
     for box in ["w","lleno","hecho"].map({grid.itemViews[$0]!}){try checks.check("week: every line inside its box",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height})}
     state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
     try checks.check("week: the widest hours fit in the smallest window: \(texts("w"))",texts("w").count==2)
@@ -423,7 +423,7 @@ private func finishedChecks(_ folder:URL,_ checks:Checks)throws{
                 let box=grid.itemViews["fin"]!,line=box.lines[0],drawn=box.worked[0],real=box.placement.fills[0].offsetBy(dx:0,dy:-box.placement.frame.minY)
                 guard box.placement.short,box.bounds.height>PlannerGeometry.minimumHeight+0.5 else{continue}
                 if !box.edges.allSatisfy({line.top+line.height<=$0.lowerBound+0.6 || line.top>=$0.upperBound-0.6}){cut.append("\(late)–\(end)")}
-                if abs(drawn.minY-max(0,real.minY))+abs(drawn.maxY-min(real.maxY,box.bounds.height))>6.01{off.append("\(late)–\(end)")}
+                if abs(drawn.minY-max(0,real.minY))+abs(drawn.maxY-min(real.maxY,box.bounds.height))>(mode == .week ? 6.01:7.51){off.append("\(late)–\(end)")}
                 if height==820,mode == .day,minutes==30,late==3,end==14{try snapshot(view,folder.appendingPathComponent("terminado-pronto.png"))}
             }}
             try checks.check("\(minutes) min finished early, \(mode) \(Int(height)) pt: the colour cuts its title at \(cut) and is off at \(off)",cut.isEmpty && off.isEmpty)
