@@ -176,7 +176,11 @@ import WidgetKit
             together { now = Place.now; saved = fresh }
         }
         // Taken back from the lock screen: it is not written here any more.
-        if Place.shared?.bool(forKey: UndoJottedIntent.undone) == true { Place.shared?.removeObject(forKey: UndoJottedIntent.undone); session = CaptureSession(); began = nil; steps = []; keepDraft() }
+        if let gone = Place.shared?.stringArray(forKey: UndoJottedIntent.undone) {
+            Place.shared?.removeObject(forKey: UndoJottedIntent.undone)
+            // What was dictated is another thing: the line half written here stays.
+            if session.made.contains(where: { gone.contains($0.id) }) { session = CaptureSession(); began = nil; steps = []; keepDraft() }
+        }
         if sheet != .capture { recover() }
         if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }
         let agenda = saved; Task { await BlockActivity.sync(agenda) }
@@ -544,8 +548,11 @@ import WidgetKit
         // Left by the version before this one, which kept it apart until it was saved.
         if session.isEmpty, let old = Place.shared?.string(forKey: "borrador") { Place.shared?.removeObject(forKey: "borrador"); session = CaptureSession(old); finishCapture() }
         // Being said right now, it is not something left behind.
-        guard !Dictation.shared.listening, session.isEmpty, let data = Place.shared?.data(forKey: Self.journal), let kept = try? JSONDecoder().decode(CaptureSession.self, from: data) else { return }
-        session = kept; finishCapture()
+        for key in [Self.journal, Dictation.journal] {
+            guard !Dictation.shared.listening, session.isEmpty, let data = Place.shared?.data(forKey: key), let kept = try? JSONDecoder().decode(CaptureSession.self, from: data) else { continue }
+            session = kept; finishCapture()
+            if session.isEmpty { Place.shared?.removeObject(forKey: key) }
+        }
     }
     func finishCapture() {
         let lost = dropped; dropped = nil
@@ -579,9 +586,10 @@ import WidgetKit
     }
     /// Out without the line being written. What was finished stays; and the line comes back with «Deshacer», for a finger that slipped.
     func leaveCapture() {
+        if session.changing != nil { session.leaveLine(); return close() }
         guard session.current.contains(where: { !$0.isWhitespace }) else { return close() }
         var whole = session, with = saved; whole.write(to: &with, finished: true, with: Capturing.reader, now: now, calendar)
-        session.current = ""; typed(true)
+        session.leaveLine(); typed(true)
         dropped = AgendaUndo(before: with, after: saved); close()
     }
     private func askForNotices() { Task { await Notices.shared.needed() } }

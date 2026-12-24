@@ -52,7 +52,7 @@ struct UndoJottedIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         guard let kept = Place.shared?.data(forKey: Self.key).flatMap({ try? JSONDecoder().decode(JottedUndo.self, from: $0) }) else { return .result() }
         let agenda = try Place.store.update { kept.apply(to: &$0) }
-        Place.shared?.removeObject(forKey: Self.key); Place.shared?.set(true, forKey: Self.undone)
+        Place.shared?.removeObject(forKey: Self.key); Place.shared?.set(kept.made, forKey: Self.undone)
         for card in Activity<JottedActivity>.activities {
             var state = card.content.state; state.undone = true
             await card.end(ActivityContent(state: state, staleDate: nil, relevanceScore: 100), dismissalPolicy: .after(.now.addingTimeInterval(4)))

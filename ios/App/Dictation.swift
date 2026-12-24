@@ -43,8 +43,8 @@ import SwiftUI
         Haptic.close(); await JottedActivity.said(session.made.compactMap { after.jotted($0.id, now: Place.now, Place.calendar) })
         Place.changed(); Place.deliver(); await Notices.shared.schedule()
     }
-    /// The same journal as when it is typed: killed in the middle, the next time it is opened it is there.
-    private static let journal = "apuntando"
+    /// Killed in the middle, the next time it is opened it is there. Apart from what is typed: something half written in + is not touched.
+    static let journal = "dictando"
     private static func forget() { Place.shared?.removeObject(forKey: journal) }
 
     private struct NoVoice: Error {}
