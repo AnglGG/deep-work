@@ -298,14 +298,14 @@ extension DesktopOrganizer {
         let time = draft.allDay ? nil : String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         let minutes = draft.allDay ? nil : max(5, Int(draft.end.timeIntervalSince(draft.start) / 60))
         closeEditor()
-        let place = shell?.holdUndo()
+        let place = shell?.holdUndo(), making = createTask(title: draft.title, due: TaskDue(date: day, time: time), origin: target.origin, minutes: minutes)
         Task {
-            let (result, steps, id) = await createTask(title: draft.title, due: TaskDue(date: day, time: time), origin: target.origin, minutes: minutes)
+            let (result, steps, id) = await making.value
             render()
             let failed: String? = if !Self.reached(result), case let .failed(reason) = result { reason } else { nil }
             guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(place); if let failed { shell?.notify(failed) }; return }
             // Made, though its list did not take the length: it is what ⌘Z takes back now.
-            offerUndo("\(Self.quoted(draft.title)) guardado en \(target.label) como tarea\(failed == nil ? "" : ", sin su duración").", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("\(Self.quoted(draft.title)) guardado en \(target.label) como tarea\(failed == nil ? "" : ", sin su duración").", place: place) { [weak self] in self?.undoUnits(steps) }
         }
     }
     func saveDraft(_ draft: PlannerBlockDraft) {

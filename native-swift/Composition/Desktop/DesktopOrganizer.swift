@@ -800,6 +800,7 @@ struct OrganizerState: Codable, Equatable {
         }
         // «Deshacer» comes with the gesture, not with the origin's answer: ⌘Z right after it undoes this and never the one before.
         // Used meanwhile, it waits its turn behind the write.
+        tasks.keep([unit])
         let offered = offer ? offerUndo(notice, place: place, action: action) : nil
         Task {
             let stored = await tasks.confirm(unit)
@@ -818,6 +819,7 @@ struct OrganizerState: Codable, Equatable {
     /// was sent) restores it; still on its way, it waits a little; refused or changed meanwhile, local state keeps what
     /// the origin has and the reason is said.
     func undoUnit(_ unitID: String, restore: @escaping () -> Void) {
+        tasks.keep(undo: unitID); render()
         Task { @MainActor in
             guard var unit = await tasks.undo(unitID: unitID) else { return }
             var tries = 0
@@ -829,6 +831,8 @@ struct OrganizerState: Codable, Equatable {
             case .undone: restore()
             // Still on its way: the local marks wait for the engine's answer, however late (`settlePendingUndos`).
             case .undoing: pendingUndos[unitID] = restore; shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
+            // Refused in the meantime: there is nothing of it.
+            case .failed, .expired: break
             default: shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit))
             }
             render()
@@ -956,13 +960,13 @@ struct OrganizerState: Codable, Equatable {
     /// «+ Añadir tarea» in the notch: a task in the default origin (Ajustes) for today, with its undo.
     func createFromColumn(title: String, due: TaskDue?) {
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
-        let place = shell?.holdUndo()
+        let place = shell?.holdUndo(), making = createTask(title: title, due: due, origin: destination.origin, minutes: nil)
         Task {
-            let (result, steps, _) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil)
+            let (result, steps, _) = await making.value
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { shell?.dropUndo(place); return }
-            offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in self?.undoUnits(steps) }
         }
     }
 
@@ -1302,18 +1306,19 @@ struct OrganizerState: Codable, Equatable {
     /// Gives a task a day in its origin; the returned closure takes it back, also while the write is on its way.
     func due(_ item: TaskItem, _ due: TaskDue, landed: (() -> Void)? = nil) -> () -> Void {
         // One after the other: two days in a row for the same task never cross on their way.
-        let before = dueOnItsWay[item.id]?.write
+        let before = dueOnItsWay[item.id]?.write, asked = TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)])
+        tasks.keep([asked])
         let write = Task { () -> String? in
             _ = await before?.value
-            let unit = await tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)]))
+            let unit = await tasks.confirm(asked)
             if dueOnItsWay[item.id]?.day == due.date { dueOnItsWay[item.id] = nil }
             render(); if unit?.status == .applied { landed?() }; return unit?.id
         }
         dueOnItsWay[item.id] = (due.date, write)
         // What never reached its origin has nothing to take back.
-        return { [weak self] in Task {
-            guard let id = await write.value, let self, let unit = self.tasks.units.first(where: { $0.id == id }), Self.reached(unit) else { return }
-            await self.undoUnits([.unit(id)])
+        return { [weak self] in self?.tasks.keep(undo: asked.id); Task {
+            guard let id = await write.value, let self, let unit = self.tasks.units.first(where: { $0.id == id }), Self.reached(unit) else { self?.tasks.forget(undo: asked.id); return }
+            await self.undoUnits([.unit(id)]).value
         } }
     }
 
