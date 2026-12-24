@@ -18,7 +18,8 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 PASSED = Path.home() / 'Library/Caches/deep-work-recorridos'
-SIMULATOR = 'Turno 17e'  # The one of the queue (`turno.py`).
+SIMULATOR = 'Turno 17e'  # The one of the queue (`turno.py`), which has another the same and says which it gives: what passed in one, passed.
+GIVEN = os.environ.get('TURNO_SIMULADOR') or SIMULATOR
 APP = 'local.angel.deepwork.ios'
 # The first opens a real page of the web in Safari; the second is for `ios/upgrade.sh`, over an older app, and here would only be left out.
 SKIPPED = ['FlowTests/testShareAPage', 'FlowTests/testOpensOverTheOlderApp', 'FilmTests']  # The films, `ios/peliculas.sh`.
@@ -50,8 +51,8 @@ def fingerprint(project, tools):
 def tools():
     """The compiler and the simulator's system: another one may draw or answer differently."""
     devices = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j'], text=True))['devices']
-    found = [(system, device['udid']) for system, own in sorted(devices.items()) for device in own if device['name'] == SIMULATOR]
-    if not found: raise SystemExit(f'No hay un simulador «{SIMULATOR}».')
+    found = [(system, device['udid']) for system, own in sorted(devices.items()) for device in own if device['name'] == GIVEN]
+    if not found: raise SystemExit(f'No hay un simulador «{GIVEN}».')
     return [subprocess.check_output(['xcodebuild', '-version'], text=True), found[-1][0]], found[-1][1]
 
 

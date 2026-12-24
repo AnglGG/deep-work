@@ -46,7 +46,17 @@ final class BlockDate: NSDatePicker {
 /// hands it back on «Guardar» (⌘↵); «Cancelar» and esc leave nothing written. What it does not edit (place, guests,
 /// colour) is not in the draft: the event keeps its own.
 public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDelegate {
-    public private(set) var draft: PlannerBlockDraft
+    public private(set) var draft: PlannerBlockDraft { didSet { if draft != oldValue { tell() } } }
+    /// What there is written, at each change, once for all the changes of a turn.
+    public var onWrite: (PlannerBlockDraft) -> Void = { _ in }
+    private var telling = false
+    private func tell() {
+        guard !telling else { return }
+        telling = true
+        DispatchQueue.main.async { [weak self] in if let self { telling = false; onWrite(written) } }
+    }
+    /// The draft with the title and the description as they are now.
+    public var written: PlannerBlockDraft { var now = draft; now.title = typedTitle?.title ?? title.stringValue; now.notes = notes.string; return now }
     public var onSave: (PlannerBlockDraft) -> Void = { _ in }
     public var onCancel: () -> Void = {}
     /// Tasks offered by «Tarea enlazada» (today's open tasks), already worded.
@@ -92,8 +102,8 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     var typedTitle: PlannerWhen.Parsed?
     public override var isFlipped: Bool { true }
 
-    public init(_ draft: PlannerBlockDraft, calendar: Calendar) {
-        self.draft = draft; self.calendar = calendar
+    public init(_ draft: PlannerBlockDraft, calendar: Calendar, destinations: [String] = ["google"]) {
+        self.draft = draft; self.calendar = calendar; self.destinations = destinations
         super.init(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Editar bloque")
         addSubview(sheet)
@@ -213,7 +223,7 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     /// The words at the end of the title move the block as they are typed («mañana 17-18»): the exact fields follow.
     public func controlTextDidChange(_ notification: Notification) {
         guard (notification.object as? NSTextField) === title else { return }
-        typedTitle = PlannerWhen.parse(title.stringValue, today: today, calendar: calendar)
+        typedTitle = PlannerWhen.parse(title.stringValue, today: today, calendar: calendar); tell()
         guard let parsed = typedTitle else { return }
         let length = draft.end.timeIntervalSince(draft.start)
         let day = parsed.day ?? calendar.startOfDay(for: draft.start)
@@ -422,6 +432,7 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         if selector == #selector(NSResponder.insertBacktab(_:)) { window?.makeFirstResponder(keyLoop.last { $0 !== notes && keyLoop.firstIndex(of: $0)! < keyLoop.firstIndex(of: notes)! }); return true }
         return false
     }
+    public func textDidChange(_ notification: Notification) { tell() }
     public func textDidBeginEditing(_ notification: Notification) { sheet.needsDisplay = true }
     public func textDidEndEditing(_ notification: Notification) { sheet.needsDisplay = true }
     public override func layout() {

@@ -47,6 +47,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Notices.shared.begin()
         Notices.shared.sync = { Opening.shared.deliver() }
+        Notices.shared.say = { Opening.shared.model?.say($0, undo: nil) }
         Notices.shared.active = { UIApplication.shared.applicationState == .active }
         Notices.shared.open = { notice, join in
             if let model = Opening.shared.model {
@@ -56,6 +57,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
             // The call needs no agenda.
             if join, let call = notice.join { application.open(call) }
         }
+        Notices.shared.list = { if let model = Opening.shared.model { Telling.together { model.close(); model.tab = .tasks } } }
         if Place.cloud != nil { application.registerForRemoteNotifications() }
         return true
     }
@@ -63,6 +65,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) { if Opening.shared.model == nil { Opening.shared.wake() } }
     /// The Mac published.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        if Connection.isSync(userInfo) { Opening.shared.open() }
         guard Connection.isSync(userInfo), let model = Opening.shared.model else { return done(.noData) }
         Task { await model.synced(); done(.newData) }
     }

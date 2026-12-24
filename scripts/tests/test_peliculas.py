@@ -61,5 +61,10 @@ class Films(unittest.TestCase):
         self.assertEqual(films.wrong('testDia', [full] * 60 + [half] * 60 + [empty] * 60, end=half), [], 'after the last picture iOS takes the app away')
         self.assertEqual(films.wrong('testDia', film, end=bytes([90]) * len(full)), ['no se ve la pantalla del final'])
 
+    def test_a_film_cut_short_is_named(self):
+        class Read: returncode = 0; stdout = '{"testFailures": [{"testName": "testCaptura()", "failureText": "no está el campo\\nmás"}]}'
+        self.assertEqual(films.cut('x', run=lambda *a, **k: Read), [('testCaptura', 'no está el campo')])
+        class None_: returncode = 1; stdout = ''
+        self.assertEqual(films.cut('x', run=lambda *a, **k: None_), [('?', 'sin decir por qué')])
 
 if __name__ == '__main__': unittest.main()

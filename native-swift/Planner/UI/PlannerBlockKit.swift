@@ -127,7 +127,7 @@ final class BlockButton: SpokenButton {
     }
     /// Off, it is grey as any other: AppKit dims the words over a full tint until they cannot be read.
     override var isEnabled: Bool { didSet { tint() } }
-    private func tint() { switch style { case .primary, .accent: tintProminence = isEnabled ? .primary : .none; default: tintProminence = .automatic } }
+    private func tint() { switch style { case .primary, .accent: bezelColor = isEnabled ? Theme.text : nil; tintProminence = isEnabled ? .primary : .none; default: tintProminence = .automatic } }
     private static func disc(_ color: NSColor) -> NSImage {
         NSImage(size: NSSize(width: 10, height: 10), flipped: false) { color.setFill(); NSBezierPath(ovalIn: $0.insetBy(dx: 1, dy: 1)).fill(); return true }
     }

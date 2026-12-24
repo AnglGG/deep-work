@@ -19,7 +19,7 @@ zsh scripts/turno.sh python3 scripts/bench.py        # memoria, CPU en reposo y 
   más margen si alguien está usando el Mac). El simulador solo va por el primero (`TURNO_IPHONE=1` si el guion no lo dice), y lo que mide, a solas (`TURNO_SOLO=1`). Lo para a los 25 minutos. Úsalo siempre.
   No apagues tú el simulador: se queda si otro lo espera. `zsh scripts/turno.sh --resumen [horas]` dice en qué se fue el tiempo.
 - Solo se recompila lo que cambió: tocar el cuerpo de una función recompila ese módulo; tocar lo que otros ven, también a ellos.
-  Lo que un checkout compiló, los demás lo copian de `~/Library/Caches/deep-work-swift` (se borra sin miedo; `DEEPWORK_SWIFT_CACHE=off` la apaga).
+  Lo que un checkout compiló, los demás lo copian de `~/Library/Caches/deep-work-swift-comun` (se borra sin miedo; `DEEPWORK_SWIFT_CACHE=off` la apaga).
 - Un límite de milisegundos en una prueba se escribe `inTime(ms, under: 16)`: con `DEEPWORK_TIMES=off` (GitHub, o dos trabajos a la vez) es diez veces mayor. `unit` rechaza los que no lo usan.
 - `swift-desktop` y `swift-calendar-adapter` se reparten por partes entre cuatro procesos. Si falla una, el error dice cuál y cómo repetir solo esa: `CHECKS_ONLY=parte`.
 - Informes, registros y PNG de cada grupo: `build/checks/<grupo>/`. Mira los PNG antes de decir que algo se ve bien.
@@ -77,9 +77,12 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 |---|---|
 | `~/Library/Application Support/Deep Work/state.json`: sesiones, ajustes, diarios de cambios (versión 1) | `CompatibleDocument` |
 | `…/Deep Work/Organizer/organizer-state.json`: vínculos sesión–tarea–bloque | `OrganizerState` |
+| `…/Deep Work/Organizer/editor.json`: lo escrito en el editor de un bloque y sin guardar | `OrganizerDrafts` |
 | `…/Deep Work/Organizer/tasks.json`: caché de tareas y escrituras pendientes | `TaskStore` |
 | `…/Deep Work/Organizer/tasks-en-camino.json`: lo que se acaba de hacer y el motor aún no ha recogido | `OrganizerTasks` |
+| `…/Deep Work/Organizer/captura.json`: lo escrito en ⌥Espacio y sin guardar | `OrganizerCapture` |
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
+| `…/Deep Work/Organizer/descartada.json`: la última sesión descartada, para deshacerlo | `OrganizerDiscard` |
 | `…/Deep Work/Calendar/`: caché de Google y de los calendarios del Mac, y cola de escrituras pendientes | `Calendar/Adapter` |
 | `~/Developer/t3-workspaces/organizador/omb/registro/`: registro diario; lo lee el informe semanal | `OrganizerFocus` |
 | `~/.config/deep-work/organizer.json`: Notion, destinos y proyectos | `OrganizerConfiguration`, `ProjectSettings` |
