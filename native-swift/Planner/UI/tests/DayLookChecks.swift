@@ -73,8 +73,10 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("day: going on towards the edge they follow",went<rest)
     RunLoop.main.run(until:Date().addingTimeInterval(0.1))
     try checks.check("day: with the button up nobody said, they stop",day.position==went)
-    day.grid.pressed={true};drag(-16);RunLoop.main.run(until:Date().addingTimeInterval(0.1));let gone=day.position
-    try checks.check("day: with the pointer still there they go on",gone<went-20)
+    day.grid.pressed={true};drag(-16);let once=day.position,limit=Date().addingTimeInterval(3)
+    // By itself, with no other move of the pointer, however busy the Mac is.
+    while day.position>once-30 && Date()<limit{RunLoop.main.run(until:Date().addingTimeInterval(0.02))}
+    try checks.check("day: with the pointer still there they go on (\(went), \(once) and \(day.position))",day.position<=once-30)
     day.grid.mouseUp(with:mouse(.leftMouseUp,day.grid,NSPoint(x:hold.x,y:day.position-2)));let left=day.position
     RunLoop.main.run(until:Date().addingTimeInterval(0.1))
     try checks.check("day: let go, they stop",day.position==left)
