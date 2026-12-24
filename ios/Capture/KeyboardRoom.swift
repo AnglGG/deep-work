@@ -4,7 +4,7 @@ import UIKit
 /// The keyboard's place, kept from the first frame with the height it had the last time: the sheet goes up without waiting for the keyboard
 /// to load, and when it comes no word moves. While none has been seen, all is as the system does it.
 struct KeyboardRoom: ViewModifier {
-    private static let key = "altura-teclado"
+    private static let key = "altura-teclado", bar: CGFloat = 34
     static var last: CGFloat? { (UserDefaults.standard.object(forKey: key) as? Double).map { CGFloat($0) } }
     /// Nil: the system makes the room.
     @State private var height = Self.last
@@ -12,9 +12,10 @@ struct KeyboardRoom: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // Without a keyboard, over the bar at the foot of the screen.
-            .padding(.bottom, height.map { max($0, 34) } ?? 0)
-            .ignoresSafeArea(height == nil ? [] : [.keyboard, .container], edges: .bottom)
+            // Its height counts from the edge of the screen, and the bar at the foot is already kept clear. Ignoring the bar too, what hangs
+            // from the top went up 16 points when the keyboard came.
+            .padding(.bottom, height.map { max($0 - Self.bar, 0) } ?? 0)
+            .ignoresSafeArea(height == nil ? [] : .keyboard, edges: .bottom)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
                 guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, let screen = note.object as? UIScreen else { return }
                 let now = max(0, screen.bounds.maxY - end.minY)
