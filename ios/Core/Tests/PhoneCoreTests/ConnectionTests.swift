@@ -444,6 +444,14 @@ import XCTest
         AgendaUndo(before: old, after: new).apply(to: &new); XCTAssertEqual(Connection.ops(from: old, to: new, seen: empty, now: clock), [])
     }
     /// An unreadable or missing file is an empty agenda, never the order to delete everything in Todoist and Google.
+    /// «Deshacer» of an answer lasts: the Mac forgets it too, and it asks again.
+    func testAnAnswerTakenBackDoesNotComeBack() async throws {
+        let (mac, store, phone) = try await pair(); mac.picture.answers = ["reyes": "nunca"]; try await mac.work(clock); await phone.sync(); let before = store.read(); XCTAssertEqual(before.answers, ["reyes": .never])
+        store.update { $0.answers?["cumple-marta"] = .done; $0.tasks.append(TaskEntry(id: "regalo", title: "Comprar el regalo de Marta")) }; let after = store.read(); await phone.sync(); try await mac.work(clock); await phone.sync(); XCTAssertEqual(mac.picture.answers?["cumple-marta"], "ya")
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0, now: self.clock) }; XCTAssertNil(store.read().answers?["cumple-marta"])
+        for _ in 0..<2 { await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never], "also while the Mac does not answer"); try await mac.work(clock) }
+        await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never]); XCTAssertNil(store.read().task("regalo")); XCTAssertEqual(mac.picture.answers?["cumple-marta"], "")
+    }
     func testALostFileDeletesNothingOnTheMac() async throws {
         let (mac, _, _) = try await pair(), url = folder.appendingPathComponent("agenda.json"), file = FileAgendaStore(url: url), own = folder.appendingPathComponent("own")
         let phone = try Connection(store: file, transport: mac.transport, folder: own, calendar: calendar) { [unowned self] in clock }
