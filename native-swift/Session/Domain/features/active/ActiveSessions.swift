@@ -9,6 +9,8 @@ final class ActiveSessions: SessionsAPI {
     /// When the app last ticked (not persisted): a long gap in overtime means the Mac slept.
     var lastTickAt: Double?
     var saved: [SessionRecord]
+    /// The session that was running when the app died, and until when it counted.
+    var cut: (session: String, at: Double)?
 
     init(storage: SessionStorage, clock: SessionClock, identify: @escaping () -> String) throws {
         self.storage = storage

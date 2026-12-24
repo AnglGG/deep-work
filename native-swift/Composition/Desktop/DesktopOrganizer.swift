@@ -80,6 +80,8 @@ struct OrganizerState: Codable, Equatable {
     /// (elsewhere too), so its tasks are back in the bandeja.
     private(set) var readDays: Set<String> = []
     var todayEvents: [CalendarEvent] { todayReading.events }
+    /// Whether a session cut short by the app dying has been told since it opened.
+    var cutTold = false
     /// The Google pill of the bar («Reconectar Google», «Abriendo Google…»), when Google needs Ángel.
     var googleNotice: OrganizerNotice?
     /// Tasks whose «done» has been sent and has no answer yet.
@@ -508,7 +510,7 @@ struct OrganizerState: Codable, Equatable {
         followOvertime()
         followMeetings()
         notices?.follow()
-        settleFollows(); takeUpDraft(); tellRefusals()
+        settleFollows(); takeUpDraft(); tellCut(); tellRefusals()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read.
