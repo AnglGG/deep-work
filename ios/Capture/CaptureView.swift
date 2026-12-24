@@ -86,19 +86,14 @@ struct CaptureField: UIViewRepresentable {
     var parts: [NSRange], color: UIColor, size: CGFloat
     /// Return begins another line, and only on an empty one it is over.
     var many = false
-    /// The keyboard is asked for once the sheet is on its way: loading it, the first time, stops the app for a moment, and the sheet with it.
-    var waits = false
     /// Rubbing out with nothing left: the line before comes back.
     var back: () -> Void = {}
     var send: () -> Void
 
     final class Field: UITextView {
-        var back: () -> Void = {}, waits = false
+        var back: () -> Void = {}
         override func deleteBackward() { let empty = text.isEmpty; super.deleteBackward(); if empty { back() } }
-        override func didMoveToWindow() {
-            super.didMoveToWindow(); guard window != nil else { return }
-            if waits { FirstFrame.after { [weak self] in _ = self?.becomeFirstResponder() } } else { becomeFirstResponder() }
-        }
+        override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { becomeFirstResponder() } }
     }
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: CaptureField
@@ -110,7 +105,7 @@ struct CaptureField: UIViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> Field {
-        let view = Field(usingTextLayoutManager: true); view.waits = waits
+        let view = Field(usingTextLayoutManager: true)
         view.backgroundColor = .clear; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0; view.isScrollEnabled = false
         view.tintColor = .white; view.returnKeyType = many ? .default : .done; view.keyboardAppearance = .dark; view.autocapitalizationType = .sentences; view.delegate = context.coordinator
         view.accessibilityLabel = "Apunta lo que sea"; view.accessibilityIdentifier = "campo"
@@ -137,14 +132,4 @@ struct CaptureField: UIViewRepresentable {
         guard let width = proposal.width, width.isFinite else { return nil }
         return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     }
-}
-
-/// Once a frame with what there is now has gone to the screen: the second tick, for the first may come before it is committed.
-@MainActor private final class FirstFrame: NSObject {
-    private var ticks = 0, link: CADisplayLink?, work: (() -> Void)?
-    static func after(_ work: @escaping () -> Void) {
-        let one = FirstFrame(); one.work = work
-        one.link = CADisplayLink(target: one, selector: #selector(tick)); one.link?.add(to: .main, forMode: .common)
-    }
-    @objc private func tick() { ticks += 1; guard ticks > 1 else { return }; link?.invalidate(); link = nil; work?(); work = nil }
 }
