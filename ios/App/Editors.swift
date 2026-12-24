@@ -11,6 +11,8 @@ struct TaskSheet: View {
     @State private var tall: CGFloat = 320
     @FocusState private var naming: Bool
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric private var icon: CGFloat = 24
 
     /// With its title from the first frame: written a moment later, the sheet grew after it was up.
     init(task: TaskEntry) { self.task = task; _title = State(initialValue: TitleEdit(task.title)) }
@@ -82,12 +84,16 @@ struct TaskSheet: View {
     }
     /// `mark`: the colour of its symbol, when it has something to say.
     private func row(_ name: String, _ symbol: String, _ value: String, mark: Color?, menu: Bool = false) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(mark ?? .secondary).frame(width: 24)
-            Text(name).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            Text(value).fontWeight(.medium).foregroundStyle(.primary).lineLimit(1)
-            Image(systemName: menu ? "chevron.up.chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).frame(width: 14)
+        // With large text the value goes under its name: beside it, it was cut.
+        let under = type > .xLarge, line = under ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+        return HStack(spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(mark ?? .secondary).frame(width: icon)
+            line {
+                Text(name).foregroundStyle(under ? .secondary : .primary)
+                if !under { Spacer(minLength: 0) }
+                Text(value).fontWeight(.medium).foregroundStyle(.primary).lineLimit(under ? nil : 1).multilineTextAlignment(.leading)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: menu ? "chevron.up.chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }.padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 50).contentShape(.rect)
     }
 }
