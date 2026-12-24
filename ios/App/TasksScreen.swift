@@ -26,6 +26,7 @@ struct TasksScreen: View {
                 }
                 if !rest.isEmpty { if !dated.isEmpty || !front.isEmpty { heading("Sin fecha", quiet: true) }; ForEach(rest) { TaskRow(task: $0) } }
                 if !later.isEmpty { heading("Más adelante", first: tasks.isEmpty && front.isEmpty, quiet: true); ForEach(later) { if case let .date(r, day) = $0 { reminder(r, day) } } }
+                if model.offersPeople, !tasks.isEmpty || !front.isEmpty || !later.isEmpty { PeopleOffer() }
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black).modifier(FadesUnderBar())
             .overlay { if tasks.isEmpty && front.isEmpty && later.isEmpty {
@@ -49,6 +50,24 @@ struct TasksScreen: View {
         }
             .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
             .swipeActions { if !r.isEvent { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) } }
+    }
+}
+
+/// At the end of the list, once: with either answer it goes for good.
+private struct PeopleOffer: View {
+    @Environment(DayModel.self) private var model
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("¿Te aviso de los cumpleaños de tus contactos?").accessibilityIdentifier("contactos-pregunta")
+                Text("Se leen en este iPhone. Solo sale un nombre si apuntas su regalo.").font(.subheadline).foregroundStyle(Color.second)
+            }.accessibilityElement(children: .combine)
+            HStack(spacing: 20) {
+                Button("Avisarme") { withAnimation(Move.smooth) { model.answerPeople(true) } }.small().tint(.orange).accessibilityIdentifier("contactos-si")
+                Button("No, nunca") { withAnimation(Move.smooth) { model.answerPeople(false) } }.small().tint(.secondary).accessibilityIdentifier("contactos-no")
+            }
+        }
+        .padding(.top, 24).padding(.bottom, 12).listRowBackground(Color.black).listRowSeparator(.hidden)
     }
 }
 
@@ -131,7 +150,7 @@ private struct FrontCell: View {
         }
         .swipeActions {
             switch row {
-            case let .date(r, _): Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green)
+            case let .date(r, _): if !r.isEvent { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) }
             case let .asks(one): Button("Ya está", systemImage: "checkmark") { model.answer(one, .done) }.tint(.green)
             }
         }
@@ -147,7 +166,7 @@ private struct FrontCell: View {
         case let .date(r, day):
             // Today, its hour is enough; VoiceOver says both.
             Group { if day == model.today, let minutes = r.minutes { Text(Spanish.clock(minutes: minutes)).font(.subheadline).foregroundStyle(.orange) } else { ReminderWhen(reminder: r, day: day) } }.accessibilityHidden(true)
-            if !r.yearly { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
+            if !r.yearly, !r.isEvent { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
         case let .asks(one): button(one.button) { model.answer(one, .write) }.accessibilityIdentifier("apuntar-\(one.id)")
         }
     }
@@ -166,9 +185,11 @@ private struct FrontCell: View {
             }
         }
     }
-    private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action).font(.footnote.weight(.semibold)).multilineTextAlignment(.leading).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).tint(.orange).contentShape(.rect.inset(by: -9))
-    }
+    private func button(_ title: String, _ action: @escaping () -> Void) -> some View { Button(title, action: action).small().tint(.orange) }
+}
+private extension Button {
+    /// The ones that go in a line of the list.
+    func small() -> some View { font(.footnote.weight(.semibold)).multilineTextAlignment(.leading).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).contentShape(.rect.inset(by: -9)) }
 }
 
 /// A task to do, the same in the list and where it is searched.

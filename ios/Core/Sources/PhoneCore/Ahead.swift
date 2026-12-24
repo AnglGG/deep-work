@@ -12,10 +12,16 @@ public struct Ahead: Equatable, Sendable {
     public var day: Day
     /// The task that says it: ended, it is over. nil: a yearly date, or an event.
     public var task: String?
+    /// The mark of the contact whose birthday it is: its name is not kept anywhere.
+    var contact: String?
+    /// The calendar's, that the contacts had too: under those names it may have been said already. `answered`: the one he answered to, that is its name from then on.
+    var also: [String] = [], answered: String?
     /// The same thing said twice (Google and Reminders) is one; another year, another.
     public var key: String {
+        if let contact { return "\(contact)-\(day.year)" }
+        if let answered { return answered }
         let name: String = switch kind {
-        case let .birthday(who): "cumple-" + (Self.own(who).first ?? Spanish.fold(who))
+        case let .birthday(who): Self.birthday + (Self.own(who).first ?? Spanish.fold(who))
         case .valentine: Self.valentine
         case .father: Self.father
         case .mother: Self.mother
@@ -27,7 +33,7 @@ public struct Ahead: Equatable, Sendable {
         }
         return "\(name)-\(day)"
     }
-    static let valentine = "san-valentin", kings = "reyes", christmas = "navidad", father = "dia-del-padre", mother = "dia-de-la-madre"
+    static let birthday = "cumple-", valentine = "san-valentin", kings = "reyes", christmas = "navidad", father = "dia-del-padre", mother = "dia-de-la-madre"
     /// One that everybody knows: he is asked, the first time, whether he wants to hear of it. Its name, for good.
     public var known: String? { switch kind { case .valentine: Self.valentine; case .father: Self.father; case .mother: Self.mother; case .kings: Self.kings; case .christmas: Self.christmas; default: nil } }
 
@@ -49,7 +55,8 @@ public struct Ahead: Equatable, Sendable {
     /// Done in an office: said on a working day.
     var office: Bool { switch kind { case .papers, .inspection, .insurance: true; default: false } }
     /// What costs money or days if it is forgotten goes first; then people; then what is studied; then the calendar's.
-    var rank: Int { switch kind { case .papers, .inspection, .insurance, .renewal, .expiry: 0; case .birthday, .anniversary, .trip: 1; case .exam: 2; case .valentine, .father, .mother, .kings, .christmas: 3 } }
+    /// The contacts' go last: they may be many.
+    var rank: Int { switch kind { case _ where contact != nil: 4; case .papers, .inspection, .insurance, .renewal, .expiry: 0; case .birthday, .anniversary, .trip: 1; case .exam: 2; case .valentine, .father, .mother, .kings, .christmas: 3 } }
 }
 
 extension Ahead {
@@ -114,21 +121,34 @@ public enum AheadAnswer: Codable, Hashable, Sendable {
     }
 }
 
+extension Ahead {
+    /// The calendar says it that day in its own words («Día de la Madre», «Epifanía del Señor»).
+    func isNamed(in title: String) -> Bool {
+        let its: [String] = switch kind { case .valentine: ["valentin"]; case .father: ["padre"]; case .mother: ["madre"]; case .christmas: ["navidad"]; case .kings: ["reyes", "epifania"]; default: [] }
+        return !Set(Self.words(title)).isDisjoint(with: its)
+    }
+}
+
 extension Agenda {
     /// All there is ahead, from today on, each thing once.
     func ahead(from today: Day, _ calendar: Calendar) -> [Ahead] {
-        var all: [Ahead] = []
-        func add(_ one: Ahead) { if one.day >= today, !all.contains(where: { $0.key == one.key }) { all.append(one) } }
+        var all: [Ahead] = [], keys = Set<String>()
+        func add(_ one: Ahead) { if one.day >= today, keys.insert(one.key).inserted { all.append(one) } }
         // His own words before the calendar's: both may say the same birthday.
         for r in (reminders + (further ?? [])).sorted(by: { !$0.id.hasPrefix("event:") && $1.id.hasPrefix("event:") }) where r.yearly || r.id.hasPrefix("event:") {
-            if let kind = Ahead.read(r.title, date: true) { add(Ahead(kind: kind, title: r.title, day: r.next(from: today, calendar))) }
+            if let kind = Ahead.read(r.title, date: true) {
+                var one = Ahead(kind: kind, title: r.title, day: r.next(from: today, calendar))
+                if case .birthday = kind { one.also = contacts(of: r, from: today, calendar).map { "\($0)-\(one.day.year)" }; one.answered = one.also.first { answers?[$0] != nil } }
+                add(one)
+            }
         }
+        for r in strangers(from: today, calendar) { if let who = Ahead.person(r.title) { add(Ahead(kind: .birthday(who), title: r.title, day: r.next(from: today, calendar), contact: r.contact)) } }
         // An exam has its hour: it is something of the day, not a day of the calendar.
         // A block with its task takes its name, and is the time he gives it.
         for b in blocks where b.tasks.isEmpty && Ahead.read(b.title, date: false) == .exam { add(Ahead(kind: .exam, title: b.title, day: Day(b.start, calendar))) }
         for task in tasks where !task.done { if let due = task.due, let kind = Ahead.read(task.title, date: false) { add(Ahead(kind: kind, title: task.title, day: due, task: task.id)) } }
-        // Not before the Mac's dates are here: with nothing known, or an older Mac, nobody asks.
-        guard further != nil else { return all }
+        // Worked out here, with or without the Mac. Only with nothing known yet nobody asks: he may have it all written down.
+        guard alone != true else { return all }
         for (kind, title, month, day) in [(Ahead.Kind.valentine, "San Valentín", 2, 14), (.father, "Día del Padre", 3, 19), (.christmas, "Navidad", 12, 25), (.kings, "Los Reyes", 1, 6)] {
             add(Ahead(kind: kind, title: title, day: Reminder(id: "", title: title, day: Day(year: today.year, month: month, day: day), yearly: true).next(from: today, calendar)))
         }

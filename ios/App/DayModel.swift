@@ -79,7 +79,16 @@ import WidgetKit
     @Shown private(set) var target: Target?
     struct Target: Equatable { var id = UUID(); var day: Day; var hour: Double; var animated = true }
 
-    var agenda: Agenda { draft ?? saved }
+    var agenda: Agenda { var agenda = draft ?? saved; agenda.people = people; return agenda }
+    /// The birthdays of his contacts, in memory only. `offersPeople`: he has not been asked yet.
+    @Shown private var people: [Reminder] = []
+    @Shown private(set) var offersPeople = ContactDates.offered
+    func answerPeople(_ yes: Bool) {
+        if !yes { ContactDates.wanted = false; offersPeople = false; return }
+        Task { await ContactDates.allow(); offersPeople = false; await readPeople(); guard ContactDates.allowed else { return }; await Notices.shared.needed()
+            if await Notices.shared.silent { say("Los avisos están apagados: enciéndelos en Ajustes", undo: nil) } }
+    }
+    private func readPeople() async { if let read = await ContactDates.read(), read != people { people = read }; await Notices.shared.schedule() }
     /// Completed and kept, but still drawn in its place with its tick for a moment, so one sees which it was.
     @Shown private(set) var leaving: Set<String> = []
     /// What the lists draw: as it is, with those still where they were.
@@ -130,7 +139,7 @@ import WidgetKit
         if day == before { day = today }
         connection?.looked()
         reload(); tick()
-        Task { await Notices.shared.schedule() }
+        Task { await readPeople() }
         sync()
     }
     private func sync() {

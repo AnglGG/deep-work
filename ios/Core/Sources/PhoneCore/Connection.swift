@@ -414,10 +414,11 @@ import TasksDomain
         func reminder(_ r: Reminder) -> SyncReminder { SyncReminder(id: r.id, title: r.title, due: SyncDue(day: r.day.description, time: r.minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }), yearly: r.yearly) }
         rest += old.reminders.filter { old in !new.reminders.contains(old) && (gone.contains(old.id) || new.reminders.contains { $0.id == old.id }) }.map { .removeReminder(reminder($0)) } + new.reminders.filter { !old.reminders.contains($0) }.map { .addReminder(reminder($0)) }
         // Also the ones from before the Mac kept them; to one that does not, nothing.
+        // What he says of a contact's birthday stays on this phone.
         if let kept = seen.answers {
-            rest += (new.answers ?? [:]).mapValues(\.code).filter { kept[$0.key] != $0.value }.sorted { $0.key < $1.key }.map { .note(key: $0.key, value: $0.value) }
+            rest += (new.answers ?? [:]).mapValues(\.code).filter { kept[$0.key] != $0.value && !$0.key.hasPrefix(Person.prefix) }.sorted { $0.key < $1.key }.map { .note(key: $0.key, value: $0.value) }
             // Taken back with «Deshacer»: kept there, it would come back with the next picture.
-            rest += (old.answers ?? [:]).keys.filter { new.answers?[$0] == nil && !(kept[$0] ?? "").isEmpty }.sorted().map { .note(key: $0, value: "") }
+            rest += (old.answers ?? [:]).keys.filter { new.answers?[$0] == nil && !(kept[$0] ?? "").isEmpty && !$0.hasPrefix(Person.prefix) }.sorted().map { .note(key: $0, value: "") }
         }
         // One after the other, as they were.
         return tasks + stops + blocks + begun.sorted { $0.at < $1.at }.flatMap(\.ops) + starts + rest

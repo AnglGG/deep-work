@@ -9,7 +9,7 @@ final class DueAnswerTests: XCTestCase {
     private var now: Date { today.at(minutes: 565, calendar) }
     private let luz = TaskEntry(id: "luz", title: "Pagar la luz", due: Day(year: 2026, month: 12, day: 21))
     private func reminder(_ id: String, _ days: Int, yearly: Bool = false) -> Reminder { Reminder(id: id, title: "Cumpleaños de Marta", day: today.adding(days, calendar), yearly: yearly) }
-    private func alone(_ a: Agenda) -> DueThing? { NoticePlan.make(a, now: today.at(minutes: 480, calendar), calendar)[0].alone }
+    private func alone(_ a: Agenda) -> DueThing? { NoticePlan.make(a.plain, now: today.at(minutes: 480, calendar), calendar)[0].alone }
 
     func testWhatEachOneOffers() {
         XCTAssertEqual(alone(Agenda(tasks: [luz])), DueThing(id: "luz", task: true, moves: true))
@@ -22,7 +22,7 @@ final class DueAnswerTests: XCTestCase {
     /// Todoist would refuse another day, and the notice would be gone with nothing done.
     func testOneThatRepeatsIsOnlyDone() {
         var water = luz; water.repeats = true; var a = Agenda(tasks: [water]); let before = a, thing = DueThing(id: "luz", task: true, moves: false)
-        XCTAssertEqual(alone(a), thing); XCTAssertEqual(NoticePlan.make(a, now: today.at(minutes: 480, calendar), calendar)[0].buttons, "entrega")
+        XCTAssertEqual(alone(a), thing); XCTAssertEqual(NoticePlan.make(a.plain, now: today.at(minutes: 480, calendar), calendar)[0].buttons, "entrega")
         a.answer(thing, .tomorrow, now: now, calendar); XCTAssertEqual(a, before)
         a.answer(thing, .done, now: now, calendar); XCTAssertEqual(a.task("luz")?.done, true)
     }

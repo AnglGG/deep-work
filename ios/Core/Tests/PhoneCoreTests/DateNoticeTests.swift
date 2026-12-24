@@ -11,17 +11,17 @@ final class DateNoticeTests: XCTestCase {
         Agenda(tasks: [TaskEntry(id: "luz", title: "Pagar la luz", due: today), TaskEntry(id: "otra", title: "Otro día", due: today.adding(1, calendar))],
                reminders: [Reminder(id: "marta", title: "Cumpleaños de Marta", day: Day(year: 1990, month: 12, day: 21), yearly: true), Reminder(id: "p3", title: "Entrega de la Práctica 3", day: today, minutes: 23 * 60 + 59)])
     }
-    private func nine(_ a: Agenda) -> [PlannedNotice] { NoticePlan.make(a, now: at(8), calendar).filter { $0.at == NoticePlan.nine(today, calendar) } }
+    private func nine(_ a: Agenda) -> [PlannedNotice] { NoticePlan.make(a.plain, now: at(8), calendar).filter { $0.at == NoticePlan.nine(today, calendar) } }
 
     func testOneNoticeWithEverythingWhatHasAnHourFirst() {
         let all = nine(agenda); XCTAssertEqual(all.count, 1); XCTAssertEqual(all[0].id, "hoy-2026-12-21"); XCTAssertEqual(all[0].title, "Hoy: 3 cosas")
         XCTAssertEqual(all[0].body, "23:59 · Entrega de la Práctica 3\nCumpleaños de Marta\nPagar la luz"); XCTAssertEqual(all[0].things.map(\.id), ["p3", "marta", "luz"])
-        XCTAssertEqual(NoticePlan.make(agenda, now: at(8), calendar).filter { $0.id.hasPrefix("hoy-") }.count, 3, "today, tomorrow and next year's birthday")
+        XCTAssertEqual(NoticePlan.make(agenda.plain, now: at(8), calendar).filter { $0.id.hasPrefix("hoy-") }.count, 3, "today, tomorrow and next year's birthday")
     }
     /// Put right it goes on top again, and in one pile it would hide the one with «Empezar».
     func testTheDayAndTheBlocksAreTwoPiles() {
         var a = agenda; a.blocks = [Block(id: "b", title: "B", start: at(10), end: at(11)), Block(id: "r", title: "R", start: at(12), end: at(13), isEvent: true, join: URL(string: "https://meet.example.com/x"))]
-        let all = NoticePlan.make(a, now: at(8), calendar), hours = all.filter { $0.block != nil }
+        let all = NoticePlan.make(a.plain, now: at(8), calendar), hours = all.filter { $0.block != nil }
         XCTAssertEqual(hours.count, 2); XCTAssertEqual(Set(hours.map(\.pile)).count, 1); XCTAssertEqual(Set(all.filter { $0.block == nil }.map(\.pile)).count, 1); XCTAssertNotEqual(nine(a)[0].pile, hours[0].pile)
     }
     func testAloneItSaysItsName() {
@@ -42,10 +42,10 @@ final class DateNoticeTests: XCTestCase {
         a.removeReminder("marta"); XCTAssertNil(again())
         a = agenda; a.setDue("luz", today.adding(1, calendar)); XCTAssertEqual(again()?.things.map(\.id), ["p3", "marta"])
         a = agenda; XCTAssertNil(again(30), "yesterday's")
-        XCTAssertFalse(NoticePlan.make(a, now: at(9.5), calendar).contains { $0.id == given.id }, "given, it is not scheduled again")
+        XCTAssertFalse(NoticePlan.make(a.plain, now: at(9.5), calendar).contains { $0.id == given.id }, "given, it is not scheduled again")
     }
     func testThreeDaysAheadToo() {
-        var a = Agenda(reminders: [Reminder(id: "p", title: "Entrega", day: today.adding(3, calendar))]); let id = NoticePlan.make(a, now: at(8), calendar)[0].id
+        var a = Agenda(reminders: [Reminder(id: "p", title: "Entrega", day: today.adding(3, calendar))]); let id = NoticePlan.make(a.plain, now: at(8), calendar)[0].id
         XCTAssertEqual(NoticePlan.again(id, [], a, now: at(12), calendar)?.title, "Entrega, en 3 días"); XCTAssertNil(NoticePlan.again(id, [], a, now: at(36), calendar))
         a.removeReminder("p"); XCTAssertNil(NoticePlan.again(id, [], a, now: at(12), calendar))
     }

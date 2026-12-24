@@ -32,7 +32,7 @@ public enum AheadPlan {
             case .yes, nil: break
             }
             while one.office, ideal.weekday(calendar) > 5 { ideal = ideal.adding(-1, calendar) }
-            return given[key] == nil && !agenda.has(one, calendar) ? (ideal, key, last) : nil
+            return given[key] == nil && (last || one.also.allSatisfy { given[$0] == nil }) && !agenda.has(one, calendar) ? (ideal, key, last) : nil
         }
         let waiting = agenda.ahead(from: today, calendar).compactMap { one in wanted(one).map { (one: one, ideal: $0.ideal, key: $0.key, last: $0.last) } }
         for (one, ideal, key, last) in waiting.sorted(by: { ($0.one.rank, $0.ideal, $0.key) < ($1.one.rank, $1.ideal, $1.key) }) {
@@ -189,7 +189,9 @@ extension Agenda {
         let today = Day(now, calendar); var all = answers ?? [:]
         switch button {
         case .write:
-            if task(offer.write.id) == nil { var task = offer.write; task.due = task.due.map { max($0, today) }; tasks.insert(task, at: 0) }
+            // Of a contact, the mark does not go out with the task: pressed twice, what it says is that it is done.
+            let contact = offer.key.hasPrefix(Person.prefix)
+            if contact ? all[offer.key] != .done : task(offer.write.id) == nil { var task = offer.write; if contact { task.id = UUID().uuidString }; task.due = task.due.map { max($0, today) }; tasks.insert(task, at: 0) }
             all[offer.key] = .done; if let known = offer.known { all[known] = .yes }
         case .done: all[offer.key] = .done; if let ends = offer.ends { complete(ends, true) }
         case .later: all[offer.key] = .later(today)

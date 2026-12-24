@@ -70,8 +70,8 @@ import XCTest
         for (answer, said) in [(AheadAnswer.yes, ["Hoy es San Valentín"]), (.never, []), (nil, [])] as [(AheadAnswer?, [String])] {
             var a = agenda(); a.answers = answer.map { ["san-valentin": $0] }; XCTAssertEqual(NoticePlan.make(a, now: at("2027-02-14"), calendar).filter { Day($0.at, calendar) == day("2027-02-14") }.map(\.title), said)
         }
-        // Without the Mac's dates nobody asks: the file may have just begun again.
-        XCTAssertEqual(live(Agenda(), from: "2027-01-10", to: "2027-03-01"), [])
+        // Begun again from nothing and without the Mac's day, nobody asks: he may have answered already.
+        var bare = Agenda(); bare.alone = true; XCTAssertEqual(live(bare, from: "2027-01-10", to: "2027-03-01"), [])
     }
     /// Two in any seven days, and the ones that do not fit come before, never after: first what costs money, then people.
     func testNeverMoreThanTwoAWeek() {
@@ -197,6 +197,45 @@ import XCTest
         XCTAssertEqual(live(given, from: "2027-01-01", to: "2027-01-31"), []); given.blocks.append(at4("Examen de Danza", "2027-01-15")); XCTAssertEqual(live(given, from: "2027-01-01", to: "2027-01-31"), [])
         XCTAssertEqual(said([at4("Examen práctico de Danza", "2027-01-15"), at4("Examen práctico de Dibujo", "2027-01-15")]).count, 2); XCTAssertEqual(said([at4("Examen oral de Inglés", "2027-01-15")], [("Examen de Inglés", "2027-01-15")]).count, 1)
         for title in ["Repasar para el examen", "Examen de Danza: estudiar tema 3", "Examen de Danza: notas", "Examen", "Pago parcial"] { XCTAssertNil(Ahead.read(title, date: false), title) }
+    }
+    /// `CodingKeys` leaves out the contacts, and only them.
+    func testEverythingButTheContactsIsKept() { XCTAssertEqual(Set(Mirror(reflecting: Agenda()).children.compactMap(\.label)).subtracting(["people"]), Set(Agenda.CodingKeys.allCases.map(\.stringValue))) }
+    /// His contacts': the ones nobody else says, after what he wrote himself, and two a week with all the rest.
+    func testContacts() {
+        func people(_ list: [(String, Int, Int)], _ when: String) -> [Reminder] { Person.reminders(list.map { Person(id: $0.0, name: $0.0, month: $0.1, day: $0.2) }, now: at(when), calendar) }
+        func said(_ start: Agenda, _ list: [(String, Int, Int)], from: String = "2027-01-01", to: String = "2027-01-31") -> [String] { var told: [String: Day] = [:]; return live(start, from: from, to: to, said: &told, change: { $0.people = people(list, "\($1)") }).given.map { $0.day.suffix(2) + " " + $0.title } }
+        XCTAssertEqual(said(quiet(agenda()), [("Marta Ruiz", 1, 20)]), ["10 Marta Ruiz cumple el miércoles 20"])
+        // The same person and day, from Google or written by him; another person that day, or the same name another day, is another.
+        XCTAssertEqual(said(quiet(agenda([], [yearly("Cumpleaños de Marta", "1990-01-20")])), [("Marta Ruiz", 1, 20)]), ["10 Marta cumple el miércoles 20"]); XCTAssertEqual(said(quiet(agenda([], [event("Marta Ruiz's birthday", "2027-01-20", yearly: true)])), [("Marta", 1, 20)]).count, 1)
+        XCTAssertEqual(said(quiet(agenda([], [yearly("Cumpleaños de Ana Ruiz", "1990-01-20")])), [("Marta Ruiz", 1, 20)]).count, 2); XCTAssertEqual(said(quiet(agenda([], [yearly("Cumpleaños de Marta", "1990-01-25")])), [("Marta Ruiz", 1, 20)]).count, 2)
+        // A crowd of them does not take the place of his own.
+        let crowd = (14...22).map { ("Persona \($0)", 1, $0) }, own = quiet(agenda([("El DNI caduca", "2027-03-01")], [yearly("Cumpleaños de Ana", "1990-01-21")])), given = said(own, crowd)
+        XCTAssertTrue(given.contains("11 Ana cumple el jueves 21"), "\(given)"); XCTAssertTrue(given.contains("04 El DNI caduca el 1 de marzo"), "\(given)")
+        let days = given.map { Int($0.prefix(2))! }; for d in 1...25 { XCTAssertLessThanOrEqual(days.count { $0 >= d && $0 < d + 7 }, 2) }
+        // On the list: the present while there is time, and that day; the 29th of February too.
+        var a = quiet(agenda()); a.people = people([("Marta Ruiz", 1, 20)], "2027-01-12"); XCTAssertEqual(a.front(now: at("2027-01-12"), calendar).rows.count, 1); XCTAssertEqual(a.front(now: at("2027-01-09"), calendar).rows, [])
+        guard case let .date(r, _)? = a.front(now: at("2027-01-20"), calendar).rows.first else { return XCTFail() }; XCTAssertTrue(r.isEvent, "it is not taken away from here"); XCTAssertEqual(a.front(now: at("2027-01-20"), calendar).rows.count, 1)
+        XCTAssertEqual(people([("Eva", 2, 29)], "2027-02-01").first?.next(from: day("2027-02-01"), calendar), day("2027-02-28")); XCTAssertEqual(people([("Eva", 7, 1), (" ", 1, 5), ("Leo", 13, 1)], "2027-01-01"), [], "far, without a name, or no day")
+    }
+    /// Said or answered as a contact, and then the calendar brings it too: it is the same one. Two cards of one person, too.
+    func testAContactThatTheCalendarBringsLater() {
+        func people(_ a: inout Agenda, _ today: Day, _ names: [String] = ["Marta Ruiz"]) { a.people = Person.reminders(names.map { Person(id: $0, name: $0, month: 1, day: 20) }, now: at("\(today)"), calendar) }
+        for (press, titles) in [(nil, ["10 Marta Ruiz cumple el miércoles 20"]), (.done, ["10 Marta Ruiz cumple el miércoles 20"]), (.later, ["10 Marta Ruiz cumple el miércoles 20", "16 Marta cumple el miércoles"])] as [(AheadButton?, [String])] {
+            var told: [String: Day] = [:]; let given = live(quiet(agenda()), from: "2027-01-01", to: "2027-01-19", said: &told, change: { a, today in people(&a, today); if today >= self.day("2027-01-12") { a.further = [self.yearly("Cumpleaños de Marta", "1990-01-20")] } }, press: { _ in press }).given
+            XCTAssertEqual(given.map { $0.day.suffix(2) + " " + $0.title }, titles, "\(String(describing: press))")
+        }
+        var told: [String: Day] = [:]; XCTAssertEqual(live(quiet(agenda()), from: "2027-01-01", to: "2027-01-19", said: &told, change: { people(&$0, $1, ["Marta", "Marta Ruiz", "Ana Ruiz"]) }).given.map(\.title).sorted(), ["Ana Ruiz cumple el miércoles 20", "Marta Ruiz cumple el miércoles 20"])
+        // San Valentín has its place, however many there are.
+        told = [:]; var crowd = agenda(); XCTAssertTrue(live(crowd, from: "2027-01-20", to: "2027-02-13", said: &told, change: { a, today in a.people = Person.reminders((1...28).map { Person(id: "p\($0)", name: "Persona \($0)", month: 2, day: $0) }, now: self.at("\(today)"), self.calendar) }).given.contains { ($0.title + $0.body).contains("San Valentín es el domingo 14") }, "with a birthday every morning it goes with that day's")
+        // Its own notice of three days before is not for one that everybody knows.
+        crowd = agenda(); crowd.reminders = [event("Día de la Madre", "2027-05-02"), event("Festivo local", "2027-05-03")]; XCTAssertEqual(NoticePlan.make(crowd, now: at("2027-04-25"), calendar).filter { $0.title.contains("en 3 días") }.map(\.title), ["Festivo local, en 3 días"])
+    }
+    /// What everybody knows is worked out here, without the Mac's dates; if the calendar says it that day, once.
+    func testKnownDatesWithoutTheMac() {
+        var a = Agenda(); XCTAssertEqual(live(a, from: "2027-02-01", to: "2027-02-20").map(\.title), ["San Valentín es el domingo 14"]); a.alone = true; XCTAssertEqual(live(a, from: "2027-02-01", to: "2027-02-20"), [], "with nothing known yet, nobody asks")
+        func that(_ known: String, _ text: String, _ said: String?) -> String? { var a = Agenda(); a.answers = [known: .yes]; a.reminders = said.map { [event($0, text)] } ?? []; let n = NoticePlan.make(a, now: at(text, 7), calendar).first { Day($0.at, calendar) == day(text) }; return n.map { $0.title + ($0.body.isEmpty ? "" : ": " + $0.body) } }
+        XCTAssertEqual(that("dia-de-la-madre", "2027-05-02", nil), "Hoy es el Día de la Madre"); XCTAssertEqual(that("dia-de-la-madre", "2027-05-02", "Día de la Madre"), "Día de la Madre"); XCTAssertEqual(that("reyes", "2027-01-06", "Epifanía del Señor"), "Epifanía del Señor")
+        XCTAssertEqual(that("navidad", "2027-12-25", "Festivo local"), "Hoy: 2 cosas: Festivo local\nNavidad")
     }
     /// Every notice finds its buttons: iOS shows none of a group it does not know.
     func testEveryGroupIsKnown() {

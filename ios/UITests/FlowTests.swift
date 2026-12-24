@@ -223,6 +223,15 @@ final class FlowTests: XCTestCase {
         tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
     }
     /// What his life asks for goes before the list, with its button; undone, it asks again.
+    /// His contacts' birthdays, made up here: offered at the end of the list, once; with a yes they are there, but for the one the calendar says already.
+    func testContactsAreOfferedOnce() {
+        let made = ["-contactos", "Marta Ruiz=12-24,Luis Vega=12-30"], again = made + ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"], offer = find("contactos-pregunta"), luis = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Luis Vega cumple'")).firstMatch
+        func end() { bar("Tareas"); for _ in 0..<8 where !offer.exists || !find("contactos-no").isHittable { app.swipeUp(velocity: .fast) } }
+        func reopened() { app.terminate(); app.launchArguments = again; app.launch(); end(); XCTAssertFalse(offer.exists, "only once") }
+        launch("ejemplo", made); end(); XCTAssertTrue(offer.exists); XCTAssertFalse(luis.exists); picture("contactos-pregunta"); tap("contactos-no"); XCTAssertTrue(offer.leaves(within: patience)); reopened()
+        launch("ejemplo", made); end(); tap("contactos-si"); XCTAssertTrue(offer.leaves(within: patience)); for _ in 0..<8 where !luis.exists { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(luis.appears(within: patience)); XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Marta Ruiz'")).firstMatch.exists, "Marta is there already"); picture("contactos-si"); reopened()
+    }
     func testAnswerFromTheList() {
         launch(); bar("Tareas"); let gift = app.buttons["Apuntar el regalo"].firstMatch; XCTAssertTrue(gift.appears(within: patience)); picture("lista-franja")
         XCTAssertLessThan(gift.frame.maxY, find("tarea-c").frame.minY, "before the tasks"); gift.tap(); XCTAssertTrue(gift.leaves(within: patience))

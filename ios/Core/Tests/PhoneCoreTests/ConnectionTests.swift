@@ -566,6 +566,16 @@ import XCTest
         let there = SyncTask(id: "basura", title: "Sacar la basura", due: SyncDue(day: "\(today.adding(20, calendar))"), later: true, repeats: true), picture = SyncPicture(days: SyncSpan(start: at(0), end: today.adding(14, calendar).start(calendar)), tasks: [there])
         XCTAssertEqual(Connection.agenda(picture, over: mine, now: clock, calendar).task("basura")?.rule, "FREQ=WEEKLY;BYDAY=MO")
     }
+    /// What he answers to a contact's birthday stays here; the present he writes down goes, as any task he writes.
+    func testAContactNeverReachesTheMac() async throws {
+        let (mac, store, phone) = try await pair(); mac.picture.answers = [:]; try await mac.work(clock); await phone.sync(); let people = Person.reminders([Person(id: "A1B2", name: "Marta Ruiz", month: 12, day: 28), Person(id: "C3D4", name: "Luis", month: 12, day: 29)], now: clock, calendar)
+        func said() -> String { mac.transport.parcels.values.map { String(decoding: $0.parcel.data, as: UTF8.self) }.joined() }
+        var seen = store.read(); seen.people = people; let rows = seen.asking(now: clock, calendar).filter { $0.id.hasPrefix(Person.prefix) }; XCTAssertEqual(rows.count, 2); let before = store.read()
+        store.update { $0 = seen; $0.answer(rows[0].offer, .done, now: self.clock, self.calendar) }; await phone.sync(); XCTAssertEqual(said(), "", "nothing leaves"); let after = store.read()
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0, now: self.clock) }; await phone.sync(); XCTAssertEqual(said(), "")
+        store.update { $0.answer(rows[1].offer, .write, now: self.clock, self.calendar) }; await phone.sync(); XCTAssertTrue(said().contains("Comprar el regalo de Luis")); store.update { $0.answer(rows[1].offer, .write, now: self.clock, self.calendar) }; XCTAssertEqual(store.read().tasks.count { $0.title.hasSuffix("Luis") }, 1, "pressed twice"); for word in ["Marta", "C3D4", "12-29", "nota", "note", "contacto"] { XCTAssertFalse(said().contains(word), word) }
+        let kept = try FileManager.default.subpathsOfDirectory(atPath: folder.path).compactMap { try? String(contentsOf: self.folder.appendingPathComponent($0), encoding: .utf8) }.joined(); XCTAssertFalse(kept.contains("Marta")); XCTAssertFalse(kept.isEmpty)
+    }
     /// «Cada lunes sacar la basura»: written here, how often goes with it, and the day it begins. «Deshacer» knows it as its own after going and coming back.
     func testWhatRepeatsSaysHowOften() async throws {
         let (mac, store, phone) = try await pair(), what = CaptureParserReader().read("Cada lunes y jueves sacar la basura", now: clock, calendar: calendar, projects: []); var card: CapturePreview?

@@ -206,6 +206,10 @@ public struct Agenda: Codable, Equatable, Sendable {
     public var further: [Reminder]?
     /// What he said to those: by the name of one that everybody knows, for good, or by the date.
     public var answers: [String: AheadAnswer]?
+    /// The birthdays of his contacts (`Person`), put in each time it is read. nil: not known, and what was said of them stays. Not a key: it is never written.
+    public var people: [Reminder]?
+    /// All there is in the file. A new one goes here too, or it would be lost on closing the app (`testEverythingButTheContactsIsKept`).
+    enum CodingKeys: String, CodingKey, CaseIterable { case version, tasks, blocks, reminders, lost, alone, recovered, removed, takenBack, mac, macWorksUntil, unclear, later, further, answers }
     mutating func note(removed id: String) { if removed?.contains(id) != true { removed = (removed ?? []) + [id] } }
     public init(tasks: [TaskEntry] = [], blocks: [Block] = [], reminders: [Reminder] = []) {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
