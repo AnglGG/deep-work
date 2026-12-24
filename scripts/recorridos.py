@@ -19,7 +19,7 @@ PASSED = Path.home() / 'Library/Caches/deep-work-recorridos'
 SIMULATOR = 'Turno 17e'  # The one of the queue (`turno.py`).
 APP = 'local.angel.deepwork.ios'
 # The first opens a real page of the web in Safari; the second is for `ios/upgrade.sh`, over an older app, and here would only be left out.
-SKIPPED = ['FlowTests/testShareAPage', 'FlowTests/testOpensOverTheOlderApp']
+SKIPPED = ['FlowTests/testShareAPage', 'FlowTests/testOpensOverTheOlderApp', 'FilmTests']  # The films, `ios/peliculas.sh`.
 NOT_USED = ('ios/README.md', 'ios/device.sh')
 
 
@@ -56,11 +56,11 @@ def known(key, folder):
     except (OSError, ValueError): return None
 
 
-def once(project, tools, work, folder=PASSED, again=False):
+def once(project, tools, work, folder=PASSED, again=False, what='Recorridos'):
     """`work` passes the flows and says whether all did. Not called if this content already passed."""
     key = fingerprint(project, tools)
     if not again and (last := known(key, folder)):
-        print(f'Recorridos: ya pasaron {last["cuantos"]} con este mismo contenido, el {last["cuando"]}, en {last["commit"]}. No se repiten.')
+        print(f'{what}: ya pasaron {last["cuantos"]} con este mismo contenido, el {last["cuando"]}, en {last["commit"]}. No se repiten.')
         return True
     count = work()
     if not count: return False
