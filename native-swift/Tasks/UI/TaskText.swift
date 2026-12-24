@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 
 /// The column's words (es-ES).
 enum TaskText {
@@ -67,12 +68,12 @@ enum TaskText {
     }
     /// The days around `today`, which every row of a list asks for: worked out once for the same instant and calendar.
     private struct Near { let at: Date, calendar: Calendar, yesterday: String, today: String, tomorrow: String, week: String, year: Int }
-    nonisolated(unsafe) private static var known: Near?
+    private static let known = Mutex<Near?>(nil)
     private static func near(_ today: Date, _ calendar: Calendar) -> Near {
-        if let known, known.at == today, known.calendar == calendar { return known }
+        if let known = known.withLock({ $0 }), known.at == today, known.calendar == calendar { return known }
         func key(_ days: Int) -> String { dayKey(shift(today, days, calendar), calendar) }
         let near = Near(at: today, calendar: calendar, yesterday: key(-1), today: dayKey(today, calendar), tomorrow: key(1), week: key(7), year: calendar.component(.year, from: today))
-        known = near
+        known.withLock { $0 = near }
         return near
     }
     static func shift(_ date: Date, _ days: Int, _ calendar: Calendar) -> Date { calendar.date(byAdding: .day, value: days, to: date)! }
