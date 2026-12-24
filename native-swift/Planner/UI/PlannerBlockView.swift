@@ -135,8 +135,8 @@ final class PlannerItemView: NSView {
     /// The week's columns (and split lanes): 13 pt titles that wrap, and no hours at the right.
     var narrow: Bool { visibleWidth < 200 }
     var radius: CGFloat { bounds.height < 30 ? 9 : 14 }
-    /// Thin in the week: seven columns of thick ones were read before their names.
-    var border: CGFloat { placement.week && look != .running ? 1 : bounds.height < 22 ? 1.5 : 2 }
+    /// Thin in the week: seven columns of thick ones were read before their names. The chosen one, not: it has to be found.
+    var border: CGFloat { placement.week && look != .running && !selected ? 1 : bounds.height < 22 ? 1.5 : 2 }
     var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? (visibleWidth < 130 ? 9 : 13) : 16 }
     /// An hour of the week holds its title and its hours, two lines, only with less air over and under them.
     var topInset: CGFloat { narrow ? (bounds.height < 72 ? weekAir : 9) : 8 }
@@ -528,8 +528,11 @@ final class PlannerItemView: NSView {
         // A task's row carries 2 pt of air at each side of its words. A title alone may lean on the outline: the air is in its line.
         // The hour a title begins with goes where the title goes.
         let led = lines.count > 1 && lines[0].role == .sub, words = led ? Array(lines.dropFirst()) : lines
-        let shifts = Self.aside(words.map { $0.isPart ? ($0.top + 2, $0.height - 4) : ($0.top, $0.height) }, edges: edges, bottom: bounds.height + (words.count == 1 ? 1 : -3))
-        return led ? [shifts[0]] + shifts : shifts
+        let shifts = Self.aside(words.map { $0.isPart ? ($0.top + 2, $0.height - 4) : ($0.top, $0.height) }, edges: edges, bottom: bounds.height + (Set(words.map(\.top)).count == 1 ? 1 : -3))
+        var all = led ? [shifts[0]] + shifts : shifts
+        // And so does what shares its row.
+        for i in lines.indices.dropFirst() where lines[i].top == lines[i - 1].top { all[i] = all[i - 1] }
+        return all
     }
     /// The lines glide to their new place when the level reaches one (the spring of «Movimiento»; at once with «Reducir movimiento»).
     private func follow() {
