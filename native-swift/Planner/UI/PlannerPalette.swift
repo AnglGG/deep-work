@@ -36,6 +36,10 @@ struct PlannerPalette {
     /// The quiet pills on the running block (+15 min, Pausar) and the bright one (Terminar).
     var pill: NSColor { Theme.night(0x2E2E31, high: 0x48484A) }
     var background: NSColor { Theme.surface }
+    /// What is planned in the week, before any work: its hour's colour, barely.
+    func planned(at hour: Double) -> NSColor { background.blended(withFraction: 0.16, of: Self.sky(hour)) ?? background }
+    /// Today's column in the week.
+    var today: NSColor { Theme.text.withAlphaComponent(0.05) }
     var foreground: NSColor { Theme.text }
     /// Text on a `foreground` fill (the hover ▶, the control's selected segment).
     var onForeground: NSColor { Theme.onPrimary }

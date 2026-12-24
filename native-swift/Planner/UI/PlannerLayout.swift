@@ -160,6 +160,17 @@ enum PlannerText {
         }
         return String(characters[..<low]) + "…"
     }
+    /// The whole text in lines, the first of them narrower; nil where a word does not fit in its line.
+    static func wrap(_ text: String, first: CGFloat, width available: CGFloat, font: NSFont) -> [String]? {
+        var lines: [String] = [], current = ""
+        for word in text.split(separator: " ").map(String.init) {
+            let candidate = current.isEmpty ? word : current + " " + word
+            if width(candidate, font) <= (lines.isEmpty ? first : available) { current = candidate; continue }
+            guard !current.isEmpty, width(word, font) <= available else { return nil }
+            lines.append(current); current = word
+        }
+        return lines + [current]
+    }
     /// Word wrapping that never splits a word: a word wider than the line is cut with «…», and with `maxLines`
     /// the last visible line ends with «…» when text is left over. `breaksLongWords` keeps the card's notes whole
     /// (a link wider than the card breaks by characters, CSS `overflow-wrap: anywhere`).
@@ -223,6 +234,8 @@ struct PlannerPlacement: Equatable {
     var uncovered: CGFloat? = nil
     /// The hour at the box's top and the points an hour takes: the colour of any point inside it.
     var topHour: Double = 0, scale: CGFloat = 60
+    /// One of seven columns: its outline is thin and what is planned has its hour's colour behind.
+    var week = false
     /// Less than 36 px: one row, the title cut with «…».
     var short: Bool { frame.height < 36 }
 }
@@ -266,7 +279,8 @@ struct PlannerGeometry {
             let left = lead + (max(0, width - lead - tail) - inner) / 2
             return (left + 68, width - left - inner + (roomy ? 32 : 12), 0)
         case .threeDays: return (roomy ? 84 : 60, roomy ? 32 : 12, roomy ? 12 : 6)
-        case .week: return (roomy ? 48 : 52, roomy ? 48 : 8, roomy ? 12 : 4)
+        // In a small window the words need what the margins would take.
+        case .week: return width >= 1080 ? (48, 48, 12) : (roomy ? 48 : 52, roomy ? 14 : 8, roomy ? 6 : 4)
         }
     }
     init(state: PlannerState, width: CGFloat, hourHeight: CGFloat = 60) {
@@ -461,7 +475,7 @@ struct PlannerGeometry {
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
-                    pauses: pauses, topHour: hour(y: frame.minY - 1.5), scale: hourHeight))
+                    pauses: pauses, topHour: hour(y: frame.minY - 1.5), scale: hourHeight, week: days.count == 7))
             }
         }
         // A block finished early whose freed hours now hold another item (a new block made there): its outline stops
@@ -478,7 +492,7 @@ struct PlannerGeometry {
             let frame = box(own.item.start, next, day: own.day, x: own.frame.minX, width: own.frame.width, minimum: Self.minimumHeight)
             result[index] = PlannerPlacement(item: own.item, day: own.day, lane: own.lane, lanes: own.lanes, cascaded: own.cascaded,
                 frame: frame, fills: own.fills, pauses: own.pauses.map { ($0.rect.intersection(frame), $0.minutes) },
-                topHour: own.topHour, scale: own.scale)
+                topHour: own.topHour, scale: own.scale, week: own.week)
         }
         for index in result.indices where result[index].cascaded {
             let own = result[index]
