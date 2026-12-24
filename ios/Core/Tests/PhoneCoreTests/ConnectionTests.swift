@@ -140,6 +140,7 @@ import XCTest
         mac.refuse = true; try await mac.work(clock); await phone.sync(); mac.refuse = false; XCTAssertEqual(store.read().block(id)?.start, far)
         phone.answer(try XCTUnwrap(phone.failures.first), retry: true); await phone.sync(); try await mac.work(clock); await phone.sync()
         XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later); XCTAssertEqual(store.read().block(id)?.start, later)
+    }
     /// What is written goes out when its line is finished, and its project with it, also when it is said later: one task on each side, never two nor none.
     func testTheProjectOfWhatIsWrittenReachesTheMac() async throws {
         for asleep in [false, true] {

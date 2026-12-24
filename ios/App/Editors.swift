@@ -5,7 +5,7 @@ import SwiftUI
 struct TaskSheet: View {
     @Environment(DayModel.self) private var model
     var task: TaskEntry
-    @State private var title = ""
+    @State private var title = TitleEdit()
     @State private var selection: TextSelection?
     @FocusState private var naming: Bool
     @Environment(\.scenePhase) private var phase
@@ -16,8 +16,8 @@ struct TaskSheet: View {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Button { if task.done { model.step(task) } else { model.done(task) } } label: { Check(on: task.done).font(.body).imageScale(.large) }.buttonStyle(.borderless).accessibilityLabel(task.done ? "Desmarcar" : "Completar").accessibilityIdentifier("ficha-Hecha")
-                        TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.headline).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
-                        .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); model.rename(task, title) } }
+                        TextField("Título", text: $title.text, selection: $selection, axis: .vertical).font(.headline).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
+                        .onChange(of: title.text) { if title.text.contains("\n") { title.text = title.text.replacingOccurrences(of: "\n", with: ""); keep() } }
                     }
                     if let link = task.link, let name = task.linkName { Link(destination: link) { Label(name, systemImage: "safari") }.accessibilityIdentifier("ficha-abrir") }
                 } footer: { if !task.project.isEmpty { Text(task.project) } }
@@ -39,12 +39,14 @@ struct TaskSheet: View {
             }
         }
         // It opens to go on writing; the next tap puts the cursor where it falls.
-        .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.endIndex) } } }
-        .onAppear { title = task.title }.onDisappear { model.rename(task, title) }
+        .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.text.endIndex) } } }
+        .onAppear { title = TitleEdit(task.title) }.onDisappear { keep() }
         // A change from the Mac does not step on what is being written; and what is written is kept if the app is left.
-        .onChange(of: task.title) { if !naming { title = task.title } }
-        .onChange(of: phase) { if phase != .active { model.rename(task, title) } }
+        .onChange(of: task.title) { title.arrived(task.title) }
+        .onChange(of: phase) { if phase != .active { keep() } }
     }
+    /// Only what he wrote: untouched, the name it has now on the Mac stays.
+    private func keep() { if let written = title.change { model.rename(task, written); if model.saved.task(task.id)?.title == written { title.saved() } } }
 }
 
 /// «¿Qué haces a las 13:00?»: a block, new or not, with as many tasks as it takes. The day behind shows where it falls.
