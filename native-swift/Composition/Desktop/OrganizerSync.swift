@@ -341,6 +341,8 @@ extension DesktopOrganizer {
         guard let day = day ?? memory.names.values.first(where: { $0.id == id })?.start ?? organizer.knownEvents.first(where: { clientID($0) == id }).flatMap({ CalendarDates.parse($0.start) }) else { return nil }
         return find(organizer.read(organizer.visibleRange(mode: .day, anchor: day)).events)
     }
+    /// The block begun at `at`: last night's is not from today on, and one brought from far away is still there until it is moved.
+    private func event(_ id: String, begun at: Date) -> CalendarEvent? { event(id, near: at) ?? event(id) }
     func moving(_ task: String) -> Bool {
         organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
     }
@@ -939,7 +941,7 @@ extension DesktopOrganizer {
         let sessions = organizer.runtime
         if let open = organizer.openSession, open.phase == "paused", work()?.block == id {
             let from = min(at, now), until = step.until ?? now, left = work()?.remaining(at: now), late = now.timeIntervalSince(from) > Self.slack
-            if late { _ = record(open.objective, from, until, event(id), step.id) }
+            if late { _ = record(open.objective, from, until, event(id, begun: from), step.id) }
             do {
                 try sessions.commands.resume(); begun()
                 // What it did before this arrived is already part of what it had left.
@@ -951,7 +953,7 @@ extension DesktopOrganizer {
         if step.undoes != nil || id.hasPrefix("session:") {
             do {
                 if organizer.openSession == nil {
-                    let block = event(id)
+                    let block = event(id, begun: at)
                     guard let past = sessions.sessions.records().first(where: { Self.sessionID($0) == id }) ?? block.flatMap(organizer.finishedRecord) else { return .refused("Esa sesión ya no está") }
                     try sessions.commands.undoFinish(recordID: past.id)
                 }
@@ -959,10 +961,11 @@ extension DesktopOrganizer {
                 return .done
             } catch { return .refused(Self.words(error)) }
         }
-        // Begun last night with this Mac asleep, it is on that day: from today on it is not seen.
-        guard var event = event(id, near: at), var end = CalendarDates.parse(event.end) else { return .refused("El bloque ya no existe") }
+        guard var event = event(id, begun: at), var end = CalendarDates.parse(event.end) else { return .refused("El bloque ya no existe") }
         guard OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) else { return .refused("Es un evento, no un bloque de trabajo") }
         let commands = organizer.runtime.commands, title = DesktopOrganizer.blockName(event, organizer.tasks), from = min(at, now)
+        // Of another day, begun and stopped while this Mac slept: what was worked counts. What was left is not of today, and the block does not grow to here.
+        if let until = step.until, !calendar.isDate(from, inSameDayAs: now) { return record(title, from, until, event, step.id) }
         // The pauses this Mac slept through, one of them perhaps still going on, pushed it back: it has left what was planned and not worked.
         let start = CalendarDates.parse(event.start) ?? from, before = worked(event), stretch = step.until.map { max(0, $0.timeIntervalSince(from)) } ?? 0
         let left = end.timeIntervalSince(start) - before - stretch, stop = before > 0 || step.until != nil ? (step.until == nil ? from : now).addingTimeInterval(left) : end

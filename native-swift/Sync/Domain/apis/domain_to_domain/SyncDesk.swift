@@ -654,7 +654,7 @@ public enum SyncResult: Equatable, Sendable {
                 if work.block == id { return work.running ? .already : .perform }
                 return .stop(.conflict("En el Mac hay otra sesión en marcha: \(work.title)"))
             }
-            return undoing || host.block(id, near: at) != nil || made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe"))
+            return undoing || (host.block(id, near: at) ?? host.block(id, near: nil)) != nil || made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe"))
         // Time worked is always taken, whatever happened to its block.
         case .pauseWork, .finishWork, .logWork, .unlogWork, .addReminder, .removeReminder: return .perform
         }
