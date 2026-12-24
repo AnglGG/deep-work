@@ -53,7 +53,8 @@ public final class ShellNotchView: NSView {
     var blockExpanded = false {
         didSet {
             guard oldValue != blockExpanded else { return }
-            if !blockExpanded { blockList?.scrollToTop() }
+            // Folding, once it is out of sight (`endFade`): its list would jump while it leaves.
+            if !blockExpanded, leaving == nil, !leavesControls { blockList?.scrollToTop() }
             needsLayout = true; needsDisplay = true; fitContent()
         }
     }

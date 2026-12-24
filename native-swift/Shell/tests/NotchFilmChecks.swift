@@ -61,14 +61,18 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 NSGraphicsContext.restoreGraphicsState()
             }
             frames.append(rep)
+            if watched, !view.state.isOpen { try checks.expect("\(name), frame \(frames.count - 1): nothing to press while it leaves", pressable() == 0) }
             if watched, view.state.isOpen { try checks.expect("\(name), frame \(frames.count - 1): no press while what is seen is not in its place", (pressable() > 0) == !(view.fade != nil && view.bounds.width < 0.95 * view.state.width)) }
             if let back, !turned, index == back {
-                turned = true; turn = frames.count; view.mouseExited(with: event(.mouseExited))
+                turned = true; turn = frames.count
+                if view.state.isOpen { view.mouseExited(with: event(.mouseExited)) } else { view.mouseEntered(with: event(.mouseEntered)) }
                 guard let next = surface.transition, next !== spring else { try checks.expect("\(name) turns round", false); return }
                 next.stop(); spring = next; index = 0; count = Int((spring.duration * 60).rounded(.up))
             } else { index += 1 }
         }
-        try checks.expect("\(name): over, nothing is left on top nor cut", view.fade == nil && view.layer?.mask == nil && view.layer?.sublayers?.contains { $0.zPosition == 1000 } != true)
+        try checks.expect("\(name): over, nothing is left on top nor cut", view.fade == nil && view.layer?.mask == nil && view.layer?.sublayers?.count == view.subviews.count)
+        try checks.expect("\(name): over, its controls are whole, and only there when open", view.stage.alphaValue == 1 && CATransform3DIsIdentity(view.stage.layer!.sublayerTransform)
+            && (view.state.isOpen || pressable() == 0))
         surface.update(view.state.presentation)
         if watched {
             let lights = frames.map(light), strip = Int(view.state.notchHeight), row = lights.map(\.top).max()!
@@ -94,12 +98,12 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 try checks.expect("\(name): turning round keeps the light (\(before) and then \(after))", abs(after - before) * 100 <= 10 * max(before, after))
             }
             // The folded row does not move from its place: folding, turning round or at rest its first letter is where it ends.
-            if !rest, name == "cerrar" || back != nil {
+            if !rest, name == "cerrar" || back != nil, !view.state.isOpen {
                 func start(_ index: Int) -> CGFloat? { lights[index].read.filter { $0.y < strip }.map { CGFloat($0.x) }.min().map { $0 - CGFloat(frames[index].pixelsWide) / 2 } }
                 let end = start(frames.count - 1)!
                 for index in lights.indices { if let at = start(index) { try checks.expect("\(name), frame \(index): the task keeps its place beside the camera (\(at) of \(end))", abs(at - end) <= 1.5) } }
             }
-            if name.hasPrefix("cerrar") || back != nil { try checks.expect("\(name): what is left is beside the camera", lights.last!.read.allSatisfy { $0.y < strip }) }
+            if name.hasPrefix("cerrar") || back != nil, !view.state.isOpen { try checks.expect("\(name): what is left is beside the camera", lights.last!.read.allSatisfy { $0.y < strip }) }
         }
         let cell = NSSize(width: 520, height: 300), shown = Array(frames.prefix(24)), columns = 4, rows = (shown.count + columns - 1) / columns
         let sheet = NSImage(size: NSSize(width: cell.width * CGFloat(columns), height: cell.height * CGFloat(rows)), flipped: false) { rect in
@@ -118,6 +122,10 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
     try film("abrir", watched: true) { view.mouseEntered(with: event(.mouseEntered)) }
     try film("cerrar", watched: true) { view.mouseExited(with: event(.mouseExited)) }
     for turn in [2, 5, 9, 12] { try film("vuelta-\(turn)", watched: true, back: turn) { view.mouseEntered(with: event(.mouseEntered)) } }
+    // And the other way: back in while it was leaving.
+    try film("abrir-otra-vez") { view.mouseEntered(with: event(.mouseEntered)) }
+    try film("vuelta-a-abrir", watched: true, back: 4) { view.mouseExited(with: event(.mouseExited)) }
+    try film("cerrar-otra-vez") { view.mouseExited(with: event(.mouseExited)) }
     try film("terminar") { surface.update(session("finished")) }
     try film("en-reposo") { surface.update(session("ready")) }
     if view.state.notchWidth > 0 {

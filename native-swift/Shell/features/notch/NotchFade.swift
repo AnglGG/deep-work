@@ -126,11 +126,16 @@ extension ShellNotchView {
     }
     func stepFade(_ seconds: Double) {
         guard let fade else { return }
-        if !fade.step(seconds, in: bounds, stage: stage, outline: outline.cgPath) { endFade() }
+        if !fade.step(seconds, in: bounds, stage: stage, outline: outline.cgPath) {
+            let gone = leavesControls; endFade()
+            // Theirs again, light and size: hidden before anything is drawn.
+            if gone { layoutSubtreeIfNeeded() }
+        }
     }
     func endFade() {
         guard let fade else { return }
         fade.cover.removeFromSuperlayer(); stage.layer?.sublayerTransform = CATransform3DIdentity; stage.alphaValue = 1; if layer?.mask === fade.shape { layer?.mask = nil }
+        if !fade.opening, !blockExpanded { blockList?.scrollToTop() }
         self.fade = nil; needsDisplay = true; needsLayout = true
     }
 }
