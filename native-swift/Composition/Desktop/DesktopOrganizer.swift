@@ -98,6 +98,8 @@ struct OrganizerState: Codable, Equatable {
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
     /// needs signing in again (Reconectar).
     var googleCache: [CalendarEvent] = []
+    /// Said once that what is being captured cannot be written down.
+    var draftFailed = false
     var googleUpdated: Date?
     /// Google status of the last planner read (the calendar screen's own schedule is not refreshed here).
     private(set) var calendarQuery = CalendarQuery()
@@ -257,6 +259,8 @@ struct OrganizerState: Codable, Equatable {
         // Read again here: Ajustes may have changed them while the keychain answered.
         (catalog, projectsFile) = services.savedProjects?() ?? (value.catalog, value.projectsFile)
         tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar, sleep: services.pause))
+        // Open since before: from now on it knows his lists.
+        capture.context = captureContext(); capture.rows = captureRows()
         renderStatus()
     }
 

@@ -87,7 +87,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public func focusField() { window?.makeFirstResponder(field) }
 
     /// Clears the title, the priority and the link; the project stays.
-    public func reset() { field.stringValue = ""; found = nil; link = nil; chosenPriority = nil }
+    public func reset() { old = false; field.stringValue = ""; found = nil; link = nil; chosenPriority = nil }
 
     private var told: CaptureDraft?
     /// Set apart while something is searched for.
@@ -100,12 +100,12 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         }
         set {
             field.stringValue = newValue?.text ?? ""; link = newValue.flatMap { new in new.url.map { CaptureLink(url: $0, title: new.linkTitle ?? "") } }
-            chosenPriority = newValue?.priority
+            old = newValue != nil; chosenPriority = newValue?.priority
         }
     }
     /// Without the keyboard any more: what is written waits for the next time; a search does not.
     func leave() {
-        if let back = aside { aside = nil; found = nil; draft = back } else if draft == nil { reset() }
+        if let back = aside { aside = nil; found = nil; draft = back } else if draft == nil { reset() } else { old = true }
     }
     /// The cursor after what is written, so the next key goes on with it instead of replacing it.
     func goOn() { field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0) }
@@ -114,7 +114,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     /// ⌘F: «/» before what is written, with the cursor after it.
     public func search() {
-        if !text.hasPrefix("/") { text = "/" + text }
+        // Looked for before it is written down: it is set apart as it was, and it is there again when the «/» goes.
+        if !text.hasPrefix("/") { if let now = draft { aside = now }; text = "/" + text }
         field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
     }
     private func blocks() -> CaptureIndex {
@@ -160,7 +161,14 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         return true
     }
 
-    public func controlTextDidChange(_ notification: Notification) { refresh() }
+    public func controlTextDidChange(_ notification: Notification) {
+        if let back = aside, !text.hasPrefix("/") { aside = nil; if text.isEmpty { draft = back; goOn(); return } }
+        // Emptied by hand, what follows is something else: it does not take the page nor the priority of the old one.
+        if old, text.isEmpty { reset() }
+        refresh()
+    }
+    /// What is written is of another time.
+    private var old = false
 
     func move(_ step: Int) {
         let selectable = lines.indices.filter { lines[$0].selectable }
@@ -185,7 +193,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     func perform(_ line: CaptureLine) {
         switch line.action {
         case let .pickProject(project): complete(project)
-        case let .open(row): onOpenResult(row); reset(); onDismiss()
+        // First: opening it takes the keyboard, and what was set apart must not be emptied with the search.
+        case let .open(row): leave(); onOpenResult(row); onDismiss()
         case .nothing: break
         }
     }

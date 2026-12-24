@@ -224,6 +224,15 @@ func keyboardChecks(_ checks: Checks) throws {
     try checks.check("and typing goes on with it instead of replacing it", draftView.text == "Llamar a Ana mañana")
     draftView.searchApart(); draftView.search(); type("/baz", into: draftView); let found = !draftView.lines.isEmpty; draftView.leave()
     try checks.check("a search in between does not take it away", found && draftView.text == "Llamar a Ana mañana" && draftView.chosenPriority == 1 && draftView.link?.title == "Una página")
+    // As the window does when it opens a result: it takes the keyboard before the panel has finished.
+    draftView.searchApart(); draftView.search(); type("/baz", into: draftView); draftView.onOpenResult = { _ in draftView.leave() }; command(#selector(NSResponder.insertNewline(_:)), draftView)
+    try checks.check("nor does opening what was found", draftView.text == "Llamar a Ana mañana" && drafts.last == draftView.draft)
+    draftView.search(); let sought = draftView.text; draftView.leave()
+    try checks.check("⌘F over what is written looks for it and gives it back", sought == "/Llamar a Ana mañana" && draftView.text == "Llamar a Ana mañana" && draftView.chosenPriority == 1 && drafts.last == draftView.draft)
+    draftView.search(); type("", into: draftView); try checks.check("…also when the search is rubbed out", draftView.text == "Llamar a Ana mañana")
+    draftView.search(); type("Otra cosa", into: draftView); draftView.leave(); try checks.check("…and what is written instead stands", draftView.text == "Otra cosa")
+    type("", into: draftView); try checks.check("emptied by hand, the next one starts clean", draftView.link == nil && draftView.chosenPriority == nil && drafts.last == .some(nil))
+    type("Llamar a Ana mañana", into: draftView)
     var savedDrafts = 0, why: String? = "Un momento"; draftView.onCreateTask = { _ in savedDrafts += 1 }; draftView.unready = { _ in why }
     command(#selector(NSResponder.insertNewline(_:)), draftView)
     try checks.check("with nowhere to save it, it says so and keeps it", savedDrafts == 0 && draftView.footer.text == "Un momento" && draftView.text == "Llamar a Ana mañana")

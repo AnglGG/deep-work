@@ -15,7 +15,8 @@ extension DesktopOrganizer {
         do {
             try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(draft).write(to: draftURL, options: .atomic)
-        } catch { shell?.notify("Lo que escribes no se está guardando en el Mac: termina antes de cerrar Deep Work.") }
+            draftFailed = false
+        } catch { if !draftFailed { shell?.notify("Lo que escribes no se está guardando en el Mac: termina antes de cerrar Deep Work.") }; draftFailed = true }
     }
     /// Until the keychain answers there is nowhere to write: said there, over what is written.
     private func unready(_ intent: CaptureIntent) -> String? {
@@ -26,7 +27,7 @@ extension DesktopOrganizer {
         case .none, .search: return nil
         }
         guard services.createIn == nil else { return nil }
-        return tasks.waitsForOrigins ? "Aún se están abriendo tus listas: pulsa ↵ otra vez en un momento" : "Conecta Todoist, Notion o Recordatorios en Ajustes para guardarlo"
+        return tasks.waitsForOrigins ? "Aún se están abriendo tus listas: pulsa ↵ otra vez en un momento" : "Conecta un calendario, Todoist, Notion o Recordatorios en Ajustes para guardarlo"
     }
 
     func connectCapture() {
