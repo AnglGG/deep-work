@@ -26,7 +26,8 @@ struct JottedActivity: ActivityAttributes {
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "apuntado-hablando", content: content, trigger: nil))
     }
     @MainActor private static func put(_ state: ContentState) {
-        let content = ActivityContent(state: state, staleDate: nil)
+        // With a block running there are two cards, and iOS keeps one behind the other: this one goes in front for the moment it is there.
+        let content = ActivityContent(state: state, staleDate: nil, relevanceScore: 100)
         if let card = Activity<JottedActivity>.activities.first(where: { $0.activityState == .active }) { Task { await card.update(content) } }
         else if ActivityAuthorizationInfo().areActivitiesEnabled {
             do { _ = try Activity.request(attributes: JottedActivity(), content: content) } catch { Logger(subsystem: "local.angel.deepwork", category: "apuntado").error("\(error, privacy: .public)") }
@@ -54,7 +55,7 @@ struct UndoJottedIntent: LiveActivityIntent {
         Place.shared?.removeObject(forKey: Self.key); Place.shared?.set(true, forKey: Self.undone)
         for card in Activity<JottedActivity>.activities {
             var state = card.content.state; state.undone = true
-            await card.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4)))
+            await card.end(ActivityContent(state: state, staleDate: nil, relevanceScore: 100), dismissalPolicy: .after(.now.addingTimeInterval(4)))
         }
         await BlockActivity.sync(agenda); Place.changed(); await Place.deliver(); await Place.notices()
         return .result()
