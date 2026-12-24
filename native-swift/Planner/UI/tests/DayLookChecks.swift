@@ -50,6 +50,13 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     }}
     view.update(PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items,calendar:utc))
     try checks.check("day: ended early, no line is cut: \(cut.count) \(cut.prefix(4))",cut.isEmpty)
+    // In the window as it opens too, not only in a wide one, and every name is read whole beside it.
+    var tried:[CGFloat]=[]
+    for width in stride(from:CGFloat(640),through:780,by:20){
+        let usual=PlannerView(state:PlannerState(mode:.day,anchor:at(0),now:at(9.68),items:items,calendar:utc));usual.frame=NSRect(x:0,y:0,width:width,height:720);let its=host(usual);let it=usual.grid.itemViews["r"]!
+        try checks.check("day: a block of \(Int(it.bounds.width)) says how long is left with its word",it.countdown!.worded==(it.bounds.width>=600) && it.lines[0].text=="Preparar los pedidos");tried.append(it.bounds.width);its.close()
+    }
+    try checks.check("day: tried just over the width it asks for: \(tried)",tried.contains{$0>=600 && $0<640})
     try checks.check("day: a thin outline for what is still to come",box("c").border<1.5 && run.border==2)
     // A long one: its head keeps the tint of what is planned until the time gone by fills it, and the level goes on under it.
     var long=block("l","Conectar pagos",9,12);long.active=true;long.countdown = .running(until:at(12))

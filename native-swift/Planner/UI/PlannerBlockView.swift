@@ -323,7 +323,7 @@ final class PlannerItemView: NSView {
         defer { clearLevel(from: before); for pill in [pause, end, extend, join, didIt].compactMap({ $0 }) { pill.ground(ink(under: pill.frame)) } }
         countdown?.isHidden = look != .running || item.countdown == nil || narrow || draft != nil && !large
         if let countdown, !countdown.isHidden {
-            countdown.large = large; countdown.worded = visibleWidth >= 640; countdown.small = bounds.height >= 44 ? PlannerText.middleCountdownFont : trailingFont; countdown.now = max(now, countdown.now); countdown.value = item.countdown
+            countdown.large = large; countdown.worded = visibleWidth >= 600; countdown.small = bounds.height >= 44 ? PlannerText.middleCountdownFont : trailingFont; countdown.now = max(now, countdown.now); countdown.value = item.countdown
             let size = countdown.fittingSize
             countdown.frame = large ? NSRect(x: visibleWidth - 16 - size.width, y: 9, width: size.width, height: 38)
                 : NSRect(x: visibleWidth - textInset - size.width, y: rowMiddle - size.height / 2, width: size.width, height: size.height)
