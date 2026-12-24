@@ -31,7 +31,7 @@ struct DeepWorkApp: App {
             Group { if let model = opening.model { root.environment(model) } else { UnreadView(retry: opening.wake) } }
                 .environment(\.locale, Place.calendar.locale!).preferredColorScheme(.dark).tint(.ink)
                 .onOpenURL { if $0.host() == "apuntar" { opening.model?.openCapture() } }
-                .onChange(of: phase, initial: true) { if phase == .active { opening.wake() } }
+                .onChange(of: phase, initial: true) { opening.model?.leaving(phase != .active); if phase == .active { opening.wake() } }
         }
     }
 }

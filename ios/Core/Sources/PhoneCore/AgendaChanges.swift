@@ -168,7 +168,7 @@ extension Agenda {
 }
 
 extension Agenda {
-    fileprivate var ids: Set<String> { Set(tasks.map(\.id) + blocks.map(\.id) + reminders.map(\.id)) }
+    var ids: Set<String> { Set(tasks.map(\.id) + blocks.map(\.id) + reminders.map(\.id)) }
 }
 
 /// A work block while it is being made or edited: one task, several, or none.

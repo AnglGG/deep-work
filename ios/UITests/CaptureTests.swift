@@ -1,27 +1,53 @@
 import XCTest
 
-/// Pulling «Apuntar» down never loses what is written: it asks, or it is there the next time.
+/// Writing down without deciding anything: there is nothing to press, and nothing is lost whatever happens to the app.
 final class CaptureTests: XCTestCase {
     private let app = XCUIApplication(), patience: TimeInterval = 20
-
-    func testPulledDownNothingWrittenIsLost() {
-        continueAfterFailure = false
-        app.launchArguments = ["-datos", "ejemplo", "-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.launch()
+    override func setUp() { continueAfterFailure = false }
+    private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    private func tab(_ name: String) { let b = app.tabBars.buttons[name].firstMatch; XCTAssertTrue(b.appears(within: patience), name); b.tap() }
+    private func there(_ title: String) -> XCUIElement { app.buttons[title].firstMatch }
+    private func picture(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+    private let same = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]
+    private func launch() {
+        app.launchArguments = ["-datos", "ejemplo"] + same; app.launch()
         // Right after installing, the system may have opened it by itself, without these arguments.
         if !app.staticTexts["Lunes 21"].firstMatch.waitForExistence(timeout: 5) { app.terminate(); app.launch() }
-        let field = app.descendants(matching: .any)["campo"].firstMatch, open = app.tabBars.buttons["Apuntar"].firstMatch, discard = app.buttons["Descartar"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: patience)); open.tap()
-        XCTAssertTrue(field.waitForExistence(timeout: patience)); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience))
-        field.typeText("Idea a medias"); XCTAssertEqual(field.value as? String, "Idea a medias")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
-        let asks = discard.waitForExistence(timeout: 3)
-        XCTContext.runActivity(named: "Al bajarla: " + (asks ? "pregunta" : "se cierra")) { _ in }
-        if asks {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); XCTAssertTrue(discard.waitForNonExistence(timeout: patience))
-        } else { XCTAssertTrue(field.waitForNonExistence(timeout: patience), "no se ha bajado"); open.tap(); XCTAssertTrue(field.waitForExistence(timeout: patience)) }
-        XCTAssertEqual(field.value as? String, "Idea a medias")
-        app.descendants(matching: .any)["cancelar"].firstMatch.tap(); XCTAssertTrue(discard.waitForExistence(timeout: patience)); discard.tap()
-        XCTAssertTrue(field.waitForNonExistence(timeout: patience))
-        open.tap(); XCTAssertTrue(field.waitForExistence(timeout: patience)); XCTAssertEqual(field.value as? String ?? "", "")
+    }
+    private func open() { tab("Apuntar"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience)); XCTAssertEqual(find("campo").value as? String ?? "", "", "always blank") }
+
+    /// Killed in the middle of a word, with no network (the simulator has none of it): what was written is in the list, and nothing had to be pressed.
+    func testKilledInTheMiddleOfAWord() {
+        launch(); open(); find("campo").typeText("Comprar bombillas\nLlamar al fonta"); app.terminate()
+        app.launchArguments = same; app.launch(); tab("Tareas")
+        XCTAssertTrue(there("Comprar bombillas").appears(within: patience)); XCTAssertTrue(there("Llamar al fonta").exists); picture("tras-morir")
+        app.terminate(); app.launch(); tab("Tareas"); XCTAssertTrue(there("Llamar al fonta").appears(within: patience))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Llamar al fonta'")).count, 1, "once, however many times it is opened")
+    }
+    /// Pulled down, it is saved: each line goes up in its shape, several in a sentence are several, and they can be changed or taken back.
+    func testPulledDownItIsSaved() {
+        launch(); open(); let field = find("campo"); picture("apuntar-1-vacia")
+        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora")
+        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); picture("apuntar-3-bloque")
+        field.typeText("Enviar la factura el lunes\nCena con Luis el sábado a las 21\nComprar pan y pagar la luz\n"); XCTAssertTrue(find("apuntado-Pagar la luz").appears(within: patience)); picture("apuntar-4-varias")
+        // Rubbed out from an empty line, the last one comes back to be written on.
+        field.typeText(XCUIKeyboardKey.delete.rawValue); XCTAssertTrue(field.soon(patience) { (field.value as? String)?.contains("luz") == true }); field.typeText(" y el gas\n")
+        XCTAssertTrue(find("apuntado-Pagar la luz y el gas").appears(within: patience)); picture("apuntar-5-corregida")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(app.staticTexts["5 cosas apuntadas"].firstMatch.appears(within: patience)); picture("apuntadas")
+        open(); let bread = find("apuntado-Comprar pan"); XCTAssertTrue(bread.appears(within: patience), "what was just written is in sight"); picture("recien-apuntado")
+        bread.tap(); app.buttons["Quitar"].firstMatch.tap(); XCTAssertTrue(bread.leaves(within: patience)); field.typeText("\n")
+        tab("Tareas"); XCTAssertTrue(there("Pagar la luz y el gas").appears(within: patience)); XCTAssertFalse(there("Comprar pan").exists)
+    }
+    /// Another app for a moment, to look something up: it is saved already, and one goes on writing where one was.
+    func testLeavingForAMoment() {
+        launch(); open(); find("campo").typeText("Pedir cita"); XCUIDevice.shared.press(.home); Thread.sleep(forTimeInterval: 1); app.activate()
+        XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String, "Pedir cita")
+        find("campo").typeText(" con el dentista\n\n"); tab("Tareas")
+        XCTAssertTrue(there("Pedir cita con el dentista").appears(within: patience)); XCTAssertFalse(there("Pedir cita").exists, "the same one, written on")
+    }
+    func testWithTheLargestText() {
+        app.launchArguments = ["-datos", "ejemplo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + same; app.launch(); open()
+        find("campo").typeText("Llamar a Marta mañana a las 10\nEnviar la factura el lunes"); XCTAssertTrue(find("destino").isHittable); picture("apuntar-grande")
     }
 }

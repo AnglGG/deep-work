@@ -43,6 +43,11 @@ import WidgetKit
     @Shown private(set) var toast: Toast?
     @Shown var tab: Tab = .day
     @Shown var sheet: Sheet?
+    /// What is being written down, kept from the first letter (`typed`), and what was a moment ago.
+    @Shown var session = CaptureSession()
+    @Shown private var recents: [CaptureSession.Made] = []
+    var recent: [CaptureSession.Made] { recents.filter { one in !session.made.contains { $0.id == one.id } && (saved.task(one.id)?.done == false || saved.block(one.id) != nil || saved.reminders.contains { $0.id == one.id }) } }
+    private var began: Agenda?, still: Task<Void, Never>?, left: Date?, forgets: Task<Void, Never>?
     /// The system's undo: shaking the phone, or three fingers to the left.
     weak var system: UndoManager?
     /// The block being made or edited, while its panel is open.
@@ -143,6 +148,7 @@ import WidgetKit
         if let fresh = try? store.opened(now: Place.now, calendar), fresh != saved, fresh.lost != true || saved.lost == true {
             together { now = Place.now; saved = fresh }
         }
+        if sheet != .capture { recover() }
         if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }
         let agenda = saved; Task { await BlockActivity.sync(agenda) }
     }
@@ -290,7 +296,7 @@ import WidgetKit
     func openTask(_ id: String) { Haptic.pick(light: true); sheet = .task(id) }
     func close() { sheet = nil }
     /// The sheet is gone, by the finger or by a button.
-    func closed() { if sheet == nil { if plan?.id != nil { askIfAhead() }; plan = nil } }
+    func closed() { if sheet == nil { if plan?.id != nil { askIfAhead() }; plan = nil; finishCapture() } }
     @discardableResult func done(_ task: TaskEntry) -> Bool { leave(task); return change("Hecha") { $0.complete(task.id, true) } }
     /// From its circle in a list: kept at once, whatever happens to the app next. What waits is only the drawing.
     func finish(_ task: TaskEntry) {
@@ -386,22 +392,53 @@ import WidgetKit
 
     // MARK: Capture
 
-    func openCapture() { sheet = .capture }
-    func save(_ text: String) {
-        let what = Capturing.reader.read(text, now: now, calendar: calendar, projects: saved.projects)
-        guard what.target != .nothing else { return close() }
-        close()
-        var where_: CapturePreview?
-        guard change(where_?.saved, animation: Move.entry, failed: "No se ha podido guardar. Lo que has escrito sigue en +", { where_ = $0.capture(what, now: now, calendar) }) else { Place.shared?.set(text, forKey: "borrador"); return }
-        Haptic.settle()
-        if let day = where_?.day {
-            together(nil) {
-                self.day = day
-                if case .hour(let hour)? = where_?.tint { target = Target(day: day, hour: hour) }
-            }
-        }
-        if let where_, where_.tint != .list { askForNotices() }
+    /// Always blank: what was being written before is in its place already.
+    func openCapture() { finishCapture(); sheet = .capture }
+    private static let journal = "apuntando"
+    /// A letter more. It is on this phone at once; it goes to the list, and out to the Mac, when the line is finished or after a pause: not «Llam», «Llamar a M».
+    func typed(_ finished: Bool) {
+        keepDraft(); still?.cancel()
+        if finished { write(finished: false); return }
+        still = Task { [weak self] in try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { self?.write(finished: false) } }
     }
+    private func keepDraft() { Place.shared?.set(session.isEmpty ? nil : try? JSONEncoder().encode(session), forKey: Self.journal) }
+    @discardableResult private func write(finished: Bool) -> Bool {
+        still?.cancel()
+        var next = session; let before = saved
+        // Read first: most of the times nothing is new, and nothing has to be written.
+        var copy = saved; next.write(to: &copy, finished: finished, with: Capturing.reader, now: now, calendar)
+        guard copy != saved else { session = next; keepDraft(); return true }
+        next = session
+        guard change(undoable: false, failed: "No se ha podido guardar. Lo que has escrito sigue en +", { next.write(to: &$0, finished: finished, with: Capturing.reader, now: now, calendar) }) else { return false }
+        if began == nil { began = before }
+        session = next; keepDraft(); return true
+    }
+    /// The app goes to the back, or may: whatever is written is finished. The sheet stays, for who only went to look something up.
+    func leaving(_ away: Bool) {
+        if away { if sheet == .capture { left = left ?? .now; write(finished: true) } }
+        else if let left { self.left = nil; if sheet == .capture, left.timeIntervalSinceNow < -60 { close() } }
+    }
+    /// The app died with something half written: it is put where it goes, and nothing has to be done again.
+    private func recover() {
+        // Left by the version before this one, which kept it apart until it was saved.
+        if session.isEmpty, let old = Place.shared?.string(forKey: "borrador") { Place.shared?.removeObject(forKey: "borrador"); session = CaptureSession(old); finishCapture() }
+        guard session.isEmpty, let data = Place.shared?.data(forKey: Self.journal), let kept = try? JSONDecoder().decode(CaptureSession.self, from: data) else { return }
+        session = kept; finishCapture()
+    }
+    func finishCapture() {
+        guard !session.isEmpty else { session = CaptureSession(); began = nil; return }
+        guard write(finished: true) else { return }
+        let made = session.made, said = session.said, before = began
+        session = CaptureSession(); began = nil; keepDraft()
+        guard !made.isEmpty else { return }
+        recents = made; forgets?.cancel(); forgets = Task { [weak self] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { self?.recents = [] } }
+        say(said, undo: before.map { AgendaUndo(before: $0, after: saved) }); Haptic.settle()
+        let blocks = made.compactMap { saved.block($0.id) }
+        // One thing with its hour: there it is. With several, one stays where one was.
+        if made.count == 1, let block = blocks.first { together(nil) { day = Day(block.start, calendar); target = Target(day: day, hour: block.start.hour) } }
+        if !blocks.isEmpty || made.contains(where: { one in saved.task(one.id)?.due != nil || saved.reminders.contains { $0.id == one.id } }) { askForNotices() }
+    }
+    func takeBack(_ one: CaptureSession.Made) { recents.removeAll { $0.id == one.id }; change("Quitado") { $0.drop(one.id) } }
     private func askForNotices() { Task { await Notices.shared.needed() } }
     /// A block just put or moved, still to come.
     private func askForNotices(for id: String?) { if let block = id.flatMap({ saved.block($0) }), block.start > now { askForNotices() } }

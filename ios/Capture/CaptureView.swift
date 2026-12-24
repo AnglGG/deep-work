@@ -84,9 +84,15 @@ struct CaptureView: View {
 struct CaptureField: UIViewRepresentable {
     @Binding var text: String
     var parts: [NSRange], color: UIColor, size: CGFloat
+    /// Return begins another line, and only on an empty one it is over.
+    var many = false
+    /// Rubbing out with nothing left: the line before comes back.
+    var back: () -> Void = {}
     var send: () -> Void
 
     final class Field: UITextView {
+        var back: () -> Void = {}
+        override func deleteBackward() { let empty = text.isEmpty; super.deleteBackward(); if empty { back() } }
         override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { becomeFirstResponder() } }
     }
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -101,15 +107,16 @@ struct CaptureField: UIViewRepresentable {
     func makeUIView(context: Context) -> Field {
         let view = Field(usingTextLayoutManager: true)
         view.backgroundColor = .clear; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0; view.isScrollEnabled = false
-        view.tintColor = .white; view.returnKeyType = .done; view.keyboardAppearance = .dark; view.autocapitalizationType = .sentences; view.delegate = context.coordinator
+        view.tintColor = .white; view.returnKeyType = many ? .default : .done; view.keyboardAppearance = .dark; view.autocapitalizationType = .sentences; view.delegate = context.coordinator
         view.accessibilityLabel = "Apunta lo que sea"; view.accessibilityIdentifier = "campo"
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
     }
     func updateUIView(_ view: Field, context: Context) {
-        context.coordinator.parent = self
-        let line = NSMutableParagraphStyle(); line.minimumLineHeight = size * 1.25; line.maximumLineHeight = size * 1.25
-        let base: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: UIColor.label, .paragraphStyle: line]
+        context.coordinator.parent = self; view.back = back
+        let line = NSMutableParagraphStyle(), height = size * (many ? 1.18 : 1.25); line.minimumLineHeight = height; line.maximumLineHeight = height
+        var base: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size, weight: many ? .bold : .semibold), .foregroundColor: UIColor.label, .paragraphStyle: line]
+        if many { base[.kern] = -0.022 * size }
         view.typingAttributes = base
         // Dictation and accents in progress are the keyboard's: do not touch them.
         guard view.markedTextRange == nil else { return }
