@@ -38,6 +38,13 @@ func listingChecks(_ checks: Checks) throws {
         && filling.flatMap(ids).filter { $0 == "practice" }.count == 1 && !filling.flatMap(ids).contains("meeting") && !filling.contains { $0.kind == .done }
         && filling.map(\.title) == [nil, nil, "Sin fecha", "Más adelante · 2 ▸"])
 
+    // The days around today are kept: asked for another today or another zone, they are the others.
+    var kept = Calendar(identifier: .gregorian); kept.timeZone = TimeZone(identifier: "Europe/Madrid")!; kept.locale = Locale(identifier: "es_ES")
+    var far = kept; far.timeZone = TimeZone(identifier: "Pacific/Auckland")!
+    let night = ISO8601DateFormatter().date(from: "2026-12-31T22:30:00Z")!, after = night.addingTimeInterval(3600)
+    func said(_ today: Date, _ calendar: Calendar) -> [String] { ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"].map { TaskText.day($0, today: today, calendar: calendar) } }
+    let around = [said(night, kept), said(after, kept), said(night, far), said(night, kept)]
+    try checks.check("«hoy» follows midnight, the year and the zone: \(around)", around == [["ayer", "hoy", "mañana", "2 ene 2027"], ["30 dic 2026", "ayer", "hoy", "mañana"], ["30 dic 2026", "ayer", "hoy", "mañana"], ["ayer", "hoy", "mañana", "2 ene 2027"]])
     let when = [("2026-10-30", "del 30 oct"), ("2026-11-06", "del viernes"), ("2026-11-08", "de ayer"), ("2026-11-09", "hoy"), ("2026-11-10", "mañana"),
                 ("2026-11-12", "jueves"), ("2026-11-15", "domingo"), ("2026-11-16", "16 nov"), ("2027-01-03", "3 ene 2027")]
     try checks.check("The date at the right, in words", when.allSatisfy { TaskText.when(TaskDue(date: $0.0), today: today, calendar: calendar) == $0.1 }
