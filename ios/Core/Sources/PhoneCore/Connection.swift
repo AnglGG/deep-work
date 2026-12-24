@@ -185,14 +185,14 @@ import SyncDomain
     @discardableResult public func answer(_ failure: Failure, retry: Bool) -> Bool {
         do { if retry { return try client.retry(failure.id) != nil }; try client.dismiss(failure.id); return true } catch { return false }
     }
-    /// `mine` without what was refused, of the days the picture does not reach: nothing else would take it back.
-    static func refused(_ mine: Agenda, _ orders: [SyncOrder]) -> Agenda {
+    /// `mine` without what has just been refused and has not been asked for again since, of the days the picture does not reach: nothing else would take it back.
+    static func refused(_ mine: Agenda, _ orders: [SyncOrder], waiting: Set<String>) -> Agenda {
         var mine = mine
         for op in orders.reversed().flatMap({ $0.ops.reversed() }) {
             switch op {
-            case let .createBlock(id, _, _, _): mine.blocks.removeAll { $0.id == id && $0.work == nil }
-            case let .changeBlock(id, from, to):
-                if let i = mine.blocks.firstIndex(where: { $0.id == id && $0.work == nil && abs($0.start.timeIntervalSince(to.start)) < 60 }) { mine.blocks[i].start = from.start; mine.blocks[i].end = from.end }
+            case let .createBlock(id, _, _, _) where !waiting.contains(id): mine.blocks.removeAll { $0.id == id && $0.work == nil }
+            case let .changeBlock(id, from, to) where !waiting.contains(id):
+                if let i = mine.blocks.firstIndex(where: { $0.id == id && $0.work == nil && abs($0.start.timeIntervalSince(to.start)) < 60 && abs($0.end.timeIntervalSince(to.end)) < 60 }) { mine.blocks[i].start = from.start; mine.blocks[i].end = from.end }
             default: break
             }
         }
@@ -238,7 +238,9 @@ import SyncDomain
         try store.update { a in
             // Something changed meanwhile: it goes out first, in the next pass.
             guard a == last else { return }
-            let new = Self.agenda(client.picture, over: Self.refused(a, client.notices.compactMap(\.order)), waiting: Set(client.pending.flatMap(\.ops).flatMap(\.touches)), now: now(), calendar)
+            let waiting = Set(client.pending.flatMap(\.ops).flatMap(\.touches)), fresh = client.notices.filter { a.takenBack?.contains($0.id) != true }.compactMap(\.order)
+            var new = Self.agenda(client.picture, over: Self.refused(a, fresh, waiting: waiting), waiting: waiting, now: now(), calendar)
+            new.takenBack = client.notices.isEmpty ? nil : client.notices.map(\.id)
             if new != a { try leaving(new, next: nil) }
             a = new; mine = new
         }

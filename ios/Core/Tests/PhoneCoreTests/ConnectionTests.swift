@@ -58,6 +58,18 @@ import XCTest
         mac.refuse = false; phone.answer(phone.failures[0], retry: true); await phone.sync(); try await mac.work(clock); await phone.sync()
         XCTAssertTrue(mac.picture.blocks.contains { $0.title == "Revisión anual" }); XCTAssertTrue(phone.failures.isEmpty)
     }
+    /// Refused once, moved there again by hand and taken: the notice of the first time, still to be answered, does not put it back.
+    func testAnOldRefusalDoesNotMoveABlockBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar), later = far.addingTimeInterval(7200)
+        store.update { _ = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar) }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        func start() -> Date? { store.read().blocks.first { $0.title == "Revisión anual" }?.start }
+        let id = try XCTUnwrap(store.read().blocks.first { $0.title == "Revisión anual" }).id
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync(); mac.refuse = true; try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(start(), far); XCTAssertEqual(phone.failures.count, 1); mac.refuse = false
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync(); try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
+        XCTAssertEqual(start(), later); XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later)
+    }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {
         await phone.sync(); let mine = store.read()

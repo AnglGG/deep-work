@@ -190,6 +190,8 @@ public struct Agenda: Codable, Equatable, Sendable {
     }
     /// What Ángel has taken away since the Mac's last picture. Only this is deleted there: something may be missing here for many other reasons.
     public var removed: [String]?
+    /// The refusals still to be answered that have been taken out of here already: only once, for the same may be asked for again and taken.
+    public var takenBack: [String]?
     /// What the Mac's last picture says of the notices.
     public var mac: [MacNotice]?
     /// The Mac measures something that is no block of the day: until when.
@@ -198,6 +200,6 @@ public struct Agenda: Codable, Equatable, Sendable {
     public init(tasks: [TaskEntry] = [], blocks: [Block] = [], reminders: [Reminder] = []) {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
-    /// The same to the eye: `removed` is only for the Mac.
+    /// The same to the eye: `removed` is only for the Mac, and `takenBack` for `Connection`.
     public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil }
 }
