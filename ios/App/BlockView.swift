@@ -148,6 +148,7 @@ struct BlockView: View {
                     // With no line under it, when it is (or how long is left) goes after the title, never at the other end; and it gives way to it.
                     if tight, !large {
                         ViewThatFits(in: .horizontal) {
+                            if let whose, !live { HStack(alignment: .firstTextBaseline, spacing: 8) { name.fixedSize(); Text(when + whose).font(.system(size: 13 * scale).monospacedDigit()).foregroundStyle(second).fixedSize() } }
                             HStack(alignment: .firstTextBaseline, spacing: 8) { name.fixedSize(); Text(live ? Self.clock(block.remaining(at: now)) : when).font(.system(size: 13 * scale).monospacedDigit()).foregroundStyle(second).fixedSize().transaction { $0.animation = nil } }
                             name.lineLimit(1)
                         }.transition(.identity)
@@ -156,7 +157,12 @@ struct BlockView: View {
                 }.frame(minHeight: large && tight ? nil : 22 * scale, maxHeight: large || wraps ? nil : (doubled ? 40 : 22) * scale).layoutPriority(1).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.title = $0 }.padding(.trailing, big ? (stacked ? 0 : 118 * scale) : row ? 0 : action != nil && !below ? actionWidth + extra : small ? smallWidth : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
                 else if beside { ViewThatFits(in: .horizontal) { Text(line).fixedSize(); Color.clear.frame(width: 1) }.font(.system(size: 13 * scale).monospacedDigit()).frame(height: 18 * scale, alignment: .leading).padding(.trailing, actionWidth) }
-                else if showsLine { Text(line).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.line = $0 }.padding(.trailing, small ? smallWidth : row ? actionWidth + extra : 0).offset(y: lift[1]) }
+                else if showsLine { ViewThatFits(in: .horizontal) {
+                    // Whose it is goes after when it is, whole or not at all.
+                    if let whose { Text(line + whose).fixedSize() }
+                    // The buttons are as large with any text: with larger text, paused, the hours give way whole.
+                    if headed, phase == .paused { Text(line).fixedSize(); Text("En pausa") } else { Text(line) }
+                }.font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.line = $0 }.padding(.trailing, headed ? 118 : small ? smallWidth : row ? actionWidth + extra : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
             }.contentTransition(.identity).frame(maxHeight: large ? wordsRoom : wraps ? height - (offer?.spot == .bottom ? 40 : 18 + foot) * scale : nil, alignment: large && tight ? .center : .top).padding(.horizontal, 14).padding(.top, tight ? (large ? 2 * scale : max(0, (height - 22 * scale) / 2)) : (beside ? 6 : room < 60 && !large ? max(2, (room - 40) / 2) : 10) * scale)
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
@@ -190,6 +196,7 @@ struct BlockView: View {
         if narrow, phase == .running { return [Self.clock(block.remaining(at: now)), "hasta " + block.end.clock].joined(separator: " · ") }
         return phase == .done ? when + " · " + Spanish.duration(block.workedTime(at: now)) : phase == .paused ? "En pausa" + (small ? "" : " · " + when) : when
     }
+    private var whose: String? { block.isEvent || block.project.isEmpty || large ? nil : " · " + block.project }
     private var when: String { "\(block.start.clock) – \((live ? block.end : end).clock)" }
 
     // MARK: Buttons
