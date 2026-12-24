@@ -62,7 +62,7 @@ extension DesktopOrganizer {
     /// How long a pass waits for Todoist, Notion or Reminders when they take a change and do not answer. Then it goes on with the blocks and the other
     /// orders: this one stays waiting, and it is looked at again as soon as they do.
     var listPatience: TimeInterval = 5
-    static let slow = "Tus listas tardan en contestar"
+    static func slow(_ origin: TaskOrigin?) -> String { "\(origin.map { OrganizerText.source(origin: $0) } ?? "Una de tus listas") tarda en contestar" }
     /// The phone was slower than this to reach the Mac: the hours it says are recorded apart.
     static let slack: TimeInterval = 120
 
@@ -146,7 +146,7 @@ extension DesktopOrganizer {
     private static func lost(_ unit: TaskWriteUnit) -> String {
         unit.writes.filter { $0.state != .applied }.map { write -> String in if case .setPriority = write.change { return "su prioridad" }; return "su duración" }.joined(separator: " ni ")
     }
-    private static func asAsked(_ write: TaskWrite) -> Bool {
+    static func asAsked(_ write: TaskWrite) -> Bool {
         switch write.state {
         case .applied: true
         case let .conflict(value): value == write.change.target
@@ -361,8 +361,9 @@ extension DesktopOrganizer {
     func withdraw(_ step: String) async -> SyncResult? {
         if let late = taken.removeValue(forKey: step) { return late }
         // Asked for and not written anywhere yet, behind another change of its task: it cannot be taken back until it is.
-        guard waits(step) else { return asking.contains(step) ? .later(Self.slow) : nil }
-        guard let result = await soon(Self.undo + step, { await self.retract(step) }, late: { self.taken[step] = $0 }) else { return .later(Self.slow) }
+        guard waits(step) else { return asking[step].map { .later($0) } }
+        let why = asking[step] ?? Self.slow(organizer.tasks.origin(unit: step))
+        guard let result = await soon(Self.undo + step, why, { [organizer, listPatience] in organizer.tasks.stuck(for: listPatience, unit: step) }, { await self.retract(step) }, late: { self.taken[step] = $0 }) else { return .later(why) }
         return result
     }
     private func retract(_ step: String) async -> SyncResult? {
@@ -398,11 +399,23 @@ extension DesktopOrganizer {
     func perform(_ step: SyncStep) async -> SyncResult {
         // Blocks and sessions never wait for Todoist.
         guard let task = Self.task(step.op) else { return await make(step) }
-        return await soon(step.id, {
+        let origin = origin(step.op), why = Self.slow(origin)
+        return await soon(step.id, why, { [organizer, listPatience] in organizer.tasks.stuck(for: listPatience, on: origin) }, {
             // What the Mac itself is sending now of that task counts as well.
             await self.organizer.tasks.landed(task)
             return await self.make(step)
-        }) ?? .later(Self.slow)
+        }) ?? .later(why)
+    }
+    /// The list a change is for: only that one holds it.
+    private func origin(_ op: SyncOp) -> TaskOrigin? {
+        if let task = Self.task(op), let item = organizer.tasks.item(id: task) { return item.origin }
+        switch op {
+        case .addReminder: return .reminders
+        case let .createTask(_, _, _, detail): 
+            guard let name = detail?.project.map(OrganizerDeadlines.folded) else { return organizer.services.createIn?.origin }
+            return organizer.captureTargets().projects.first { OrganizerDeadlines.folded($0.name) == name }.flatMap { organizer.destination(id: $0.destination.id) }?.origin
+        default: return nil
+        }
     }
     private static func task(_ op: SyncOp) -> String? {
         switch op {
@@ -413,10 +426,10 @@ extension DesktopOrganizer {
     }
     private static let undo = "undo "
     /// What was asked of the lists and is still going on, by step, and what taking one back came to after its pass had gone on.
-    private var asking: Set<String> = [], taken: [String: SyncResult] = [:]
+    private var asking: [String: String] = [:], taken: [String: SyncResult] = [:]
     func sending(_ order: String) -> String? {
         let own = order + "/"
-        return asking.contains { $0.hasPrefix(own) || $0.hasPrefix(Self.undo + own) } ? Self.slow : nil
+        return asking.first { $0.key.hasPrefix(own) || $0.key.hasPrefix(Self.undo + own) }?.value
     }
     func has(_ step: String, detail: Bool) -> Bool {
         organizer.tasks.units.contains { $0.id == step && $0.status == .applied } && (!detail || organizer.tasks.units.contains { $0.id == step + "/detail" })
@@ -430,13 +443,14 @@ extension DesktopOrganizer {
     }
     /// `work`, or nil once an origin has it stuck. It goes on all the same, and when it ends the orders are looked at again: what it did is in the tasks'
     /// ledger, by the step's name, as when the app dies half-way.
-    private func soon<T>(_ id: String, _ work: @escaping @MainActor () async -> T, late: @escaping @MainActor (T) -> Void = { _ in }) async -> T? {
-        guard asking.insert(id).inserted else { return nil }
+    private func soon<T>(_ id: String, _ why: String, _ stuck: @escaping @MainActor () -> Bool, _ work: @escaping @MainActor () async -> T, late: @escaping @MainActor (T) -> Void = { _ in }) async -> T? {
+        guard asking[id] == nil else { return nil }
+        asking[id] = why
         return await withCheckedContinuation { waiting in
             let race = Race<T>(waiting)
             Task { [organizer] in
                 let value = await work()
-                asking.remove(id)
+                asking[id] = nil
                 if !race.end(value), !stopped {
                     late(value)
                     await desk.sync(); while desk.syncing { try? await Task.sleep(nanoseconds: 5_000_000) }
@@ -445,9 +459,9 @@ extension DesktopOrganizer {
                 }
                 withExtendedLifetime(organizer) {}
             }
-            Task { [organizer] in
+            Task {
                 while !race.over {
-                    if organizer.tasks.stuck(for: listPatience) { _ = race.end(nil) } else { try? await Task.sleep(nanoseconds: 50_000_000) }
+                    if stuck() { _ = race.end(nil) } else { try? await Task.sleep(nanoseconds: 50_000_000) }
                 }
             }
         }

@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-import recorridos
+import recorridos  # It says in which simulator: the one that the turn gives (`TURNO_SIMULADOR`).
 
 PROJECT = recorridos.PROJECT
 SEEN = Path.home() / 'Library/Caches/deep-work-peliculas'
@@ -152,8 +152,15 @@ def look(folder):
         for fault in faults: print(f'✗ {name}: {fault} · {film}')
         if not faults: print(f'✓ {name}')
         bad += bool(faults)
-    print('Películas: todas bien.' if not bad else f'Películas: {bad} mal.')
+    print('Películas: todas se ven bien.' if not bad else f'Películas: {bad} mal.')
     return 0 if bad else len(NAMES)
+
+
+def cut(report, run=subprocess.run):
+    """[(film, why)] of those whose steps did not end: what there is of them may look right."""
+    read = run(['xcrun', 'xcresulttool', 'get', 'test-results', 'summary', '--path', report], cwd=PROJECT, capture_output=True, text=True)
+    failures = json.loads(read.stdout).get('testFailures', []) if not read.returncode else []
+    return [(re.sub(r'\(\)$', '', f.get('testName', '?')), f.get('failureText', '').split('\n')[0][:160]) for f in failures] or [('?', 'sin decir por qué')]
 
 
 def record(udid):
@@ -164,7 +171,9 @@ def record(udid):
     if subprocess.run(['xcrun', 'xcresulttool', 'export', 'attachments', '--path', RESULT, '--output-path', str(folder)], cwd=PROJECT, capture_output=True).returncode:
         print(f'Películas: FALLO, no hay informe (código {code}).'); return 0
     right = look(folder)
-    if code: print('Alguna no se pudo grabar entera.')
+    if code:
+        for name, why in cut(RESULT): print(f'✗ {NAMES.get(name, name)}: no se grabó entera, {why}')
+        print('Películas: no vale, alguna se quedó a medias.')
     return 0 if code else right
 
 

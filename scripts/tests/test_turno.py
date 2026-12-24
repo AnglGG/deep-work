@@ -103,8 +103,8 @@ class TestLanes(unittest.TestCase):
         settle = mock.patch.object(turno, 'SETTLE', 0); settle.start(); self.addCleanup(settle.stop)
         self.held = []; self.addCleanup(lambda: [self.leave(each) for each in list(self.held)])
 
-    def go(self, own, before=(), room=True):
-        locks = turno.grant(own, list(before), lambda running: room if isinstance(room, bool) else running in room)
+    def go(self, own, before=(), room=True, second=lambda: False):
+        locks = turno.grant(own, list(before), lambda running: room if isinstance(room, bool) else running in room, second=second)
         if locks: self.held.append(locks)
         return locks
 
@@ -157,15 +157,83 @@ class TestLanes(unittest.TestCase):
             for each in (first, second): os.utime(each[0].name, (time.time() - 21,) * 2)
             self.assertTrue(self.go(self.MAC))
 
-    def test_a_simulator_only_in_the_first_lane_so_never_two(self):
+    def test_without_the_second_a_simulator_only_in_the_first_lane_so_never_two(self):
         first = self.go(self.MAC); self.assertIsNone(self.go(self.PHONE))
         self.leave(first); self.assertTrue(self.go(self.PHONE)); self.assertIsNone(self.go(self.PHONE)); self.assertTrue(self.go(self.MAC))
+
+    def test_the_second_simulator_is_for_who_takes_the_given_one_and_while_nobody_is_at_the_mac(self):
+        EITHER, away = {**self.PHONE, 'either': True}, {'second': lambda: True}
+        first = self.go(self.PHONE); self.assertIsNone(self.go(self.PHONE, **away)); self.assertIsNone(self.go(EITHER, second=lambda: False))
+        other = self.go(EITHER, before=[self.PHONE, self.MAC], **away); self.assertTrue(other[1].name.endswith(turno.SECOND_LOCK))
+        self.assertIsNone(self.go(EITHER, **away))  # Never three.
+        # Both count: two more beside them, not three.
+        self.assertTrue(self.go(self.MAC) and self.go(self.MAC)); self.assertIsNone(self.go(self.MAC))
+        self.leave(other); self.assertIsNone(self.go(EITHER, before=[EITHER], **away)); self.assertTrue(self.go(EITHER, **away))
+        self.leave(first)
+
+    def test_who_waits_for_the_second_is_not_left_without_a_lane_by_those_behind(self):
+        EITHER = {**self.PHONE, 'either': True}; self.go(self.PHONE)
+        self.assertIsNone(self.go(self.MAC, before=[EITHER], second=lambda: True))
+        self.assertTrue(self.go(self.MAC, before=[EITHER], second=lambda: False))  # It cannot go in: nobody waits for it.
+
+    def test_who_can_use_either_leaves_the_first_to_who_can_only_use_that(self):
+        EITHER = {**self.PHONE, 'either': True}
+        def go(narrow, may=True):
+            locks = turno.grant(EITHER, [], lambda running: True, second=lambda: may, narrow=narrow); names = [Path(each.name).name for each in locks]
+            for each in locks: each.close()
+            return names
+        self.assertEqual([go(False), go(True), go(True, may=False)], [[turno.LANES[0]], [turno.LANES[1], turno.SECOND_LOCK], [turno.LANES[0]]])
+        beside = [turno.take(turno.FOLDER / name) for name in turno.LANES[1:4]]; self.addCleanup(lambda: [each.close() for each in beside])
+        self.assertEqual(go(True), [turno.LANES[0]])  # Without a lane for the second it does not wait for one with the first empty.
+
+    def test_two_simulators_never_start_at_once(self):
+        EITHER, away = {**self.PHONE, 'either': True}, {'second': lambda: True}
+        with mock.patch.object(turno, 'SETTLE', 20):
+            first = self.go(self.PHONE); self.assertIsNone(self.go(EITHER, **away)); os.utime(first[0].name, (time.time() - 21,) * 2)
+            self.assertTrue(self.go(EITHER, **away)); self.leave(first); self.assertIsNone(self.go(self.PHONE))
+            os.utime(turno.FOLDER / turno.SECOND_LOCK, (time.time() - 21,) * 2); self.assertTrue(self.go(self.PHONE))
+
+    def test_the_second_needs_the_plug_memory_and_nobody_at_the_mac(self):
+        def may(battery='AC', memory=60, idle=600, there=True):
+            said = {'pmset': f"Now drawing from '{battery} Power'", 'sysctl': str(memory), 'ioreg': f'"HIDIdleTime" = {int(idle * 1e9)}'}
+            with mock.patch.multiple(turno, real=lambda: True, there=lambda: there, read=lambda name, *_, **__: said[name]): return turno.second()
+        self.assertEqual([may(), may(battery='Battery'), may(memory=39), may(idle=30), may(there=False)], [True, False, False, False, False])
+        self.assertFalse(turno.second())  # Not the real queue.
+
+    def test_a_simulator_written_in_any_of_its_scripts_is_the_only_one_it_can_use(self):
+        inner, outer = Path(turno.FOLDER) / 'inner.sh', Path(turno.FOLDER) / 'outer.sh'
+        outer.write_text(f'zsh {PROJECT}/ios/recorridos.sh --con-turno\nzsh {inner}')
+        for text, either in (('true', True), ('xcrun simctl io booted screenshot x', False), ('xcrun simctl shutdown "Turno 17e"', False),
+                             ('xcodebuild -destination id=FCDCF006-D5EA-490D-B691-F56EED08ADDF test', False), ('n=${TURNO_SIMULADOR:-Turno 17e}', True)):
+            inner.write_text(text)
+            with self.subTest(text): self.assertEqual(turno.needs(['zsh', str(outer)]).get('either', False), either)
 
     def test_first_come_first_served(self):
         self.assertIsNone(self.go(self.MAC, before=[self.MAC])); self.assertIsNone(self.go(self.PHONE, before=[self.MAC]))
         # The one that waits for the simulator's lane is not overtaken in it; in the other, that it cannot use, it loses nothing.
         second = self.go(self.MAC, before=[self.PHONE]); self.assertTrue(second[0].name.endswith(turno.LANES[1]))
         self.assertTrue(self.go(self.PHONE))
+
+    def test_of_two_for_the_simulator_the_short_goes_first_until_the_long_has_waited_enough(self):
+        long, mac, short = {'name': 'long', 'since': 100, **self.PHONE}, {'name': 'mac', 'since': 200, **self.MAC}, {'name': 'short', 'since': 300, **self.PHONE, 'short': True}
+        everyone = [long, mac, short]
+        def order(now):
+            def before(own): return [each['name'] for each in turno.ahead(own, [each for each in everyone if each is not own], now)]
+            found = sorted(everyone, key=lambda own: len(before(own)))
+            # One order for all: each has before it exactly those that say they go first, so nobody waits in a circle.
+            for place, own in enumerate(found): self.assertEqual(before(own), [each['name'] for each in found[:place]])
+            return [each['name'] for each in found]
+        self.assertEqual(order(400), ['short', 'mac', 'long'])  # The one of the Mac keeps its place.
+        self.assertEqual(order(100 + turno.OVERTAKEN), ['long', 'mac', 'short'])
+
+    def test_some_flows_by_name_are_short_and_a_whole_run_is_not(self):
+        script = Path(turno.FOLDER) / 'uno.sh'
+        script.write_text('xcodebuild -scheme DeepWork -destination "platform=iOS Simulator,id=A" -only-testing:DeepWorkUITests/FlowTests/testSearch test')
+        self.assertEqual(turno.needs(['zsh', str(script)]), {**self.PHONE, 'short': True})
+        self.assertEqual(turno.needs(['zsh', str(PROJECT / 'ios/recorridos.sh'), '--con-turno']), {**self.PHONE, 'either': True})
+        with mock.patch.dict(os.environ, {'TURNO_CORTO': '1'}):
+            self.assertEqual(turno.needs(['zsh', str(PROJECT / 'ios/recorridos.sh'), '--con-turno']), {**self.PHONE, 'short': True, 'either': True})
+            self.assertEqual(turno.needs(['true']), self.MAC)
 
     def test_what_measures_runs_alone_and_nobody_slips_in_before_it(self):
         first = self.go(self.MAC); self.assertIsNone(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC, before=[self.ALONE]))
@@ -211,7 +279,7 @@ class TestLanes(unittest.TestCase):
                              ("xcodebuild -scheme DeepWork \\\n  -destination 'generic/platform=iOS' build", self.MAC), ("xcodebuild -scheme X -destination 'platform=macOS' test", self.MAC),
                              (f"DESTINO='platform=iOS Simulator,id=A' zsh {PROJECT}/ios/build.sh", self.PHONE), (f'DESTINO="id=$D" zsh {PROJECT}/ios/build.sh', self.PHONE),
                              (f'zsh {PROJECT}/ios/build.sh test-without-building', self.PHONE), ('xcodebuild -scheme DeepWork test', self.PHONE),
-                             (f'zsh {PROJECT}/ios/device.sh\nzsh {PROJECT}/ios/recorridos.sh', self.PHONE)):
+                             (f'zsh {PROJECT}/ios/device.sh\nzsh {PROJECT}/ios/recorridos.sh', {**self.PHONE, 'either': True})):
             script.write_text(order)
             with self.subTest(order): self.assertEqual(turno.needs(['zsh', str(script)]), needs)
         script.write_text(f'zsh {PROJECT}/ios/build.sh')
@@ -239,7 +307,7 @@ class TestLanes(unittest.TestCase):
             with self.subTest(left=left, waiting=waiting), mock.patch.object(turno, 'read', return_value=left) as said, mock.patch.object(turno, 'FOLDER', Path(tempfile.gettempdir())), \
                     mock.patch.object(turno, 'queue', return_value=waiting), mock.patch.object(turno.subprocess, 'Popen') as later: turno.quiet_phone()
             self.assertEqual((any('shutdown' in call.args for call in said.call_args_list), later.called), (now, after))
-            if after: self.assertEqual(later.call_args.args[0][2:], ['--apagar', str(turno.WARM)])
+            if after: self.assertEqual(later.call_args.args[0][2:], ['--apagar', str(turno.WARM), turno.SIMULATOR])
 
     def test_nobody_comes_in_while_a_simulator_starts(self):
         for listing, young in (('  00:12 launchd_sim', True), ('01:29 launchd_sim', True), ('01:30 launchd_sim', False), ('01:00:05 launchd_sim', False), ('01-00:00:05 launchd_sim', False),
@@ -258,6 +326,13 @@ class TestLanes(unittest.TestCase):
             return said.called
         self.assertTrue(off()); self.assertTrue(off(text='simulador')); self.assertTrue(off(later=True)); self.assertTrue(off(waiting=[self.MAC]))
         self.assertFalse(off(waiting=[self.PHONE])); self.assertFalse(off(text='simulador', later=True))
+
+    def test_the_second_goes_off_even_if_others_wait_because_they_may_never_get_it(self):
+        lock = turno.FOLDER / turno.SECOND_LOCK
+        for ago, off in ((60, True), (-60, False)):
+            lock.write_text(''); os.utime(lock, (time.time() - ago,) * 2)
+            with mock.patch.object(turno, 'read') as said, mock.patch.object(turno, 'queue', return_value=[self.PHONE]), mock.patch.object(turno, 'carried', return_value=False): turno.cool(0, turno.SECOND)
+            self.assertEqual([call.args[-1] for call in said.call_args_list], [turno.SECOND] if off else [])
 
     def test_asking_where_the_sdk_is_is_no_simulator(self):
         for said, kind in (('xcodebuild -sdk macosx -version Path', 'otro'), ('xcodebuild -sdk macosx -find swiftc', 'compilar'), ('xcodebuild -project ios/DeepWork.xcodeproj -scheme DeepWork test', 'simulador'),
@@ -330,12 +405,17 @@ class TestPower(unittest.TestCase):
 
     def test_what_is_born_later_is_frozen_too_and_a_look_that_fails_leaves_nothing_frozen(self):
         first, late, looks, seen = self.bystander(), self.bystander(), [], []
+        # It ends when it has been looked at enough: with the Mac full, one that lasted 0.3 s had ended before the first look.
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); enough = Path(folder.name) / 'ya'
         def others():
             looks.append(1)
             if len(looks) == 2: raise subprocess.CalledProcessError(1, 'ps')  # With the first already stopped.
             return [first] if len(looks) < 5 else [first, late]
-        def halt(): seen.append((self.state(first), self.state(late))); return len(seen) < 6
-        with contextlib.redirect_stderr(io.StringIO()): self.assertEqual(run(['sleep', '0.3'], 5, every=0.05, halt=halt, others=others, look=0.05), 0)
+        def halt():
+            seen.append((self.state(first), self.state(late)))
+            if len(seen) == 6: enough.touch()
+            return len(seen) < 6
+        with contextlib.redirect_stderr(io.StringIO()): self.assertEqual(run(['sh', '-c', f'until [ -e {enough} ]; do sleep 0.05; done'], 60, every=0.05, halt=halt, others=others, look=0.05), 0)
         self.assertEqual((seen[1][0], seen[1][1] == 'T', seen[5]), ('T', False, ('T', 'T'))); self.assertNotIn('T', (self.state(first), self.state(late)))
 
     def test_one_that_is_ended_while_frozen_ends_and_leaves_nothing_frozen(self):
@@ -357,8 +437,8 @@ sys.exit(turno.main(['60', 'sh', '-c', 'echo $$ > {pid}; sleep 60']))"""], env={
             ours, theirs = 'A' * 8 + '-1111-1111-1111-' + 'A' * 12, 'B' * 8 + '-1111-1111-1111-' + 'B' * 12
             for udid, name in ((ours, turno.SIMULATOR), (theirs, 'iPhone 18 Pro')): (Path(folder) / udid).mkdir(); (Path(folder) / udid / 'device.plist').write_bytes(plistlib.dumps({'name': name}))
             listing = f'  11 launchd_sim /x/Devices/{theirs}/data/a.plist\n  12 launchd_sim /x/Devices/{ours}/data/a.plist\n  13 grep launchd_sim /x/Devices/{ours}/\n'
-            with mock.patch.object(turno.subprocess, 'check_output', return_value=listing), mock.patch.object(turno, 'family', side_effect=lambda root: [root, 99]): self.assertEqual(turno.simulated(Path(folder)), [12, 99])
-            with mock.patch.object(turno.subprocess, 'check_output', return_value='1 launchd\n'): self.assertEqual(turno.simulated(Path(folder)), [])
+            with mock.patch.object(turno.subprocess, 'check_output', return_value=listing), mock.patch.object(turno, 'family', side_effect=lambda root: [root, 99]): self.assertEqual(turno.simulated(devices=Path(folder)), [12, 99])
+            with mock.patch.object(turno.subprocess, 'check_output', return_value='1 launchd\n'): self.assertEqual(turno.simulated(devices=Path(folder)), [])
 
     def test_closed_on_battery_the_simulator_goes_off_at_once_even_if_another_waits(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(turno, 'FOLDER', Path(folder)), mock.patch.object(turno, 'LOOK', 0.01), mock.patch.object(turno, 'queue', return_value=[self.PHONE]):

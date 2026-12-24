@@ -16,7 +16,8 @@ final class FilmTests: XCTestCase {
         mark("listo"); still(0.5)
     }
     private func still(_ seconds: Double = 1.2) { Thread.sleep(forTimeInterval: seconds) }
-    private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    /// Whatever it takes to be there: on a busy Mac the first keyboard needed more than the pause after the touch, and the film ended halfway.
+    private func find(_ id: String) -> XCUIElement { let e = app.descendants(matching: .any)[id].firstMatch; XCTAssertTrue(e.waitForExistence(timeout: 20), id); return e }
     private func bar(_ name: String) { app.tabBars.buttons[name].firstMatch.tap() }
 
     func testZAbrir() { launch(); app.terminate(); still(1.5); app.launch(); still(2) }

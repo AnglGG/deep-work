@@ -62,7 +62,7 @@ final class OrganizerButton: SpokenButton {
     @objc private func invoke() { handler() }
     private func configure() {
         bezelStyle = .push; borderShape = .capsule
-        if kind == .primary { tintProminence = .primary; keyEquivalent = "\r" }
+        if kind == .primary { bezelColor = Theme.text; tintProminence = .primary; keyEquivalent = "\r" }
         guard kind == .notice else { return }
         if quiet { bezelStyle = .accessoryBarAction }
         showsBorderOnlyWhileMouseInside = quiet

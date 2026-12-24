@@ -20,7 +20,10 @@ final class CalendarStyle {
 /// Ajustes › Calendarios: the system's button with a closure; `emphasized` is the panel's one action, on ↵.
 final class CalendarButton: SpokenButton {
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
-    var emphasized = false { didSet { tintProminence = emphasized ? .primary : .automatic; keyEquivalent = emphasized ? "\r" : "" } }
+    var emphasized = false { didSet { tint(); keyEquivalent = emphasized ? "\r" : "" } }
+    override var isEnabled: Bool { didSet { tint() } }
+    /// White as every other main button (`SystemButton.prominent`), grey while it cannot be pressed.
+    private func tint() { let on = emphasized && isEnabled; bezelColor = on ? Theme.text : nil; tintProminence = on ? .primary : emphasized ? .none : .automatic }
     var handler: () -> Void = {}
     init(_ title: String, action: @escaping () -> Void) {
         super.init(frame: .zero); self.title = title; handler = action
