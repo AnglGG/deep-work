@@ -67,6 +67,18 @@ final class CaptureSessionTests: XCTestCase {
         XCTAssertEqual(agenda.blocks.map(\.id), [id], "looking changes nothing"); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(agenda.blocks.map { calendar.component(.hour, from: $0.start) }, [11])
         session.finishLine(); session.remove(session.finished.first!); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(titles, ["De antes"]); XCTAssertEqual(session.made.count, 1)
     }
+    /// While one writes, a task is done on the Mac, another comes, and a block is moved there: «Deshacer» takes back what was written and nothing else.
+    func testTakenBackWithoutUndoingTheMac() {
+        func block(_ id: String, _ from: Double) -> Block { Block(id: id, title: id, start: now.addingTimeInterval(from), end: now.addingTimeInterval(from + 1800)) }
+        agenda.blocks = [block("gestor", 7080), block("aparte", 28800)]; var steps: [JottedUndo] = []
+        func save(_ text: String) { let before = agenda; type(text, finished: true); steps.append(JottedUndo(agenda.ids.subtracting(before.ids).sorted(), before: before, after: agenda)) }
+        save("Dentista a las 13:30"); XCTAssertNotEqual(agenda.block("gestor")?.start, now.addingTimeInterval(7080), "it made room")
+        agenda.complete("vieja", true); agenda.tasks.append(TaskEntry(id: "del-mac", title: "Del Mac", project: "Tienda")); agenda.blocks[agenda.blocks.firstIndex { $0.id == "aparte" }!] = block("aparte", 32400)
+        save("Dentista a las 13:30\nPan")
+        let undo = AgendaUndo(before: JottedUndo.without(session.made.map(\.id), steps, in: agenda), after: agenda); undo.apply(to: &agenda, now: now)
+        XCTAssertEqual(Set(titles), ["De antes", "Del Mac"]); XCTAssertEqual(agenda.task("vieja")?.done, true, "done on the Mac, it stays done")
+        XCTAssertEqual(agenda.block("gestor")?.start, now.addingTimeInterval(7080), "back at its hour"); XCTAssertEqual(agenda.block("aparte")?.start, now.addingTimeInterval(32400), "moved on the Mac"); XCTAssertEqual(agenda.blocks.count, 2)
+    }
     /// «Deshacer» on the lock screen, that only has what was kept apart: the day is as it was before.
     func testTakenBackFromTheLockScreen() throws {
         agenda.blocks = [Block(id: "gestor", title: "Llamar al gestor", start: now.addingTimeInterval(7080), end: now.addingTimeInterval(8880))] // 13:40 – 14:10.
