@@ -959,7 +959,8 @@ extension DesktopOrganizer {
                 return .done
             } catch { return .refused(Self.words(error)) }
         }
-        guard var event = event(id), var end = CalendarDates.parse(event.end) else { return .refused("El bloque ya no existe") }
+        // Begun last night with this Mac asleep, it is on that day: from today on it is not seen.
+        guard var event = event(id, near: at), var end = CalendarDates.parse(event.end) else { return .refused("El bloque ya no existe") }
         guard OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) else { return .refused("Es un evento, no un bloque de trabajo") }
         let commands = organizer.runtime.commands, title = DesktopOrganizer.blockName(event, organizer.tasks), from = min(at, now)
         // The pauses this Mac slept through, one of them perhaps still going on, pushed it back: it has left what was planned and not worked.
@@ -971,7 +972,7 @@ extension DesktopOrganizer {
         if event.staysPut, end <= now { return step.until.map { record(title, from, $0, event, step.id) } ?? .refused("«\(title)» ya había terminado") }
         if stop.timeIntervalSince(end) > Self.slack, !event.staysPut {
             let longer = change(id, SyncSpan(start: start, end: end), SyncSpan(start: start, end: stop), step)
-            guard longer == .done, let moved = self.event(id), let new = CalendarDates.parse(moved.end), new > now else { return longer == .done ? .refused("«\(title)» ya había terminado") : longer }
+            guard longer == .done, let moved = self.event(id, near: start), let new = CalendarDates.parse(moved.end), new > now else { return longer == .done ? .refused("«\(title)» ya había terminado") : longer }
             event = moved; end = new
         }
         if now.timeIntervalSince(from) > Self.slack { _ = record(title, from, step.until ?? now, event, step.id) }

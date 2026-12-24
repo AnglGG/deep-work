@@ -680,6 +680,16 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     spin(timeout: 5) { story.organizer.sync!.desk.inboxCount == 0 }; for _ in 0..<3 { try story.run("releer") { await story.organizer.refresh() }; try round(); spin(timeout: 0.2) { false } }
     try check("lists: a day put back while its list was silent, and that undone, is the first one (\(there("Tarea 3").first?.due?.date ?? "-"))", there("Tarea 3").first?.due?.date == later.day && story.phone.notices.isEmpty)
 
+    // A block of tomorrow begun tonight on the iPhone, with the Mac asleep until the next morning: it is of yesterday by then, and it counts.
+    try begin("overnight"); let night = day.addingTimeInterval(21.5 * 3600); story.clock.now = night.timeIntervalSince1970 * 1000
+    let tomorrow = SyncSpan(start: span(33).start, end: span(34).end), tonight = SyncSpan(start: night, end: night.addingTimeInterval(2 * 3600))
+    _ = try story.ask([.changeBlock(id: "block3", from: SyncSpan(start: span(19).start, end: span(20).end), to: tomorrow)]); try round(); try round()
+    let put = starts("Bloque 3") == [tomorrow.start], begun = try story.ask([.changeBlock(id: "block3", from: tomorrow, to: tonight), .startWork(block: "block3", at: night)])
+    try story.run("el iPhone") { await story.phone.sync() }; story.clock.now += 11 * 3_600_000; for _ in 0..<4 { try round(); spin(timeout: 0.2) { false } }
+    let counted = story.runtime.sessions.records().filter { $0.objective.contains("Bloque 3") }.map { Int($0.elapsedMs / 60_000) }
+    try check("lists: a block of another day begun last night is found the next morning, and its time counts (\(counted), \(story.phone.notices.map(\.reason)))",
+              put && waiting([begun]) == [false] && story.phone.notices.isEmpty && starts("Bloque 3") == [night] && counted == [120])
+
     // Opened with it silent from the first reading: the tasks of the last time are there, and the blocks go on. Nobody asks the Mac: its
     // first look is too soon, and it looks again.
     try begin("opened"); story.close(); story.todoist.blank = true

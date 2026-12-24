@@ -649,12 +649,12 @@ public enum SyncResult: Equatable, Sendable {
             if undoing, host.work()?.block == id { return .stop(.conflict("«\(block.title)» está en marcha")) }
             guard block.movable else { return .stop(.refused("Este bloque ya no se quita desde aquí: bórralo en el Mac")) }
             return block.span == span || host.aside(id, from: span) ? .perform : .stop(.conflict("En el Mac está a otra hora"))
-        case let .startWork(id, _):
+        case let .startWork(id, at):
             if let work = host.work(), !made.contains("work") {
                 if work.block == id { return work.running ? .already : .perform }
                 return .stop(.conflict("En el Mac hay otra sesión en marcha: \(work.title)"))
             }
-            return undoing || host.block(id, near: nil) != nil || made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe"))
+            return undoing || host.block(id, near: at) != nil || made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe"))
         // Time worked is always taken, whatever happened to its block.
         case .pauseWork, .finishWork, .logWork, .unlogWork, .addReminder, .removeReminder: return .perform
         }
