@@ -2,9 +2,9 @@ import XCTest
 @testable import PhoneCore
 
 final class JottedShelfTests: XCTestCase {
-    private let name = "estante-" + UUID().uuidString
-    private var shelf: JottedShelf { JottedShelf(UserDefaults(suiteName: name)) }
-    override func tearDown() { UserDefaults().removePersistentDomain(forName: name) }
+    private let suite = "estante-" + UUID().uuidString
+    private var shelf: JottedShelf { JottedShelf(UserDefaults(suiteName: suite)) }
+    override func tearDown() { UserDefaults().removePersistentDomain(forName: suite) }
 
     /// «No he oído nada» after having written something down: touched, it is not the other time that is taken back.
     func testOnlyWhatTheCardSaysIsTakenBack() {
