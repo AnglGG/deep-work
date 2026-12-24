@@ -27,7 +27,7 @@ struct TaskSheet: View {
                 ViewThatFits(in: .horizontal) { HStack(spacing: 8) { chips }; VStack(alignment: .leading, spacing: 8) { chips } }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
                 if picking, let due = task.due {
-                    DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { model.setDue(task, Day($0, model.calendar)); withAnimation(Move.smooth) { picking = false } }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange).transition(.opacity)
+                    DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { pick(Day($0, model.calendar)) }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange).transition(.opacity)
                 }
                 // Its own row, no bigger than the rest: it is there to be seen, and most tasks go without.
                 Button { model.openPlan(for: task) } label: { Label("Poner hora", systemImage: "calendar.badge.clock").fontWeight(.semibold) }
@@ -45,6 +45,11 @@ struct TaskSheet: View {
         .onChange(of: task.title) { if !naming { title = task.title } }
         .onChange(of: phase) { if phase != .active { model.rename(task, title) } }
         .onChange(of: task.due) { if task.due == nil { picking = false } }
+    }
+    /// Another day of the month is a choice, and the calendar goes; the wheel of months and years only changes those, and it stays to choose the day.
+    private func pick(_ day: Day) {
+        let chosen = task.due?.day != day.day; model.setDue(task, day)
+        if chosen { withAnimation(Move.smooth) { picking = false } }
     }
     private var name: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
