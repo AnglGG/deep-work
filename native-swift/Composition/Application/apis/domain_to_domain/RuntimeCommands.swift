@@ -48,6 +48,7 @@ public final class RuntimeCommands: SessionCommands, SessionCompletionCommands, 
         guard let discard = sessionDiscard(for: owner) else { throw SessionFailure.invalidTransition }
         try commit { try discard.restore(receipt) }
     }
+    public var cutShort: Double? { sessionLifecycle(for: owner)?.cutShort }
     public func recoverReview() throws {
         guard let lifecycle = sessionLifecycle(for: owner) else { throw SessionFailure.invalidTransition }
         try commit { try lifecycle.recoverReview() }

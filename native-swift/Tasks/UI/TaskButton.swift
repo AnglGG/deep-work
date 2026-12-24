@@ -83,7 +83,7 @@ final class TaskButton: SpokenButton {
             quiet(.regular); isBordered = lively; alignment = .right; setAccessibilityRole(.popUpButton)
             if title.isEmpty { symbol("calendar", 13) } else { imagePosition = .noImage; if tint != nil, tint != style.muted { font = .systemFont(ofSize: 13, weight: .semibold) } }
         case .text: push(.regular)
-        case let .start(switching): push(.large); tintProminence = .primary; symbol(switching ? "arrow.left.arrow.right" : "play.fill", 11, .semibold)
+        case let .start(switching): push(.large); bezelColor = Theme.text; tintProminence = .primary; symbol(switching ? "arrow.left.arrow.right" : "play.fill", 11, .semibold)
         case .link: quiet(.small)
         case .open: quiet(.small); isBordered = lively
         case let .icon(icon): quiet(.regular); borderShape = .circle; image = icon.image(size: 14, weight: .medium); imagePosition = .imageOnly

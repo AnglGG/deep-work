@@ -1,6 +1,7 @@
 import AppKit
 import struct MotionSystem.MotionPolicy
 import enum MotionSystem.Motion
+import enum MotionSystem.Theme
 @testable import CaptureUI
 
 func keyboardChecks(_ checks: Checks) throws {
@@ -27,6 +28,7 @@ func keyboardChecks(_ checks: Checks) throws {
     type("llamar mañana #bazar", into: view)
     try checks.check("a day and a typed # light up in place, and the # sets the project chip", lit() == ["mañana", "#bazar"] && view.text == "llamar mañana #bazar"
         && view.projectChip.title == "Bazar" && view.outcomeView.outcome.place == "A la lista, para mañana" && view.saveButton.isEnabled)
+    try checks.check("«Guardar» is white, not one more blue", view.saveButton.bezelColor == Theme.text && view.saveButton.tintProminence == .primary)
     command(#selector(NSResponder.insertNewline(_:)), view)
     try checks.check("⏎ saves the task with its day, dismisses and clears", events == ["task:llamar|notion-bazar|Bazar|-", "dismiss"] && view.text.isEmpty && made.last?.day == "2026-11-09")
     try checks.check("a typed # is not remembered", view.projectChip.title == "Sin proyecto")
@@ -80,6 +82,7 @@ func keyboardChecks(_ checks: Checks) throws {
     try checks.check("the priority is per task", view.chosenPriority == nil && view.priorityChip.title == "Prioridad")
     events = []; _ = view.saveButton.accessibilityPerformPress()
     try checks.check("«Guardar» with no title does nothing", events.isEmpty && !view.saveButton.isEnabled)
+    try checks.check("…and is grey as any other, not white", view.saveButton.bezelColor == nil)
     view.chosenProject = nil
 
     // The page in front: it arrives after the field, moves nothing, and goes unless it is taken off.
@@ -211,6 +214,32 @@ func keyboardChecks(_ checks: Checks) throws {
         && realView.projectChip.accessibilityValue() as? String == "Sin proyecto"
         && realView.priorityChip.accessibilityValue() as? String == "Prioridad")
     try checks.check("where it goes is read by VoiceOver", realView.outcomeView.accessibilityLabel() == "A la lista, Todoist")
+
+    // A click somewhere else is not «no»: what is written waits.
+    let (draftPanel, draftView) = makePanel(); var drafts: [CaptureDraft?] = []; draftView.onDraft = { drafts.append($0) }
+    draftView.link = CaptureLink(url: "https://example.com/a", title: "Una página"); type("Llamar a Ana", into: draftView); draftView.chosenPriority = 1
+    let written = CaptureDraft(text: "Llamar a Ana", priority: 1, url: "https://example.com/a", linkTitle: "Una página")
+    draftView.leave(); try checks.check("left without saving, all of it is still there", draftView.text == "Llamar a Ana" && draftView.draft == written && drafts.last == written)
+    draftView.goOn(); (draftView.field.currentEditor() as! NSTextView).insertText(" mañana", replacementRange: NSRange(location: NSNotFound, length: 0))
+    try checks.check("and typing goes on with it instead of replacing it", draftView.text == "Llamar a Ana mañana")
+    draftView.searchApart(); draftView.search(); type("/contrato", into: draftView); let found = draftView.lines.contains(where: \.selectable); draftView.leave()
+    try checks.check("a search in between does not take it away", found && draftView.text == "Llamar a Ana mañana" && draftView.chosenPriority == 1 && draftView.link?.title == "Una página")
+    // As the window does when it opens a result: it takes the keyboard before the panel has finished.
+    draftView.searchApart(); draftView.search(); type("/contrato", into: draftView); var opened = 0; draftView.onOpenResult = { _ in opened += 1; draftView.leave() }; command(#selector(NSResponder.insertNewline(_:)), draftView)
+    try checks.check("nor does opening what was found", opened == 1 && draftView.text == "Llamar a Ana mañana" && drafts.last == draftView.draft)
+    draftView.search(); let sought = draftView.text; draftView.leave()
+    try checks.check("⌘F over what is written looks for it and gives it back", sought == "/Llamar a Ana mañana" && draftView.text == "Llamar a Ana mañana" && draftView.chosenPriority == 1 && drafts.last == draftView.draft)
+    draftView.search(); type("", into: draftView); try checks.check("…also when the search is rubbed out", draftView.text == "Llamar a Ana mañana")
+    draftView.search(); type("Otra cosa", into: draftView); draftView.leave(); try checks.check("…and what is written instead stands", draftView.text == "Otra cosa")
+    type("", into: draftView); try checks.check("emptied by hand, the next one starts clean", draftView.link == nil && draftView.chosenPriority == nil && drafts.last == .some(nil))
+    type("Llamar a Ana mañana", into: draftView)
+    var savedDrafts = 0, why: String? = "Un momento"; draftView.onCreateTask = { _ in savedDrafts += 1 }; draftView.unready = { _ in why }
+    command(#selector(NSResponder.insertNewline(_:)), draftView)
+    try checks.check("with nowhere to save it, it says so and keeps it", savedDrafts == 0 && draftView.footer.text == "Un momento" && draftView.text == "Llamar a Ana mañana")
+    why = nil; command(#selector(NSResponder.insertNewline(_:)), draftView)
+    try checks.check("saved, there is nothing left", savedDrafts == 1 && draftView.text.isEmpty && draftView.draft == nil && drafts.last == .some(nil))
+    type("Otra", into: draftView); command(#selector(NSResponder.cancelOperation(_:)), draftView)
+    try checks.check("esc does take it away", draftView.text.isEmpty && drafts.last == .some(nil) && !draftPanel.isVisible)
 
     // Typing cost with a large task list.
     let many = (0..<3000).map { CaptureRow(id: "\($0)", title: "Tarea \($0) para llamar a Bazar", detail: "Todoist") }

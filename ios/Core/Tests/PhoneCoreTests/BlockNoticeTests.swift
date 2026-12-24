@@ -76,6 +76,13 @@ final class BlockNoticeTests: XCTestCase {
         var a = full; XCTAssertFalse(a.postpone(notice.block!, now: at(22), calendar)); XCTAssertEqual(a, full)
         a.removeBlock("u"); XCTAssertTrue(plan(a, 21)[0].later)
     }
+    /// The button says fifteen minutes: with a meeting there it would end up after it. Two that already shared their hours are no reason not to.
+    func testFifteenMinutesOrNothing() {
+        let a = Block(id: "a", title: "Danza", start: at(10), end: at(11)), wall = Agenda(blocks: [a, Block(id: "m", title: "Daily", start: at(11), end: at(11.25), isEvent: true)]), notice = plan(wall, 9)[0]
+        var pressed = wall; XCTAssertFalse(notice.later); XCTAssertFalse(pressed.postpone(notice.block!, now: at(10), calendar)); XCTAssertEqual(pressed, wall)
+        var both = Agenda(blocks: [a, Block(id: "x", title: "Leer", start: at(22), end: at(23.75)), Block(id: "y", title: "Repaso", start: at(23), end: at(24))])
+        XCTAssertTrue(plan(both, 9)[0].later); XCTAssertTrue(both.postpone(notice.block!, now: at(10), calendar)); XCTAssertEqual(both.block("a")?.start, at(10.25)); XCTAssertEqual(both.block("y")?.start, at(23))
+    }
     /// Heard of less than a minute before: now, and once.
     func testAMeetingHeardOfAtTheLastMoment() {
         let late = 16 - 0.5 / 60, notice = plan(day, late).first
@@ -115,9 +122,9 @@ final class BlockNoticeTests: XCTestCase {
     /// iOS keeps 64: the closest, and never fewer than four dates.
     func testAFullFortnight() {
         func blocks(_ n: Int) -> [Block] { (0..<n).map { Block(id: "x\($0)", title: "\($0)", start: at(10 + Double($0) * 5), end: at(11 + Double($0) * 5)) } }
-        func bills(_ day: Int) -> [TaskEntry] { (0..<5).map { TaskEntry(id: "t\($0)", title: "\($0)", due: today.adding(day, calendar)) } }
+        func bills(_ day: Int) -> [TaskEntry] { (0..<5).map { TaskEntry(id: "t\($0)", title: "\($0)", due: today.adding(day + $0, calendar)) } }
         let near = plan(Agenda(tasks: bills(1), blocks: blocks(60)), 9); XCTAssertEqual(near.count, 64)
-        XCTAssertEqual(near.filter { $0.block == nil }.count, 5, "tomorrow's, before a block of twelve days ahead"); XCTAssertFalse(near.contains { $0.block?.id == "x59" })
+        XCTAssertEqual(near.filter { $0.block == nil }.count, 5, "one for each day, before a block of twelve days ahead"); XCTAssertFalse(near.contains { $0.block?.id == "x59" })
         let far = plan(Agenda(tasks: bills(20), blocks: blocks(80)), 9)
         XCTAssertEqual(far.filter { $0.block == nil }.count, 4); XCTAssertEqual(far.filter { $0.block != nil }.map(\.block!.id), (0..<60).map { "x\($0)" })
     }

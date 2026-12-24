@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 
 /// The column's words (es-ES).
 enum TaskText {
@@ -62,19 +63,30 @@ enum TaskText {
 
     static func dayKey(_ date: Date, _ calendar: Calendar) -> String {
         let p = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!)
+        func padded(_ value: Int, _ size: Int) -> String { let text = String(value); return String(repeating: "0", count: max(0, size - text.count)) + text }
+        return padded(p.year!, 4) + "-" + padded(p.month!, 2) + "-" + padded(p.day!, 2)
+    }
+    /// The days around `today`, which every row of a list asks for: worked out once for the same instant and calendar.
+    private struct Near { let at: Date, calendar: Calendar, yesterday: String, today: String, tomorrow: String, week: String, year: Int }
+    private static let known = Mutex<Near?>(nil)
+    private static func near(_ today: Date, _ calendar: Calendar) -> Near {
+        if let known = known.withLock({ $0 }), known.at == today, known.calendar == calendar { return known }
+        func key(_ days: Int) -> String { dayKey(shift(today, days, calendar), calendar) }
+        let near = Near(at: today, calendar: calendar, yesterday: key(-1), today: dayKey(today, calendar), tomorrow: key(1), week: key(7), year: calendar.component(.year, from: today))
+        known.withLock { $0 = near }
+        return near
     }
     static func shift(_ date: Date, _ days: Int, _ calendar: Calendar) -> Date { calendar.date(byAdding: .day, value: days, to: date)! }
 
     /// «hoy», «mañana», «ayer» or «6 nov» (year added when it is not this year's).
     static func day(_ key: String, today: Date, calendar: Calendar) -> String {
-        if key == dayKey(today, calendar) { return "hoy" }
-        if key == dayKey(shift(today, 1, calendar), calendar) { return "mañana" }
-        if key == dayKey(shift(today, -1, calendar), calendar) { return "ayer" }
+        let near = near(today, calendar)
+        if key == near.today { return "hoy" }
+        if key == near.tomorrow { return "mañana" }
+        if key == near.yesterday { return "ayer" }
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, (1...12).contains(parts[1]) else { return key }
-        let year = calendar.component(.year, from: today)
-        return "\(parts[2]) \(months[parts[1] - 1])" + (parts[0] == year ? "" : " \(parts[0])")
+        return "\(parts[2]) \(months[parts[1] - 1])" + (parts[0] == near.year ? "" : " \(parts[0])")
     }
 
     /// Due text for a row; the day is left out when it is the day the row is listed under (`omitDay`).
@@ -129,10 +141,10 @@ enum TaskText {
 
     /// The date at the right of a row: «del viernes», «hoy», «mañana», «jueves», «25 dic», with its hour unless the day has passed.
     static func when(_ due: TaskDue, today: Date, calendar: Calendar) -> String {
-        let short = day(due.date, today: today, calendar: calendar), key = dayKey(today, calendar)
+        let short = day(due.date, today: today, calendar: calendar), near = near(today, calendar)
         let text: String
-        if due.date < key { return overdue(due.date, today: today, calendar: calendar) }
-        if due.date < dayKey(shift(today, 7, calendar), calendar), !["hoy", "mañana"].contains(short) { text = weekday(due.date, calendar) ?? short }
+        if due.date < near.today { return overdue(due.date, today: today, calendar: calendar) }
+        if due.date < near.week, !["hoy", "mañana"].contains(short) { text = weekday(due.date, calendar) ?? short }
         else { text = short }
         return due.time.map { text + " " + clock($0) } ?? text
     }

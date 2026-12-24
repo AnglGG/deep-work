@@ -37,10 +37,10 @@ public final class CapturePanel: NSPanel {
         if let area = (screen ?? NSScreen.main)?.visibleFrame {
             setFrameTopLeftPoint(NSPoint(x: area.midX - frame.width / 2, y: area.maxY - area.height / 4))
         }
-        // The whole window comes in, shadow included, as the system's panels do; it leaves at once, for it empties for the next time.
+        // The whole window comes in, shadow included, as the system's panels do; it leaves at once, for the next time.
         animationBehavior = entrance
         makeKeyAndOrderFront(nil)
-        content.focusField()
+        content.focusField(); content.goOn()
     }
 
     /// With «Reducir movimiento» it is simply there.
@@ -48,7 +48,7 @@ public final class CapturePanel: NSPanel {
 
     public func hide() {
         guard isVisible else { return }
-        animationBehavior = .none; orderOut(nil); content.reset(); onHide()
+        animationBehavior = .none; orderOut(nil); content.leave(); onHide()
     }
 
     override public func resignKey() { super.resignKey(); hide() }

@@ -1,4 +1,5 @@
 import AppKit
+import enum MotionSystem.Theme
 @testable import PlannerUI
 
 /// Blocks like Google Calendar (BloquePopover, BloqueEditor, BloqueGestos): repetition wording, the card, the editor,
@@ -34,6 +35,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
         editor.repeats.title=="Cada 2 semanas el domingo · 6 veces" && editor.calendarButton.title=="Personal")
     editor.start.dateValue=saturday.addingTimeInterval(6*3600);editor.end.dateValue=saturday.addingTimeInterval(7.5*3600);editor.title.stringValue="Tutoría Zoo";editor.notes.string="Índice"
     editor.meet.performClick(nil)
+    try checks.check("the block editor's «Guardar» is white too",editor.save.bezelColor == Theme.text && editor.save.tintProminence == .primary)
     editor.save.performClick(nil)
     let out=saved.last
     try checks.check("Guardar hands back times, title, Meet, rule, task and notes",saved.count==1 && out?.start==saturday.addingTimeInterval(6*3600) &&

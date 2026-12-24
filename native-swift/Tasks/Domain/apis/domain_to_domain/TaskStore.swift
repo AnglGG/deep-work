@@ -9,6 +9,9 @@ public final class TaskStore {
     /// Last version Deep Work left on each task (by local id), after its own write or undo.
     public internal(set) var ownVersions: [String: String] = [:]
 
+    /// How many times it has been looked at (`TaskSyncEngine.photo`).
+    var photos = 0
+
     private struct Stored: Codable {
         var items: [TaskItem]
         var cursors: [String: String]

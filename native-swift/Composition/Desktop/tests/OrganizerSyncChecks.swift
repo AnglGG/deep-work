@@ -77,6 +77,9 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try phone.undo(linked.id); round()
     source.items["t5"]?.notes = "file:///Users/ana/privado.pdf"; wait { await organizer.refresh() }; round()
     try check("sync: a file of the Mac is not sent", organizer.tasks.item(id: fixture.taskID("t5"))?.link != nil && phone.picture.tasks.allSatisfy { $0.link == nil })
+    source.items["t4"]?.repeats = "every day"; wait { await organizer.refresh() }; round()
+    try check("sync: the phone knows which task Todoist repeats, whose day it would refuse to change", phone.picture.tasks.filter { $0.repeats == true }.map(\.title) == ["Preparar demo"])
+    source.items["t4"]?.repeats = nil; wait { await organizer.refresh() }; round()
     let demo = fixture.taskID("t4")
     try phone.perform([.setDue(task: demo, from: SyncDue(day: next), to: SyncDue(day: day))])
     source.items["t4"]?.due = TaskDue(date: OrganizerFixture.day(hour(9), 5)); source.items["t4"]?.version = "fuera"
@@ -201,6 +204,35 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         && !phone.picture.list(now: hour(9)).contains { $0.id == "phone-2" } && phone.picture == organizer.sync!.picture())
     try phone.perform([.changeBlock(id: "phone-block", from: span(18, 19), to: span(20, 21))]); round()
     try check("sync: moved", google("Gimnasio").first.flatMap { CalendarDates.parse($0.start) } == hour(20))
+    // To another day with its task, and back. Todoist's engine takes no date already past, but one it moved goes back to where it was.
+    func toAnotherDay() throws {
+        let bill = fixture.taskID("t1"), held = source.items["t1"]!.due, yesterday = OrganizerFixture.day(hour(9), -1)
+        func dated(_ due: TaskDue, _ from: Double) -> String {
+            source.items["t1"]?.due = due; wait { await organizer.refresh() }
+            let event = fixture.event("Con fecha", hour(from), hour(from + 1), url: OrganizerPlan.blockURL(taskID: bill)); service.events.append(event); organizer.render(); round()
+            return event.eventID
+        }
+        func take(_ id: String, _ due: TaskDue, _ from: Double, _ to: Double) throws -> SyncOrder {
+            try phone.perform([.changeBlock(id: id, from: span(from, from + 1), to: span(to, to + 1)),
+                .setDue(task: bill, from: SyncDue(day: due.date, time: due.time), to: SyncDue(day: RoutineDays.key(hour(to), .current), time: due.time))])
+        }
+        func at(_ from: Double, _ due: TaskDue) -> Bool { google("Con fecha").first.flatMap { CalendarDates.parse($0.start) } == hour(from) && source.items["t1"]?.due == due }
+        stand(at: 16.4)
+        for (name, due, from, to) in [("yesterday's to today", TaskDue(date: yesterday), -14, 19), ("yesterday's with its hour still to come", TaskDue(date: yesterday, time: "23:00"), -14, 19),
+                                      ("today's, its hour over, to tomorrow", TaskDue(date: day, time: "09:00"), 10, 34)] as [(String, TaskDue, Double, Double)] {
+            let order = try take(dated(due, from), due, from, to); round()
+            let went = at(to, TaskDue(date: RoutineDays.key(hour(to), .current), time: due.time)); try phone.undo(order.id); round()
+            try check("sync: \(name), and back where it was (\(phone.notices.map(\.reason)))", went && at(from, due) && phone.notices.isEmpty && phone.pending.isEmpty)
+            service.events.removeAll { $0.title == "Con fecha" }; organizer.render(); round()
+        }
+        // It arrives late: the task's hour went by on the way, and it goes with its block all the same.
+        let due = TaskDue(date: yesterday, time: "17:30"), tardy = try take(dated(due, -14), due, -14, 19)
+        stand(at: 18); round()
+        let moved = at(19, TaskDue(date: day, time: "17:30")) && phone.notices.isEmpty; try phone.undo(tardy.id); round()
+        try check("sync: late, the block moves with its task and nothing is refused; and back (\(phone.notices.map(\.reason)))", moved && at(-14, due) && phone.notices.isEmpty)
+        service.events.removeAll { $0.title == "Con fecha" }; source.items["t1"]?.due = held; stand(at: 9); wait { await organizer.refresh() }; round()
+    }
+    try toAnotherDay()
     try phone.undo(phone.perform([.removeBlock(id: "phone-block", title: "Gimnasio", span: span(20, 21), tasks: [gym])]).id); round()
     try check("sync: removed and brought back, with its task", google("Gimnasio").count == 1 && phone.picture.blocks.first { $0.id == "phone-block" }?.tasks == [gym] && phone.notices.isEmpty)
     // Editing, from the phone.
@@ -533,6 +565,16 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try again.undo(kept.id); pass()
     try check("sync: a birthday is a yearly reminder, apart from the list, and can be taken back", shown && !listed && yearly == TaskRepeat.yearly && memos.items.isEmpty && again.notices.isEmpty)
 
+    // Weeks before they are shown, for the notices that come in time; from what is kept here, and no further.
+    // By days, not hours: this one is the eve of the clocks going back.
+    func on(_ days: Int) -> Date { organizer.calendar.date(byAdding: .day, value: days, to: fixture.today)! }
+    var trip = fixture.event("Viaje a Lisboa", on(40), on(43)), remote = fixture.event("Muy lejos", on(90), on(91)); trip.allDay = true; remote.allDay = true; service.events += [trip, remote]
+    let distant = try again.perform([.addReminder(SyncReminder(id: "lejos", title: "Cumpleaños de Luis", due: SyncDue(day: OrganizerFixture.day(hour(9), 45)), yearly: true))]); stand(at: 23.4); organizer.render(); pass()
+    let ahead = again.picture.further ?? [], near = again.picture.reminders.map(\.title)
+    try check("sync: what is weeks ahead goes too, apart, and only what is dated (\(ahead.map { $0.title + " " + $0.due.day + ($0.yearly ? " anual" : "") }), cerca \(near), se espera \(OrganizerFixture.day(hour(9), 40)))", Set(ahead.map(\.title)) == ["Viaje a Lisboa", "Cumpleaños de Luis"] && !near.contains("Viaje a Lisboa") && !near.contains("Cumpleaños de Luis")
+        && ahead.first { $0.title == "Viaje a Lisboa" }?.due.day == OrganizerFixture.day(hour(9), 40) && ahead.first { $0.title == "Cumpleaños de Luis" }?.yearly == true)
+    try again.undo(distant.id); service.events.removeAll { ["Viaje a Lisboa", "Muy lejos"].contains($0.title) }; stand(at: 22.2); organizer.render(); pass()
+
     // Somebody is invited: Google would write to them. An older iPhone does not know, so the Mac gives it as an event and refuses the order.
     var invited = fixture.event("Con Ana", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")), guests: true)
     invited.attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]
@@ -618,6 +660,20 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
         && google("Con Marta").first.flatMap { CalendarDates.parse($0.end) } == hour(35))
     organizer.finishOpen(); stand(at: 22.2)
     service.events.removeAll { $0.title == "Con Marta" }; organizer.render(); pass()
+    // Made shorter there, and somebody invited since: the iPhone asks for the opposite, and it is known what it takes back.
+    service.events.append(fixture.event("Con Eva", hour(34), hour(35), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t4")))); organizer.render(); pass()
+    let short = again.picture.blocks.first { $0.title == "Con Eva" }!
+    stand(at: 34.25); try again.perform([.startWork(block: short.id, at: hour(34.25))]); pass()
+    try again.perform(all: [([.changeBlock(id: short.id, from: short.span, to: span(34, 34.75))], "Con Eva")]); pass()
+    let shorter = google("Con Eva").first.flatMap { CalendarDates.parse($0.end) } == hour(34.75), rest = organizer.openSession.map { organizer.secondsLeft($0) }
+    let newcomer = service.events.firstIndex { $0.title == "Con Eva" }!
+    service.events[newcomer].hasOtherAttendees = true; service.events[newcomer].attendees = [CalendarAttendee(email: "eva@example.com", name: "Eva")]; organizer.render(); pass()
+    let regret = try again.perform(all: [([.changeBlock(id: short.id, from: span(34, 34.75), to: short.span)], "Con Eva")])[0]; pass()
+    try check("sync: invited after making it shorter, its «Deshacer» does not lengthen the timer alone (\(again.outcome(of: regret.id)?.reason ?? "-"))", shorter && regret.undoes != nil
+        && again.outcome(of: regret.id)?.reason == "Tiene invitados: cámbialo en el Mac" && organizer.openSession.map { organizer.secondsLeft($0) } == rest && service.told.isEmpty)
+    try again.dismiss(regret.id)
+    organizer.finishOpen(); stand(at: 22.2)
+    service.events.removeAll { $0.title == "Con Eva" }; organizer.render(); pass()
 
     // A quarter lent, a meeting right behind and two pauses: the timer keeps what it had left however they come, and a quarter taken back goes back also in a pause.
     // The orders are the ones the iPhone makes (`testEndingSoonerSaysWhetherItWasThePauses`).

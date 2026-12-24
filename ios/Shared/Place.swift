@@ -39,7 +39,7 @@ enum Place {
         let arguments = UserDefaults.standard
         let format = DateFormatter(); format.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"; format.locale = Locale(identifier: "en_US_POSIX")
         own = arguments.string(forKey: "ahora").flatMap(format.date)?.timeIntervalSinceNow ?? 0; shared?.set(own!, forKey: "offset")
-        if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "borrador"); shared?.removeObject(forKey: "borrador-compartido"); shared?.set(arguments.bool(forKey: "control"), forKey: "apuntar"); chmod(file.path, 0o600); shared?.removeObject(forKey: "preguntado"); shared?.set(arguments.bool(forKey: "avisar"), forKey: "avisar") }
+        if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "ficha"); shared?.removeObject(forKey: "borrador"); shared?.removeObject(forKey: "borrador-compartido"); shared?.set(arguments.bool(forKey: "control"), forKey: "apuntar"); chmod(file.path, 0o600); shared?.removeObject(forKey: "preguntado"); shared?.set(arguments.bool(forKey: "avisar"), forKey: "avisar") }
         // Without iCloud what is written waits to go out, for good: each opening read and wrote again the orders of every test before it.
         if ["ejemplo", "vacio", "nuevo"].contains(arguments.string(forKey: "datos")) { try? FileManager.default.removeItem(at: .applicationSupportDirectory.appendingPathComponent("Sync")) }
         switch arguments.string(forKey: "datos") {
@@ -56,6 +56,8 @@ enum Place {
 
     /// The notices again, after a change made outside the app: these intents run in its process, that the system opens if it has to (`DeepWorkApp.init`).
     @MainActor static var notices: () async -> Void = {}
+    /// And on its way to the Mac, with a moment more from iOS: without it, it stays on the phone until the app is opened. Nobody waits for it.
+    @MainActor static var deliver: () -> Void = {}
 
     // MARK: Signal between processes
 

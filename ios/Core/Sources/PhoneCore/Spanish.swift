@@ -11,6 +11,16 @@ public enum Spanish {
     public static func clock(_ date: Date, _ calendar: Calendar) -> String {
         let c = calendar.dateComponents([.hour, .minute], from: date); return clock(minutes: c.hour! * 60 + c.minute!)
     }
+    /// «Mover a 17:00», «Mover a hoy 17:00» from another day, «Mover a mañana» (`whole`: «a mañana a las 10:00»).
+    public static func move(_ block: Block, to: Date, now: Date, _ calendar: Calendar, whole: Bool = false) -> String {
+        let today = calendar.isDate(to, inSameDayAs: now)
+        if today, calendar.isDate(block.start, inSameDayAs: now) { return "Mover a " + clock(to, calendar) }
+        return "Mover a " + (today ? "hoy" : "mañana") + (whole ? " a las " + clock(to, calendar) : today ? " " + clock(to, calendar) : "")
+    }
+    /// «Mañana a la misma hora», or the one it would have after the meeting that is there.
+    public static func tomorrow(_ next: (same: Date, lands: Date), _ calendar: Calendar) -> String {
+        next.lands == next.same ? "Mañana a la misma hora" : "Mañana a las " + clock(next.lands, calendar)
+    }
     /// «1 h 15», «45 min».
     public static func duration(_ seconds: TimeInterval) -> String {
         let total = Int((seconds / 60).rounded()), h = total / 60, m = total % 60

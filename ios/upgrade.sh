@@ -5,8 +5,9 @@
 # que se compilan aquí, y al acabar se desinstalan. El guion solo gasta simulador para probar si las copias ya están compiladas (build/upgrade.listo).
 set -e
 cd "${0:A:h}/.."
-device=${2:-$(xcrun simctl list devices available | sed -nE 's/^ *Turno 17e \(([0-9A-F-]{36})\).*/\1/p' | head -1)}
-[[ -n $device ]] || { echo "Mal: no hay un simulador «Turno 17e»"; exit 1 }
+name=${TURNO_SIMULADOR:-Turno 17e}  # El que da el turno.
+device=${2:-$(xcrun simctl list devices available | sed -nE "s/^ *$name \\(([0-9A-F-]{36})\\).*/\\1/p" | head -1)}
+[[ -n $device ]] || { echo "Mal: no hay un simulador «$name»"; exit 1 }
 old=$PWD/build/anterior new=$PWD/build/nueva ready=build/upgrade.listo this="$1 $(git rev-parse HEAD)" id=
 clean() {
   [[ -n $id ]] && for app in $id $id.uitests.xctrunner; do xcrun simctl uninstall $device $app 2>/dev/null || true; done
