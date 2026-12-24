@@ -236,9 +236,9 @@ final class FlowTests: XCTestCase {
         launch(); bar("Tareas"); picture("lista"); tap("tarea-c")
         wait("tarea-fecha", "El jueves"); due("Sin fecha", "ninguna"); due("Elegir día…", "Hoy"); XCTAssertTrue(app.datePickers.firstMatch.appears(within: patience)); picture("tarea-dia")
         // Another month from the wheels is not a day chosen yet: the calendar waits. A day is, and it goes.
-        app.buttons["DatePicker.Show"].firstMatch.tap(); let month = app.pickerWheels.firstMatch; XCTAssertTrue(month.appears(within: patience))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'selector de año'")).firstMatch.tap(); let month = app.pickerWheels.firstMatch; XCTAssertTrue(month.appears(within: patience))
         month.adjust(toPickerWheelValue: "Enero"); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(app.datePickers.firstMatch.exists, "it closed before choosing the day"); picture("tarea-mes")
-        app.buttons["DatePicker.Show"].firstMatch.tap(); XCTAssertTrue(month.leaves(within: patience))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'selector de año'")).firstMatch.tap(); XCTAssertTrue(month.leaves(within: patience))
         app.datePickers.buttons.matching(NSPredicate(format: "label CONTAINS[c] '14 de enero'")).firstMatch.tap(); XCTAssertTrue(app.datePickers.firstMatch.leaves(within: patience), "a day chosen, the calendar goes")
         due("Hoy", "Hoy"); XCTAssertFalse(app.datePickers.firstMatch.exists)
         tap("prioridad"); app.buttons["Alta"].firstMatch.tap(); wait("prioridad", "alta")

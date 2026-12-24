@@ -33,6 +33,8 @@ struct TaskSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
         }
         .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).presentationDetents([.height(tall)]).presentationDragIndicator(.hidden)
+        // Through the glass, what is behind was a stain among its rows: the red of the number of tasks.
+        .presentationBackground(Color.surface)
         // It opens to go on writing; the next tap puts the cursor where it falls.
         .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.text.endIndex) } } }
         .onDisappear { keep() }
