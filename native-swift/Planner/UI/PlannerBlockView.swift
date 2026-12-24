@@ -190,7 +190,7 @@ final class PlannerItemView: NSView {
     }
     /// Written once for each placement: where the title ends asks for them again and again, at every layout and drawing.
     private var writtenHours: String??, writtenStart: String?
-    private var start: String { if let writtenStart { return writtenStart }; let text = PlannerText.clock(item.start, calendar); writtenStart = text; return text }
+    private var startText: String { if let writtenStart { return writtenStart }; let text = PlannerText.clock(item.start, calendar); writtenStart = text; return text }
     private func writeHours() -> String? {
         switch look {
         case .running: nil
@@ -416,7 +416,7 @@ final class PlannerItemView: NSView {
     private func leading(rows: Int, taken: Int, room: CGFloat, rest: CGFloat, bottom: CGFloat) -> [String]? {
         guard placement.short || CGFloat(taken) * titleLine + PlannerText.subLine > bottom || secondLine == nil else { return nil }
         // Under the first line there is no ▶ to keep room for.
-        guard let lines = PlannerText.wrap(item.title, first: room - PlannerText.width(start, startFont) - 5, width: rest, font: titleFont), lines.count <= rows else { return nil }
+        guard let lines = PlannerText.wrap(item.title, first: room - PlannerText.width(startText, startFont) - 5, width: rest, font: titleFont), lines.count <= rows else { return nil }
         return lines
     }
     private var startFont: NSFont { titleFont == PlannerText.lowFont ? PlannerText.lowSubFont : PlannerText.subFont }
@@ -443,9 +443,9 @@ final class PlannerItemView: NSView {
             : PlannerText.wrap(item.title, width: shown, font: titleFont, maxLines: rows)
         // No line to spare under it: the week says when it begins before the title, which still has to fit whole.
         let begins = narrow && draft == nil && !stuck && (!changing || placement.short) ? leading(rows: rows, taken: titles.count, room: room, rest: textWidth - (x - textInset), bottom: layout == nil ? bottom - top : 0) : nil
-        if let begins { lines.append(Line(text: start, role: .sub, font: startFont, x: x, top: top, height: titleLine)) }
+        if let begins { lines.append(Line(text: startText, role: .sub, font: startFont, x: x, top: top, height: titleLine)) }
         for (index, title) in (begins ?? titles).enumerated() {
-            lines.append(Line(text: title, role: .title, font: titleFont, x: begins != nil && index == 0 ? x + PlannerText.width(start, startFont) + 5 : x, top: top, height: titleLine)); top += titleLine
+            lines.append(Line(text: title, role: .title, font: titleFont, x: begins != nil && index == 0 ? x + PlannerText.width(startText, startFont) + 5 : x, top: top, height: titleLine)); top += titleLine
         }
         if begins != nil, layout == nil { return lines }
         guard !placement.short else { return lines }
