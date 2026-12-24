@@ -193,7 +193,7 @@ extension DesktopOrganizer {
         }
         return SyncPicture(days: SyncSpan(start: range.start, end: range.end),
             tasks: open.map { task($0, later: planned.contains($0.id) && !inBlocks.contains($0.id)) }, blocks: blocks, work: work(),
-            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts(), further: further(now), answers: memory.answers ?? [:])
+            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts(), further: further(now), answers: memory.answers ?? [:], repeats: true)
     }
     /// The yearly dates and the days of the calendar of the next ten weeks that the phone does not get yet: papers are said eight before. From what this
     /// Mac keeps of the calendar, once an hour.

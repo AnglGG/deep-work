@@ -559,17 +559,24 @@ import XCTest
         for _ in 0..<2 { await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never], "also while the Mac does not answer"); try await mac.work(clock) }
         await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never]); XCTAssertNil(store.read().task("regalo")); XCTAssertEqual(mac.picture.answers?["cumple-marta"], "")
     }
+    /// Its block is of a day the Mac's picture does not reach: how often it comes back is still known here, and «Apuntar» does not make another.
+    func testHowOftenIsKeptBeyondThePicture() {
+        var task = TaskEntry(id: "basura", title: "Sacar la basura", due: today.adding(20, calendar), repeats: true); task.rule = "FREQ=WEEKLY;BYDAY=MO"
+        let far = today.adding(20, calendar).at(minutes: 600, calendar), mine = Agenda(tasks: [task], blocks: [Block(id: "casa", title: "Casa", start: far, end: far.addingTimeInterval(3600), tasks: ["basura"])])
+        let there = SyncTask(id: "basura", title: "Sacar la basura", due: SyncDue(day: "\(today.adding(20, calendar))"), later: true, repeats: true), picture = SyncPicture(days: SyncSpan(start: at(0), end: today.adding(14, calendar).start(calendar)), tasks: [there])
+        XCTAssertEqual(Connection.agenda(picture, over: mine, now: clock, calendar).task("basura")?.rule, "FREQ=WEEKLY;BYDAY=MO")
+    }
     /// «Cada lunes sacar la basura»: written here, how often goes with it, and the day it begins. «Deshacer» knows it as its own after going and coming back.
     func testWhatRepeatsSaysHowOften() async throws {
         let (mac, store, phone) = try await pair(), what = CaptureParserReader().read("Cada lunes y jueves sacar la basura", now: clock, calendar: calendar, projects: []); var card: CapturePreview?
         func sent() throws -> [SyncOp] { try mac.transport.parcels.values.flatMap { try SyncCoding.decode(SyncOrder.self, $0.parcel.data).ops } }
-        mac.picture.answers = [:]; try await mac.work(clock); await phone.sync(); let before = store.read()
+        mac.picture.answers = [:]; mac.picture.repeats = true; try await mac.work(clock); await phone.sync(); let before = store.read()
         store.update { card = $0.capture(what, now: self.clock, self.calendar) }; let after = store.read(); await phone.sync()
         XCTAssertEqual(card?.title, "A la lista, cada lunes y jueves"); let made = try XCTUnwrap(store.read().tasks.first { $0.title == "Sacar la basura" }); XCTAssertEqual(made.repeats, true, "also while the Mac does not answer")
         XCTAssertEqual(try sent(), [.createTask(id: made.id, title: "Sacar la basura", due: SyncDue(day: "2026-12-21"), detail: SyncTaskDetail(repeats: "FREQ=WEEKLY;BYDAY=MO,TH"))])
         try await mac.work(clock); await phone.sync(); store.update { AgendaUndo(before: before, after: after).apply(to: &$0, now: self.clock) }; XCTAssertNil(store.read().task(made.id)); await phone.sync(); try await mac.work(clock); XCTAssertFalse(mac.picture.tasks.contains { $0.id == made.id })
-        // A Mac that would make it once: its name says it.
-        mac.picture.answers = nil; try await mac.work(clock); await phone.sync(); store.update { $0.capture(what, now: self.clock, self.calendar) }; await phone.sync()
+        // The Mac of the version before, that keeps his answers and would make it once: he sees it in its name.
+        mac.picture.repeats = nil; try await mac.work(clock); await phone.sync(); store.update { $0.capture(what, now: self.clock, self.calendar) }; await phone.sync()
         XCTAssertEqual(try sent().compactMap { if case let .createTask(_, title, _, detail) = $0 { "\(title) \(detail?.repeats ?? "una vez")" } else { nil } }, ["Sacar la basura (cada lunes y jueves) una vez"])
         // Made once, it is one like any other, and «Deshacer» still knows it.
         let once = try XCTUnwrap(store.read().tasks.first { $0.title.hasPrefix("Sacar") }), was = store.read(); var gone = was; gone.tasks.removeAll { $0.id == once.id }
