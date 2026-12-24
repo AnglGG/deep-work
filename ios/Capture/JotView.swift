@@ -100,29 +100,40 @@ struct JottedRow: View {
     var jotted: Jotted, fresh = false
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @Environment(\.dynamicTypeSize) private var type
-    @State private var full = false
+    /// How much of its colour is left. Full from its first frame, or it was an outline for one.
+    @State private var level: CGFloat
+
+    init(jotted: Jotted, fresh: Bool = false) { self.jotted = jotted; self.fresh = fresh; _level = State(initialValue: fresh && Move.smooth != nil ? 1 : 0) }
 
     var body: some View {
         if let hour = jotted.hour { block(hour) } else { task }
     }
     private func block(_ hour: Double) -> some View {
         let color = Color.hour(hour), shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        return words(title: Color(DayColor.title(hour: hour)), place: .ink)
+            .overlay { shape.strokeBorder(color, lineWidth: 2) }
+            // Its colour runs out like a level, and each word is always in the ink of what is under it: fading both at once, for a moment
+            // the title was the colour of its ground.
+            .overlay {
+                if level > 0 { words(title: .over(hour), place: .over(hour)).background { shape.fill(color) }.mask { Rectangle().scaleEffect(y: level, anchor: .bottom) }.accessibilityHidden(true) }
+            }
+            .background { shape.fill(.black).shadow(color: color.opacity(0.42 + 0.33 * level), radius: 11 + 11 * level, y: 5 + 3 * level) }
+            .padding(.vertical, 7).contentShape(.rect)
+            .onAppear { pour() }.onChange(of: fresh) { pour() }
+    }
+    private func words(title: Color, place: Color) -> some View {
         let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return line {
-            Text(jotted.title).font(.system(size: 18 * scale, weight: .semibold)).foregroundStyle(full ? Color.over(hour) : Color(DayColor.title(hour: hour))).multilineTextAlignment(.leading)
+            Text(jotted.title).font(.system(size: 18 * scale, weight: .semibold)).foregroundStyle(title).multilineTextAlignment(.leading)
             if !type.isAccessibilitySize { Spacer(minLength: 0) }
-            Text(jotted.place).font(.system(size: 15 * scale, weight: .medium).monospacedDigit()).foregroundStyle(full ? Color.over(hour) : .ink).fixedSize()
+            Text(jotted.place).font(.system(size: 15 * scale, weight: .medium).monospacedDigit()).foregroundStyle(place).fixedSize()
         }
         .padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
-        .background { shape.fill(color).opacity(full ? 1 : 0) }.overlay { shape.strokeBorder(color, lineWidth: 2) }
-        .background { shape.fill(.black).shadow(color: color.opacity(full ? 0.75 : 0.42), radius: full ? 22 : 11, y: full ? 8 : 5) }
-        .padding(.vertical, 7).contentShape(.rect)
-        .onAppear { pour() }.onChange(of: fresh) { pour() }
     }
     /// Born full of its colour, in less than a second it is an outline. With «Reducir movimiento», only the outline.
     private func pour() {
-        guard fresh, let fade = Move.smooth else { return }
-        full = true; withAnimation(fade.delay(0.25)) { full = false }
+        guard fresh, let fall = Move.smooth else { return level = 0 }
+        level = 1; withAnimation(fall.delay(0.25)) { level = 0 }
     }
     private var task: some View {
         HStack(alignment: .firstTextBaseline, spacing: 13) {
