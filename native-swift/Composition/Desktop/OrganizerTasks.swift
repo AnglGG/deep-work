@@ -74,7 +74,109 @@ import TasksUI
         guard !loaded else { return }
         loaded = true
         do { try engine.store.load() } catch { loadError = String(describing: error) }
+        takeUp(); found = Set((kept.follows ?? []).map(\.unit.id))
+        watch(engine.store.units.filter(\.status.isPending).map(\.id))
         publish()
+    }
+
+    // MARK: On disk before it shows
+
+    /// What Ángel has done and the engine has not taken yet: with an origin that does not answer it can be minutes, and the app may be closed before.
+    /// The engine writes its own file off the main thread, so this is another. `undos`: what he has taken back, by the unit's id.
+    /// `follows`: days that go with a block once Google takes it. `open`: what was left to its list with nobody waiting for the answer.
+    private struct Kept: Codable {
+        var units: [TaskWriteUnit] = [], undos: [String] = [], follows: [Follow]?, open: [String]?
+        var isEmpty: Bool { units.isEmpty && undos.isEmpty && follows?.isEmpty != false && open?.isEmpty != false }
+    }
+    /// The day of a task whose block has been taken to another one: it is asked for when Google has the block there.
+    struct Follow: Codable { var event: String, start: String, from: String, unit: TaskWriteUnit }
+    private var kept = Kept()
+    private var keptURL: URL { engine.store.fileURL.deletingLastPathComponent().appendingPathComponent("tasks-en-camino.json") }
+    /// Before anything of it is drawn. Kept twice, it is one.
+    func keep(_ units: [TaskWriteUnit]) {
+        loadSaved()
+        if holding { engine.record(units); watch(units.map(\.id)); return }
+        let new = units.filter { unit in !kept.units.contains { $0.id == unit.id } }
+        guard !new.isEmpty else { return }
+        kept.units += new; saveKept()
+        draw()
+    }
+    func keep(undo unit: String) {
+        loadSaved()
+        guard !holding, !kept.undos.contains(unit) else { return }
+        kept.undos.append(unit); saveKept()
+        draw()
+    }
+    /// The engine has them, or they will not be made after all.
+    func forget(_ units: [String] = [], undo: String? = nil) {
+        guard kept.units.contains(where: { units.contains($0.id) }) || undo.map(kept.undos.contains) == true else { return }
+        kept.units.removeAll { units.contains($0.id) }; kept.undos.removeAll { $0 == undo }; saveKept()
+    }
+    private var keptError: String?
+    private func saveKept() {
+        do {
+            if kept.isEmpty { if FileManager.default.fileExists(atPath: keptURL.path) { try FileManager.default.removeItem(at: keptURL) } }
+            else {
+                try FileManager.default.createDirectory(at: keptURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try JSONEncoder().encode(kept).write(to: keptURL, options: .atomic)
+            }
+            keptError = nil
+        } catch { keptError = String(describing: error); persistError = keptError }
+    }
+    /// The app was closed in between: the changes go on from here, in the order they were made. One taken back before the engine had it never was.
+    private func takeUp() {
+        guard let data = try? Data(contentsOf: keptURL) else { return }
+        let read = try? JSONDecoder().decode(Kept.self, from: data)
+        if loadError != nil || read == nil {
+            do { try FileManager.default.copyItem(at: keptURL, to: keptURL.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970 * 1000)).json")) } catch { return }
+        }
+        guard var left = read else { try? FileManager.default.removeItem(at: keptURL); return }
+        // The tasks themselves could not be read: read again they are others, and only what makes a new one still says what it is about.
+        if loadError != nil {
+            let made = Set(left.units.flatMap(\.writes).compactMap { write -> String? in if case .create = write.change { write.taskID } else { nil } })
+            left.units.removeAll { !$0.writes.allSatisfy { made.contains($0.taskID) } }
+        }
+        kept = left
+        let known = Set(engine.store.units.map(\.id)), new = left.units.filter { !known.contains($0.id) && !left.undos.contains($0.id) }
+        if !new.isEmpty { engine.record(new) }
+        // Of what may have left, its origin has to be asked: with the first reading, the last one first.
+        owed = left.undos.filter { known.contains($0) && engine.withdraw(unitID: $0) == nil }
+        guard engine.persistError == nil else { return }
+        kept.units = []; kept.undos = owed
+        saveKept()
+    }
+    private var owed: [String] = []
+
+    /// With the block's own change, before it leaves.
+    func keep(_ follow: Follow) { loadSaved(); if orphans.contains(where: { $0.event == follow.event }) { found.insert(follow.unit.id) }; kept.follows = (kept.follows ?? []) + [follow]; saveKept() }
+    /// It is asked for by now, or the block did not go. Not of one that goes on a trip of before the app was closed: they end together.
+    func forget(follow unit: String?, trip: Bool = false) {
+        guard let unit, trip || !found.contains(unit), kept.follows?.contains(where: { $0.unit.id == unit }) == true else { return }
+        kept.follows!.removeAll { $0.unit.id == unit }; found.remove(unit); saveKept()
+    }
+    /// Those of before the app was closed: nobody waits for Google's answer to go on with them.
+    private var found = Set<String>()
+    /// Where a task that goes with its block will be once Google has answered all that was asked of it.
+    func bound(_ task: String) -> String? {
+        kept.follows?.last { $0.unit.writes.contains { $0.taskID == task } }.flatMap { $0.unit.writes.lazy.compactMap { if case let .setDue(day) = $0.change { day?.date } else { nil } }.first }
+    }
+    var orphans: [Follow] { found.isEmpty ? [] : (kept.follows ?? []).filter { found.contains($0.unit.id) } }
+
+    /// Left to their list: whoever asked has been told that they wait. An order of the iPhone or of Claude («…/0») says its own.
+    private func watch(_ units: [String]) {
+        let new = units.filter { !$0.contains("/") && kept.open?.contains($0) != true }
+        guard !new.isEmpty else { return }
+        kept.open = (kept.open ?? []) + new; saveKept()
+    }
+    /// What a list refused with nobody waiting for its answer any more. On disk until he has read it.
+    var refused: [TaskWriteUnit] { kept.open.map { open in units.filter { open.contains($0.id) && Self.no($0) } } ?? [] }
+    func heard(_ unit: String) { guard kept.open?.contains(unit) == true else { return }; kept.open!.removeAll { $0 == unit }; saveKept() }
+    /// Not what is as he asked, though somebody else did it: done, or gone.
+    private static func no(_ unit: TaskWriteUnit) -> Bool { [.failed, .expired, .conflict, .unconfirmed].contains(unit.status) && !unit.writes.allSatisfy(OrganizerSync.asAsked) }
+    private func settleOpen() {
+        guard let open = kept.open, !open.isEmpty else { return }
+        let still = open.filter { id in units.contains { $0.id == id && ($0.status.isPending || $0.status == .uncertain || Self.no($0)) } }
+        if still != open { kept.open = still; saveKept() }
     }
 
     /// Until the origins are known reads wait their turn, and a change is what it is with no connection: on disk at once,
@@ -99,7 +201,11 @@ import TasksUI
         }
         tail = Task { _ = await operation.value }
         let result = await operation.value
-        if let unit { awaited.removeAll { $0.id == unit } }
+        if let unit {
+            awaited.removeAll { $0.id == unit }
+            if engine.store.units.contains(where: { $0.id == unit && ($0.status.isPending || $0.status == .uncertain) }) { watch([unit]) }
+            if engine.persistError == nil { forget([unit]) }
+        }
         publish()
         return result
     }
@@ -113,10 +219,20 @@ import TasksUI
     nonisolated private static func perform<T>(_ engine: TaskSyncEngine, _ work: (TaskSyncEngine) async -> T) async -> T { await work(engine) }
 
     private func publish() {
-        items = Self.showing(engine.store.items, engine.store.units.filter { $0.status.isPending } + awaited); units = engine.store.units
-        index()
-        unread = holding && engine.store.cursors.isEmpty ? nil : engine.unread; sourceErrors = engine.sourceErrors; persistError = engine.persistError
+        units = engine.store.units; read = engine.store.items; settleOpen()
+        draw()
+        unread = holding && engine.store.cursors.isEmpty ? nil : engine.unread; sourceErrors = engine.sourceErrors; persistError = engine.persistError ?? keptError
         onChange()
+    }
+    /// As the engine left them the last time: while it works they are its own, on another thread.
+    private var read: [TaskItem] = []
+    private func draw() {
+        // Those asked for that still wait for their turn count too; the ones taken back no longer do.
+        let later = kept.units.filter { one in !units.contains { $0.id == one.id } && !awaited.contains { $0.id == one.id } }
+        // Nor does what they made, also once it is in its list and has to be taken away from there.
+        let gone = Set(units.filter { kept.undos.contains($0.id) }.flatMap(\.writes).compactMap { write -> String? in if case .create = write.change { write.taskID } else { nil } })
+        items = Self.showing(gone.isEmpty ? read : read.filter { !gone.contains($0.id) }, (units.filter { $0.status.isPending } + awaited + later).filter { !kept.undos.contains($0.id) })
+        index()
     }
     private func index() {
         bySource = nil; known = Known()
@@ -174,6 +290,9 @@ import TasksUI
         // Read: what was left to send goes now, and nobody waits for it to know what there is.
         refreshedAt = now
         onChange()
+        // Before sending anything: taken back while the app was closing.
+        let back = owed; owed = []
+        for unit in back.reversed() { _ = await undo(unitID: unit) }
         if units.contains(where: \.status.isPending) { await run { engine in await engine.resume() } }
     }
 
@@ -182,14 +301,19 @@ import TasksUI
             loadSaved(); engine.record([unit]); publish()
             return units.first { $0.id == unit.id }
         }
+        keep([unit])
         awaited.append(unit)
-        items = Self.showing(items, [unit]); index(); onChange()
+        draw(); onChange()
         return await run(settling: unit.id) { engine in await engine.confirm(units: [unit]).first }
     }
 
     func undo(unitID: String) async -> TaskWriteUnit? {
         if holding, let unit = engine.withdraw(unitID: unitID) { publish(); return unit }
-        return await run { engine in await engine.undo(unitID: unitID) }
+        keep(undo: unitID)
+        let unit = await run { engine in await engine.undo(unitID: unitID) }
+        // What could not be taken back is there again before anybody asks for it.
+        if engine.persistError == nil { forget(undo: unitID); draw(); onChange() }
+        return unit
     }
 
     func item(id: String) -> TaskItem? { byID[id].map { items[$0] } }

@@ -7,6 +7,7 @@
 # A los 25 minutos se para solo (código 124), con todo lo que haya lanzado, y pasa el siguiente. Esperar no cuenta.
 # Quien mide deja pasar a los demás 10 minutos; después cierra el paso hasta que el Mac se queda solo.
 # El simulador no lo apagues tú: se queda encendido 10 minutos para el siguiente, y si no viene nadie, se apaga solo.
+# Entre los del simulador pasan antes los que nombran sus recorridos (`-only-testing`), hasta que uno entero lleva 20 minutos esperando.
 # Uso: zsh scripts/turno.sh <orden> [argumentos…]
 #      zsh scripts/turno.sh --resumen [horas]     en qué se fue el turno y cuánto esperó cada uno, sin esperar turno
 exec python3 "${0:A:h}/turno.py" ${${1:#--resumen}:+1500} "$@"
