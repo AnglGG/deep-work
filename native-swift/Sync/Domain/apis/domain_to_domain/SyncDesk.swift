@@ -109,6 +109,8 @@ public enum SyncResult: Equatable, Sendable {
         var dropped: [Int]?
         /// Of the Mac itself, refused after its answer: Ángel has not read it yet.
         var unheard: Bool?
+        /// It took back one that was waiting, and made nothing itself.
+        var took: Bool?
     }
     struct Waiting: Codable, Equatable {
         var parcel: SyncParcel, header: SyncOrderHeader, via: String
@@ -346,13 +348,18 @@ public enum SyncResult: Equatable, Sendable {
             // Undoing something still waiting: neither is needed any more. Not with work: undoing an end goes on with the
             // session, and the hours before it still count.
             if let target = header.undoes ?? opposite(item), let waitingFor = log.inbox.first(where: { $0.parcel.id == target }), log.applying != target, !waitingFor.header.touches.contains("work") {
+                // That one was taking back another, which is on its way back: only then is there something to do again.
+                if log.inbox.contains(where: { $0.back != nil && $0.parcel.id != target && $0.header.device == device && !Set($0.header.touches).isDisjoint(with: header.touches) }) {
+                    hold("Espera a otra orden anterior"); continue
+                }
                 if !waitingFor.steps.isEmpty, let order = try? SyncCoding.decode(SyncOrder.self, waitingFor.parcel.data) {
                     let result = try await takeBack(order, Set(waitingFor.steps), .done)
                     if case let .later(text) = result { hold(text); continue }
                     // It had been done, and that stays: whoever takes it back is told.
                     if result != .done { try settle(waitingFor, .done); try settle(item, result.outcome); continue }
                 }
-                try settle(waitingFor, .done); try settle(item, .done); continue
+                try settle(waitingFor, .done); try settle(item, .done)
+                log.entries[header.id]?.took = true; try save(); continue
             }
             if !(held[device] ?? []).isDisjoint(with: header.touches) { hold("Espera a otra orden anterior"); continue }
             guard header.needs <= SyncVersion.current, let order = try? SyncCoding.decode(SyncOrder.self, item.parcel.data) else { hold(Self.updateText); continue }
@@ -469,7 +476,8 @@ public enum SyncResult: Equatable, Sendable {
         var later: SyncResult?
         for (index, op) in steps.enumerated() {
             guard let op else { continue }
-            let undone = order.undoes.map { Self.undone($0, order, index) }
+            // One that only took another back wrote nothing: undoing it is that other one again, as if asked for now.
+            let undone = order.undoes.flatMap { log.entries[$0]?.took == true ? nil : Self.undone($0, order, index) }
             if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
                 log.inbox[place].steps.append(index); try save()
             }
