@@ -467,8 +467,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try reopen(no, looking: false); spin(timeout: 3) { shown(id) == nil && shown("block2") != nil && story.runtime.calendar.refusals.count == 2 }
     story.organizer.refusalSeconds = 0.2; look(); let first = notice(); spin(timeout: 3) { !notice().isEmpty && notice() != first }; let second = notice(); spin(timeout: 3) { notice().isEmpty }
     try check("several, one after the other, each until it has been read", [first, second].sorted().map { $0.components(separatedBy: ":")[0] } == ["Google no creó «Cena» (hoy a las 20", "Google no quitó «Bloque 2» (hoy a las 16"] && notice().isEmpty)
-    try reopen({ nil }); spin(timeout: 0.3) { false }
-    try check("read, they are gone for good", notice().isEmpty)
+    try reopen({ nil }); spin(timeout: 0.3) { false }; let still = notice(); story.app.shell.undoNotice()
+    let back = story.organizer.screen.blockEditor?.written.title; story.organizer.screen.blockEditor?.onCancel(); try reopen({ nil }); spin(timeout: 0.3) { false }
+    try check("read, they are gone for good, but for what he wrote, that waits until he takes it", still.hasPrefix("Google no creó «Cena»") && back == "Cena" && notice().isEmpty)
 
     try begin("phone"); try round()
     let lot = try story.ask([.changeBlock(id: "block1", from: span(13), to: span(17)), .changeBlock(id: "block2", from: span(16), to: span(20))]); try round()

@@ -61,8 +61,9 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Nor does clearing what was left of a sign-out take it away", GoogleCalendarOutbox(directory: folderNow).untold.count == 1)
     t.story.backend.keepRefusal(said[0].id, for: []); try t.story.die()
     try checks.check("Told, it is forgotten for good", t.story.backend.outbox.untold.isEmpty)
-    t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.move(t.onScreen("Bloque 1")!, 21); try t.net(.fine); let told = t.failed.count; try t.story.die()
-    try checks.check("With the app open whoever asked is answered, and it is not said again", told == 1 && t.story.backend.outbox.untold.isEmpty)
+    t = try Table(root); t.story.google.externalEdit(calID: "cal", eventID: "ev1", summary: "Otro nombre"); try t.move(t.onScreen("Bloque 1")!, 21); try t.net(.fine); let told = t.failed.count, now = t.story.backend.refusals
+    now.forEach { t.story.backend.keepRefusal($0.id, for: []) }; try t.story.die()
+    try checks.check("With the app open whoever asked is answered, it is kept until it has been read, and it is not said again", told == 1 && now.map(\.live) == [true] && t.story.backend.outbox.untold.isEmpty)
     // Refused without having changed there: Google, asked for what is new, would never say that it is still there.
     t = try Table(root); t.story.google.force412EventID = "ev1"; try t.remove(t.onScreen("Bloque 1")!); try t.story.die(arrived: false)
     t.story.gate.blind = true; try t.net(.fine); try t.story.spin("el rechazo en disco") { !t.story.backend.outbox.untold.isEmpty && !t.story.backend.refreshing }
