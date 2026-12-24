@@ -35,7 +35,9 @@ extension Color {
 }
 /// The two shapes, small: the outline of a block, or the circle of a task.
 struct Mark: View {
-    var hour: Double?, color: Color, size: CGFloat
+    var hour: Double?
+    var color: Color
+    var size: CGFloat
     var body: some View {
         Group {
             if hour != nil { RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(color, lineWidth: 2).frame(width: size * 1.1, height: size * 0.76) }

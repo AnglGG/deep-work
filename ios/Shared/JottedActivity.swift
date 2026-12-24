@@ -13,7 +13,7 @@ struct JottedActivity: ActivityAttributes {
         /// Something that went wrong, in its place.
         var word: String?
     }
-    struct Hearing: Codable, Hashable { var done: [String], now: String, tone: Jotted?, level: [Double] }
+    struct Hearing: Codable, Hashable { var done: [String], now: String; var tone: Jotted?; var level: [Double] }
 
     @MainActor static func listen(done: [String], now: String, tone: Jotted?, level: [Double]) { put(ContentState(items: [], count: 0, hearing: Hearing(done: Array(done.suffix(3)), now: now, tone: tone, level: level))) }
     @MainActor static func said(_ items: [Jotted]) async { put(ContentState(items: Array(items.prefix(4)), count: items.count)); await aloud(items.count == 1 ? "\(items[0].title). \(items[0].said)" : "\(items.count) cosas apuntadas"); await leave(after: 12) }

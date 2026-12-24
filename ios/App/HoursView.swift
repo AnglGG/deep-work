@@ -172,7 +172,9 @@ struct HoursView: View {
 /// A tap asks what; holding offers the tasks, and letting go on one puts it there: one gesture, or two if it is further down. SwiftUI makes the whole
 /// menu again each time this is drawn, open or not: only when what it says changes.
 private struct GapMenu: View, Equatable {
-    var gap: DateInterval, offers: [DayModel.Choice], words: String?, height: CGFloat, scale: CGFloat
+    var gap: DateInterval, offers: [DayModel.Choice]
+    var words: String?
+    var height: CGFloat, scale: CGFloat
     var place: (TaskEntry) -> Void, open: () -> Void
     nonisolated static func == (a: GapMenu, b: GapMenu) -> Bool { a.gap == b.gap && a.offers == b.offers && a.words == b.words && a.height == b.height && a.scale == b.scale }
     var body: some View {
