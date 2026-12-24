@@ -1,6 +1,8 @@
 import AppKit
 import DesktopComposition
 
+// Asked for by `scripts/install.py`: macOS checks a new program the first time it runs, and he does not have to wait for it when he opens it.
+if CommandLine.arguments.contains("--solo-comprobar-el-programa") { exit(0) }
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

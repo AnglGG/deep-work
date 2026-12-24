@@ -40,6 +40,7 @@ STATE = HOME / 'Library/Application Support/Deep Work/state.json'
 LSREGISTER = ('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework'
               '/Support/lsregister')
 RENAME_SWAP = 0x2
+CHECK_ONLY = '--solo-comprobar-el-programa'  # The app knows it (`native-entry/main.swift`) and ends at once: no window, no data.
 TEAM_ID = 'P8S62G64UF'  # Apple Development: Ángel Gallego (FYT3CY62ZP)
 SPARKLE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
 
@@ -133,6 +134,16 @@ def run(*command):
     subprocess.run(command, check=True, capture_output=True)
 
 
+def first_run(app):
+    """macOS checks a new program the first time it runs, some 0.2 s: done here, it does not wait for it the first time he opens it."""
+    program = app / 'Contents/MacOS/DeepWork'
+    # One that does not know the order would open whole, on his screen.
+    if CHECK_ONLY.encode() not in program.read_bytes(): return 'macOS will check it when it is opened: this version does not know how to only do that'
+    try: code = subprocess.run([str(program), CHECK_ONLY], capture_output=True, timeout=30).returncode
+    except (OSError, subprocess.TimeoutExpired) as error: code = type(error).__name__
+    return 'macOS has checked it' if code == 0 else f'macOS will check it when it is opened ({code})'
+
+
 def install(candidate, dry_run=False):
     candidate = candidate.resolve()
     problems = candidate_problems(candidate)
@@ -161,13 +172,14 @@ def install(candidate, dry_run=False):
     if subprocess.run(['diff', '-rq', str(candidate), str(INSTALLED)], capture_output=True).returncode:
         raise InstallError('installed tree differs from the candidate')
     run('codesign', '--verify', '--deep', '--strict', str(INSTALLED))
+    checked = first_run(INSTALLED)
     if digest(STATE) != state_before: raise InstallError('state.json changed during the install')
     run(LSREGISTER, '-f', str(INSTALLED))
     stray = [path for path in registered_copies() if Path(path) != INSTALLED]
     for path in stray: subprocess.run([LSREGISTER, '-u', path], capture_output=True)
     left = [path for path in registered_copies() if Path(path) != INSTALLED]
     lines = [f'installed {INSTALLED} ({tag})', f'backup {backup}' if backup else 'no previous install',
-             f'state.json unchanged ({(state_before or "absent")[:12]})',
+             f'state.json unchanged ({(state_before or "absent")[:12]})', checked,
              f'LaunchServices: unregistered {len(stray)} other copies, {len(left)} left']
     return '\n'.join(lines + left)
 

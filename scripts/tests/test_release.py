@@ -88,6 +88,19 @@ class TestAppcast(unittest.TestCase):
             feed = self.feed_with(Path(directory), [705, 700])
             self.assertEqual(release.item_version(install.newest(ET.tostring(feed.getroot()))), 705)
 
+    def test_only_an_app_that_knows_the_order_runs_when_installed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / 'Deep Work.app'; program = app / 'Contents/MacOS/DeepWork'; ran = Path(directory) / 'ran'
+            program.parent.mkdir(parents=True)
+            def write(text): program.write_text('#!/bin/sh\n' + text); program.chmod(0o755)
+            write(f'echo "$1" > "{ran}"\n')
+            self.assertIn('when it is opened', install.first_run(app)); self.assertFalse(ran.exists())
+            write(f'[ "$1" = {install.CHECK_ONLY} ] && echo "$1" > "{ran}"\n')
+            self.assertEqual(install.first_run(app), 'macOS has checked it'); self.assertEqual(ran.read_text().strip(), install.CHECK_ONLY)
+            # That it fails does not undo an install that is good.
+            write(f'exit 3 # {install.CHECK_ONLY}\n'); self.assertIn('(3)', install.first_run(app))
+            self.assertIn(install.CHECK_ONLY, (PROJECT / 'native-entry/main.swift').read_text())
+
 
 if __name__ == '__main__':
     unittest.main()
