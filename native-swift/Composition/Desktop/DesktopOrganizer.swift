@@ -212,11 +212,13 @@ struct OrganizerState: Codable, Equatable {
     }
     private func savedState() -> OrganizerState {
         try? FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
-        guard let data = try? Data(contentsOf: stateURL) else { return OrganizerState() }
-        if let state = try? JSONDecoder().decode(OrganizerState.self, from: data) { return state }
+        guard FileManager.default.fileExists(atPath: stateURL.path) else { return OrganizerState() }
+        if let data = try? Data(contentsOf: stateURL), let state = try? JSONDecoder().decode(OrganizerState.self, from: data) { return state }
         // Damaged: a copy stays beside it, as the next change writes over it.
         stateProblem = "no se ha podido leer qué tareas iban en cada bloque ni otros ajustes; hay una copia del archivo en la carpeta de Deep Work"
-        try? FileManager.default.copyItem(at: stateURL, to: services.directory.appendingPathComponent("organizer-state-ilegible-\(Int(Date().timeIntervalSince1970)).json"))
+        let aside = services.directory.appendingPathComponent("organizer-state-ilegible-\(Int(Date().timeIntervalSince1970)).json")
+        // One that cannot even be read cannot be copied either.
+        do { try FileManager.default.copyItem(at: stateURL, to: aside) } catch { try? FileManager.default.moveItem(at: stateURL, to: aside) }
         return OrganizerState()
     }
 

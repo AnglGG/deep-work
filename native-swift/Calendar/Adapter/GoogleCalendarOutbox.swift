@@ -65,8 +65,8 @@ final class GoogleCalendarOutbox {
     }
 
     private func load() {
-        guard let file, let data = try? Data(contentsOf: file) else { return }
-        guard let decoded = try? JSONDecoder().decode([GoogleOutboxOp].self, from: data) else {
+        guard let file, FileManager.default.fileExists(atPath: file.path) else { return }
+        guard let data = try? Data(contentsOf: file), let decoded = try? JSONDecoder().decode([GoogleOutboxOp].self, from: data) else {
             // Unreadable: set aside, never replaced by the next change.
             damaged = "no se han podido leer los cambios que faltaban por subir; comprueba en Google los últimos que hiciste"
             try? FileManager.default.moveItem(at: file, to: file.deletingPathExtension().appendingPathExtension("ilegible-\(Int(Date().timeIntervalSince1970)).json"))
