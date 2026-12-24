@@ -823,6 +823,24 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try story.phone.undo(own.id); try round(); spin(timeout: 5) { quiet() }; try round()
     try check("kept: undone on the iPhone after a change in Todoist, it is not left there (\(there("Propia").count))", arrived && there("Propia").isEmpty && !story.organizer.tasks.items.contains { $0.title == "Propia" } && story.phone.pending.isEmpty)
 
+    // Brought back without one of its subtasks: it is said, also when the undo ends late from the notch's bin, or the iPhone asked for it.
+    func look() { story.app.shell.windowVisible = true; story.app.shell.applicationActive = true; story.organizer.render() }
+    /// Todoist takes the task again and then not what hung from it.
+    func family() throws { story.todoist.mute = false; story.todoist.edit("t3") { $0?.parentOriginID = "t1" }; try story.run("releer") { await story.organizer.refresh() } }
+    func halfBack() { var back = 0; story.todoist.fate = { back += 1; return back == 1 ? nil : (false, .rejected(status: 400, message: "no")) } }
+    let short = "«Tarea 1» ha vuelto sin una de sus subtareas: su lista no la ha aceptado."
+    try begin("bin"); try family(); var undo: (() -> Void)?
+    story.organizer.deleteFromNotch(task(1).id) { undo = $1 }; spin(timeout: 5) { undo != nil }; story.todoist.edit("t3") { $0 = nil }
+    story.todoist.fate = { (false, .network("sin red")) }; undo?(); spin(timeout: 5) { story.organizer.tasks.units.last?.status == .undoing }
+    let early = story.app.shell.notice; halfBack(); try story.run("releer") { await story.organizer.refresh() }; spin(timeout: 10) { quiet() }; look()
+    try check("kept: undone late from the notch, what did not come back is said (\(story.app.shell.notice))", undo != nil && !early.contains("ha vuelto") && story.app.shell.notice == short && there("Tarea 1").count == 1 && there("Tarea 3").isEmpty)
+    story.app.shell.notify(""); look(); let twice = story.app.shell.notice; story.close(); try story.open(); look()
+    try check("kept: …once, also after opening again", twice.isEmpty && story.app.shell.notice.isEmpty)
+    try begin("far"); try family(); try round(); let asked = task(1); try story.ask([.deleteTask(id: asked.id, title: asked.title, due: nil)]); try round(); story.todoist.edit("t3") { $0 = nil }
+    halfBack(); let done = there("Tarea 1").isEmpty
+    try story.ask([.createTask(id: asked.id, title: asked.title, due: nil)]); try round(); spin(timeout: 5) { quiet() }; let away = story.app.shell.notice; look()
+    try check("kept: undone on the iPhone, it is said on the Mac when he is there (\(story.app.shell.notice))", done && away.isEmpty && story.app.shell.notice == short && there("Tarea 1").count == 1)
+
     // The tasks could not be read: what he has just written down is still there.
     try begin("unread"); story.organizer.edit(task(1).id, [.setTitle("Otro nombre")]); spin(timeout: 0.1) { false }; story.organizer.createTask(noted)
     let torn = try story.moment(); try Data("{".utf8).write(to: torn.appendingPathComponent("Organizer/tasks.json")); try story.revive(torn); spin(timeout: 10) { quiet() }
@@ -980,6 +998,18 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let no = spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no cambió «Bloque 1»") }; story.google.fate = { nil }; story.app.shell.undoNotice(); let back = editor()?.written.notes
     editor().map { $0.onSave($0.written) }; spin(timeout: 5) { story.google.events["block1"]?["description"] as? String == "Llevar el informe" }
     try check("draft: a change Google refused comes back with what he wrote", no && back == "Llevar el informe" && story.google.events["block1"]?["description"] as? String == "Llevar el informe" && !there())
+
+    // A new one with guests, place and colour, that the editor does not show: made again it has them, also with the app closed while it was open. Nobody is written to without his yes.
+    try begin("dressed"); story.organizer.refusalSeconds = 60; story.google.fate = { (false, 400) }
+    var dressed = CalendarEvent(calendarID: "work", title: "Comida", start: CalendarDates.text(hour(18)), end: CalendarDates.text(hour(19)))
+    dressed.location = "Aula 2"; dressed.colorID = "6"; dressed.attendees = [CalendarAttendee(email: "ana@example.com", name: "Ana")]; dressed.tellsGuests = true
+    story.organizer.createNow(dressed, kind: "deep", notice: "Creado."); spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no creó «Comida»") }; story.google.fate = { nil }
+    story.app.shell.undoNotice(); write(notes: "Llevar el informe"); let offered = editor() != nil; try died(); look()
+    editor().map { $0.onSave($0.written) }; spin(timeout: 0.3) { false }
+    let question = story.organizer.screen.planner.scopeDialog, silent = named("Comida").isEmpty && editor() != nil; question?.answer(.alertFirstButtonReturn); spin(timeout: 5) { !named("Comida").isEmpty }
+    let made = named("Comida").first
+    try check("draft: a new one refused with guests, place and colour is made again with them, once he says yes (\(made ?? [:]))", offered && question != nil && silent && named("Comida").count == 1 && made?["location"] as? String == "Aula 2" && made?["colorId"] as? String == "6"
+        && (made?["attendees"] as? [[String: Any]])?.compactMap { $0["email"] as? String } == ["ana@example.com"] && made?["description"] as? String == "Llevar el informe" && editor() == nil && !there())
 
     // One for Todoist does not become Google's by being opened again.
     try begin("todoist"); var plan = story.organizer.newDraft(start: hour(18), end: hour(19), title: ""); plan.destination = "todoist"; story.organizer.openEditor(plan); write(title: "Comprar pan"); try died(); look()

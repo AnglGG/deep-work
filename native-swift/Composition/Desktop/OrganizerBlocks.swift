@@ -316,7 +316,14 @@ extension DesktopOrganizer {
     func saveDraft(_ draft: PlannerBlockDraft) {
         if draft.id.isEmpty, draft.destination != "google" { saveBlockAsTask(draft); return }
         guard !draft.id.isEmpty else {
-            if createNow(fields(draft, over: nil), kind: draft.deep ? "deep" : "shallow", notice: "Bloque creado en Google Calendar.") { closeEditor() }
+            // One Google refused goes with what it carried (`unmade`); its guests are written to with his yes only.
+            let made = fields(draft, over: editing?.seen), told = made.guestsTold(over: nil)
+            func make(_ made: CalendarEvent) { if createNow(made, kind: draft.deep ? "deep" : "shallow", notice: "Bloque creado en Google Calendar.") { closeEditor() } }
+            guard told > 0 else { make(made); return }
+            screen.planner.askScope(verb: "Guardar", title: made.title, repeats: false, note: Self.told(told, made.guestsListed), button: "Guardar y avisar", writes: [.this]) { yes in
+                guard yes != nil else { return }
+                var agreed = made; agreed.tellsGuests = true; make(agreed)
+            }
             return
         }
         // Moved to a day that is not on screen, or not read yet: the weeks around are looked at. Not there either, what he wrote stays.
