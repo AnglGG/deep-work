@@ -29,7 +29,8 @@ enum PlannerText {
     static func minutes(_ start: Date, _ end: Date) -> Int { max(0, Int((end.timeIntervalSince(start) / 60).rounded())) }
     static func clock(_ date: Date, _ calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
-        return "\(parts.hour ?? 0):" + String(format: "%02d", parts.minute ?? 0)
+        let minute = parts.minute ?? 0
+        return "\(parts.hour ?? 0):" + (minute < 10 ? "0" : "") + "\(minute)"
     }
     /// «Mover a 17:00», «Mover a hoy 17:00» from another day, «Mover a mañana» (`whole`: «a mañana a las 10:00»).
     static func move(_ item: PlannerItem, now: Date, _ calendar: Calendar, whole: Bool = false) -> String? {
@@ -155,6 +156,17 @@ enum PlannerText {
             if width(String(characters[..<middle]) + "…", font) <= available { low = middle } else { high = middle - 1 }
         }
         return String(characters[..<low]) + "…"
+    }
+    /// The whole text in lines, the first of them narrower; nil where a word does not fit in its line.
+    static func wrap(_ text: String, first: CGFloat, width available: CGFloat, font: NSFont) -> [String]? {
+        var lines: [String] = [], current = ""
+        for word in text.split(separator: " ").map(String.init) {
+            let candidate = current.isEmpty ? word : current + " " + word
+            if width(candidate, font) <= (lines.isEmpty ? first : available) { current = candidate; continue }
+            guard !current.isEmpty, width(word, font) <= available else { return nil }
+            lines.append(current); current = word
+        }
+        return lines + [current]
     }
     /// Word wrapping that never splits a word: a word wider than the line is cut with «…», and with `maxLines`
     /// the last visible line ends with «…» when text is left over. `breaksLongWords` keeps the card's notes whole
