@@ -28,7 +28,7 @@ final class CaptureTests: XCTestCase {
     func testPulledDownItIsSaved() {
         launch(); open(); let field = find("campo"); picture("apuntar-1-vacia")
         field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertTrue(find("ya-guardado").exists, "the first times")
-        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); picture("apuntar-3-bloque")
+        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-3-bloque")
         field.typeText("Enviar la factura el lunes\nCena con Luis el sábado a las 21\nComprar pan y pagar la luz\n"); XCTAssertTrue(find("apuntado-Pagar la luz").appears(within: patience)); picture("apuntar-4-varias")
         // Rubbed out from an empty line, the last one comes back to be written on.
         field.typeText(XCUIKeyboardKey.delete.rawValue); XCTAssertTrue(field.soon(patience) { (field.value as? String)?.contains("luz") == true }); field.typeText(" y el gas\n")
@@ -59,12 +59,17 @@ final class CaptureTests: XCTestCase {
         app.activate(); XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String ?? "", "", "it is not written any more")
         find("campo").typeText("\n"); tab("Tareas"); XCTAssertTrue(find("tarea-b").appears(within: patience)); XCTAssertFalse(there("Pan y pilas").exists)
     }
+    /// A notice of the block about to begin would cover the title in the picture.
+    private func quiet() {
+        let notice = XCUIApplication(bundleIdentifier: "com.apple.springboard").otherElements["NotificationShortLookView"].firstMatch
+        if notice.exists { notice.swipeUp(); _ = notice.leaves(within: patience) }
+    }
     /// What could mean two things is in the list as it was written, and is asked later: one question at a time, one touch.
     func testWhatIsNotClearIsAskedLater() {
         launch(); open(); find("campo").typeText("Cena el viernes 14\nDentista el lunes o el martes\n\n"); tab("Tareas")
         XCTAssertTrue(there("Cena el viernes 14").appears(within: patience)); XCTAssertFalse(find("aclarar-1").exists, "not at that moment")
         app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T16:00:00", "-sinPermisos", "YES"]; app.launch(); tab("Tareas")
-        let first = find("aclarar-1"); XCTAssertTrue(first.appears(within: patience)); XCTAssertTrue(first.label.contains("14 ene")); picture("aclarar-1"); first.tap()
+        let first = find("aclarar-1"); XCTAssertTrue(first.appears(within: patience)); XCTAssertTrue(first.label.contains("14 ene")); quiet(); picture("aclarar-1"); first.tap()
         XCTAssertTrue(first.soon(patience) { !first.label.contains("14 ene") }, "the next one"); picture("aclarar-2"); find("aclarar-no").tap()
         XCTAssertTrue(first.leaves(within: patience), "no more"); XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cena, '")).firstMatch.appears(within: patience)); XCTAssertTrue(there("Dentista el lunes o el martes").exists); picture("aclarado")
     }
