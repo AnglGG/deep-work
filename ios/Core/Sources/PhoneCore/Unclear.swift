@@ -42,17 +42,13 @@ extension CaptureReading {
                 if days.count == 2, days[0].day != days[1].day { return Question(words: found[0], why: "¿Cuál de los dos?", meanings: days.map { meaning($0.title, $0.day) }) }
             }
         }
-        guard what.project.isEmpty else { return nil }
-        // A long word of a project's name, that is not all of it: it may be that one.
-        let words = Self.long(what.title), near = projects.filter { !Set(words.map(\.fold)).isDisjoint(with: Self.long($0).map(\.fold)) }
-        guard (1...2).contains(near.count), let said = words.first(where: { word in near.contains { Self.long($0).contains { $0.fold == word.fold } } }) else { return nil }
-        return Question(words: said.word, why: near.count == 1 ? "¿Es de este proyecto?" : "¿De qué proyecto?", meanings: near.map { Meaning(label: $0, detail: "proyecto", title: what.title, due: due, project: $0) })
+        // Not which project: nothing takes that answer to the Mac, and it would go away with its next picture.
+        return nil
     }
     /// The next time that number comes round, in that month if it says which. nil: there is none («30 de febrero»).
     private static func next(_ number: Int, _ month: Int?, from today: Day, _ calendar: Calendar) -> Day? {
         (0...400).lazy.map { today.adding($0, calendar) }.first { $0.day == number && (month == nil || $0.month == month! + 1) }
     }
-    private static func long(_ text: String) -> [(word: String, fold: String)] { text.split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 4 }.map { (String($0), Spanish.fold(String($0))) } }
     private static func match(_ pattern: String, _ line: String) -> [String]? {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive), let found = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else { return nil }
         return (0..<found.numberOfRanges).map { Range(found.range(at: $0), in: line).map { String(line[$0]) } ?? "" }
@@ -73,7 +69,7 @@ extension Agenda {
     public mutating func clear(_ one: Unclear, as meaning: Meaning?) {
         unclear?.removeAll { $0.id == one.id }
         guard let meaning, task(one.id) != nil else { return }
-        rename(one.id, meaning.title); setDue(one.id, meaning.due); if !meaning.project.isEmpty { setProject(one.id, meaning.project) }
+        rename(one.id, meaning.title); setDue(one.id, meaning.due)
     }
     /// Another day: they stay in the list, and are asked again tomorrow.
     public mutating func clearLater(_ now: Date) { later = now }
