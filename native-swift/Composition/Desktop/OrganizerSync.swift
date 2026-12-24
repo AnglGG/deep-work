@@ -179,7 +179,7 @@ extension DesktopOrganizer {
         // Without an answer from Google the last blocks stay: an empty day would be a lie.
         if blocks == nil || !["loading", "error"].contains(status) {
             let reading = organizer.read(range)
-            let day = drawn(reading, now: now); blocks = day.blocks; withGuests = day.withGuests; allDay = Self.allDay(reading, calendar)
+            let day = drawn(reading, now: now); blocks = day.blocks; withGuests = day.withGuests; allDay = Self.allDay(reading, calendar, in: range)
         }
         let blocks = blocks ?? [], items = organizer.tasks.items, ids = Set(items.map(\.id))
         let inBlocks = Set(blocks.flatMap { $0.tasks.map(\.id) }), planned = organizer.columnContext(now: now).planned.subtracting(withGuests)
@@ -201,13 +201,12 @@ extension DesktopOrganizer {
             let from = calendar.date(byAdding: .day, value: Self.days, to: start)!, to = calendar.date(byAdding: .day, value: Self.far, to: start)!
             let own = organizer.runtime.calendar, query = own.events(in: CalendarRange(start: from, end: to))
             if query.status == "ready" {
-                // It may answer with more than was asked, and a day seen before those ends is not of them.
-                var reading = OrganizerReading(); reading.events = query.events.filter { CalendarDates.parse($0.start).map { $0 >= from && $0 < to } ?? false }; reading.kinds = Dictionary(query.events.map { ($0.eventID, own.workKind($0)) }, uniquingKeysWith: { a, _ in a })
-                far = (start, now, Self.allDay(reading, calendar))
+                var reading = OrganizerReading(); reading.events = query.events; reading.kinds = Dictionary(query.events.map { ($0.eventID, own.workKind($0)) }, uniquingKeysWith: { a, _ in a })
+                far = (start, now, Self.allDay(reading, calendar, in: DateInterval(start: from, end: to)))
             }
         }
         let shown = Set(organizer.columnMemos(now).map(\.id))
-        return TaskMemo.upcoming(organizer.tasks.items.filter { $0.repeats == TaskRepeat.yearly && !shown.contains($0.id) }, today: start, calendar: calendar, yearly: Self.far).map(memo) + (far?.list ?? [])
+        return TaskMemo.upcoming(organizer.tasks.items.filter { $0.repeats == TaskRepeat.yearly && !shown.contains($0.id) }, today: start, calendar: calendar, yearly: Self.far).map(memo) + (far?.list ?? []).filter { one in !allDay.contains { $0.id == one.id } }
     }
     /// The notices of blocks this Mac keeps for itself, by the ids clients know.
     private func alerts() -> [SyncAlert]? {
@@ -287,9 +286,10 @@ extension DesktopOrganizer {
         let item = organizer.tasks.item(id: memo.id)
         return SyncReminder(id: memo.id, title: memo.title, due: SyncDue(day: memo.day, time: item?.due?.date == memo.day ? item?.due?.time : nil), yearly: item?.repeats == TaskRepeat.yearly)
     }
-    private static func allDay(_ reading: OrganizerReading, _ calendar: Calendar) -> [SyncReminder] {
+    /// Of those days and no others: the calendar may answer with more than was asked, and one of far would be told twice.
+    private static func allDay(_ reading: OrganizerReading, _ calendar: Calendar, in range: DateInterval) -> [SyncReminder] {
         reading.events.filter { $0.allDay && !$0.cancelled && !$0.declined && !$0.isSegment && reading.kinds[$0.eventID] != "hidden" }.compactMap { event in
-            guard let start = CalendarDates.parse(event.start) else { return nil }
+            guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), start < range.end, end > range.start else { return nil }
             return SyncReminder(id: "event:" + event.eventID, title: event.title, due: SyncDue(day: RoutineDays.key(start, calendar)), yearly: event.recurrence.contains { $0.contains("FREQ=YEARLY") })
         }.sorted { ($0.due.day, $0.id) < ($1.due.day, $1.id) }
     }

@@ -566,10 +566,12 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: a birthday is a yearly reminder, apart from the list, and can be taken back", shown && !listed && yearly == TaskRepeat.yearly && memos.items.isEmpty && again.notices.isEmpty)
 
     // Weeks before they are shown, for the notices that come in time; from what is kept here, and no further.
-    var trip = fixture.event("Viaje a Lisboa", hour(24 * 40), hour(24 * 43)), remote = fixture.event("Muy lejos", hour(24 * 90), hour(24 * 91)); trip.allDay = true; remote.allDay = true; service.events += [trip, remote]
+    // By days, not hours: this one is the eve of the clocks going back.
+    func on(_ days: Int) -> Date { organizer.calendar.date(byAdding: .day, value: days, to: fixture.today)! }
+    var trip = fixture.event("Viaje a Lisboa", on(40), on(43)), remote = fixture.event("Muy lejos", on(90), on(91)); trip.allDay = true; remote.allDay = true; service.events += [trip, remote]
     let distant = try again.perform([.addReminder(SyncReminder(id: "lejos", title: "Cumpleaños de Luis", due: SyncDue(day: OrganizerFixture.day(hour(9), 45)), yearly: true))]); stand(at: 23.4); organizer.render(); pass()
     let ahead = again.picture.further ?? [], near = again.picture.reminders.map(\.title)
-    try check("sync: what is weeks ahead goes too, apart, and only what is dated (\(ahead.map(\.title)))", Set(ahead.map(\.title)) == ["Viaje a Lisboa", "Cumpleaños de Luis"] && !near.contains("Viaje a Lisboa") && !near.contains("Cumpleaños de Luis")
+    try check("sync: what is weeks ahead goes too, apart, and only what is dated (\(ahead.map { $0.title + " " + $0.due.day + ($0.yearly ? " anual" : "") }), cerca \(near), se espera \(OrganizerFixture.day(hour(9), 40)))", Set(ahead.map(\.title)) == ["Viaje a Lisboa", "Cumpleaños de Luis"] && !near.contains("Viaje a Lisboa") && !near.contains("Cumpleaños de Luis")
         && ahead.first { $0.title == "Viaje a Lisboa" }?.due.day == OrganizerFixture.day(hour(9), 40) && ahead.first { $0.title == "Cumpleaños de Luis" }?.yearly == true)
     try again.undo(distant.id); service.events.removeAll { ["Viaje a Lisboa", "Muy lejos"].contains($0.title) }; stand(at: 22.2); organizer.render(); pass()
 
