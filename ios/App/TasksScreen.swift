@@ -82,9 +82,9 @@ private struct FrontCell: View {
         HStack(spacing: 10) {
             Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: symbol).foregroundStyle(.orange) }.accessibilityHidden(true)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { said.lineLimit(1).fixedSize(); Spacer(minLength: 0); offer }
+                HStack(spacing: 8) { said.lineLimit(1).fixedSize(); Spacer(minLength: 0); HStack(spacing: 10) { offer }.lineLimit(1).fixedSize() }
                 // A long name, or large text: what does not fit goes under it.
-                VStack(alignment: .leading, spacing: 6) { said; offer }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) { said; ViewThatFits(in: .horizontal) { HStack(spacing: 10) { offer }.lineLimit(1).fixedSize(); VStack(alignment: .leading, spacing: 6) { offer } } }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(minHeight: 32)
         }
         .swipeActions {
@@ -103,10 +103,8 @@ private struct FrontCell: View {
     @ViewBuilder private var offer: some View {
         switch row {
         case let .date(r, day):
-            HStack(spacing: 10) {
-                ReminderWhen(reminder: r, day: day).fixedSize().accessibilityHidden(true)
-                if !r.yearly { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
-            }
+            ReminderWhen(reminder: r, day: day).accessibilityHidden(true)
+            if !r.yearly { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
         case let .asks(one): button(one.button) { model.answer(one, .write) }.accessibilityIdentifier("apuntar-\(one.id)")
         }
     }
@@ -125,7 +123,7 @@ private struct FrontCell: View {
         }
     }
     private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action).font(.footnote.weight(.semibold)).lineLimit(1).fixedSize().buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.orange).contentShape(.rect.inset(by: -6))
+        Button(title, action: action).font(.footnote.weight(.semibold)).multilineTextAlignment(.leading).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.orange).contentShape(.rect.inset(by: -6))
     }
 }
 
