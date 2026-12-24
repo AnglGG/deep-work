@@ -150,7 +150,8 @@ final class FlowTests: XCTestCase {
         system("label CONTAINS %@", "Hoy: 2 cosas=08:58:59") // Tomorrow's: what is due, and that Marta's birthday is on Thursday.
         write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
         let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
-        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        // Its hours are taller with a short block: pulled until the whole of it is in sight, over the bar.
+        for _ in 0..<6 where block.frame.maxY > 520 { middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -min(170, block.frame.maxY - 490))), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 0.4) }
         let hour = block.frame.height / 1.5, start = block.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3))
         start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: hour * 1.25)), withVelocity: .slow, thenHoldForDuration: 0.2)
         wait("bloque-danza", "de 16:45 a 18:15"); system("label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=16:45:00", "Llamar al gestor=18:15:00")

@@ -22,11 +22,15 @@ struct TaskSheet: View {
                     if let link = task.link, let name = task.linkName { Link(destination: link) { Label(name, systemImage: "safari") }.accessibilityIdentifier("ficha-abrir") }
                 } footer: { if !task.project.isEmpty { Text(task.project) } }
                 Section {
+                    if task.repeats == true, let due = task.due {
+                        LabeledContent { Text(Spanish.when(due, today: model.today, model.calendar)) } label: { Label("Se repite", systemImage: "repeat") }.accessibilityIdentifier("tarea-repite")
+                    } else {
                     Toggle(isOn: Binding { task.due != nil } set: { model.setDue(task, $0 ? model.today : nil) }.animation()) {
                         Label { VStack(alignment: .leading) { Text("Fecha"); if let due = task.due { Text(Spanish.when(due, today: model.today, model.calendar)).font(.footnote).foregroundStyle(.tint).accessibilityIdentifier("tarea-fecha") } } } icon: { Image(systemName: "calendar") }
                     }.tint(.green).accessibilityIdentifier("con-fecha")
                     if let due = task.due {
                         DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { model.setDue(task, Day($0, model.calendar)) }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange)
+                    }
                     }
                     Picker(selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() } label: { Label("Prioridad", systemImage: "exclamationmark") }.accessibilityIdentifier("prioridad")
                 }

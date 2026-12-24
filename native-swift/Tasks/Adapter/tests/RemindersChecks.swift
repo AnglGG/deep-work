@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 @testable import TasksAdapter
 import TasksDomain
@@ -65,6 +66,21 @@ func remindersChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("No answer is an error, never an empty list", !answered)
     store.silent = false
 
+    let weekly = try await source.apply(TaskSourceWrite(operationID: "w", change: .create(title: "Sacar la basura", due: TaskDue(date: "2026-11-09"), origin: .reminders, parent: nil, repeats: "FREQ=WEEKLY;BYDAY=MO,SU"), origin: .reminders, originID: nil, localID: "w"))
+    let rule = EventKitReminders.rule(TaskRule("FREQ=WEEKLY;BYDAY=MO,SU")!)
+    try checks.check("One that repeats, in Reminders: how often, and EventKit's week that begins on Sunday", store.items.first { $0.id == weekly }?.repeats == "FREQ=WEEKLY;BYDAY=MO,SU" && source.repeats(.reminders)
+        && rule.frequency == .weekly && Set(rule.daysOfTheWeek?.map(\.dayOfTheWeek.rawValue) ?? []) == [1, 2])
+    // Deleted and brought back, it repeats as it did; read from EventKit the same text it is written with.
+    let trash = await sync.confirm(units: [TaskWriteUnit(title: "Basura", writes: [TaskWrite(.create(title: "Basura", due: TaskDue(date: "2026-11-09"), origin: .reminders, parent: nil, repeats: "FREQ=WEEKLY;BYDAY=MO"))])]).first!
+    let binned = await sync.confirm(units: [TaskWriteUnit(title: "Borrar", writes: [TaskWrite(.delete, taskID: trash.writes[0].taskID)])]).first!, away = !store.items.contains { $0.title == "Basura" }
+    _ = await sync.undo(unitID: binned.id)
+    try checks.check("Undoing the deletion of one that repeats every week brings it back every week", away && store.items.filter { $0.title == "Basura" }.map(\.repeats) == ["FREQ=WEEKLY;BYDAY=MO"])
+    let fifth = TaskDue(date: "2026-11-05"), said = ["FREQ=DAILY", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SU", "FREQ=MONTHLY;INTERVAL=3", "FREQ=YEARLY;INTERVAL=2"]
+    func monthly(on days: [NSNumber]?, week: [EKRecurrenceDayOfWeek]? = nil, end: EKRecurrenceEnd? = nil) -> String? {
+        EventKitReminders.often(EKRecurrenceRule(recurrenceWith: .monthly, interval: 1, daysOfTheWeek: week, daysOfTheMonth: days, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: end), due: fifth)?.text
+    }
+    try checks.check("How often, read from EventKit as it was written", said.map { EventKitReminders.often(EventKitReminders.rule(TaskRule($0)!), due: fifth)?.text } == said && monthly(on: [5]) == "FREQ=MONTHLY")
+    try checks.check("…and what a rule here cannot say is not made up", monthly(on: [20]) == nil && monthly(on: nil, week: [EKRecurrenceDayOfWeek(.friday, weekNumber: -1)]) == nil && monthly(on: nil, end: EKRecurrenceEnd(occurrenceCount: 3)) == nil)
     // A birthday left unticked would not warn next year; other yearly reminders stay overdue.
     store.items = [Reminder(id: "b", title: "Cumpleaños de Marta", due: TaskDue(date: "2026-11-07"), repeats: TaskRepeat.yearly),
                    Reminder(id: "h", title: "Cumple de Eva", due: TaskDue(date: "2026-11-08"), repeats: TaskRepeat.yearly),

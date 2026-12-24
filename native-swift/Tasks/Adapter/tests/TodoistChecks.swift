@@ -112,6 +112,11 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
     _ = await tasks.confirm(units: [TaskWriteUnit(title: "Crear", writes: [linked])])
     let linkedArgs = transport.requests[linkedFrom...].flatMap(\.commands).first { $0["type"] as? String == "item_add" }?["args"] as? [String: Any]
     try checks.check("The link goes in Todoist's description, whole, and is there to open", linkedArgs?["description"] as? String == "https://a.es/b?x=1&y=2" && tasks.store.item(id: linked.taskID)?.link == "https://a.es/b?x=1&y=2")
+    // Only its words: Todoist works out the date, and keeps «every monday» without where it began.
+    let weekly = TaskWrite(.create(title: "Sacar la basura", due: TaskDue(date: "2026-11-09"), origin: .todoist, parent: nil, repeats: "FREQ=WEEKLY;BYDAY=MO")), weeklyFrom = transport.requests.count
+    _ = await tasks.confirm(units: [TaskWriteUnit(title: "Crear", writes: [weekly])])
+    let weeklyDue = (transport.requests[weeklyFrom...].flatMap(\.commands).first { $0["type"] as? String == "item_add" }?["args"] as? [String: Any])?["due"] as? [String: String]
+    try checks.check("One that repeats is asked for in words, from its first day on", weeklyDue == ["string": "every monday starting 9 Nov 2026", "lang": "en"])
     let created = tasks.store.item(id: create.taskID)!
     let labelled = await tasks.confirm(units: [TaskWriteUnit(title: "Esperando", writes: [TaskWrite(.setLabel(TaskLabels.waiting, add: true), taskID: created.id)])])
     try checks.check("Label change sends the full label list", labelled[0].status == .applied && server.items[created.originID]!["labels"] as? [String] == ["esperando"])

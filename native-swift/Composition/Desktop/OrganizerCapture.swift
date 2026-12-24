@@ -47,7 +47,7 @@ extension DesktopOrganizer {
     func source(_ origin: TaskOrigin) -> TaskSource? { services.sources.first { $0.handles(origin) } }
     /// An origin as the capture field knows it, with what it can keep of a task.
     private func captureDestination(_ origin: TaskOrigin, label: String) -> CaptureDestination {
-        CaptureDestination(id: Self.destinationID(origin), label: label, keepsDates: source(origin)?.keepsDates(origin) ?? true)
+        CaptureDestination(id: Self.destinationID(origin), label: label, keepsDates: source(origin)?.keepsDates(origin) ?? true, repeats: source(origin)?.repeats(origin) ?? false)
     }
 
     /// Capture destination id of an origin («todoist», «notion/<workspace>/<database>»).
@@ -191,7 +191,7 @@ extension DesktopOrganizer {
         }
         let step = shell?.holdUndo()
         let making = createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
-            origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url)
+            origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url, repeats: task.repeats)
         Task {
             let (_, steps, id) = await making.value
             render()
@@ -207,8 +207,8 @@ extension DesktopOrganizer {
     /// The length and the priority follow in their own engine units, after the create; with no connection they wait behind it. All of it is on disk when
     /// this returns.
     func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?, place: String? = nil,
-                    priority: Int? = nil, link: String? = nil) -> NewTask {
-        let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil, place: place, link: link))
+                    priority: Int? = nil, link: String? = nil, repeats: String? = nil) -> NewTask {
+        let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil, place: place, link: link, repeats: repeats))
         let made = TaskWriteUnit(title: title, writes: [create]), source = OrganizerText.source(origin: origin)
         var changes: [TaskChange] = []
         if let minutes { changes.append(.setEstimate(minutes)) }

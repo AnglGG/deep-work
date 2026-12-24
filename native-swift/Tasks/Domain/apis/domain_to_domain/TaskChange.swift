@@ -13,8 +13,8 @@ public enum TaskChange: Codable, Hashable {
     case setStatus(String)
     /// `parent` is the local id of an existing task. `place` puts it inside its origin: a Todoist project id (with
     /// «/section id»), the value of a Notion board's project property («Estudio»), or `TaskRepeat.yearly` for a reminder of every year. nil: the origin's default list.
-    /// `link`: kept in the new task's notes (`TaskLink`).
-    case create(title: String, due: TaskDue?, origin: TaskOrigin, parent: String?, place: String? = nil, link: String? = nil)
+    /// `link`: kept in the new task's notes (`TaskLink`). `repeats`: how often it comes back (`TaskRule.text`), from `due` on.
+    case create(title: String, due: TaskDue?, origin: TaskOrigin, parent: String?, place: String? = nil, link: String? = nil, repeats: String? = nil)
     /// Notion sends the page to its trash; Todoist deletes the task (with its subtasks and comments).
     case delete
     /// Undo of a delete: Notion takes the page out of the trash; Todoist creates this copy again, with a new id.

@@ -1,6 +1,7 @@
 import CaptureDomain
 import DayDomain
 import Foundation
+import TasksDomain
 
 /// One line, one thing. A sentence with several is several only when each says what to do by itself («llamar a Marta, comprar pan y pagar la
 /// luz»): one too many together is better than one badly cut.
@@ -70,11 +71,13 @@ public struct CaptureSession: Codable, Equatable, Sendable {
             if i == open { if !left.isEmpty { next.append(left.removeFirst()) }; continue }
             // What this line was before being changed. Its task goes on being the same one.
             let old = left.isEmpty ? nil : left.removeFirst()
-            // Of another project it is another task: nothing changes the project of one that the Mac has already.
-            if let old, case .list(let due) = what.target, agenda.task(old.id)?.done == false, reader.whole(old.line, now: now, calendar: calendar, projects: agenda.projects).project == what.project {
-                agenda.rename(old.id, what.title); agenda.setDue(old.id, due)
+            // How often is said only when it is made: said another way, it is made again. One that he made repeat somewhere else stays, on its own day.
+            // Of another project it is another task too: nothing changes the project of one that the Mac has already.
+            if let old, case .list(let due) = what.target, let task = agenda.task(old.id), !task.done, what.repeats == task.rule, task.rule == nil || task.repeats == true,
+               task.rule == nil && task.repeats == true || reader.whole(old.line, now: now, calendar: calendar, projects: agenda.projects).project == what.project {
+                agenda.rename(old.id, what.title); if task.repeats != true { agenda.setDue(old.id, due) }
                 agenda.note(unclear: line, old.id, now: now, calendar, with: reader)
-                let card = CapturePreview(list: due, now: now, calendar)
+                let card = CapturePreview(list: due, repeats: task.rule.flatMap(TaskRule.init), now: now, calendar)
                 next.append(Made(id: old.id, line: line, title: what.title, place: card.saved)); cards.append(card); continue
             }
             if let old { agenda.drop(old.id) }
@@ -163,7 +166,7 @@ extension Agenda {
             let short = (2...6).contains(left) ? String(Spanish.weekday(day, calendar).prefix(3)).capitalizedFirst : when(day)
             return Jotted(id: id, title: block.title, place: short + ", " + clock, said: when(day) + " a las " + clock, project: block.project, hour: DayColor.hour(of: block.start, calendar: calendar))
         }
-        if let task = task(id) { return Jotted(id: id, title: task.title, place: task.due.map(when) ?? "", said: task.due.map { "Para " + Spanish.when($0, today: today, calendar) } ?? "A la lista", project: task.project) }
+        if let task = task(id) { return Jotted(id: id, title: task.title, place: task.due.map(when) ?? "", said: (task.repeats == true ? task.rule.flatMap(TaskRule.init) : nil)?.spanish.capitalizedFirst ?? task.due.map { "Para " + Spanish.when($0, today: today, calendar) } ?? "A la lista", project: task.project) }
         return reminders.first { $0.id == id }.map { Jotted(id: id, title: $0.title, place: when($0.day), said: "Te aviso " + Spanish.when($0.day, today: today, calendar), project: "") }
     }
 }

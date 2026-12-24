@@ -56,7 +56,7 @@ extension NoticePlan {
         let today = Day(now, calendar)
         if let one = agenda.ahead(from: today.adding(1, calendar), calendar).first(where: { [$0.key, $0.key + AheadPlan.again].contains { AheadPlan.prefix + $0 == id } }) {
             let last = id.hasSuffix(AheadPlan.again), answer = agenda.answers?[one.key]
-            if one.known.map({ agenda.answers?[$0] == .never }) == true || agenda.has(one) { return nil }
+            if one.known.map({ agenda.answers?[$0] == .never }) == true || agenda.has(one, calendar) { return nil }
             switch answer { case .done, .never: return nil; case .later where !last: return nil; default: return AheadPlan.notice(one, key: one.key + (last ? AheadPlan.again : ""), last: last, on: today, agenda, calendar) }
         }
         guard let notice = dates(agenda, said: said, now: now, calendar).first(where: { $0.id == id && Day($0.at, calendar) == today }) else { return nil }
