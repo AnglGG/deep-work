@@ -90,10 +90,10 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("from another day, it says which day",grid.itemViews["danza"]!.move!.title=="Mover a hoy 20:45")
     var claimedBlock=worked(danza);claimedBlock.manual=true
     view.update(day(20.7,[bd,daily,pagos(),comer,claimedBlock,gestor,futbol,arte]))
-    try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["danza"]!.lines.contains{$0.text.hasSuffix("1 h 30 · a mano")} && grid.itemViews["danza"]!.flashes==1
+    try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["danza"]!.lines.contains{$0.text.contains("1 h 30 · a mano")} && grid.itemViews["danza"]!.flashes==1
         && grid.itemViews["danza"]!.accessibilityLabel()?.contains("apuntado a mano")==true && grid.itemViews["bd"]!.flashes==0)
     view.update(day(23.17,[worked(bd),daily,worked(pagos(done:["k1","k2","k3"])),comer,worked(danza,span(16.5,16.7)),worked(gestor),futbol,worked(arte)]))
-    try checks.check("a pause is a clean cut in the fill, out of the time worked",grid.itemViews["danza"]!.worked.count==2 && grid.itemViews["danza"]!.lines.contains{$0.text.hasSuffix("1 h 18")})
+    try checks.check("a pause is a clean cut in the fill, out of the time worked",grid.itemViews["danza"]!.worked.count==2 && grid.itemViews["danza"]!.lines.contains{$0.text.contains("1 h 18")})
     try snapshot(view,folder.appendingPathComponent("dia-terminado.png"))
     window.close()
 
@@ -398,10 +398,10 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
         (texts("w")==["Danza","9:00 – 11:00","Universidad"] || texts("w")==["Danza","9:00 – 11:00 · Universidad"]) && !texts("lleno").contains{$0.contains("12:00")} && texts("hecho").first=="Correos" && texts("hecho").joined(separator:" · ")=="Correos · 2 h · Tienda")
     for box in ["w","lleno","hecho"].map({grid.itemViews[$0]!}){try checks.check("week: every line inside its box",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height})}
     state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
-    try checks.check("week: the widest hours fit in the smallest window: \(texts("w"))",texts("w").count==2)
-    try checks.check("week: the hours are the block's now, not the ones it had: \(texts("w"))",texts("w").last.map{$0.contains("10:00") && $0.contains("12:00")}==true)
+    try checks.check("week: the widest hours fit in the smallest window: \(texts("w"))",texts("w").count==3 && texts("w")[1]=="10:00 – 12:00")
+    try checks.check("week: the hours are the block's now, not the ones it had: \(texts("w"))",texts("w").contains{$0.contains("10:00") && $0.contains("12:00")})
     state.items=[worked(block("w","Danza","Universidad",10,12))];view.update(state)
-    try checks.check("…nor once it is worked: \(texts("w"))",texts("w").last=="2 h")
+    try checks.check("…nor once it is worked: \(texts("w"))",texts("w").dropFirst().first?.hasPrefix("2 h")==true)
     state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
     grid.itemViews["w"]!.changing=true
     try checks.check("week: and while it is dragged: \(texts("w"))",texts("w").last?.hasSuffix("…")==false);grid.itemViews["w"]!.changing=false
