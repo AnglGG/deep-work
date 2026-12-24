@@ -33,6 +33,8 @@ struct DeepWorkApp: App {
             Group { if let model = opening.model { root.environment(model) } else { UnreadView(retry: opening.wake) } }
                 .environment(\.locale, Place.calendar.locale!).preferredColorScheme(.dark).tint(.ink)
                 .onOpenURL { if $0.host() == "apuntar" { opening.model?.openCapture() } }
+                // Locking goes to the back so fast that `phase` may never say «inactive», and from the back iOS lets nothing onto the lock screen.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in opening.model?.leaving(.inactive) }
                 .onChange(of: phase, initial: true) { opening.model?.leaving(phase); if phase == .active { opening.wake() } }
         }
     }

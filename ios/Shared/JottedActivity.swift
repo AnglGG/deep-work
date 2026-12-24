@@ -1,6 +1,7 @@
 import ActivityKit
 import AppIntents
 import Foundation
+import OSLog
 import PhoneCore
 import UserNotifications
 
@@ -27,7 +28,9 @@ struct JottedActivity: ActivityAttributes {
     @MainActor private static func put(_ state: ContentState) {
         let content = ActivityContent(state: state, staleDate: nil)
         if let card = Activity<JottedActivity>.activities.first(where: { $0.activityState == .active }) { Task { await card.update(content) } }
-        else if ActivityAuthorizationInfo().areActivitiesEnabled { _ = try? Activity.request(attributes: JottedActivity(), content: content) }
+        else if ActivityAuthorizationInfo().areActivitiesEnabled {
+            do { _ = try Activity.request(attributes: JottedActivity(), content: content) } catch { Logger(subsystem: "local.angel.deepwork", category: "apuntado").error("\(error, privacy: .public)") }
+        }
     }
 
     /// Asked for while the app is still in front: from the back iOS does not let it. It is not seen until it leaves.
