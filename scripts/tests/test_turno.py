@@ -42,9 +42,15 @@ class TestTurn(unittest.TestCase):
             self.assertFalse(alive(child))
 
     def test_what_it_worked_on_is_counted_by_kind(self):
-        spent = collections.Counter()
-        self.assertEqual(run(['sh', '-c', 'sh -c "sleep 0.5; : /checks/uno"'], 5, spent=spent, every=0.1), 0)
-        self.assertGreater(spent['pruebas'], 0.1)
+        # It ends once it has been counted: with the Mac full, one that lasted half a second had ended before the first look.
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); counted = Path(folder.name) / 'contado'
+        class Spent(collections.Counter):
+            def __setitem__(self, kind, seconds):
+                super().__setitem__(kind, seconds)
+                if kind == 'pruebas': counted.touch()
+        spent = Spent()
+        self.assertEqual(run(['sh', '-c', f'sh -c "until [ -e {counted} ]; do sleep 0.05; done; : /checks/uno"'], 60, spent=spent, every=0.1), 0)
+        self.assertGreater(spent['pruebas'], 0)
 
     def test_each_turn_leaves_who_how_long_it_waited_and_its_code(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -202,13 +208,13 @@ class TestLanes(unittest.TestCase):
             self.assertTrue(self.go(EITHER, **away)); self.leave(first); self.assertIsNone(self.go(self.PHONE))
             os.utime(turno.FOLDER / turno.SECOND_LOCK, (time.time() - 21,) * 2); self.assertTrue(self.go(self.PHONE))
 
-    def test_the_second_needs_the_plug_memory_and_nobody_at_the_mac(self):
+    def test_the_second_needs_the_plug_and_memory_more_with_someone_at_the_mac(self):
         def may(battery='AC', memory=60, idle=600, there=True, on=False):
             said = {'pmset': f"Now drawing from '{battery} Power'", 'sysctl': str(memory), 'ioreg': f'"HIDIdleTime" = {int(idle * 1e9)}'}
             with mock.patch.multiple(turno, real=lambda: True, there=lambda: there, simulated=lambda _: [1] if on else [], read=lambda name, *_, **__: said[name]): return turno.second()
-        self.assertEqual([may(), may(battery='Battery'), may(memory=39), may(idle=30), may(there=False)], [True, False, False, False, False])
-        # With someone at the Mac, only if it is on already, and with more left.
-        self.assertEqual([may(idle=30, on=True), may(idle=30, on=True, memory=44)], [True, False])
+        self.assertEqual([may(), may(battery='Battery'), may(memory=39), may(there=False)], [True, False, False, False])
+        # To start it with someone at the Mac, more; already on, less: what it takes is not there any more.
+        self.assertEqual([may(idle=30, memory=45), may(idle=30, memory=44), may(idle=30, memory=35, on=True), may(memory=34, on=True), may(battery='Battery', on=True)], [True, False, True, False, False])
         self.assertFalse(turno.second())  # Not the real queue.
 
     def test_a_simulator_written_in_any_of_its_scripts_is_the_only_one_it_can_use(self):

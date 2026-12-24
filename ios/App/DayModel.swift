@@ -128,6 +128,7 @@ import WidgetKit
     func wake() {
         let before = today; now = Place.now
         if day == before { day = today }
+        connection?.looked()
         reload(); tick()
         Task { await Notices.shared.schedule() }
         sync()

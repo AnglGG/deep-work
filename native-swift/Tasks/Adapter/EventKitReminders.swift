@@ -47,6 +47,7 @@ final class EventKitReminders: ReminderStore {
         if reminder.id.isEmpty {
             target = EKReminder(eventStore: store)
             target.calendar = try calendar(named: listName); target.notes = reminder.notes
+            if let rule = reminder.repeats.flatMap { TaskRule($0) } { target.addRecurrenceRule(Self.rule(rule)) }
             if reminder.repeats == TaskRepeat.yearly { target.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .yearly, interval: 1, end: nil)) }
         } else if let found = try stored(reminder.id) { target = found }
         else { throw TaskSourceError.rejected(status: 404, message: "ya no existe en Recordatorios") }
@@ -71,7 +72,21 @@ final class EventKitReminders: ReminderStore {
         return Reminder(id: reminder.calendarItemIdentifier, title: reminder.title ?? "", notes: reminder.notes, due: due(reminder.dueDateComponents),
                         priority: priority(reminder.priority), completed: reminder.isCompleted, completedAt: reminder.completionDate,
                         modified: reminder.lastModifiedDate ?? reminder.creationDate ?? Date(timeIntervalSince1970: 0),
-                        repeats: rule.map { $0.frequency == .yearly && $0.interval == 1 ? TaskRepeat.yearly : "sí" })
+                        repeats: rule.map { $0.frequency == .yearly && $0.interval == 1 ? TaskRepeat.yearly : (reminder.recurrenceRules?.count == 1 ? often($0, due: due(reminder.dueDateComponents)) : nil)?.text ?? "sí" })
+    }
+    /// How often, to put it back as it was after «Deshacer». nil: it says more than a `TaskRule` («el último viernes», «10 veces»).
+    static func often(_ rule: EKRecurrenceRule, due: TaskDue?) -> TaskRule? {
+        let days = rule.daysOfTheWeek ?? [], dates = rule.daysOfTheMonth?.map(\.intValue) ?? []
+        guard rule.recurrenceEnd == nil, days.allSatisfy({ $0.weekNumber == 0 }), days.isEmpty || rule.frequency == .weekly, dates.isEmpty || rule.frequency == .monthly && dates == [due.flatMap { Int($0.date.suffix(2)) } ?? 0],
+              [rule.monthsOfTheYear, rule.weeksOfTheYear, rule.daysOfTheYear, rule.setPositions].allSatisfy({ $0?.isEmpty ?? true }) else { return nil }
+        let every: TaskRule.Every? = switch rule.frequency { case .daily: .day; case .weekly: .week; case .monthly: .month; case .yearly: .year; @unknown default: nil }
+        return every.map { TaskRule($0, interval: rule.interval, days: days.map { ($0.dayOfTheWeek.rawValue + 5) % 7 + 1 }) }
+    }
+    static func rule(_ rule: TaskRule) -> EKRecurrenceRule {
+        let every: EKRecurrenceFrequency = switch rule.every { case .day: .daily; case .week: .weekly; case .month: .monthly; case .year: .yearly }
+        // EventKit's week begins on Sunday.
+        let days = rule.days.compactMap { EKWeekday(rawValue: $0 % 7 + 1) }.map { EKRecurrenceDayOfWeek($0) }
+        return EKRecurrenceRule(recurrenceWith: every, interval: rule.interval, daysOfTheWeek: days.isEmpty ? nil : days, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil)
     }
     /// EventKit: 1–4 high, 5 medium, 6–9 low, 0 none.
     static func priority(_ value: Int) -> Int {

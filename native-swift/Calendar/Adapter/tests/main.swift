@@ -35,7 +35,7 @@ do{
             ("durable-replay",{try durableReplayChecks(root,checks)}),
             ("outbox-rules",{try outboxRuleChecks(root,checks)}),
             ("room-cache",{try roomCacheChecks(root,checks)}),
-            ("late-reading",{try lateReadingChecks(root,checks)}),
+            ("late-reading",{try lateReadingChecks(root,checks);try crossedReadingChecks(root,checks)}),
             ("series-once",{try seriesOnceChecks(root,checks)}),
             ("series-whole",{try seriesWholeChecks(root,checks)}),
             ("meet-taken-back",{try meetTakenBackChecks(root,checks);try meetUndoneChecks(root,checks)}),

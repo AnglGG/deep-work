@@ -274,6 +274,13 @@ import Foundation
     _ = try await restarted.submit([.createTask(id: "s3", title: "Tres", due: nil)], id: "local-3"); p.world.tasks["s3"]?.title = "Tres, con más"
     let undone = try await restarted.submit([.deleteTask(id: "s3", title: "Tres", due: nil)], id: "local-3u", undoes: "local-3")
     try checks.check("undoing does not take away what was changed later", undone.outcome == .conflict("«Tres, con más» ha cambiado después") && p.world.tasks["s3"] != nil)
+    // How often, written in its name by the Mac, is not his; anything else he put between brackets is.
+    var kept: [String: Bool] = [:]
+    for (n, name) in ["Regar (cada lunes)", "Regar (entre semana)", "Regar (terraza)", "Regar (cada lunes) (terraza)"].enumerated() {
+        _ = try await restarted.submit([.createTask(id: "r\(n)", title: "Regar", due: nil)], id: "r\(n)"); p.world.tasks["r\(n)"]?.title = name
+        _ = try await restarted.submit([.deleteTask(id: "r\(n)", title: "Regar", due: nil)], id: "r\(n)u", undoes: "r\(n)"); kept[name] = p.world.tasks["r\(n)"] != nil
+    }
+    try checks.check("undoing takes how often it said as its own, and no other name he gave it (\(kept.filter(\.value).keys.sorted()))", kept == ["Regar (cada lunes)": false, "Regar (entre semana)": false, "Regar (terraza)": true, "Regar (cada lunes) (terraza)": true])
 
     // On the phone, though it had seen the first.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()

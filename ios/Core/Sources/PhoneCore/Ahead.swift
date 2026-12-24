@@ -4,7 +4,7 @@ import Foundation
 /// wrote, or one that everybody knows.
 public struct Ahead: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case birthday(String), anniversary, valentine, father, mother, christmas, kings, papers(String), inspection, insurance, renewal, expiry, trip
+        case birthday(String), anniversary, valentine, father, mother, christmas, kings, papers(String), inspection, insurance, renewal, expiry, trip, exam
     }
     public var kind: Kind
     /// Its words, as they are written.
@@ -21,6 +21,8 @@ public struct Ahead: Equatable, Sendable {
         case .mother: Self.mother
         case .kings: Self.kings
         case .christmas: Self.christmas
+        // The calendar's and the one he wrote, its two parts, or its room put in later: that day, of that subject, it is one.
+        case .exam: ["examen", Self.own(title).first].compactMap { $0 }.joined(separator: "-")
         default: Self.words(title).joined(separator: "-")
         }
         return "\(name)-\(day)"
@@ -32,7 +34,7 @@ public struct Ahead: Equatable, Sendable {
     /// How many days before. A present has to arrive; papers need an appointment; an insurance is left a month before; an inspection keeps its date only in the last thirty days.
     var lead: Int {
         switch kind {
-        case .birthday, .anniversary, .valentine, .father, .mother: 10
+        case .birthday, .anniversary, .valentine, .father, .mother, .exam: 10
         case .kings: 21
         case .christmas: 28
         case .papers: 56
@@ -43,11 +45,11 @@ public struct Ahead: Equatable, Sendable {
         }
     }
     /// With fewer days left there is nothing to do any more but the day itself.
-    var least: Int { switch kind { case .birthday, .anniversary, .valentine, .father, .mother, .kings, .christmas: 2; default: 1 } }
+    var least: Int { switch kind { case .birthday, .anniversary, .valentine, .father, .mother, .kings, .christmas, .exam: 2; default: 1 } }
     /// Done in an office: said on a working day.
     var office: Bool { switch kind { case .papers, .inspection, .insurance: true; default: false } }
-    /// What costs money or days if it is forgotten goes first; then people; then the calendar's.
-    var rank: Int { switch kind { case .papers, .inspection, .insurance, .renewal, .expiry: 0; case .birthday, .anniversary, .trip: 1; case .valentine, .father, .mother, .kings, .christmas: 2 } }
+    /// What costs money or days if it is forgotten goes first; then people; then what is studied; then the calendar's.
+    var rank: Int { switch kind { case .papers, .inspection, .insurance, .renewal, .expiry: 0; case .birthday, .anniversary, .trip: 1; case .exam: 2; case .valentine, .father, .mother, .kings, .christmas: 3 } }
 }
 
 extension Ahead {
@@ -58,7 +60,7 @@ extension Ahead {
     static func marks(_ text: String) -> [String] {
         text.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { word in let plain = Spanish.fold(word); return !common.contains(plain) && !Spanish.months.contains(plain) && Int(plain) == nil }
     }
-    private static let common = Set("el la los las un una de del al a en con para por desde y mi mis tu su es se que caduca caducan caducidad vence vencen vencimiento expira expiran renueva renuevan renovacion seguro seguros poliza dni nie tie pasaporte carnet carne visado itv cita aniversario viaje viajamos vuelo".split(separator: " ").map(String.init))
+    private static let common = Set("el la los las un una de del al a en con para por desde y mi mis tu su es se que caduca caducan caducidad vence vencen vencimiento expira expiran renueva renuevan renovacion seguro seguros poliza dni nie tie pasaporte carnet carne visado itv cita aniversario viaje viajamos vuelo examen parcial final asignatura practico teorico oral escrito test ordinario ordinaria extraordinario extraordinaria convocatoria".split(separator: " ").map(String.init))
     /// `date`: a yearly date or an all-day event, not something to do that day: «Preparar el cumpleaños de Ana» is a task, and so is «Viaje a Lisboa: reservar hotel».
     static func read(_ title: String, date: Bool) -> Kind? {
         let words = words(title), has = Set(words)
@@ -75,6 +77,8 @@ extension Ahead {
             if has.contains("seguro") || has.contains("poliza") { return .insurance }
             return renews ? .renewal : .expiry
         }
+        // Of a subject, not of the eyes; and «Repasar para el examen» is already what he is going to do.
+        if first == "examen" || first == "parcial", words.count > 1, title.count < 80, has.isDisjoint(with: ["medico", "vista", "sangre", "salud", "repasar", "estudiar", "preparar", "corregir", "cita", "revision", "nota", "notas", "ginecologico", "dental"]) { return .exam }
         if date, ["viaje", "viajamos", "vuelo"].contains(first), words.count > 1, title.count < 60 { return .trip }
         return nil
     }
@@ -119,6 +123,9 @@ extension Agenda {
         for r in (reminders + (further ?? [])).sorted(by: { !$0.id.hasPrefix("event:") && $1.id.hasPrefix("event:") }) where r.yearly || r.id.hasPrefix("event:") {
             if let kind = Ahead.read(r.title, date: true) { add(Ahead(kind: kind, title: r.title, day: r.next(from: today, calendar))) }
         }
+        // An exam has its hour: it is something of the day, not a day of the calendar.
+        // A block with its task takes its name, and is the time he gives it.
+        for b in blocks where b.tasks.isEmpty && Ahead.read(b.title, date: false) == .exam { add(Ahead(kind: .exam, title: b.title, day: Day(b.start, calendar))) }
         for task in tasks where !task.done { if let due = task.due, let kind = Ahead.read(task.title, date: false) { add(Ahead(kind: kind, title: task.title, day: due, task: task.id)) } }
         // Not before the Mac's dates are here: with nothing known, or an older Mac, nobody asks.
         guard further != nil else { return all }
@@ -131,7 +138,7 @@ extension Agenda {
         return all
     }
     /// He has already written it down, or put it in a day: nothing to say. Another date of the same sort is not that: two insurances kept each other quiet.
-    func has(_ one: Ahead) -> Bool {
+    func has(_ one: Ahead, _ calendar: Calendar) -> Bool {
         let its: [String], what: Set<String>
         switch one.kind {
         case let .birthday(who): its = [Ahead.own(who).first ?? Spanish.fold(who)]; what = ["regalo"]
@@ -145,6 +152,7 @@ extension Agenda {
         case .inspection: its = Ahead.own(one.title); what = ["itv"]
         case .insurance: its = Ahead.own(one.title); what = ["seguro", "seguros", "poliza"]
         case .trip: its = Ahead.own(one.title); what = ["viaje", "vuelo", "vuelos", "tren", "billete", "billetes", "hotel", "alojamiento", "reserva", "reservas", "reservar", "maleta", "maletas"]
+        case .exam: return studied(one, calendar)
         // Its words are anybody's: «Ir al gimnasio» is not leaving it. What its button writes down has been answered.
         case .renewal, .expiry: return false
         }
@@ -152,5 +160,18 @@ extension Agenda {
             let words = Set(Ahead.words(title)); return (its.isEmpty ? !what.isEmpty : its.contains(where: words.contains)) && (what.isEmpty || !words.isDisjoint(with: what))
         }
         return tasks.contains { $0.id != one.task && Ahead.read($0.title, date: false) == nil && says($0.title) } || blocks.contains { $0.title != one.title && says($0.title) }
+    }
+    /// «Estudiar Historia» is for the exam it shares most words with; if it could be for two, for none.
+    private func studied(_ one: Ahead, _ calendar: Calendar) -> Bool {
+        let its = Set(tasks.filter { task in task.due.map { Ahead.read(task.title, date: false) == .exam && Ahead(kind: .exam, title: task.title, day: $0).key == one.key } == true }.map(\.id))
+        if blocks.contains(where: { !its.isDisjoint(with: $0.tasks) && Day($0.start, calendar) < one.day }) { return true }
+        let own = Set(Ahead.own(one.title)), titles = blocks.map(\.title) + tasks.map(\.title)
+        let exams = blocks.filter(\.tasks.isEmpty).map { ($0.title, Day($0.start, calendar)) } + tasks.compactMap { task in task.due.map { (task.title, $0) } }
+        let others = exams.filter { Ahead.read($0.0, date: false) == .exam && Ahead(kind: .exam, title: $0.0, day: $0.1).key != one.key }.map { Set(Ahead.own($0.0)) }
+        return titles.contains { title in
+            let words = Set(Ahead.words(title)); guard Ahead.read(title, date: false) == nil, !words.isDisjoint(with: ["repasar", "repaso", "estudiar", "estudio", "preparar", "apuntes", "temario"]) else { return false }
+            let shared = words.intersection(own).count
+            return own.isEmpty ? !words.isDisjoint(with: ["examen", "parcial", "final"]) && others.allSatisfy { words.isDisjoint(with: $0) } : shared > 0 && others.allSatisfy { words.intersection($0).count < shared }
+        }
     }
 }

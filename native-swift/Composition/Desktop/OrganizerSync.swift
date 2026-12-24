@@ -343,6 +343,8 @@ extension DesktopOrganizer {
         guard let day = day ?? memory.names.values.first(where: { $0.id == id })?.start ?? organizer.knownEvents.first(where: { clientID($0) == id }).flatMap({ CalendarDates.parse($0.start) }) else { return nil }
         return find(organizer.read(organizer.visibleRange(mode: .day, anchor: day)).events)
     }
+    /// The block begun at `at`: last night's is not from today on, and one brought from far away is still there until it is moved.
+    private func event(_ id: String, begun at: Date) -> CalendarEvent? { event(id, near: at) ?? event(id) }
     func moving(_ task: String) -> Bool {
         organizer.tasks.moving.contains { $0.writes.contains { $0.taskID == task && [.complete, .uncomplete].contains($0.change) } }
     }
@@ -487,7 +489,9 @@ extension DesktopOrganizer {
                 destination = organizer.destination(id: project.destination.id) ?? destination; place = project.place
             }
             guard let destination else { return .refused("Conecta Todoist, Notion o Recordatorios en el Mac") }
-            var made = await create(id, title, due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id)
+            // Where it cannot come back it is made once, and its name says how often: refused, that would be lost.
+            let rule = detail?.repeats.flatMap { TaskRule($0) }, keeps = organizer.source(destination.origin)?.repeats(destination.origin) == true
+            var made = await create(id, title + (keeps ? "" : rule.map { " (\($0.spanish))" } ?? ""), due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id, repeats: keeps ? rule?.text : nil)
             // The length goes last: a base with nowhere to keep it (Notion) stops there.
             let more = [detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }, detail?.minutes.map { TaskChange.setEstimate($0) }].compactMap { $0 }
             if made == .done, !more.isEmpty, organizer.tasks.item(id: id) != nil {
@@ -557,9 +561,9 @@ extension DesktopOrganizer {
 
     // MARK: Tasks
 
-    private func create(_ id: String, _ title: String, _ due: SyncDue?, _ destination: OrganizerDestination, _ place: String?, _ link: String?, _ step: String) async -> SyncResult {
+    private func create(_ id: String, _ title: String, _ due: SyncDue?, _ destination: OrganizerDestination, _ place: String?, _ link: String?, _ step: String, repeats: String? = nil) async -> SyncResult {
         guard organizer.tasks.item(id: id) == nil else { return .done }
-        var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link))
+        var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link, repeats: repeats))
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
         let units = organizer.tasks.units
@@ -942,7 +946,7 @@ extension DesktopOrganizer {
         let sessions = organizer.runtime
         if let open = organizer.openSession, open.phase == "paused", work()?.block == id {
             let from = min(at, now), until = step.until ?? now, left = work()?.remaining(at: now), late = now.timeIntervalSince(from) > Self.slack
-            if late { _ = record(open.objective, from, until, event(id), step.id) }
+            if late { _ = record(open.objective, from, until, event(id, begun: from), step.id) }
             do {
                 try sessions.commands.resume(); begun()
                 // What it did before this arrived is already part of what it had left.
@@ -954,7 +958,7 @@ extension DesktopOrganizer {
         if step.undoes != nil || id.hasPrefix("session:") {
             do {
                 if organizer.openSession == nil {
-                    let block = event(id)
+                    let block = event(id, begun: at)
                     guard let past = sessions.sessions.records().first(where: { Self.sessionID($0) == id }) ?? block.flatMap(organizer.finishedRecord) else { return .refused("Esa sesión ya no está") }
                     try sessions.commands.undoFinish(recordID: past.id)
                 }
@@ -962,9 +966,12 @@ extension DesktopOrganizer {
                 return .done
             } catch { return .refused(Self.words(error)) }
         }
-        guard var event = event(id), var end = CalendarDates.parse(event.end) else { return .refused("El bloque ya no existe") }
+        guard var event = event(id, begun: at), var end = CalendarDates.parse(event.end) else { return .refused("El bloque ya no existe") }
         guard OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)) else { return .refused("Es un evento, no un bloque de trabajo") }
         let commands = organizer.runtime.commands, title = DesktopOrganizer.blockName(event, organizer.tasks), from = min(at, now)
+        // Stopped on another day, while this Mac slept: what was worked counts. What was left is not of today, and the block does not grow to here. One
+        // stopped today, though begun before midnight, still waits: so says the iPhone too.
+        if let until = step.until, !calendar.isDate(until, inSameDayAs: now) { return record(title, from, until, event, step.id) }
         // The pauses this Mac slept through, one of them perhaps still going on, pushed it back: it has left what was planned and not worked.
         let start = CalendarDates.parse(event.start) ?? from, before = worked(event), stretch = step.until.map { max(0, $0.timeIntervalSince(from)) } ?? 0
         let left = end.timeIntervalSince(start) - before - stretch, stop = before > 0 || step.until != nil ? (step.until == nil ? from : now).addingTimeInterval(left) : end
@@ -974,7 +981,7 @@ extension DesktopOrganizer {
         if event.staysPut, end <= now { return step.until.map { record(title, from, $0, event, step.id) } ?? .refused("«\(title)» ya había terminado") }
         if stop.timeIntervalSince(end) > Self.slack, !event.staysPut {
             let longer = change(id, SyncSpan(start: start, end: end), SyncSpan(start: start, end: stop), step)
-            guard longer == .done, let moved = self.event(id), let new = CalendarDates.parse(moved.end), new > now else { return longer == .done ? .refused("«\(title)» ya había terminado") : longer }
+            guard longer == .done, let moved = self.event(id, near: start), let new = CalendarDates.parse(moved.end), new > now else { return longer == .done ? .refused("«\(title)» ya había terminado") : longer }
             event = moved; end = new
         }
         if now.timeIntervalSince(from) > Self.slack { _ = record(title, from, step.until ?? now, event, step.id) }

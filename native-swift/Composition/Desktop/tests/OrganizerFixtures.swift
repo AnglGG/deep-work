@@ -10,6 +10,9 @@ import RoutinesDomain
 
 /// Todoist-like origin in memory: answers reads and writes, records every write it receives.
 final class TaskSourceFake: TaskSource {
+    /// Whether what is made in it can come back by itself.
+    var comesBack = false
+    func repeats(_ origin: TaskOrigin) -> Bool { comesBack }
     let cursorKey: String, origin: TaskOrigin
     // The engine writes off the main thread while a check waits reading them.
     private let lock = NSLock()
@@ -71,7 +74,7 @@ final class TaskSourceFake: TaskSource {
     private func make(_ write: TaskSourceWrite) throws -> String? {
         if let id = write.originID, offline.contains(id) { throw TaskSourceError.network("offline") }
         if let id = write.originID, rejected.contains(id) { throw TaskSourceError.rejected(status: 403, message: "forbidden") }
-        if case let .create(title, due, origin, _, place, link) = write.change {
+        if case let .create(title, due, origin, _, place, link, _) = write.change {
             if refusesCreates { throw TaskSourceError.rejected(status: 400, message: "no") }
             created += 1
             let id = "new-\(created)"
@@ -207,10 +210,10 @@ func seedSessions(_ directory: URL, count: Int) throws {
         window = ShellWindowController(host: app.shell)
     }
 
-    /// Starts the app and waits for the first task refresh.
+    /// Starts the app and waits for the first task refresh, however busy this Mac is: after a part that leaves thousands of events it has taken seconds.
     func start() throws -> Bool {
         try app.start()
-        return spin { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
+        return spin(timeout: 30) { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
     }
 
     func taskID(_ originID: String) -> String { organizer.tasks.items.first { $0.originID == originID }!.id }

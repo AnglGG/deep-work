@@ -18,7 +18,7 @@ extension CaptureReading {
     /// nil: it is clear, or there is nothing to choose from. Read by the same rules as when it is.
     public func question(_ line: String, now: Date, calendar: Calendar, projects: [String]) -> Question? {
         let what = whole(line, now: now, calendar: calendar, projects: projects), today = Day(now, calendar)
-        guard case .list(let due) = what.target else { return nil }
+        guard case .list(let due) = what.target, what.repeats == nil else { return nil }
         /// The line with `words` said another way, if that way is clear.
         func read(_ words: String, as way: String) -> (title: String, day: Day)? {
             guard let place = line.range(of: words) else { return nil }

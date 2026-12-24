@@ -51,8 +51,10 @@ public final class TaskRowView: NSView {
     private(set) var look = Look()
 
     let style: TaskStyle, calendar: Calendar
-    /// The next day «hoy» is no longer today, with the same task and the same look.
-    var today: Date { didSet { if !calendar.isDate(today, inSameDayAs: oldValue) { rebuild() } } }
+    private(set) var today: Date
+    /// Each update of the list brings its instant. The next day «hoy» is no longer today, with the same task and the same look; the
+    /// list asks the calendar once for all its rows.
+    func follow(_ today: Date, sameDay: Bool) { self.today = today; if !sameDay { rebuild() } }
     private(set) var checkbox: TaskButton!
     let dateButton: TaskButton
     /// ▶ and «⋯», made on the first hover or focus: most rows of a long list never need them.
