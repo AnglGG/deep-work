@@ -40,7 +40,7 @@ struct TaskSheet: View {
         .onChange(of: task.due) { if task.due == nil { picking = false } }
     }
     /// Only what he wrote: untouched, the name it has now on the Mac stays.
-    private func keep() { if let written = title.change { model.rename(task, written); if model.saved.task(task.id)?.title == written { title.saved() } } }
+    private func keep() { if let written = title.change { model.rename(task, written); title.saved(as: model.saved.task(task.id)?.title) } }
     /// Another day of the month is a choice, and the calendar goes; the wheel of months and years only changes those, and it stays to choose the day.
     /// From the 31st they may bring the last of a shorter month: that is not a choice either.
     private func pick(_ day: Day) {
