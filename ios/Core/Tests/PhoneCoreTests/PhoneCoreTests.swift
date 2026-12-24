@@ -261,7 +261,7 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(sample.preview(read("Dentista a las 17:00"), now: now, calendar).detail, "17:00 – 18:00. Llamar al gestor pasa a las 18:00")
         var a = sample
         a.capture(read("Cumpleaños de Luis el 14 de marzo"), now: now, calendar)
-        XCTAssertEqual(a.reminders.last?.person, "Luis"); XCTAssertEqual(a.reminders.last?.yearly, true)
+        XCTAssertEqual(a.reminders.last?.title, "Cumpleaños de Luis"); XCTAssertEqual(a.reminders.last?.yearly, true)
     }
     func testAlreadyWritten() {
         XCTAssertEqual(sample.similar(to: "factura de la LUZ", now: now), ["Mirar la factura de la luz"])
@@ -315,10 +315,6 @@ final class PhoneCoreTests: XCTestCase {
     func testNoticePlan() {
         let plan = NoticePlan.make(sample, now: at(8), calendar).filter { $0.block == nil }
         XCTAssertEqual(plan.first?.id, "hoy-2026-12-21"); XCTAssertEqual(plan.first?.at, NoticePlan.nine(today, calendar))
-        let gift = plan.first { $0.offer != nil }
-        XCTAssertEqual(gift?.title, "Marta cumple el jueves"); XCTAssertEqual(gift?.offer?.title, "Comprar el regalo de Marta")
-        var a = sample; a.tasks.append(gift!.offer!)
-        XCTAssertNil(NoticePlan.make(a, now: at(8), calendar).first { $0.offer?.id == gift!.offer!.id }, "it does not ask twice")
         let many = Agenda(tasks: (0..<100).map { TaskEntry(title: "\($0)", due: today.adding($0 + 1, calendar)) })
         XCTAssertEqual(NoticePlan.make(many, now: now, calendar).count, 64)
     }

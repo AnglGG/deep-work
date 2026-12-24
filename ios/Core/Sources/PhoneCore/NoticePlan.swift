@@ -14,8 +14,9 @@ public struct BlockNotice: Codable, Hashable, Sendable {
 /// A local notification to schedule.
 public struct PlannedNotice: Equatable, Sendable {
     public var id: String, title: String, body: String, at: Date
-    /// The task to write down with «Sí» (a birthday's present).
-    public var offer: TaskEntry?
+    /// A date that is still to come, and what its buttons do. `asks`: which ones they are.
+    public var ahead: AheadOffer?
+    var asks = ""
     public var block: BlockNotice?
     /// «En 15 min» has where to put it.
     public var later = false
@@ -36,9 +37,9 @@ public enum NoticePlan {
     public static let meetingPatience: TimeInterval = 45
     /// iOS keeps 64 at most: the closest win, whatever they are, and the last blocks give way until there are four dates. `pending`: the ids it has now; `known`: every one it has
     /// ever had. A notice whose moment went by comes only if it is still waiting, or for a meeting not begun that was never heard of.
-    public static func make(_ agenda: Agenda, now: Date, _ calendar: Calendar, pending: Set<String> = [], known: Set<String> = [], limit: Int = 64) -> [PlannedNotice] {
+    public static func make(_ agenda: Agenda, now: Date, _ calendar: Calendar, pending: Set<String> = [], known: Set<String> = [], said: [String: Day] = [:], limit: Int = 64) -> [PlannedNotice] {
         func closest(_ list: [PlannedNotice]) -> [PlannedNotice] { list.filter { $0.at > now }.sorted { ($0.at, $0.id) < ($1.at, $1.id) } }
-        let dates = closest(dates(agenda, now: now, calendar)), hours = closest(agenda.blocks.compactMap { notice(of: $0, in: agenda, now: now, calendar, pending, known) })
+        let dates = closest(dates(agenda, said: said, now: now, calendar)), hours = closest(agenda.blocks.compactMap { notice(of: $0, in: agenda, now: now, calendar, pending, known) })
         let among = closest(dates + hours).prefix(limit).count { $0.block == nil }, days = max(among, min(4, dates.count))
         return closest(dates.prefix(days) + hours.prefix(limit - days).map { hour in
             var hour = hour, copy = agenda; hour.later = copy.postpone(hour.block!, now: hour.at, calendar); return hour

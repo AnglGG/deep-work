@@ -33,11 +33,9 @@ import UserNotifications
 
     func begin() {
         center.delegate = self
-        let yes = UNNotificationAction(identifier: "si", title: "Sí, apúntalo", options: [])
         let start = UNNotificationAction(identifier: "empezar", title: "Empezar", options: [.foreground]), later = UNNotificationAction(identifier: "luego", title: "En 15 min", options: [])
         let join = UNNotificationAction(identifier: "unirse", title: "Unirse", options: [.foreground])
-        center.setNotificationCategories(Set(Self.due + [UNNotificationCategory(identifier: "regalo", actions: [yes], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
+        center.setNotificationCategories(Set(Self.due + Self.ahead + [UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: "bloque-justo", actions: [start], intentIdentifiers: []),
             UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [])]))
     }
@@ -97,7 +95,7 @@ import UserNotifications
         content.title = notice.title; content.body = notice.body; content.sound = .default; content.categoryIdentifier = notice.buttons; content.threadIdentifier = notice.pile
         if !notice.things.isEmpty { content.userInfo = ["cosas": notice.things.map(\.id)] }
         if let thing = notice.alone, let data = try? JSONEncoder().encode(thing) { content.userInfo["cosa"] = data }
-        if let offer = notice.offer, let data = try? JSONEncoder().encode(offer) { content.userInfo = ["tarea": data] }
+        if let ahead = notice.ahead, let data = try? JSONEncoder().encode(ahead) { content.userInfo = ["antes": data] }
         if let block = notice.block, let data = try? JSONEncoder().encode(block) { content.userInfo = ["bloque": data]; content.interruptionLevel = level }
         return content
     }
@@ -123,16 +121,13 @@ import UserNotifications
         let request = response.notification.request, action = response.actionIdentifier
         do {
             if let block = Self.block(request.content) { return try await answer(action, block) }
-            guard action == "si", let task = (request.content.userInfo["tarea"] as? Data).flatMap({ try? JSONDecoder().decode(TaskEntry.self, from: $0) }) else { return try await settle(action, request.content) }
-            try Place.store.update { a in if a.task(task.id) == nil { a.tasks.insert(task, at: 0) } }
-            _ = sync(); Place.changed(); await schedule()
+            try await settle(action, request.content)
         } catch {
             // Not written, or not even read: the notice again, that pressed had gone, with its buttons. He would think it was done.
             let why = error as NSError; Logger(subsystem: "local.angel.deepwork", category: "avisos").error("«\(action, privacy: .public)» no se ha guardado: \(why.domain, privacy: .public) \(why.code)")
             if action == "empezar" { say("No se ha podido guardar") }
             guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return }
-            if action == "si" { content.title = "No se ha podido apuntar"; content.body = (request.content.userInfo["tarea"] as? Data).flatMap { try? JSONDecoder().decode(TaskEntry.self, from: $0) }?.title ?? "" }
-            else { content.body = "No se ha podido guardar. Prueba otra vez." }
+            content.body = "No se ha podido guardar. Prueba otra vez."
             try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
         }
     }

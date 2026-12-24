@@ -50,13 +50,13 @@ public struct NoticeRecord: Equatable, Sendable {
         var covered = false
         for given in await centre.given() where agenda.knows(given) {
             if let block = given.block { if !agenda.stands(block, now: now) { centre.withdraw([given.id]) } }
-            else if let again = NoticePlan.again(given.id, given.things, agenda, now: now, calendar) { if again.title != given.title || again.body != given.body || again.buttons != given.buttons { await centre.correct(again); covered = true } }
+            else if let again = NoticePlan.again(given.id, given.things, agenda, said: memory.said, now: now, calendar) { if again.title != given.title || again.body != given.body || again.buttons != given.buttons { await centre.correct(again); covered = true } }
             else { centre.withdraw([given.id]) }
         }
         // What is put right goes on top, and hid the block's, that is the one with «Empezar».
         if covered { for given in await centre.given().filter({ $0.block != nil }).sorted(by: { $0.block!.start < $1.block!.start }) { await centre.lift(given.id) } }
         let waiting = await centre.waiting(), has = Dictionary(waiting.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), before = memory.owed.union(has.keys)
-        let plan = NoticePlan.make(agenda, now: now, calendar, pending: before, known: memory.known), wanted = Set(plan.map(\.id))
+        let plan = NoticePlan.make(agenda, now: now, calendar, pending: before, known: memory.known, said: memory.said), wanted = Set(plan.map(\.id))
         let stale = waiting.filter { !wanted.contains($0.id) && agenda.knows($0) }.map(\.id), new = plan.filter { notice in has[notice.id].map { !Self.same($0, notice) && agenda.knows($0) } ?? true }
         // The new ones first, so that he is never without; unless iOS, over its 64, would choose which to drop.
         let full = waiting.count + new.count > 64
@@ -71,6 +71,8 @@ public struct NoticeRecord: Equatable, Sendable {
         }
         if !full { centre.cancel(stale) }
         memory.remember(taken.compactMap { $0.block?.key }, now: now)
+        // On what morning each date is said, for it to be said once and for two a week to be two. What iOS did not take has not been said.
+        memory.say(Dictionary(plan.filter { there.contains($0.id) }.flatMap { notice in notice.saying.map { ($0, Day(notice.at, calendar)) } }, uniquingKeysWith: { a, _ in a }), from: now, calendar)
         // Also one still to come that nobody has heard of: a session covers it whole, and may end before.
         let known = memory.known, owed = agenda.blocks.filter { agenda.owes($0, now: now) }.filter { let key = BlockNotice($0).key; return before.contains(key) || wanted.contains(key) || $0.start > now && !known.contains(key) }
         memory.owe(Set(owed.map { BlockNotice($0).key }).subtracting(there).union(memory.owed.filter { !agenda.knows(BlockNotice.block(of: $0)) }))
@@ -105,5 +107,5 @@ extension Agenda {
 }
 extension PlannedNotice {
     /// Its buttons, by the name of their group.
-    public var buttons: String { offer != nil ? "regalo" : alone.map { $0.moves ? "vence" : "entrega" } ?? block.map { $0.join != nil ? "reunion" : later ? "bloque" : "bloque-justo" } ?? "" }
+    public var buttons: String { ahead != nil ? AheadPlan.prefix + asks : alone.map { $0.moves ? "vence" : "entrega" } ?? block.map { $0.join != nil ? "reunion" : later ? "bloque" : "bloque-justo" } ?? "" }
 }

@@ -21,6 +21,9 @@ SwiftUI, iOS 26, solo iPhone, siempre en oscuro. Diseño y reglas: `docs/design-
   Límite conocido: si el Mac sigue con un bloque pasado su final, la foto no lo dice y aquí se ve como acabado; si se empezó en el Mac, allí sigue contando: el reloj del iPhone no lo termina. Un bloque con invitados llega como cita: sin enlace no avisa.
   Sin poder leer la agenda no se toca ninguno; empezada de cero (`alone`), solo se quitan los de lo que se conoce.
   Lo que iOS rechaza no se da por puesto: se repite, y si falla dos veces seguidas con la app abierta, el día lo dice (`NoticeDesk`).
+- **Lo que se adelanta** (`Ahead`, qué fechas y con cuánto margen; `AheadPlan`, qué mañana y qué dice): cumpleaños, aniversarios, papeles, seguros, viajes y tres fechas que sabe todo el mundo, que la primera vez preguntan.
+  Dos en siete días como mucho, cada uno en una mañana suya para tener botones; si no la hay, una línea del resumen. Lo ya apuntado no se pregunta. Lo dicho y su mañana, en `NoticeMemory`; lo contestado, en la agenda.
+  Salen de lo que ya está escrito: recordatorios anuales, días del calendario y tareas con fecha («El DNI caduca»). El Mac manda las de diez semanas en `further`, que no se pintan.
 - **«Hecha» y «Mañana»** (`DueAnswers`, `DueNotices`), en un aviso que habla de una sola cosa: sin abrir la app, sobre la agenda de ese momento. Una entrega, o una tarea que se repite en Todoist (rechaza otro día), solo «Hecha». «Mañana» conserva su hora.
 - **Un bloque solo mide si se empieza.** Llega a su hora: «Empezar». Se pasó sin medir: «Lo hice», o «Mover a 17:00» (`DayGaps.later`, la regla del Mac). Al llegar a su final se cierra solo.
 
