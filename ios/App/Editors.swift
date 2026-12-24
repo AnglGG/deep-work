@@ -47,8 +47,10 @@ struct TaskSheet: View {
         .onChange(of: task.due) { if task.due == nil { picking = false } }
     }
     /// Another day of the month is a choice, and the calendar goes; the wheel of months and years only changes those, and it stays to choose the day.
+    /// From the 31st they may bring the last of a shorter month: that is not a choice either.
     private func pick(_ day: Day) {
-        let chosen = task.due?.day != day.day; model.setDue(task, day)
+        let old = task.due, short = old.map { $0.month != day.month && $0.day > day.day && day.adding(1, model.calendar).day == 1 } ?? false
+        let chosen = old?.day != day.day && !short; model.setDue(task, day)
         if chosen { withAnimation(Move.smooth) { picking = false } }
     }
     private var name: some View {
