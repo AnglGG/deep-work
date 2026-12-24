@@ -121,7 +121,7 @@ private struct FrontCell: View {
     @Environment(DayModel.self) private var model
     var row: FrontRow
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: symbol).foregroundStyle(.orange) }.accessibilityHidden(true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) { said.lineLimit(1).fixedSize(); Spacer(minLength: 6); HStack(spacing: 8) { offer }.lineLimit(1).fixedSize() }
