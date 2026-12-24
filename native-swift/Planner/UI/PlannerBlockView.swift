@@ -5,9 +5,10 @@ import MotionSystem
 /// someone else's event is a quiet grey, and a block whose time passed unmeasured offers «Lo hice». The body lets mouse
 /// events through to the grid (move, resize); only its controls take clicks.
 final class PlannerItemView: NSView {
-    var placement: PlannerPlacement { didSet { refresh() } }
+    var placement: PlannerPlacement { didSet { writtenHours = nil; refresh() } }
     var palette: PlannerPalette
-    var now: Date, calendar: Calendar
+    var now: Date { didSet { writtenHours = nil } }
+    var calendar: Calendar { didSet { writtenHours = nil } }
     var hovered = false { didSet { if hovered != oldValue { refreshControls(); needsDisplay = true } } }
     var related = false { didSet { if oldValue != related { needsDisplay = true } } }
     /// Selected (BloqueGestos 2): an ink outline.
@@ -182,6 +183,13 @@ final class PlannerItemView: NSView {
     }
     /// Its hours, or the time worked; the running block has its countdown.
     private var hours: String? {
+        if let writtenHours { return writtenHours }
+        let text = writeHours(); writtenHours = .some(text)
+        return text
+    }
+    /// Written once for each placement: where the title ends asks for them again and again, at every layout and drawing.
+    private var writtenHours: String??
+    private func writeHours() -> String? {
         switch look {
         case .running: nil
         case .done: PlannerText.duration(item.realMinutes) + (item.manual ? PlannerText.separator + "a mano" : "")
@@ -242,7 +250,7 @@ final class PlannerItemView: NSView {
         }
         // Measured with only «Lo hice» there: the title never loses a letter to it.
         _ = control(.move, \.move, shown: false)
-        if let text = moveLabel(whole: false), let whole = moveLabel(whole: true), shows(.didIt, \.didIt) != nil, let move {
+        if shows(.didIt, \.didIt) != nil, let text = moveLabel(whole: false), let whole = moveLabel(whole: true), let move {
             move.low = bounds.height < 28; move.title = text; move.toolTip = whole == text ? nil : whole; move.setAccessibilityLabel(whole + ": «\(item.title)»")
             move.isHidden = PlannerText.width(item.title, titleFont) + (statusMark == nil ? 0 : 18) + move.fittingWidth + 8 > titleWidth
         }

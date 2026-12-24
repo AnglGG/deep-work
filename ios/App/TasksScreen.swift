@@ -4,10 +4,9 @@ import SwiftUI
 /// What there is to do, like a list of Reminders. The circle completes, a swipe gives it an hour or deletes it, a tap opens it.
 struct TasksScreen: View {
     @Environment(DayModel.self) private var model
-    @State private var leaving: Set<String> = []
 
     var body: some View {
-        let tasks = model.pending, dated = tasks.filter { $0.due != nil }, rest = tasks.filter { $0.due == nil }
+        let tasks = model.listed, dated = tasks.filter { $0.due != nil }, rest = tasks.filter { $0.due == nil }
         // As on the Mac: what is late, today's and what comes, named only when there is more than one.
         let groups = [("Atrasado", dated.filter { $0.due! < model.today }), ("Hoy", dated.filter { $0.due! == model.today }), ("Próximos días", dated.filter { $0.due! > model.today })].filter { !$0.1.isEmpty }
         let soon = model.agenda.upcoming(from: model.today, model.calendar)
@@ -15,9 +14,9 @@ struct TasksScreen: View {
             List {
                 ForEach(groups, id: \.0) { name, tasks in
                     if groups.count > 1 { heading(name, first: name == groups[0].0) }
-                    ForEach(tasks) { row($0, underToday: groups.count > 1 && name == "Hoy") }
+                    ForEach(tasks) { TaskRow(task: $0, underToday: groups.count > 1 && name == "Hoy") }
                 }
-                if !rest.isEmpty { if !dated.isEmpty { heading("Sin fecha") }; ForEach(rest) { row($0) } }
+                if !rest.isEmpty { if !dated.isEmpty { heading("Sin fecha") }; ForEach(rest) { TaskRow(task: $0) } }
                 if !soon.isEmpty { heading("Que no se te olvide", first: tasks.isEmpty); ForEach(soon, id: \.reminder.id) { reminder($0.reminder, $0.day) } }
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black)
@@ -34,10 +33,30 @@ struct TasksScreen: View {
         Text(name).font(.headline).foregroundStyle(.secondary).padding(.top, first ? 8 : 14).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
             .listRowInsets(.vertical, 0).listRowBackground(Color.black).listRowSeparator(.hidden)
     }
-    private func row(_ task: TaskEntry, underToday: Bool = false) -> some View {
-        let gone = leaving.contains(task.id)
+    private func reminder(_ r: Reminder, _ day: Day) -> some View {
+        let left = day.days(since: model.today, model.calendar), hour = r.minutes.map { ", " + Spanish.clock(minutes: $0) } ?? ""
+        let when = left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button { finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
+            // As wide as the circle of a task: one column of icons and one of words.
+            Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: r.yearly ? "gift" : "bell").foregroundStyle(.secondary) }.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) { Text(r.title); Text(when + hour).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary) }
+        }
+            .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
+            .swipeActions { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) }
+    }
+}
+
+/// A task to do, the same in the list and where it is searched.
+struct TaskRow: View {
+    @Environment(DayModel.self) private var model
+    var task: TaskEntry
+    /// Listed under «Hoy», which already says it.
+    var underToday = false
+    private var gone: Bool { model.leaving.contains(task.id) }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Button { model.finish(task) } label: { Check(on: gone, ring: .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
                 .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
             Button { model.openTask(task.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -48,7 +67,7 @@ struct TasksScreen: View {
                     DueLine(task: task, underToday: underToday)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 11).contentShape(.rect).padding(.vertical, -11) // A row of one line is touched across its whole height.
-            }.buttonStyle(.plain).accessibilityLabel(spoken(task)).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
+            }.buttonStyle(.plain).accessibilityLabel(spoken).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
             if let link = task.link, let name = task.linkName {
                 Link(destination: link) { Image(systemName: "safari").font(.title3) }.buttonStyle(.borderless).foregroundStyle(.secondary)
                     .accessibilityLabel("Abrir el enlace de \(task.title), \(name)").accessibilityIdentifier("abrir-\(task.id)")
@@ -67,24 +86,8 @@ struct TasksScreen: View {
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }
         }
     }
-    private func spoken(_ task: TaskEntry) -> String {
+    private var spoken: String {
         [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
-    }
-    private func finish(_ task: TaskEntry) {
-        guard !leaving.contains(task.id) else { return }
-        leaving.insert(task.id); Haptic.complete()
-        Task { try? await Task.sleep(for: .seconds(0.6)); model.done(task); leaving.remove(task.id) }
-    }
-    private func reminder(_ r: Reminder, _ day: Day) -> some View {
-        let left = day.days(since: model.today, model.calendar), hour = r.minutes.map { ", " + Spanish.clock(minutes: $0) } ?? ""
-        let when = left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)
-        return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            // As wide as the circle of a task: one column of icons and one of words.
-            Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: r.yearly ? "gift" : "bell").foregroundStyle(.secondary) }.accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) { Text(r.title); Text(when + hour).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary) }
-        }
-            .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
-            .swipeActions { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) }
     }
 }
 

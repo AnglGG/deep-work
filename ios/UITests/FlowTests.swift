@@ -12,6 +12,8 @@ private extension XCUIElement {
     }
     func appears(within seconds: TimeInterval) -> Bool { soon(seconds) { exists } }
     func leaves(within seconds: TimeInterval) -> Bool { soon(seconds) { !exists } }
+    /// Seen whole, where it stays: while a day slides in it is there already, and cannot be pressed.
+    func settles(within seconds: TimeInterval) -> Bool { soon(seconds) { exists && isHittable } }
 }
 
 /// The main flows, on the prototype's Monday at 11:42.
@@ -195,10 +197,10 @@ final class FlowTests: XCTestCase {
     }
     /// A day opens where it begins, and says who had to move.
     func testDaysOpenAtTheirStart() {
-        launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
+        launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").settles(within: patience))
         let gift = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Cumpleaños de Marta'")).firstMatch; XCTAssertTrue(gift.appears(within: patience)); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(gift.isHittable, "cumple"); picture("jueves")
         app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
-        tap("hoy"); XCTAssertTrue(find("pausar").appears(within: patience)); XCTAssertTrue(find("pausar").isHittable)
+        tap("hoy"); XCTAssertTrue(find("pausar").settles(within: patience))
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); tap("guardar")
         tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); tap("elegir-k2"); tap("plan-guardar")
         // An hour, the usual length: it says what is in it and has its buttons without opening it.
@@ -221,6 +223,21 @@ final class FlowTests: XCTestCase {
         tap("tarea-c"); app.swipeUp(); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
         tap("tarea-b"); app.swipeUp(); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
         tap("plan-guardar"); XCTAssertTrue(find("tarea-b").leaves(within: patience))
+    }
+    /// Touch, write, and touch what is found: three steps from the day.
+    func testSearch() {
+        continueAfterFailure = true
+        let field = app.searchFields.firstMatch
+        func ready() { XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience), "ready to write") }
+        launch(); picture("buscar-1-reposo"); bar("Buscar"); ready(); picture("buscar-2-abierta")
+        field.typeText("estudio"); XCTAssertTrue(find("encontrado-j1").appears(within: patience)); XCTAssertTrue(find("tarea-g").exists, "by its project"); picture("buscar-3-resultados")
+        tap("tarea-c"); tap("listo"); XCTAssertEqual(field.value as? String, "estudio")
+        tap("encontrado-j1"); title("Jueves 24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
+        XCTAssertFalse(app.keyboards.firstMatch.exists); picture("buscar-4-dia")
+        bar("Buscar"); XCTAssertEqual(field.value as? String, "estudio", "still there to open the next one"); ready()
+        field.typeText(" zzz"); XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'zzz'")).firstMatch.appears(within: patience)); picture("buscar-5-nada")
+        launch("ejemplo", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]); picture("buscar-6-grande-reposo"); bar("Buscar"); ready(); field.typeText("estudio\n")
+        XCTAssertTrue(find("encontrado-x1").appears(within: patience)); picture("buscar-7-grande")
     }
     private func slide(_ id: String, right: Bool) {
         let row = find(id), y = row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)); XCTAssertTrue(row.appears(within: patience), id)
@@ -279,15 +296,28 @@ final class FlowTests: XCTestCase {
         if !share.appears(within: patience) { press(menu) }
         press(share); press(safari.cells["Deep Work"].firstMatch)
         // XCUITest can look inside an extension but not touch it: the touch goes by its place.
-        let save = XCUIApplication(bundleIdentifier: "local.angel.deepwork.ios.share").buttons["guardar"].firstMatch
-        XCTAssertTrue(save.appears(within: 10))
-        // The sheet is still coming up: its place counts once it stops.
-        var place = CGRect.zero
-        while place != save.frame { place = save.frame; Thread.sleep(forTimeInterval: 0.5) }
-        safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: place.midX, dy: place.midY)).tap()
-        XCTAssertTrue(save.leaves(within: patience))
+        let sheet = XCUIApplication(bundleIdentifier: "local.angel.deepwork.ios.share"), save = sheet.buttons["guardar"].firstMatch, field = sheet.descendants(matching: .any)["campo"].firstMatch
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { safari.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+        // Whatever is still coming up or going down: its place counts once it stops.
+        func still(_ e: XCUIElement) -> CGRect {
+            XCTAssertTrue(e.appears(within: 10), e.description); var place = CGRect.zero
+            while place != e.frame { place = e.frame; Thread.sleep(forTimeInterval: 0.5) }
+            return place
+        }
+        // Pulled down with something written, it is there when the same page is shared again.
+        _ = still(save)
+        for letter in ["l", "e", "e", "r"] { let key = still(sheet.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch); at(key.midX, key.midY).tap() }
+        XCTAssertTrue(field.soon(patience) { (field.value as? String)?.lowercased() == "leer" }, "\(field.value ?? "")"); let written = field.value as? String
+        let top = still(save); at(safari.frame.midX, top.midY).press(forDuration: 0.05, thenDragTo: at(safari.frame.midX, safari.frame.maxY - 20))
+        XCTAssertTrue(save.leaves(within: patience), "no se ha bajado")
+        // What can be shared with is still up behind it.
+        press(safari.cells["Deep Work"].firstMatch)
+        let place = still(save); XCTAssertEqual(field.value as? String, written)
+        at(place.midX, place.midY).tap()
+        // Closed, the extension still answers for a while: what counts is Safari being there again.
+        XCTAssertTrue(menu.soon(patience) { menu.exists && menu.isHittable })
         app.activate(); bar("Tareas")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Abrir el enlace de Example Domain'")).firstMatch.appears(within: patience))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Abrir el enlace de leer'")).firstMatch.appears(within: patience))
     }
     /// The app open at midnight: today is the new day.
     func testMidnight() {
@@ -295,6 +325,28 @@ final class FlowTests: XCTestCase {
         title("Lunes 21"); XCTAssertTrue(app.staticTexts["Martes 22"].firstMatch.appears(within: 20)); XCTAssertFalse(find("hoy").exists)
     }
     /// Not read, or nothing from the Mac yet: neither «Nada pendiente» nor a free day.
+    /// What is due is completed from the day: one touch, and it can be undone.
+    func testCompleteFromTheDay() {
+        launch(); wait("vencen", "Revisar fotos del otoño"); picture("vence-1")
+        tap("vence-hecha"); XCTAssertTrue(find("vencen").leaves(within: patience), "it was the only one"); picture("vence-2")
+        XCTAssertTrue(app.staticTexts["Lunes 21"].firstMatch.exists, "still in the day"); tap("deshacer"); wait("vencen", "Revisar fotos del otoño")
+        tap("vencen"); XCTAssertTrue(find("tarea-b").appears(within: patience), "the words still open the list")
+    }
+    /// Its circle keeps it at that very moment: closed while the row is still saying goodbye, it is done. From the three places that have one.
+    func testCompletedAndClosedAtOnce() {
+        continueAfterFailure = true
+        for place in ["lista", "buscar", "dia"] {
+            launch("ejemplo", ["-despedida", "60"]); let circle = place == "dia" ? "vence-hecha" : "completar-b"
+            if place == "lista" { bar("Tareas") }
+            if place == "buscar" { bar("Buscar"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience)); app.searchFields.firstMatch.typeText("otoño") }
+            tap(circle); XCTAssertTrue(find("deshacer").appears(within: patience), place); XCTAssertTrue(find(circle).exists, "\(place): still there with its tick")
+            app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.launch()
+            bar("Tareas"); XCTAssertTrue(find("completar-c").appears(within: patience)); XCTAssertFalse(find("completar-b").exists, "\(place): it was kept")
+        }
+        // Taken back while it is still leaving: it is there, to do, and it can be completed again.
+        launch("ejemplo", ["-despedida", "60"]); bar("Tareas"); tap("completar-b"); tap("deshacer"); XCTAssertTrue(find("deshacer").leaves(within: patience))
+        tap("completar-b"); XCTAssertTrue(find("deshacer").appears(within: patience))
+    }
     func testWhatIsNotKnownIsNotEmpty() {
         launch("nuevo"); XCTAssertTrue(app.staticTexts["Aún no ha llegado nada del Mac"].firstMatch.appears(within: patience)); XCTAssertFalse(find("hueco-11:45").exists); picture("nuevo-dia")
         bar("Tareas"); title("Aún no ha llegado nada del Mac"); XCTAssertFalse(app.staticTexts["Nada pendiente"].exists); picture("nuevo-tareas")
@@ -307,6 +359,12 @@ final class FlowTests: XCTestCase {
         for _ in 0..<30 where !bars.exists { if again.exists { again.tap() }; _ = bars.waitForExistence(timeout: 1) }
         XCTAssertTrue(bars.exists, "the app opens once its file can be read"); XCTAssertFalse(app.staticTexts["No se han podido leer tus datos"].exists)
         launch("vacio"); XCTAssertTrue(find("hueco-11:45").appears(within: patience)); bar("Tareas"); title("Nada pendiente")
+    }
+    /// The day with the largest text, hour by hour: for looking at, no name may be cut.
+    func testTheDayWithTheLargestText() {
+        launch("ejemplo", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]); picture("letra-1")
+        for n in 2...5 { app.swipeUp(velocity: .slow); Thread.sleep(forTimeInterval: 0.6); picture("letra-\(n)") }
+        bar("Tareas"); tap("completar-b"); XCTAssertTrue(find("deshacer").appears(within: patience)); picture("letra-aviso")
     }
     func testEmptyAndLargestText() {
         launch("vacio", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])

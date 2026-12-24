@@ -167,6 +167,27 @@ class TestLanes(unittest.TestCase):
         second = self.go(self.MAC, before=[self.PHONE]); self.assertTrue(second[0].name.endswith(turno.LANES[1]))
         self.assertTrue(self.go(self.PHONE))
 
+    def test_of_two_for_the_simulator_the_short_goes_first_until_the_long_has_waited_enough(self):
+        long, mac, short = {'name': 'long', 'since': 100, **self.PHONE}, {'name': 'mac', 'since': 200, **self.MAC}, {'name': 'short', 'since': 300, **self.PHONE, 'short': True}
+        everyone = [long, mac, short]
+        def order(now):
+            def before(own): return [each['name'] for each in turno.ahead(own, [each for each in everyone if each is not own], now)]
+            found = sorted(everyone, key=lambda own: len(before(own)))
+            # One order for all: each has before it exactly those that say they go first, so nobody waits in a circle.
+            for place, own in enumerate(found): self.assertEqual(before(own), [each['name'] for each in found[:place]])
+            return [each['name'] for each in found]
+        self.assertEqual(order(400), ['short', 'mac', 'long'])  # The one of the Mac keeps its place.
+        self.assertEqual(order(100 + turno.OVERTAKEN), ['long', 'mac', 'short'])
+
+    def test_some_flows_by_name_are_short_and_a_whole_run_is_not(self):
+        script = Path(turno.FOLDER) / 'uno.sh'
+        script.write_text('xcodebuild -scheme DeepWork -destination "platform=iOS Simulator,id=A" -only-testing:DeepWorkUITests/FlowTests/testSearch test')
+        self.assertEqual(turno.needs(['zsh', str(script)]), {**self.PHONE, 'short': True})
+        self.assertEqual(turno.needs(['zsh', str(PROJECT / 'ios/recorridos.sh'), '--con-turno']), self.PHONE)
+        with mock.patch.dict(os.environ, {'TURNO_CORTO': '1'}):
+            self.assertEqual(turno.needs(['zsh', str(PROJECT / 'ios/recorridos.sh'), '--con-turno']), {**self.PHONE, 'short': True})
+            self.assertEqual(turno.needs(['true']), self.MAC)
+
     def test_what_measures_runs_alone_and_nobody_slips_in_before_it(self):
         first = self.go(self.MAC); self.assertIsNone(self.go(self.ALONE)); self.assertIsNone(self.go(self.MAC, before=[self.ALONE]))
         self.assertIsNone(self.go(self.MAC, before=[{'phone': True, 'alone': True}]))
