@@ -90,6 +90,8 @@ public protocol CalendarService: AnyObject {
     var refusals: [CalendarRefusal] { get }
     /// Who is still to be told of one; nobody: it is forgotten.
     func keepRefusal(_ id: String, for steps: [String])
+    /// A change of that event has left, or waits to, and Google has not answered.
+    func waits(_ eventID: String) -> Bool
     /// What would be refused now of a series with a change still on its way (`fields` nil: it is deleted), to say it before asking anything.
     func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope>
     /// Requests an immediate incremental delta sync and outbox drain.
@@ -126,6 +128,7 @@ extension CalendarService {
                                          completion: @escaping (Error?) -> Void) throws -> Bool { false }
     public var refusals: [CalendarRefusal] { [] }
     public func keepRefusal(_ id: String, for steps: [String]) {}
+    public func waits(_ eventID: String) -> Bool { false }
     public func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { [] }
     public func syncNow(force: Bool) {}
     public func setForeground(_ foreground: Bool) {}

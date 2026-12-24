@@ -174,7 +174,8 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     /// `calm`: the network fails, but nobody refuses anything nor touches the Mac. `undoing`: calm, Todoist goes for a while, and what was
     /// just done is taken back, often before it ever left.
     init(_ seed: Int, _ root: URL, calm: Bool, undoing: Bool = false) throws {
-        self.root = root.appendingPathComponent("story"); try? FileManager.default.removeItem(at: self.root)
+        // Its own: one that is over may still be writing down what it had, and the next would open with it.
+        self.root = root.appendingPathComponent("story-\(UUID().uuidString)")
         dice = Dice(seed); fickle = Dice(seed &+ 555_555); self.calm = calm; self.undoing = undoing
         let starts = ["2026-12-21T09:00:00+01:00", "2026-12-21T21:40:00+01:00", "2027-03-28T00:20:00+01:00", "2027-10-31T00:50:00+02:00"]
         clock.now = CalendarDates.parse(starts[seed % 4])!.timeIntervalSince1970 * 1000
@@ -319,7 +320,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
         case 5, 6: try run("el iPhone") { [self] in await phone.sync() }
         case 7, 8, 9: try desk(); note("el Mac; Google \(google.live.compactMap { $0["summary"] as? String }.sorted()); avisos \(phone.notices.map(\.reason)); órdenes \(phone.pending.count)")
         // A session open when the app closes is paused until Ángel looks at it: its hours are then of another story.
-        case 10: guard dice.chance(35), running == nil, organizer.openSession == nil else { return }; close(); spin(timeout: 0.02) { false }; try open(); note("el Mac se reinicia"); stats["reinicios", default: 0] += 1
+        case 10: guard dice.chance(35), running == nil, organizer.openSession == nil else { return }; close(); spin(timeout: 0.02) { false }; root = try moment(); try open(); note("el Mac se reinicia"); stats["reinicios", default: 0] += 1
         default:
             guard !calm else { return }
             serial += 1
@@ -662,7 +663,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
 @MainActor func organizerKeptChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     var story = try MacStory(0, root.appendingPathComponent("start"), calm: true), ears: [TodoistDouble.Ear] = []
     defer { story.close(); ears.forEach { $0.shut = false } }
-    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; ears.append(story.todoist.ear); story.todoist.mute = true }
+    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; ears.append(story.todoist.ear); story.todoist.mute = true
+        try story.wait("los bloques") { story.organizer.render(); return story.organizer.event("block1") != nil }
+    }
     func there(_ title: String) -> [TaskItem] { story.todoist.items.values.filter { $0.title == title } }
     func task(_ n: Int) -> TaskItem { story.organizer.tasks.items.first { $0.originID == "t\(n)" }! }
     func quiet() -> Bool { !story.organizer.refreshing && story.organizer.tasks.moving.isEmpty }
@@ -734,6 +737,58 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     // A damaged one is set aside and the app opens all the same.
     story.close(); try Data("{".utf8).write(to: file()); try story.open(); let folder = try FileManager.default.contentsOfDirectory(atPath: file().deletingLastPathComponent().path)
     try check("kept: damaged, it is set aside", !FileManager.default.fileExists(atPath: file().path) && folder.contains { $0.hasPrefix("tasks-en-camino.ilegible") })
+}
+
+/// Nothing is lost in silence with the app closed in between: the day of a task goes where Google left its block, and what its list refused is said until read.
+@MainActor func organizerLateChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    var story = try MacStory(0, root.appendingPathComponent("start"), calm: true), ears: [TodoistDouble.Ear] = []
+    defer { story.close(); ears.forEach { $0.shut = false } }
+    let today = Calendar.current.startOfDay(for: story.now), busy: () -> (applied: Bool, status: Int)? = { (false, 503) }
+    func hour(_ day: Int, _ h: Double) -> Date { Calendar.current.date(byAdding: .day, value: day, to: today)!.addingTimeInterval(h * 3600) }
+    func day(_ n: Int) -> String { OrganizerFixture.day(story.now, n) }
+    func begin(_ name: String) throws { story.close(); story = try MacStory(0, root.appendingPathComponent(name), calm: true); story.rough = false; ears.append(story.todoist.ear) }
+    func there(_ title: String) -> [TaskItem] { story.todoist.items.values.filter { $0.title == title } }
+    func start(_ id: String) -> Date? { (story.google.events[id]?["start"] as? [String: Any]).flatMap { $0["dateTime"] as? String }.flatMap(CalendarDates.parse) }
+    func quiet() -> Bool { !story.organizer.refreshing && story.organizer.tasks.moving.isEmpty && story.organizer.tasks.orphans.isEmpty }
+    func look() { story.app.shell.windowVisible = true; story.app.shell.applicationActive = true; story.organizer.render() }
+    /// «Bloque 1» is of «Tarea 2», for today.
+    func link() throws {
+        let id = story.organizer.tasks.items.first { $0.originID == "t2" }!.id
+        story.google.edit("block1") { $0["extendedProperties"] = ["private": ["deepworkURL": OrganizerPlan.blockURL(taskID: id)]] }
+        story.runtime.calendar.syncNow(force: true); try story.wait("el bloque de la tarea") { story.organizer.render(); return OrganizerPlan.taskID(url: story.organizer.event("block1")?.url ?? "") == id }
+    }
+
+    for (name, fate, moves, block, task) in [("taken", { nil }, [1], hour(1, 13), 1), ("twice", { nil }, [1, 2], hour(2, 13), 2), ("refused", { (false, 400) }, [1], hour(0, 13), 0)] as [(String, () -> (applied: Bool, status: Int)?, [Int], Date, Int)] {
+        try begin("day-\(name)"); try link(); story.google.fate = busy
+        for to in moves { story.organizer.anchor = hour(to - 1, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(to, 13), end: hour(to, 15)) }
+        let died = try story.moment(), before = there("Tarea 2").first?.due?.date
+        story.google.fate = fate; try story.revive(died); spin(timeout: 10) { story.organizer.render(); return start("block1") == block && quiet() && there("Tarea 2").first?.due?.date == day(task) }; spin(timeout: 0.2) { false }
+        try check("late: dead before Google answered, the task is where its block is (\(name): \(there("Tarea 2").first?.due?.date ?? "-"))", before == day(0) && start("block1") == block && there("Tarea 2").first?.due?.date == day(task) && quiet())
+    }
+
+    // Moved again once open, with Google still silent: it is one trip.
+    try begin("again"); try link(); story.google.fate = busy; story.organizer.changeBlock("block1", start: hour(1, 13), end: hour(1, 15)); try story.revive(try story.moment())
+    story.organizer.anchor = hour(1, 12); story.organizer.render(); story.organizer.changeBlock("block1", start: hour(2, 13), end: hour(2, 15)); story.google.fate = { nil }
+    spin(timeout: 10) { story.organizer.render(); return quiet() && there("Tarea 2").first?.due?.date == day(2) }
+    try check("late: moved again after opening, the task ends where the block does (\(there("Tarea 2").first?.due?.date ?? "-"))", start("block1") == hour(2, 13) && there("Tarea 2").first?.due?.date == day(2) && quiet())
+
+    // Done here with no network, and there too: it is as he asked, and nobody complains.
+    try begin("both"); story.todoist.fate = { (false, .network("sin red")) }; story.organizer.complete(story.organizer.tasks.items.first { $0.originID == "t3" }!.id)
+    spin(timeout: 5) { !story.organizer.tasks.moving.isEmpty && !story.organizer.tasks.stuck(for: 0) }
+    story.todoist.edit("t3") { $0?.completed = true }; story.todoist.fate = { nil }; try story.run("releer") { await story.organizer.refresh() }; spin(timeout: 5) { quiet() }; look(); spin(timeout: 0.2) { false }
+    try check("late: done in both places, nothing is said (\(story.app.shell.notice))", there("Tarea 3").first?.completed == true && story.organizer.tasks.refused.isEmpty && !story.app.shell.notice.contains("no guardó"))
+
+    // Written down with its list silent, and refused once open again.
+    try begin("silent"); story.todoist.mute = true
+    var noted = CaptureTask(title: "Apuntada", destination: CaptureDestination(id: "todoist", label: "Todoist")); noted.priority = 1; story.organizer.createTask(noted)
+    let gone = try story.moment(); story.todoist.fate = { (false, .rejected(status: 403, message: "no")) }; try story.revive(gone); story.organizer.refusalSeconds = 60
+    spin(timeout: 10) { quiet() && !story.organizer.tasks.refused.isEmpty }; let unseen = story.app.shell.notice; look(); let said = story.app.shell.notice
+    try check("late: a task its list refused after opening again is said when he is looking (\(said))", unseen.isEmpty && said.hasPrefix("Todoist no creó «Apuntada»: ") && there("Apuntada").isEmpty)
+    story.close(); try story.open(); story.organizer.refusalSeconds = 60; look()
+    try check("late: …and again if it was closed before it was read", story.app.shell.notice == said)
+    story.todoist.fate = { nil }; story.app.shell.undoNotice(); spin(timeout: 10) { quiet() && there("Apuntada").count == 1 }
+    try check("late: «Reintentar» makes it again, as it was", there("Apuntada").map(\.priority) == [1] && story.organizer.tasks.refused.isEmpty)
+    story.close(); try story.open(); look(); try check("late: and it is not said twice", story.app.shell.notice.isEmpty)
 }
 
 /// What the app does not read of an event (its room, attachments, other reminders, visibility, the call of another company) is

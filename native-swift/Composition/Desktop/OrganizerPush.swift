@@ -49,7 +49,7 @@ extension DesktopOrganizer {
     private func apply(_ plan: PlannerRearrangement, moving: Bool, tells: Bool = false, notice: String, withTask: String?, also: (() -> Void)?) {
         let staying = plan.overflow.compactMap(known)
         let steps = ((moving ? [plan.block] : []) + plan.pushed).compactMap { move in known(move.id).map { Step(event: $0, start: move.start, end: move.end) } }
-        let place = shell?.holdUndo()
+        let place = shell?.holdUndo(), follow = moving ? known(plan.block.id).flatMap { keepFollow($0, start: plan.block.start) } : nil
         var replans: [String: () -> Void] = [:], refused: [String: String] = [:], waiting = steps.count, done = false, undone = false
         var followed: (() -> Void)?
         let token = UUID()
@@ -60,7 +60,7 @@ extension DesktopOrganizer {
             // A block that is no longer where it was left stays there, and it is said; if none is, nothing is touched.
             let gone = kept.filter { self.reading.worked[$0.event.eventID] == nil && self.untouched($0) == nil }
             guard gone.count < kept.count || kept.isEmpty else { throw CalendarFailure.conflict("El bloque ha cambiado después.") }
-            undone = true
+            undone = true; tasks.forget(follow: follow?.id, trip: true)
             for step in kept { putBack(step); replans[step.event.eventID]?() }
             followed?(); also?(); render()
             if let first = gone.first { shell?.notify(gone.count == 1 ? "«\(first.event.title)» se queda donde está: ha cambiado después." : "\(gone.count) bloques se quedan donde están: han cambiado después.") }
@@ -74,10 +74,11 @@ extension DesktopOrganizer {
         let settled = { [weak self] in
             guard let self, waiting == 0, !done else { return }
             done = true
+            defer { tasks.forget(follow: follow?.id) }
             // Taken back while Google answered: there is nothing left to say.
             if undone { render(); return }
             let kept = steps.filter { refused[$0.event.eventID] == nil }
-            followed = kept.first { $0.event.eventID == plan.block.id }.flatMap { self.followDay($0.event, start: $0.start) { [weak self] in
+            followed = kept.first { $0.event.eventID == plan.block.id }.flatMap { self.followDay($0.event, start: $0.start, asked: follow) { [weak self] in
                 // Only while this change's notice is the one on screen.
                 guard let self, let withTask, !undone, shell?.shows(place) == true else { return }
                 offerUndo(withTask, place: place, telling: telling, action: back)
