@@ -581,6 +581,8 @@ import XCTest
         // Made once, it is one like any other, and «Deshacer» still knows it.
         let once = try XCTUnwrap(store.read().tasks.first { $0.title.hasPrefix("Sacar") }), was = store.read(); var gone = was; gone.tasks.removeAll { $0.id == once.id }
         try await mac.work(clock); await phone.sync(); let now = try XCTUnwrap(store.read().task(once.id)); XCTAssertNil(now.repeats); XCTAssertEqual(now.title, "Sacar la basura (cada lunes y jueves)")
+        // Deleted and brought back, its name says it once.
+        let named = store.read(); var out = named; out.removeTask(once.id); XCTAssertEqual(Connection.ops(from: out, to: named, seen: mac.picture, now: clock).compactMap { if case let .createTask(_, title, _, _) = $0 { title } else { nil } }, ["Sacar la basura (cada lunes y jueves)"])
         store.update { AgendaUndo(before: gone, after: was).apply(to: &$0, now: self.clock) }; XCTAssertNil(store.read().task(once.id))
     }
     /// An unreadable or missing file is an empty agenda, never the order to delete everything in Todoist and Google.
