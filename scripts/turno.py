@@ -48,11 +48,10 @@ SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPho
 SECOND = SIMULATOR + ' B'  # For those that say they take the one they are given (`GIVEN`): the rest have the name of the first written in them.
 SECOND_LOCK = 'deep-work-simulador-b.lock'
 GIVEN = 'TURNO_SIMULADOR'
-FREE = 40  # Memory that has to be left, in %, for the second simulator to go in: it takes some 3 GB.
-# Seconds without touching the Mac for the second simulator to go in. If someone comes back it ends what it was doing: in the slow cores it took four
-# times as long, and with both working the Mac answered the same (24/12/2026).
-AWAY = 120
-FREE_HERE = 45  # With someone at the Mac, more memory, and only if it is already on: working beside it is not noticed, starting it is.
+FREE = 40  # Memory that has to be left, in %, to start the second simulator with nobody at the Mac: it takes some 3 GB.
+AWAY = 120  # Seconds without touching the Mac to say that nobody is at it.
+FREE_HERE = 45  # With someone at the Mac. Starting it, to launch a process took 10 to 34 ms instead of 6, for a minute (24/12/2026).
+FREE_ON = 35  # Already on, what it takes is not there any more. With both working and Ángel at the Mac there was 30 to 54, and it answered the same.
 # `ios/build.sh` only compiles unless it is told a simulator (`DESTINO`) or to test.
 PHONE = SIMULATED + (r'''DESTINO=(?!["']?generic/|["']{2}|\s|$).''', r'ios/build\.sh\b[^\n;&|]*\stest\b')
 ALONE = ('bench.py', 'xctrace')
@@ -155,12 +154,12 @@ def there(): return f'    {SECOND} (' in read('xcrun', 'simctl', 'list', 'device
 
 
 def second():
-    """Whether the second simulator may go in now: it is there, the Mac is plugged in, with memory, and nobody is at it or it is on already. Only in the real queue."""
+    """Whether the second simulator may go in now: it is there, the Mac is plugged in and with memory. Only in the real queue."""
     if not real(): return False
     try:
-        here = idle() < AWAY
-        if int(read('sysctl', '-n', 'kern.memorystatus_level')) < (FREE_HERE if here else FREE) or 'Battery Power' in read('pmset', '-g', 'batt'): return False
-        return bool(simulated(SECOND)) if here else there()
+        left = int(read('sysctl', '-n', 'kern.memorystatus_level'))
+        if left < FREE_ON or 'Battery Power' in read('pmset', '-g', 'batt') or not there(): return False
+        return left >= (FREE_HERE if idle() < AWAY else FREE) or bool(simulated(SECOND))
     except (OSError, ValueError, subprocess.SubprocessError): return False
 
 

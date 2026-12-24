@@ -202,13 +202,13 @@ class TestLanes(unittest.TestCase):
             self.assertTrue(self.go(EITHER, **away)); self.leave(first); self.assertIsNone(self.go(self.PHONE))
             os.utime(turno.FOLDER / turno.SECOND_LOCK, (time.time() - 21,) * 2); self.assertTrue(self.go(self.PHONE))
 
-    def test_the_second_needs_the_plug_memory_and_nobody_at_the_mac(self):
+    def test_the_second_needs_the_plug_and_memory_more_with_someone_at_the_mac(self):
         def may(battery='AC', memory=60, idle=600, there=True, on=False):
             said = {'pmset': f"Now drawing from '{battery} Power'", 'sysctl': str(memory), 'ioreg': f'"HIDIdleTime" = {int(idle * 1e9)}'}
             with mock.patch.multiple(turno, real=lambda: True, there=lambda: there, simulated=lambda _: [1] if on else [], read=lambda name, *_, **__: said[name]): return turno.second()
-        self.assertEqual([may(), may(battery='Battery'), may(memory=39), may(idle=30), may(there=False)], [True, False, False, False, False])
-        # With someone at the Mac, only if it is on already, and with more left.
-        self.assertEqual([may(idle=30, on=True), may(idle=30, on=True, memory=44)], [True, False])
+        self.assertEqual([may(), may(battery='Battery'), may(memory=39), may(there=False)], [True, False, False, False])
+        # To start it with someone at the Mac, more; already on, less: what it takes is not there any more.
+        self.assertEqual([may(idle=30, memory=45), may(idle=30, memory=44), may(idle=30, memory=35, on=True), may(memory=34, on=True), may(battery='Battery', on=True)], [True, False, True, False, False])
         self.assertFalse(turno.second())  # Not the real queue.
 
     def test_a_simulator_written_in_any_of_its_scripts_is_the_only_one_it_can_use(self):
