@@ -218,6 +218,13 @@ final class FlowTests: XCTestCase {
         launch(); tap("bloque-danza"); tap("ficha-Mañana"); title("Mañana a las 18:00. Trabajo de Arte pasa a las 19:30"); picture("a-manana")
         tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
     }
+    /// What his life asks for goes before the list, with its button; undone, it asks again.
+    func testAnswerFromTheList() {
+        launch(); bar("Tareas"); let gift = app.buttons["Apuntar el regalo"].firstMatch; XCTAssertTrue(gift.appears(within: patience)); picture("lista-franja")
+        XCTAssertLessThan(gift.frame.maxY, find("tarea-c").frame.minY, "before the tasks"); gift.tap(); XCTAssertTrue(gift.leaves(within: patience))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Comprar el regalo de Marta'")).firstMatch.appears(within: patience)); picture("lista-apuntado")
+        tap("deshacer"); XCTAssertTrue(gift.appears(within: patience))
+    }
     /// Typing fast loses nothing.
     func testFastTyping() {
         launch(); tap("bloque-danza"); tap("plan-nombre")
