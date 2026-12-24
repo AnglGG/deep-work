@@ -145,7 +145,7 @@ extension DesktopOrganizer {
     private static func lost(_ unit: TaskWriteUnit) -> String {
         unit.writes.filter { $0.state != .applied }.map { write -> String in if case .setPriority = write.change { return "su prioridad" }; return "su duración" }.joined(separator: " ni ")
     }
-    private static func asAsked(_ write: TaskWrite) -> Bool {
+    static func asAsked(_ write: TaskWrite) -> Bool {
         switch write.state {
         case .applied: true
         case let .conflict(value): value == write.change.target

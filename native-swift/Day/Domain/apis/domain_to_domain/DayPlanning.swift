@@ -87,11 +87,18 @@ public enum DayGaps {
     /// `keeping`: the hour already offered, which stays the answer while it still holds.
     public static func later(_ block: DaySlot, now: Date, keeping: Date? = nil, _ calendar: Calendar, slots: (DateInterval) -> [DaySlot]?) -> Date? {
         let minute = Date(timeIntervalSince1970: (now.timeIntervalSince1970 / 60).rounded(.down) * 60), today = calendar.startOfDay(for: now)
-        let hour = calendar.dateComponents([.hour, .minute], from: block.start)
-        guard let open = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: today), let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
-              let end = calendar.date(byAdding: .day, value: 1, to: tomorrow),
-              let same = calendar.date(bySettingHour: hour.hour ?? 0, minute: hour.minute ?? 0, second: 0, of: tomorrow) else { return nil }
-        for (day, from) in [(DateInterval(start: today, end: tomorrow), max(minute, open)), (DateInterval(start: tomorrow, end: end), same)] where from < day.end {
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) else { return nil }
+        // Asked of every past block at each drawing: setting an hour is what costs, so each one only when it is needed.
+        func opens() -> Date? { calendar.component(.hour, from: now) >= 8 ? minute : calendar.date(bySettingHour: 8, minute: 0, second: 0, of: today) }
+        func next() -> (DateInterval, Date)? {
+            let hour = calendar.dateComponents([.hour, .minute], from: block.start)
+            guard let end = calendar.date(byAdding: .day, value: 1, to: tomorrow),
+                  let same = calendar.date(bySettingHour: hour.hour ?? 0, minute: hour.minute ?? 0, second: 0, of: tomorrow) else { return nil }
+            return (DateInterval(start: tomorrow, end: end), same)
+        }
+        for step in 0..<2 {
+            guard let (day, from) = step == 0 ? opens().map({ (DateInterval(start: today, end: tomorrow), $0) }) : next() else { return nil }
+            guard from < day.end else { continue }
             guard let busy = slots(day)?.filter({ $0.id != block.id }) else { return nil }
             let gaps = free(in: busy, from: from, to: day.end, minimum: block.duration)
             func fits(_ start: Date) -> Bool { gaps.contains { $0.start <= start && start.addingTimeInterval(block.duration) <= $0.end } }
