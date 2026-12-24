@@ -34,4 +34,26 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check("day: at \(minute) the level crosses neither words, time nor buttons (\(level))",things.count>=5 && things.allSatisfy{level<=$0.minY+0.5 || level>=$0.maxY-0.5})
         if minute==10.5{try snapshot(view,folder.appendingPathComponent("largo.png"))}
     }
+    // Every length, running and not, in the day and in three days: it says when it is, and nothing crosses anything.
+    for (mode,width) in [(PlannerMode.day,900),(.day,560),(.threeDays,1000)] as [(PlannerMode,CGFloat)]{for hours in [0.25,0.5,0.75,1,1.25,1.5,2,3]{for running in [false,true]{
+        var one=block("u","Conectar pagos",9,9+hours);if running{one.active=true;one.session=span(9,9+hours/3);one.countdown = .running(until:at(9+hours))}
+        let own=PlannerView(state:PlannerState(mode:mode,anchor:at(0),now:at(running ? 9+hours/3:8),items:[one],calendar:utc));own.frame=NSRect(x:0,y:0,width:width,height:790);let shown=host(own);defer{shown.close()}
+        let it=own.grid.itemViews["u"]!,what="\(mode) \(Int(width)) \(hours) h \(running ? "en marcha":"")",words=it.lines.map{NSRect(x:$0.x,y:$0.top,width:PlannerText.width($0.text,$0.font),height:$0.height)}
+        try checks.check("day: it says when it is: \(what) \(it.lines.map(\.text))",it.lines.contains{$0.text.contains("9:00")})
+        let controls=[it.pause as NSView?,it.end,it.extend,it.countdown,it.play].compactMap{$0}.filter{!$0.isHidden}.map(\.frame),all=words+controls
+        try checks.check("day: all of it inside: \(what)",all.allSatisfy{$0.minY >= -1 && $0.maxY<=it.bounds.height+1 && $0.maxX<=it.bounds.width})
+        for (i,a) in all.enumerated(){for b in all.dropFirst(i+1){try checks.check("day: nothing over anything: \(what) \(a) \(b)",!a.insetBy(dx:1,dy:1).intersects(b.insetBy(dx:1,dy:1)))}}
+        if running,let level=it.worked.last?.maxY,level<it.bounds.height-1{try checks.check("day: nor the level: \(what) \(level)",all.allSatisfy{level<=$0.minY+1 || level>=$0.maxY-1})}
+    }}}
+    // Something short put in a day of long blocks: the hours grow, and it stays where it was; ended early, nothing grows.
+    var calm=PlannerState(mode:.day,anchor:at(0),now:at(10),items:[block("x","Conectar pagos",11,13)],calendar:utc)
+    let day=PlannerView(state:calm);day.frame=NSRect(x:0,y:0,width:900,height:820);let still=host(day);defer{still.close()};day.scrollToOpening()
+    func seen(_ id:String)->CGFloat{day.grid.itemViews[id]!.frame.minY-day.position}
+    let usual=day.grid.geometry.hourHeight,place=day.grid.geometry.y(hour:19)-day.position
+    calm.items.append(block("y","Correos",19,19.5));day.update(calm)
+    try checks.check("day: the short one just made stays where it was put (\(place) and \(seen("y")))",day.grid.geometry.hourHeight>usual && abs(seen("y")-place)<6)
+    var ended=PlannerState(mode:.day,anchor:at(0),now:at(11.4),items:[block("x","Conectar pagos",11,13)],calendar:utc);ended.items[0].active=true;ended.items[0].session=span(11,11.4)
+    day.update(PlannerState(mode:.day,anchor:at(0,day:1),now:at(10),items:[],calendar:utc));day.update(ended);let before=day.grid.geometry.hourHeight
+    ended.items[0].active=false;ended.items[0].end=at(11.4);ended.items[0].realMinutes=24;day.update(ended)
+    try checks.check("day: ending one early leaves the day as it was",day.grid.geometry.hourHeight==before)
 }
