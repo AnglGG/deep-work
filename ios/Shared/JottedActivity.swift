@@ -2,6 +2,7 @@ import ActivityKit
 import AppIntents
 import Foundation
 import PhoneCore
+import UserNotifications
 
 /// What has just been written down, on the lock screen for a moment: to see that it is there, and to take it back.
 struct JottedActivity: ActivityAttributes {
@@ -15,8 +16,14 @@ struct JottedActivity: ActivityAttributes {
     struct Hearing: Codable, Hashable { var done: [String], now: String, tone: Jotted?, level: [Double] }
 
     @MainActor static func listen(done: [String], now: String, tone: Jotted?, level: [Double]) { put(ContentState(items: [], count: 0, hearing: Hearing(done: Array(done.suffix(3)), now: now, tone: tone, level: level))) }
-    @MainActor static func said(_ items: [Jotted]) async { put(ContentState(items: Array(items.prefix(4)), count: items.count)); await leave(after: 12) }
-    @MainActor static func tell(_ word: String) async { put(ContentState(items: [], count: 0, word: word)); await leave(after: 5) }
+    @MainActor static func said(_ items: [Jotted]) async { put(ContentState(items: Array(items.prefix(4)), count: items.count)); await aloud(items.count == 1 ? "\(items[0].title). \(items[0].said)" : "\(items.count) cosas apuntadas"); await leave(after: 12) }
+    @MainActor static func tell(_ word: String) async { put(ContentState(items: [], count: 0, word: word)); await aloud(word); await leave(after: 5) }
+    /// With the live activities off there is nowhere to see it: then a notice says it.
+    @MainActor private static func aloud(_ word: String) async {
+        guard !ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let content = UNMutableNotificationContent(); content.body = word
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "apuntado-hablando", content: content, trigger: nil))
+    }
     @MainActor private static func put(_ state: ContentState) {
         let content = ActivityContent(state: state, staleDate: nil)
         if let card = Activity<JottedActivity>.activities.first(where: { $0.activityState == .active }) { Task { await card.update(content) } }
