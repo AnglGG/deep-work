@@ -292,10 +292,14 @@ struct PlannerGeometry {
     /// Where a day opens. `fits` (8:00–24:00 is all in view): 8:00, or earlier when it is earlier now or a block starts
     /// before. In a lower window: with today visible, the whole hour 4 h before now (12:40 → 8:00; before 4:00, 0:00);
     /// otherwise the first visible block's hour, or 8:00.
-    static func openingHour(_ state: PlannerState, fits: Bool = false) -> Double {
+    /// `tall`: the hours are taller than the window needs. The day opens where it begins, if that is not long ago.
+    static func openingHour(_ state: PlannerState, fits: Bool = false, tall: Bool = false) -> Double {
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         if days.contains(state.calendar.startOfDay(for: state.now)) {
             let hour = state.calendar.component(.hour, from: state.now)
+            if tall, let first = state.items.filter({ $0.kind != .session && days.contains(state.calendar.startOfDay(for: $0.start)) }).map({ state.calendar.component(.hour, from: $0.start) }).min() {
+                return Double(first <= hour ? max(first, hour - 3) : hour)
+            }
             return Double(fits ? min(dayStart, hour) : max(0, hour - 4))
         }
         let starts = state.items.filter { item in

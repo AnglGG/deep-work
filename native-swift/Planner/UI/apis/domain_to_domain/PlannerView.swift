@@ -151,7 +151,7 @@ public final class PlannerView: NSView {
     /// 8:00–24:00 is all in view.
     private var fits: Bool { grid.hourHeight > PlannerGeometry.minimumHourHeight && grid.hourHeight == PlannerGeometry.hourHeight(viewport: scroll.frame.height) }
     /// Back to where the visible day opens (`PlannerGeometry.openingHour`).
-    public func scrollToOpening() { scroll(toHour: PlannerGeometry.openingHour(state, fits: fits)); opened = position }
+    public func scrollToOpening() { scroll(toHour: PlannerGeometry.openingHour(state, fits: fits, tall: grid.hourHeight > PlannerGeometry.hourHeight(viewport: scroll.frame.height))); opened = position }
     /// Shows `hour` at the top of the grid.
     public func scroll(toHour hour: Double) { position = grid.geometry.y(hour: hour) - PlannerGeometry.topPadding }
     /// The ▶ of a block as the pointer shows it (offscreen renders and checks).
