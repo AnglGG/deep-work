@@ -207,10 +207,10 @@ func seedSessions(_ directory: URL, count: Int) throws {
         window = ShellWindowController(host: app.shell)
     }
 
-    /// Starts the app and waits for the first task refresh.
+    /// Starts the app and waits for the first task refresh, however busy this Mac is: after a part that leaves thousands of events it has taken seconds.
     func start() throws -> Bool {
         try app.start()
-        return spin { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
+        return spin(timeout: 30) { organizer.tasks.refreshedAt != nil && !organizer.refreshing }
     }
 
     func taskID(_ originID: String) -> String { organizer.tasks.items.first { $0.originID == originID }!.id }

@@ -7,7 +7,7 @@ struct EditorDraft: Codable, Equatable {
     struct Task: Codable, Equatable { var id: String, title: String, subtitle: String }
     var id: String, title: String, start: Date, end: Date, allDay: Bool, recurrence: [String], calendarID: String, meetURL: String, addMeet: Bool
     var task: Task?, notes: String, deep: Bool, reminderMinutes: Int?, destination: String
-    /// The event as it was when he began to change it.
+    /// The event as it was when he began to change it; of a new one Google refused, what it carried and the editor does not show (`unmade`).
     var seen: CalendarEvent?
 
     init(_ draft: PlannerBlockDraft, of seen: CalendarEvent?) {
@@ -59,15 +59,14 @@ extension DesktopOrganizer {
 
     // MARK: Refused
 
-    /// What he wrote and Google did not take, for the editor: hours alone are not writing (`retry`), unless they were changed in it. What the editor does not
-    /// show would be lost by making the block again from it: such a one is only told.
+    /// What he wrote and Google did not take, for the editor: hours alone are not writing (`retry`), unless they were changed in it.
     func rewritten(_ refusal: CalendarRefusal) -> PlannerBlockDraft? {
         guard !refusal.event.isSegment, var draft = draft(refusal.event) else { return nil }
         let event = refusal.event
         switch refusal.change {
         case .remove: return nil
         case .create:
-            guard refusal.copies.isEmpty, event.attendees.isEmpty, event.location.isEmpty, event.colorID.isEmpty else { return nil }
+            guard refusal.copies.isEmpty else { return nil }
             draft.id = ""
         case .change:
             guard let before = refusal.before else { return nil }
@@ -76,6 +75,12 @@ extension DesktopOrganizer {
             guard words || written.contains(refusal.id) else { return nil }
         }
         return draft
+    }
+    /// A new one Google did not make, to make it again over it: its guests, place and colour go with it, and nothing of the event that never was.
+    private func unmade(_ event: CalendarEvent) -> CalendarEvent {
+        var base = event
+        base.eventID = ""; base.externalID = ""; base.seriesID = ""; base.originalStart = ""; base.recurrent = false; base.hasRoom = false; base.hasOtherAttendees = false
+        return base
     }
     /// Google has just said no to what was saved from the editor, or to a new block: it is told as any refusal, and what he wrote waits on disk until he takes it.
     func givenBack(_ id: String) -> Bool {
@@ -87,9 +92,10 @@ extension DesktopOrganizer {
         if rewritten(refusal) != nil { return true }
         written.remove(refusal.id); return false
     }
-    /// One of his with that name and those notes at those hours. `settled`: not one still on its way.
-    private func made(_ title: String, _ notes: String, start: Date, end: Date, settled: Bool = false) -> Bool {
-        read(visibleRange(mode: .day, anchor: start)).events.contains { $0.title == title && (notes.isEmpty || $0.notes == notes) && CalendarDates.parse($0.start) == start && CalendarDates.parse($0.end) == end && $0.ownedEditable && !(settled && runtime.calendar.waits($0.eventID)) }
+    /// One of his with that name and those notes at those hours. `settled`: not one still on its way. `asked`: with its guests, place and colour too.
+    private func made(_ title: String, _ notes: String, start: Date, end: Date, settled: Bool = false, as asked: CalendarEvent? = nil) -> Bool {
+        func whole(_ event: CalendarEvent) -> Bool { asked.map { event.location == $0.location && event.colorID == $0.colorID && !$0.newcomers(since: event) } ?? true }
+        return read(visibleRange(mode: .day, anchor: start)).events.contains { whole($0) && $0.title == title && (notes.isEmpty || $0.notes == notes) && CalendarDates.parse($0.start) == start && CalendarDates.parse($0.end) == end && $0.ownedEditable && !(settled && runtime.calendar.waits($0.eventID)) }
     }
     /// All that was asked for is in Google by now, done again by hand: there is nothing to tell.
     func done(_ refusal: CalendarRefusal) -> Bool {
@@ -97,7 +103,7 @@ extension DesktopOrganizer {
         guard rewritten(refusal) != nil else { return false }
         if refusal.change == .create {
             guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return false }
-            return made(event.title, event.notes, start: start, end: end, settled: true)
+            return made(event.title, event.notes, start: start, end: end, settled: true, as: unmade(event))
         }
         guard let before = refusal.before, let now = known(event.eventID), !runtime.calendar.waits(event.eventID) else { return false }
         func there<T: Equatable>(_ field: KeyPath<CalendarEvent, T>) -> Bool { event[keyPath: field] == before[keyPath: field] || now[keyPath: field] == event[keyPath: field] }
@@ -108,7 +114,7 @@ extension DesktopOrganizer {
     /// «Volver a lo que escribí»: from here on it is the editor's.
     func takeBack(_ refusal: CalendarRefusal) {
         guard screen.blockEditor == nil, let draft = rewritten(refusal) else { return }
-        openEditor(draft, of: refusal.change == .create ? nil : refusal.before, written: true)
+        openEditor(draft, of: refusal.change == .create ? unmade(refusal.event) : refusal.before, written: true)
         runtime.calendar.keepRefusal(refusal.id, for: [])
     }
 }
