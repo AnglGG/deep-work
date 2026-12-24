@@ -56,6 +56,9 @@ enum Place {
 
     /// The notices again, after a change made outside the app: these intents run in its process, that the system opens if it has to (`DeepWorkApp.init`).
     @MainActor static var notices: () async -> Void = {}
+    /// Listening is the app's too: the control only calls it. `true`: ask for the microphone if it was never asked.
+    @MainActor static var canListen: (Bool) async -> Bool = { _ in false }
+    @MainActor static var listenAndWrite: () async -> Void = {}
 
     // MARK: Signal between processes
 

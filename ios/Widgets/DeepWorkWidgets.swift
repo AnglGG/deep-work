@@ -6,7 +6,16 @@ import WidgetKit
 
 @main
 struct DeepWorkWidgets: WidgetBundle {
-    var body: some Widget { NowWidget(); BlockLiveActivity(); JottedLiveActivity(); CaptureControl() }
+    var body: some Widget { NowWidget(); BlockLiveActivity(); JottedLiveActivity(); CaptureControl(); DictateControl() }
+}
+
+/// Listens from Control Centre, the lock screen or the action button, without opening anything.
+struct DictateControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "local.angel.deepwork.hablar") {
+            ControlWidgetButton(action: DictateIntent()) { Label("Apuntar hablando", systemImage: "mic.fill") }
+        }.displayName("Apuntar hablando").description("Escucha, y cuando callas queda apuntado.")
+    }
 }
 
 /// Opens the field from Control Centre, the lock screen or the action button.

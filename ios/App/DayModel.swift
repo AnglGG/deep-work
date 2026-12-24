@@ -435,7 +435,8 @@ import WidgetKit
     private func recover() {
         // Left by the version before this one, which kept it apart until it was saved.
         if session.isEmpty, let old = Place.shared?.string(forKey: "borrador") { Place.shared?.removeObject(forKey: "borrador"); session = CaptureSession(old); finishCapture() }
-        guard session.isEmpty, let data = Place.shared?.data(forKey: Self.journal), let kept = try? JSONDecoder().decode(CaptureSession.self, from: data) else { return }
+        // Being said right now, it is not something left behind.
+        guard !Dictation.shared.listening, session.isEmpty, let data = Place.shared?.data(forKey: Self.journal), let kept = try? JSONDecoder().decode(CaptureSession.self, from: data) else { return }
         session = kept; finishCapture()
     }
     func finishCapture() {

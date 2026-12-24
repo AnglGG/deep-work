@@ -5,14 +5,28 @@ import PhoneCore
 
 /// What has just been written down, on the lock screen for a moment: to see that it is there, and to take it back.
 struct JottedActivity: ActivityAttributes {
-    struct ContentState: Codable, Hashable { var items: [Jotted], count: Int, undone = false }
+    struct ContentState: Codable, Hashable {
+        var items: [Jotted], count: Int, undone = false
+        /// While it is being said: what has its line already, what is being said, and how loud.
+        var hearing: Hearing?
+        /// Something that went wrong, in its place.
+        var word: String?
+    }
+    struct Hearing: Codable, Hashable { var done: [String], now: String, tone: Jotted?, level: [Double] }
+
+    @MainActor static func listen(done: [String], now: String, tone: Jotted?, level: [Double]) { put(ContentState(items: [], count: 0, hearing: Hearing(done: Array(done.suffix(3)), now: now, tone: tone, level: level))) }
+    @MainActor static func said(_ items: [Jotted]) async { put(ContentState(items: Array(items.prefix(4)), count: items.count)); await leave(after: 12) }
+    @MainActor static func tell(_ word: String) async { put(ContentState(items: [], count: 0, word: word)); await leave(after: 5) }
+    @MainActor private static func put(_ state: ContentState) {
+        let content = ActivityContent(state: state, staleDate: nil)
+        if let card = Activity<JottedActivity>.activities.first(where: { $0.activityState == .active }) { Task { await card.update(content) } }
+        else if ActivityAuthorizationInfo().areActivitiesEnabled { _ = try? Activity.request(attributes: JottedActivity(), content: content) }
+    }
 
     /// Asked for while the app is still in front: from the back iOS does not let it. It is not seen until it leaves.
     @MainActor static func show(_ items: [Jotted]) {
         guard !items.isEmpty else { return }
-        let content = ActivityContent(state: ContentState(items: Array(items.prefix(4)), count: items.count), staleDate: nil)
-        if let card = Activity<JottedActivity>.activities.first(where: { $0.activityState == .active }) { Task { await card.update(content) } }
-        else if ActivityAuthorizationInfo().areActivitiesEnabled { _ = try? Activity.request(attributes: JottedActivity(), content: content) }
+        put(ContentState(items: Array(items.prefix(4)), count: items.count))
     }
     /// It goes by itself: a minute, or at once if one is back in the app.
     static func leave(after seconds: TimeInterval) async {

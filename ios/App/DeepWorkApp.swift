@@ -18,6 +18,7 @@ struct DeepWorkApp: App {
         #endif
         opening.open()
         Place.notices = { await Notices.shared.schedule() }
+        Place.canListen = Dictation.allowed(ask:); Place.listenAndWrite = Dictation.shared.run
     }
     @ViewBuilder private var root: some View {
         #if DEBUG || MEDIR
