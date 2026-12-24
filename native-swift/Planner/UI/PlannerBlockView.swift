@@ -135,8 +135,8 @@ final class PlannerItemView: NSView {
     /// The week's columns (and split lanes): 13 pt titles that wrap, and no hours at the right.
     var narrow: Bool { visibleWidth < 200 }
     var radius: CGFloat { bounds.height < 30 ? 9 : 14 }
-    /// Thin in the week: seven columns of thick ones were read before their names. The chosen one, not: it has to be found.
-    var border: CGFloat { placement.week && look != .running && !selected ? 1 : bounds.height < 22 ? 1.5 : 2 }
+    /// Thin, but for the one that runs and the chosen one: what is still to come was read before its name.
+    var border: CGFloat { look != .running && !selected ? 1 : bounds.height < 22 ? 1.5 : 2 }
     var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? (visibleWidth < 130 ? 9 : 13) : 16 }
     /// An hour of the week holds its title and its hours, two lines, only with less air over and under them.
     var topInset: CGFloat { narrow ? (bounds.height < 72 ? weekAir : 9) : bounds.height < 56 ? dayAir : 8 }
@@ -310,7 +310,7 @@ final class PlannerItemView: NSView {
         defer { clearLevel(from: before); for pill in [pause, end, extend, join, didIt].compactMap({ $0 }) { pill.ground(ink(under: pill.frame)) } }
         countdown?.isHidden = look != .running || item.countdown == nil || narrow || draft != nil && !large
         if let countdown, !countdown.isHidden {
-            countdown.large = large; countdown.small = bounds.height >= 44 ? PlannerText.middleCountdownFont : trailingFont; countdown.now = max(now, countdown.now); countdown.value = item.countdown
+            countdown.large = large; countdown.worded = visibleWidth >= 560; countdown.small = bounds.height >= 44 ? PlannerText.middleCountdownFont : trailingFont; countdown.now = max(now, countdown.now); countdown.value = item.countdown
             let size = countdown.fittingSize
             countdown.frame = large ? NSRect(x: visibleWidth - 16 - size.width, y: 9, width: size.width, height: 38)
                 : NSRect(x: visibleWidth - textInset - size.width, y: rowMiddle - size.height / 2, width: size.width, height: size.height)
@@ -853,12 +853,20 @@ final class PlannerCountdownView: NSView {
     var small = PlannerText.subFont
     var font: NSFont { large ? PlannerText.countdownFont : small }
     override var isFlipped: Bool { true }
-    override var fittingSize: NSSize { NSSize(width: PlannerText.width(text, font) + 1, height: large ? 38 : small == PlannerText.middleCountdownFont ? 30 : PlannerText.titleLine) }
+    /// «quedan 19:00»: alone, it was read as an hour of the clock.
+    var worded = false { didSet { if worded != oldValue { needsDisplay = true } } }
+    private static let word = "quedan"
+    private var wordWidth: CGFloat { guard worded, case .running? = value, !text.hasPrefix("+") else { return 0 }; return PlannerText.width(Self.word, PlannerText.subFont) + 7 }
+    override var fittingSize: NSSize { NSSize(width: wordWidth + PlannerText.width(text, font) + 1, height: large ? 38 : small == PlannerText.middleCountdownFont ? 30 : PlannerText.titleLine) }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
         guard let block = superview as? PlannerItemView else { return }
         func draw(_ color: NSColor) {
             PlannerText.draw(text, x: bounds.width - PlannerText.width(text, font), top: 0, height: bounds.height, font: font, color: color)
+            guard wordWidth > 0 else { return }
+            // On the same line of writing as the digits.
+            let base = (bounds.height - (font.ascender - font.descender + font.leading)) / 2 + font.ascender
+            (Self.word as NSString).draw(at: NSPoint(x: bounds.width - PlannerText.width(text, font) - wordWidth, y: base - PlannerText.subFont.ascender), withAttributes: [.font: PlannerText.subFont, .foregroundColor: color])
         }
         let fills = block.worked.map { convert($0, from: block).intersection(bounds) }.filter { $0.height > 0 }
         PlannerItemView.twoTone(fills, in: bounds, ground: { draw(block.palette.foreground) }, sky: { draw(PlannerPalette.ink(on: block.hour(frame.midY))) })

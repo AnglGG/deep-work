@@ -31,6 +31,9 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("day: one that does not fit is not there, nor half of it: \(own0.grid.itemViews["z"]!.lines.map(\.text))",own0.grid.itemViews["z"]!.lines.map(\.text)==["Revisar fotos","19:30 – 20:30"]);held.close()
     let run=box("r"),row=run.lines.map{NSRect(x:$0.x,y:$0.top,width:PlannerText.width($0.text,$0.font),height:$0.height)}
     try checks.check("day: a short block that runs is all of its colour, with its time and its buttons clear of its words",run.worked==[run.bounds] && [run.pause as NSView?,run.end,run.countdown].allSatisfy{v in v?.isHidden==false && run.bounds.contains(v!.frame) && row.allSatisfy{!$0.intersects(v!.frame)}})
+    // Alone it was read as an hour: it says what it is, where the name has room to spare.
+    try checks.check("day: how long is left says so, and nothing else moves for it",run.countdown!.worded && run.countdown!.text=="19:12" && run.countdown!.frame.width>PlannerText.width("19:12",run.countdown!.font)+40 && run.countdown!.frame.maxX<=run.bounds.width-15 && run.end!.frame.maxX<run.countdown!.frame.minX)
+    try checks.check("day: a thin outline for what is still to come",box("c").border<1.5 && run.border==2)
     // A long one: its head keeps the tint of what is planned until the time gone by fills it, and the level goes on under it.
     var long=block("l","Conectar pagos",9,12);long.active=true;long.countdown = .running(until:at(12))
     for minute in [9.02,9.5,10.5,11.9]{
