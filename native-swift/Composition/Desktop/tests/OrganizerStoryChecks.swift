@@ -677,7 +677,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     let card = story.phone.picture.tasks.first { $0.title == "Del tablero" }!; board.mute = true; from = Date()
     let theirs = try story.ask([.setTitle(task: card.id, from: card.title, to: "Otro título")]), ours = try ask(); try round()
     let done = waiting([theirs]) + waiting(ours), told = story.phone.waiting[theirs.id]
-    try check("lists: with Notion silent, what is for Todoist goes in at once (\(Int(Date().timeIntervalSince(from) * 1000)) ms, \(done), \(told ?? "-"))", done == [true, false, false, false, false] && whole(ours) && told == "Notion tarda en contestar")
+    try check("lists: with Notion silent, what is for Todoist goes in at once (\(Int(Date().timeIntervalSince(from) * 1000)) ms, \(done), \(told ?? "-"))", done == [true, false, false, false, false] && whole(ours) && told == "Notion W tarda en contestar")
     story.organizer.edit(story.organizer.tasks.items.first { $0.originID == "t4" }!.id, [.setTitle("Desde el Mac")])
     let here = spin(timeout: 3) { there("Desde el Mac").count == 1 }
     try check("lists: …also what is done on the Mac", here && board.item.title == "Del tablero")
