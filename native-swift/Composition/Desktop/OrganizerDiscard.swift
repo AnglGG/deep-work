@@ -16,12 +16,14 @@ extension DesktopOrganizer {
     func discardSession(visible: TimeInterval = 8) {
         guard let shell else { return }
         guard let record = runtime.sessions.snapshot().active else { shell.notify("No hay ninguna sesión que eliminar."); return }
+        // The one from before the app was closed gives way to this one.
+        discardLooked = true
         let receipt: SessionDiscardReceipt
         do {
             // On disk before it goes: its time is nowhere else.
             try keepDiscarded(SessionDiscardReceipt(record: record, at: now().timeIntervalSince1970 * 1000))
             receipt = try runtime.commands.discard()
-        } catch { forgetDiscarded(); shell.notify("No se ha podido descartar: \(error.localizedDescription)"); return }
+        } catch { forgetDiscarded(record.id); shell.notify("No se ha podido descartar: \(error.localizedDescription)"); return }
         let previous = shell.notchNotice
         let state = DiscardUndo(), text = "«\(Self.title(receipt))» descartado: no se registró tiempo y el evento del calendario sigue."
         let hide: () -> Void = { [weak shell] in
@@ -42,10 +44,14 @@ extension DesktopOrganizer {
     private static func title(_ receipt: SessionDiscardReceipt) -> String { receipt.record.objective.isEmpty ? "Deep work" : receipt.record.objective }
     private func restore(_ receipt: SessionDiscardReceipt, _ state: DiscardUndo) {
         shell?.dropUndo(state.id)
-        do { try runtime.commands.restore(receipt); state.settled = true; forgetDiscarded() }
+        let id = receipt.record.id, active = runtime.sessions.snapshot().active
+        // Back already: there is nothing left to do.
+        if active?.id == id || runtime.sessions.records().contains(where: { $0.id == id }) { state.settled = true; forgetDiscarded(id); return }
+        do { try runtime.commands.restore(receipt); state.settled = true; forgetDiscarded(id) }
         catch {
             // Its time is not lost for having started another: it stays for when that one ends.
-            shell?.offerUndo("«\(Self.title(receipt))» no puede volver con otra sesión en curso. Termínala y vuelve a deshacer.", id: state.id, own: true) { [weak self] in self?.restore(receipt, state) }
+            shell?.offerUndo(active == nil ? "«\(Self.title(receipt))» no ha podido volver: \(error.localizedDescription) Vuelve a deshacer." :
+                "«\(Self.title(receipt))» no puede volver con otra sesión en curso. Termínala y vuelve a deshacer.", id: state.id, own: true) { [weak self] in self?.restore(receipt, state) }
         }
         render()
     }
@@ -55,7 +61,11 @@ extension DesktopOrganizer {
         try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(receipt).write(to: discardedURL, options: .atomic)
     }
-    private func forgetDiscarded() { try? FileManager.default.removeItem(at: discardedURL) }
+    /// Only that one: a later one may have taken its place.
+    private func forgetDiscarded(_ id: String? = nil) {
+        if let id, let data = try? Data(contentsOf: discardedURL), let kept = try? JSONDecoder().decode(SessionDiscardReceipt.self, from: data), kept.record.id != id { return }
+        try? FileManager.default.removeItem(at: discardedURL)
+    }
     /// The app was closed within the hour of discarding: once he is here, it can still be undone.
     func takeUpDiscarded() {
         guard !discardLooked, let shell, shell.windowVisible, shell.applicationActive, shell.notice.isEmpty else { return }

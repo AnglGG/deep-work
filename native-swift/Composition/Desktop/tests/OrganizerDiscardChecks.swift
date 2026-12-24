@@ -83,6 +83,13 @@ import TasksDomain
     shell.undoNotice()
     try check("Closed after discarding, it is offered when he is back and brings it whole (\(told))", told.hasPrefix("Descartaste «") && fixture.runtime.sessions.snapshot().active?.id == paused.active?.id
         && fixture.runtime.sessions.snapshot().elapsedMs == paused.elapsedMs)
+    // Discarded from the notch before the window is opened: it is offered once, and ⌘Z does not get stuck in it.
+    shell.windowVisible = false; organizer.discardLooked = false; shell.undoSteps = []; organizer.discardSession(); shell.notify(""); shell.windowVisible = true; organizer.render()
+    let steps = shell.undoSteps.count; shell.undoLast(); let again = fixture.runtime.sessions.snapshot().active?.id == paused.active?.id; shell.undoLast()
+    try check("Discarded with the window closed, it comes back once and ⌘Z goes on (\(steps), \(shell.notice))", steps == 1 && again && shell.undoSteps.isEmpty && !shell.notice.contains("Termínala"))
+    organizer.discardSession(); shell.offerUndo("Otra cosa") {}; shell.forgetUndo()
+    try check("…and with something else forgotten after it, ⌘Z does not jump to it", shell.undoSteps.isEmpty)
+    try fixture.runtime.commands.restore(try JSONDecoder().decode(SessionDiscardReceipt.self, from: Data(contentsOf: file)))
     organizer.discardSession(); let whole = try Data(contentsOf: file); reopened(after: 61)
     try check("…but not hours later", !shell.notice.hasPrefix("Descartaste") && !FileManager.default.fileExists(atPath: file.path))
     try fixture.runtime.commands.restore(try JSONDecoder().decode(SessionDiscardReceipt.self, from: whole))

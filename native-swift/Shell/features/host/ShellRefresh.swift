@@ -87,8 +87,9 @@ extension ShellHost {
     public func shows(_ id: UUID?) -> Bool { id != nil && noticeStep == id }
     /// Something changed elsewhere, or a change could not be taken back: ⌘Z never jumps over it to an older one.
     public func forgetUndo() {
-        let own = undoSteps.filter(\.own)
-        lateSteps.formUnion(undoSteps.filter { !$0.own }.map(\.id)); undoSteps = own; if noticeUndoes, !own.contains(where: { $0.id == noticeStep }) { notify("") }
+        // With nothing after them: ⌘Z does not jump to one from before what is forgotten.
+        let own = Array(undoSteps.suffix(from: undoSteps.lastIndex { !$0.own }.map { $0 + 1 } ?? 0))
+        lateSteps.formUnion(undoSteps.dropLast(own.count).map(\.id)); undoSteps = own; if noticeUndoes, !own.contains(where: { $0.id == noticeStep }) { notify("") }
     }
     /// ⌘Z undoes `action` with no notice of the shell's own (the caller shows its toast, BloqueGestos 5); it keeps
     /// working after the toast goes, until the next notice.
