@@ -397,6 +397,22 @@ private func deleteChecks(_ checks: Checks, _ root: URL) async throws {
     h.source.delete("c")
     let gone = await h.engine.confirm(units: [outside])
     try checks.check("A task deleted elsewhere before the send is reported, not counted as Deep Work's", gone.first?.writes.first?.state == .failed("deleted"))
+
+    // Its subtasks go with it in its origin: undone, they come back under it, also with an answer lost halfway and the app closed.
+    h.source.seed("p", title: "Mudanza"); h.source.seed("p1", title: "Cajas"); h.source.edit("p1") { $0.parentOriginID = "p" }; h.source.seed("p2", title: "Cinta"); h.source.edit("p2") { $0.parentOriginID = "p1" }
+    h.source.seed("p3", title: "Hecha", completed: true); h.source.edit("p3") { $0.parentOriginID = "p" }
+    await h.engine.refresh()
+    let family = ["p", "p1", "p2"].map { h.local($0).id }, whole = unit("Borrar Mudanza", [TaskWrite(.delete, taskID: family[0])])
+    _ = await h.engine.confirm(units: [whole]); await h.engine.refresh()
+    let none = !h.source.remote.values.contains { ["Mudanza", "Cajas", "Cinta"].contains($0.title) }
+    h.source.beforeApply = { h.source.lostResponses = [] ; h.source.applyErrors = [.network("a"), .network("b"), .network("c")] }
+    let half = await h.engine.undo(unitID: whole.id)?.status
+    _ = try h.restart(); await h.engine.resume(); await h.engine.refresh()
+    func one(_ title: String) -> TaskItem? { let all = h.source.remote.values.filter { $0.title == title }; return all.count == 1 ? all[0] : nil }
+    try checks.check("Undo of a delete brings its open subtasks back too, once, each under its own (\(String(describing: half)))",
+        none && half == .undoing && h.engine.status(of: whole.id) == .undone && one("Cajas")?.parentOriginID == one("Mudanza")?.originID && one("Cajas") != nil
+        && one("Cinta")?.parentOriginID == one("Cajas")?.originID && one("Cinta") != nil && one("Hecha") == nil
+        && family.map { h.engine.store.item(id: $0)?.title } == ["Mudanza", "Cajas", "Cinta"] && h.engine.store.item(id: family[2])?.parentID == family[1])
 }
 
 private func restartChecks(_ checks: Checks, _ root: URL) async throws {

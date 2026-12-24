@@ -86,7 +86,10 @@ final class FakeSource: TaskSource {
             case let .setLabel(label, add):
                 remote[id]!.labels.removeAll { $0 == label }; if add { remote[id]!.labels.append(label) }
             case let .setStatus(status): remote[id]!.status = status
-            case .delete: delete(id)
+            // …and with it, all that hangs from it.
+            case .delete:
+                var gone = [id]
+                while let next = gone.popLast() { gone += remote.values.filter { $0.parentOriginID == next }.map(\.originID); delete(next) }
             case .create, .restore: break
             }
             touch(id); appliedOps[write.operationID] = id

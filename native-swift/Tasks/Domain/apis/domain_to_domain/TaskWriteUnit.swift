@@ -49,6 +49,8 @@ public struct TaskWrite: Codable, Hashable {
     /// The task as read right before the update last left: a target seen after a lost answer is Deep Work's own
     /// only if nothing else moved since.
     public var sentFrom: TaskItem?
+    /// A delete: the open subtasks it had, nearest first. Todoist takes them away with it.
+    public var sentWith: [TaskItem]?
     public var lastError: String?
     public var undo: TaskUndoState?
     public var undoOperationID: String?

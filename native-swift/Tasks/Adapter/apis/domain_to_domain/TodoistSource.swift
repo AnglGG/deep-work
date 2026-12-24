@@ -89,10 +89,14 @@ public final class TodoistSource: TaskSource {
             } else { createProjectID.map { args["project_id"] = $0 }; createSectionID.map { args["section_id"] = $0 } }
         case .delete: type = "item_delete"
         case let .restore(copy):
-            // A new task with the deleted one's fields; comments and the old id do not come back.
+            // A new task with the deleted one's fields; comments and the old id do not come back. With its day and its words, it repeats as it did.
             type = "item_add"; args = ["content": copy.title, "priority": 5 - copy.priority, "labels": copy.labels]
             if let notes = copy.notes { args["description"] = notes }
-            if let due = copy.due { args["due"] = Self.due(due) }
+            if let due = copy.due {
+                var again = Self.due(due) as? [String: Any] ?? [:]
+                if let words = copy.repeats, words != "sí" { again["string"] = words; again["is_recurring"] = true; copy.repeatsLanguage.map { again["lang"] = $0 } }
+                args["due"] = again
+            }
             if let minutes = copy.estimateMinutes { args["duration"] = ["amount": minutes, "unit": "minute"] }
             if let deadline = copy.deadline { args["deadline"] = ["date": deadline] }
             if let parent = copy.parentOriginID { args["parent_id"] = parent }
@@ -160,7 +164,7 @@ public final class TodoistSource: TaskSource {
                         estimateMinutes: amount.map { duration?["unit"] as? String == "day" ? $0 * 1440 : $0 },
                         parentOriginID: object["parent_id"] as? String, completed: object["checked"] as? Bool ?? false,
                         version: object["updated_at"] as? String ?? "", url: "https://app.todoist.com/app/task/\(id)")
-        if let due = object["due"] as? [String: Any], due["is_recurring"] as? Bool == true { task.repeats = due["string"] as? String ?? "sí" }
+        if let due = object["due"] as? [String: Any], due["is_recurring"] as? Bool == true { task.repeats = due["string"] as? String ?? "sí"; task.repeatsLanguage = due["lang"] as? String }
         task.completedAt = task.completed ? object["completed_at"] as? String : nil
         task.notes = (object["description"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         task.deadline = ((object["deadline"] as? [String: Any])?["date"] as? String).map { String($0.prefix(10)) }

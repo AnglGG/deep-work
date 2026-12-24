@@ -302,6 +302,7 @@ public final class TaskSyncEngine {
             update(unitID, index) {
                 if $0.sentAt == nil { $0.sentAt = self.now() }
                 if !$0.isCreate { $0.sentFrom = request.current }
+                if $0.isDelete, $0.sentWith == nil { $0.sentWith = self.under(write.taskID) }
             }
             // The operation id must be on disk before the request leaves; nothing leaves if it is not.
             guard persistError == nil else {
@@ -660,7 +661,10 @@ public final class TaskSyncEngine {
             let current: TaskItem?
             do { current = try await withRetries { try await source.read(copy.origin, originID: originID) } }
             catch { undoStop(unitID, index, error); return }
-            if let current { back(unitID, index, current); return }
+            if let current {
+                if await bringUnder(current, unitID, index, source) { back(unitID, index, current) }
+                return
+            }
             update(unitID, index) { if $0.undoSentAt == nil { $0.undoSentAt = self.now() } }
             guard persistError == nil else { return }
             let restored: String?
@@ -683,8 +687,40 @@ public final class TaskSyncEngine {
                 update(unitID, index) { $0.lastError = "read-back unavailable" }; return
             }
             guard let read else { update(unitID, index) { $0.undo = .failed("ignored by origin") }; return }
-            back(unitID, index, read); return
+            if await bringUnder(read, unitID, index, source) { back(unitID, index, read) }
+            return
         }
+    }
+
+    /// The open subtasks of a task, each after the one it hangs from.
+    func under(_ id: String) -> [TaskItem]? {
+        var found: [TaskItem] = [], level = [id]
+        while !level.isEmpty {
+            let next = store.items.filter { item in item.parentID.map(level.contains) == true && !item.completed && item.id != id && !found.contains { $0.id == item.id } }
+            found += next; level = next.map(\.id)
+        }
+        return found.isEmpty ? nil : found
+    }
+    /// The subtasks that went with it, under the task as it is now. Those still there are left alone. False: it goes on in the next pass.
+    func bringUnder(_ parent: TaskItem, _ unitID: String, _ index: Int, _ source: TaskSource) async -> Bool {
+        let write = store.units[self.index(of: unitID)!].writes[index]
+        guard let undoID = write.undoOperationID, let old = write.sentFrom?.originID else { return true }
+        var places = [old: parent.originID]
+        for child in write.sentWith ?? [] {
+            do {
+                if try await withRetries({ try await source.read(child.origin, originID: child.originID) }) != nil { places[child.originID] = child.originID; continue }
+                var copy = child; copy.parentOriginID = child.parentOriginID.flatMap { places[$0] ?? $0 }
+                // The same id each time: a second try does not make a second one.
+                let request = TaskSourceWrite(operationID: undoID + "/" + child.id, change: .restore(copy), origin: child.origin, originID: child.originID, parentOriginID: copy.parentOriginID, localID: child.id)
+                guard let made = try await withRetries({ try await source.apply(request) }), let item = try await withRetries({ try await source.read(child.origin, originID: made) }) else { continue }
+                places[child.originID] = made
+                store.remove(originIDs: [child.originID], where: { $0 == child.origin })
+                let merged = store.merge(item, id: child.id); store.ownVersions[merged.id] = merged.version
+            } catch let error as TaskSourceError where error.isRetryable {
+                update(unitID, index) { $0.lastError = String(describing: error) }; return false
+            } catch { undoStop(unitID, index, error); return false }
+        }
+        return true
     }
 
     func back(_ unitID: String, _ index: Int, _ item: TaskItem) {
