@@ -1,28 +1,42 @@
 import Foundation
 
-/// One of the things today's notice speaks of: a task that is due, a delivery or a birthday.
+/// One of the things today's notice speaks of: a task that is due, a delivery, a birthday or a date still to come.
 public struct DayThing: Equatable, Sendable {
     public var id: String, title: String, minutes: Int?
     /// Alone, what the notice says.
     var alone: String, detail: String
+    /// The same date told by two calendars.
+    var key: String?
 }
 
 extension NoticePlan {
-    /// The dates: one notice at nine with all there is that day, and birthdays and deliveries three days ahead. Also the ones gone by that day or before, for `again`.
-    static func dates(_ agenda: Agenda, now: Date, _ calendar: Calendar) -> [PlannedNotice] {
-        let today = Day(now, calendar); var all: [PlannedNotice] = [], days: [Day: [DayThing]] = [:]
-        for r in agenda.reminders {
+    /// The dates: one notice at nine with all there is that day, and before it, in time, what `AheadPlan` says; deliveries, three days ahead. Also the ones gone by that day or
+    /// before, for `again`. `said`: on what morning each was said ahead.
+    static func dates(_ agenda: Agenda, said: [String: Day] = [:], now: Date, _ calendar: Calendar) -> [PlannedNotice] {
+        let today = Day(now, calendar), ahead = agenda.ahead(from: today, calendar); var all: [PlannedNotice] = [], days: [Day: [DayThing]] = [:]
+        for r in agenda.reminders.sorted(by: { !$0.id.hasPrefix("event:") && $1.id.hasPrefix("event:") }) {
+            let kind = r.yearly || r.id.hasPrefix("event:") ? Ahead.read(r.title, date: true) : nil, person: String? = if case let .birthday(who) = kind { who } else { nil }
             for day in r.yearly ? [r.next(from: today, calendar), r.next(from: r.next(from: today, calendar).adding(1, calendar), calendar)] : [r.day] {
-                let gift = r.person.map { TaskEntry(id: "regalo-\(r.id)-\(day.year)", title: "Comprar el regalo de \($0)", due: day) }
-                let bought = gift.map { g in agenda.tasks.contains { $0.id == g.id } } ?? true
-                all.append(PlannedNotice(id: "\(r.id)-\(day)-antes", title: r.person.map { "\($0) cumple el " + Spanish.weekday(day, calendar) } ?? "\(r.title), en 3 días",
-                                         body: bought ? "" : "¿Apunto comprar el regalo?", at: day.adding(-3, calendar).at(minutes: 10 * 60, calendar), offer: bought ? nil : gift, alone: agenda.settles(r.id)))
-                days[day, default: []].append(DayThing(id: r.id, title: r.title, minutes: r.minutes, alone: r.person.map { "Hoy cumple \($0)" } ?? r.title, detail: r.minutes.map { "Hoy a las " + Spanish.clock(minutes: $0) } ?? ""))
+                if kind == nil { all.append(PlannedNotice(id: "\(r.id)-\(day)-antes", title: "\(r.title), en 3 días", body: "", at: day.adding(-3, calendar).at(minutes: 10 * 60, calendar), alone: agenda.settles(r.id))) }
+                // Google and Reminders may both say the same birthday.
+                let key = kind.map { Ahead(kind: $0, title: r.title, day: day).key }
+                if person != nil, days[day]?.contains(where: { $0.key == key }) == true { continue }
+                days[day, default: []].append(DayThing(id: r.id, title: r.title, minutes: r.minutes, alone: person.map { "Hoy cumple \($0)" } ?? r.title, detail: r.minutes.map { "Hoy a las " + Spanish.clock(minutes: $0) } ?? "", key: key))
             }
+        }
+        // The ones that everybody knows, if he said yes.
+        for one in ahead where one.known.map({ agenda.answers?[$0] == .yes }) == true {
+            let name = one.kind == .kings ? "Reyes" : one.title; days[one.day, default: []].append(DayThing(id: one.key, title: name, minutes: nil, alone: "Hoy es \(name)", detail: ""))
         }
         for task in agenda.pending(at: now) { if let due = task.due, days[due]?.contains(where: { $0.id == task.id }) != true {
             days[due, default: []].append(DayThing(id: task.id, title: task.title, minutes: nil, alone: task.title, detail: "Es para hoy"))
         } }
+        func line(_ one: Ahead, _ key: String, _ day: Day) { days[day, default: []].append(DayThing(id: AheadPlan.prefix + key, title: one.says(on: day, calendar), minutes: nil, alone: one.says(on: day, calendar), detail: "", key: key)) }
+        for place in AheadPlan.places(agenda, said: said, busy: Set(days.keys), now: now, calendar) {
+            if place.alone { all.append(AheadPlan.notice(place.one, key: place.key, last: place.last, on: place.morning, agenda, calendar)) } else { line(place.one, place.key, place.morning) }
+        }
+        // Said this morning, with the rest of today: it stays there, also once the rest is done.
+        for one in ahead { for key in [one.key, one.key + AheadPlan.again] where said[key] == today && nine(today, calendar) <= now { line(one, key, today) } }
         return all + days.compactMap { digest($1, in: agenda, on: $0, calendar) }
     }
     /// Just before nine: what begins at nine, a block or a meeting (that says so a minute before), comes after it, and is the one on top.
@@ -36,11 +50,20 @@ extension NoticePlan {
         return PlannedNotice(id: "hoy-\(day)", title: list.count == 1 ? first.alone : "Hoy: \(list.count) cosas", body: list.count == 1 ? first.detail : lines.joined(separator: "\n"),
                              at: nine(day, calendar), things: list, alone: list.count == 1 ? agenda.settles(first.id) : nil)
     }
-    /// One already given, as it would be said now: today's, only of what it spoke of (`things`); a birthday's, until that day while its present can be written down.
-    /// nil: nothing of it is so any more.
-    public static func again(_ id: String, _ things: [String], _ agenda: Agenda, now: Date, _ calendar: Calendar) -> PlannedNotice? {
+    /// One already given, as it would be said now: today's, only of what it spoke of (`things`); a date still to come, with the days that are left, while nothing has been said to
+    /// it. nil: nothing of it is so any more.
+    public static func again(_ id: String, _ things: [String], _ agenda: Agenda, said: [String: Day] = [:], now: Date, _ calendar: Calendar) -> PlannedNotice? {
         let today = Day(now, calendar)
-        guard let notice = dates(agenda, now: now, calendar).first(where: { $0.id == id && (Day($0.at, calendar) == today || Day($0.at, calendar) < today && $0.offer?.due.map { $0 > today } == true) }) else { return nil }
+        if let one = agenda.ahead(from: today.adding(1, calendar), calendar).first(where: { [$0.key, $0.key + AheadPlan.again].contains { AheadPlan.prefix + $0 == id } }) {
+            let last = id.hasSuffix(AheadPlan.again), answer = agenda.answers?[one.key]
+            if one.known.map({ agenda.answers?[$0] == .never }) == true || agenda.has(one) { return nil }
+            switch answer { case .done, .never: return nil; case .later where !last: return nil; default: return AheadPlan.notice(one, key: one.key + (last ? AheadPlan.again : ""), last: last, on: today, agenda, calendar) }
+        }
+        guard let notice = dates(agenda, said: said, now: now, calendar).first(where: { $0.id == id && Day($0.at, calendar) == today }) else { return nil }
         return notice.things.isEmpty ? notice : digest(notice.things.filter { things.contains($0.id) }, in: agenda, on: today, calendar)
     }
+}
+extension PlannedNotice {
+    /// The dates it says before they come: its own, or the lines of the day's.
+    var saying: [String] { ahead != nil ? [String(id.dropFirst(AheadPlan.prefix.count))] : things.filter { $0.id.hasPrefix(AheadPlan.prefix) }.map { String($0.id.dropFirst(AheadPlan.prefix.count)) } }
 }

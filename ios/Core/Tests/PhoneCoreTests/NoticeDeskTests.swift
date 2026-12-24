@@ -78,6 +78,21 @@ import XCTest
         var a = Agenda(tasks: [TaskEntry(id: "Luz", title: "Luz", due: today)]); await place(a, 8); await place(a, 9.1); XCTAssertEqual(centre.list.map(\.buttons), ["vence"])
         a.tasks[0].repeats = true; await place(a, 9.2); XCTAssertEqual(centre.list.map(\.buttons), ["entrega"]); XCTAssertEqual(centre.sounded, ["Luz"])
     }
+    /// The only thing of the day done, what the list said of another day stays: it was said once.
+    func testALineOfAnotherDayStaysInTheList() async {
+        var a = Agenda(tasks: ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"].map { TaskEntry(id: $0, title: "Tarea \($0.suffix(2))", due: Day($0)!) }); a.further = [Reminder(id: "m", title: "Cumpleaños de Marta", day: Day("1990-12-31")!, yearly: true)]
+        a.answers = ["navidad": .never, "reyes": .never]; await place(a, 8); await place(a, 9.1); XCTAssertEqual(centre.list.map(\.body), ["Tarea 21\nMarta cumple el jueves 31"])
+        a.complete("2026-12-21", true); await place(a, 10); XCTAssertEqual(centre.list.map(\.title), ["Marta cumple el jueves 31"]); XCTAssertEqual(centre.sounded.count, 1); await place(a, 10.5); XCTAssertEqual(centre.list.count, 1)
+    }
+    /// Asked two years and never answered, it is not asked again: what is remembered of the notices says so, whatever the years.
+    func testTwoYearsWithoutAnAnswerAreForGood() async {
+        var a = Agenda(); a.further = []; var years: [Int] = []
+        for year in 2027...2034 { for n in 0..<20 {
+            let now = Day(year: year, month: 1, day: 28).adding(n, calendar).at(minutes: 480, calendar), before = centre.sounded.count
+            await desk.place(a, now: now, calendar, counts: true); centre.pass(now.addingTimeInterval(7200)); if centre.sounded.dropFirst(before).contains(where: { $0.hasPrefix("San Valentín") }) { years.append(year) }
+        } }
+        XCTAssertEqual(years, [2027, 2028])
+    }
     /// Done or put off on the Mac: the photo no longer brings it for today, and what was given goes.
     func testWhatIsSettledOnTheMacGoes() async {
         func photo(_ tasks: [SyncTask]) -> Agenda { Connection.agenda(SyncPicture(days: SyncSpan(start: at(0), end: at(24)), tasks: tasks), over: Agenda(), now: at(8), calendar) }

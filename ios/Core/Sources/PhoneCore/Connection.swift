@@ -212,7 +212,7 @@ import SyncDomain
             recovered = !(last.tasks.isEmpty && last.blocks.isEmpty && last.reminders.isEmpty)
             agenda = try store.update { a in
                 a.tasks += last.tasks.filter { a.task($0.id) == nil }; a.blocks += last.blocks.filter { a.block($0.id) == nil }
-                a.reminders += last.reminders.filter { old in !a.reminders.contains { $0.id == old.id } }; a.lost = nil
+                a.reminders += last.reminders.filter { old in !a.reminders.contains { $0.id == old.id } }; if let old = last.answers { a.answers = old.merging(a.answers ?? [:]) { $1 } }; a.lost = nil
             }
         }
         guard agenda != last else { return }
@@ -398,8 +398,9 @@ import SyncDomain
             if !waiting.contains(id) { task.done = !picture.tasks.contains { $0.id == id && !$0.done } }
             tasks.append(task)
         }
-        let reminders = picture.reminders.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } }
-        var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: reminders)
+        func dates(_ list: [SyncReminder]) -> [Reminder] { list.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } } }
+        var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: dates(picture.reminders))
+        agenda.further = picture.further.map(dates); agenda.answers = mine.answers
         agenda.mac = picture.alerts?.map { MacNotice(block: $0.block, start: $0.start, given: $0.given, since: $0.since) }
         if let work = picture.work, let since = work.since, !picture.blocks.contains(where: { $0.id == work.block }) {
             // One that only counts up says no end: three hours, so that a Mac gone quiet does not silence the day.
