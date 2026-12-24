@@ -109,8 +109,6 @@ public enum SyncResult: Equatable, Sendable {
         var dropped: [Int]?
         /// Of the Mac itself, refused after its answer: Ángel has not read it yet.
         var unheard: Bool?
-        /// It took back one that was waiting, and made nothing itself.
-        var took: Bool?
     }
     struct Waiting: Codable, Equatable {
         var parcel: SyncParcel, header: SyncOrderHeader, via: String
@@ -120,8 +118,6 @@ public enum SyncResult: Equatable, Sendable {
         var late: Bool?
         /// Asked for in the Mac itself: refused after its answer, that is told too.
         var told: Bool?
-        /// It has begun by taking back one that was waiting.
-        var took: Bool?
         /// It was refused half-way, so it only goes back from here, also after a cut.
         var back: SyncOutcome?
         /// Its changes regretted while it waited: as if it had never asked for them.
@@ -350,12 +346,6 @@ public enum SyncResult: Equatable, Sendable {
             // Undoing something still waiting: neither is needed any more. Not with work: undoing an end goes on with the
             // session, and the hours before it still count.
             if let target = header.undoes ?? opposite(item), let waitingFor = log.inbox.first(where: { $0.parcel.id == target }), log.applying != target, !waitingFor.header.touches.contains("work") {
-                // That one was taking back another, which is on its way back: only then is there something to do again.
-                if log.inbox.contains(where: { $0.back != nil && $0.parcel.id != target && $0.header.device == device && !Set($0.header.touches).isDisjoint(with: header.touches) }) {
-                    hold("Espera a otra orden anterior"); continue
-                }
-                // Said before it begins: if it waits, it may find it all as it was and end by itself.
-                if let place = log.inbox.firstIndex(where: { $0.parcel.id == header.id }), log.inbox[place].took != true { log.inbox[place].took = true; try save() }
                 if !waitingFor.steps.isEmpty, let order = try? SyncCoding.decode(SyncOrder.self, waitingFor.parcel.data) {
                     let result = try await takeBack(order, Set(waitingFor.steps), .done)
                     if case let .later(text) = result { hold(text); continue }
@@ -417,7 +407,6 @@ public enum SyncResult: Equatable, Sendable {
         // Of one change alone there is no rest to take back.
         if outcome == .done, item.steps.count > 1 { entry.parcel = item.parcel; entry.made = item.steps }
         entry.dropped = item.dropped
-        if item.took == true, item.steps.isEmpty { entry.took = true }
         if item.late == true { entry.lateUntil = now().addingTimeInterval(Self.lateMemory) }
         let late = item.late == true || item.told == true && !answering.contains(item.parcel.id) ? outcome.reason : nil
         if late != nil, item.header.device == "mac" { entry.unheard = true }
@@ -480,8 +469,7 @@ public enum SyncResult: Equatable, Sendable {
         var later: SyncResult?
         for (index, op) in steps.enumerated() {
             guard let op else { continue }
-            // One that only took another back wrote nothing: undoing it is that other one again, as if asked for now.
-            let undone = order.undoes.flatMap { log.entries[$0]?.took == true ? nil : Self.undone($0, order, index) }
+            let undone = order.undoes.map { Self.undone($0, order, index) }
             if let place = log.inbox.firstIndex(where: { $0.parcel.id == order.id }), !log.inbox[place].steps.contains(index) {
                 log.inbox[place].steps.append(index); try save()
             }
