@@ -38,7 +38,7 @@ public final class FileAgendaStore: AgendaStore, @unchecked Sendable {
             let exists = FileManager.default.fileExists(atPath: url.path), old = try load()
             var new = old
             try body(&new)
-            if new != old || new.removed != old.removed || !exists {
+            if new != old || new.removed != old.removed || new.takenBack != old.takenBack || !exists {
                 let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
                 try encoder.encode(new).write(to: url, options: .atomic)
             }

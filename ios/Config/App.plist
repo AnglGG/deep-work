@@ -13,7 +13,9 @@
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>local.angel.deepwork.ios</string><key>CFBundleURLSchemes</key><array><string>deepwork</string></array></dict></array>
 <key>DeepWorkCloudContainer</key><string>$(CLOUD_CONTAINER)</string>
-<key>UIBackgroundModes</key><array><string>remote-notification</string></array>
+<key>UIBackgroundModes</key><array><string>remote-notification</string><string>audio</string></array>
+<key>NSMicrophoneUsageDescription</key><string>Para apuntar lo que dices. Se pasa a texto en este iPhone y no se guarda ningún audio.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Para pasar a texto lo que dices, en este iPhone.</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>NSSupportsLiveActivities</key><true/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>

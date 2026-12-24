@@ -12,7 +12,7 @@ struct CaptureIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Apuntar \(\.$text)") }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let said = try await Capturing.save(text) else { throw $text.needsValueError("¿Qué apunto?") }
+        guard let said = try await Capturing.save(Spoken.written(text)) else { throw $text.needsValueError("¿Qué apunto?") }
         return .result(dialog: "\(said)")
     }
 }

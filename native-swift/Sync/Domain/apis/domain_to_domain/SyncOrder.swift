@@ -30,6 +30,8 @@ public enum SyncOp: Codable, Hashable, Sendable {
     case unlogWork(block: String, title: String, span: SyncSpan)
     case addReminder(SyncReminder)
     case removeReminder(SyncReminder)
+    /// What he answered to a notice that came before its date, for a phone that begins again. Only the phone reads it.
+    case note(key: String, value: String)
 
     /// What it acts on: orders that share something keep their order even if one of them has to wait.
     public var touches: [String] {
@@ -40,6 +42,7 @@ public enum SyncOp: Codable, Hashable, Sendable {
         case let .editBlock(id, _, from, to): [id] + (from.tasks + to.tasks).map(\.id)
         case let .startWork(id, _), let .pauseWork(id, _, _, _), let .finishWork(id, _, _, _), let .logWork(id, _, _), let .unlogWork(id, _, _): [id, "work"]
         case let .addReminder(reminder), let .removeReminder(reminder): [reminder.id]
+        case let .note(key, _): ["aviso:" + key]
         }
     }
     /// The change that takes it back; nil when there is none (starting a session: finish it).
@@ -51,7 +54,7 @@ public enum SyncOp: Codable, Hashable, Sendable {
         case let .setTitle(task, from, to): .setTitle(task: task, from: to, to: from)
         case let .setPriority(task, title, from, to): .setPriority(task: task, title: title, from: to, to: from)
         case let .editBlock(id, at, from, to): .editBlock(id: id, at: at, from: to, to: from)
-        case .deleteTask, .startWork: nil
+        case .deleteTask, .startWork, .note: nil
         case let .createBlock(id, title, span, tasks): .removeBlock(id: id, title: title, span: span, tasks: tasks)
         case let .changeBlock(id, from, to): .changeBlock(id: id, from: to, to: from)
         case let .removeBlock(id, title, span, tasks): .createBlock(id: id, title: title, span: span, tasks: tasks)

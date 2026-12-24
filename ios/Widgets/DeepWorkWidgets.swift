@@ -6,7 +6,32 @@ import WidgetKit
 
 @main
 struct DeepWorkWidgets: WidgetBundle {
-    var body: some Widget { NowWidget(); BlockLiveActivity(); CaptureControl() }
+    var body: some Widget { NowWidget(); BlockLiveActivity(); JottedLiveActivity(); CaptureControl(); DictateControl(); JotWidget() }
+}
+
+/// Listens from Control Centre, the lock screen or the action button, without opening anything.
+struct DictateControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "local.angel.deepwork.hablar") {
+            ControlWidgetButton(action: DictateIntent()) { Label("Apuntar hablando", systemImage: "mic.fill") }
+        }.displayName("Apuntar hablando").description("Escucha, y cuando callas queda apuntado.")
+    }
+}
+
+/// The field from the lock screen, one touch. Apart from «Ahora»: there iOS gives each widget one place to go, and that one already says what it says.
+struct JotWidget: Widget {
+    struct Always: TimelineProvider {
+        struct Entry: TimelineEntry { var date: Date }
+        func placeholder(in context: Context) -> Entry { Entry(date: .now) }
+        func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) { completion(Entry(date: .now)) }
+        func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) { completion(Timeline(entries: [Entry(date: .now)], policy: .never)) }
+    }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "local.angel.deepwork.apuntar.bloqueo", provider: Always()) { _ in
+            Image(systemName: "square.and.pencil").font(.title2.weight(.semibold)).widgetAccentable().frame(maxWidth: .infinity, maxHeight: .infinity)
+                .containerBackground(for: .widget) { AccessoryWidgetBackground() }.widgetURL(URL(string: "deepwork://apuntar")).accessibilityLabel("Apuntar")
+        }.configurationDisplayName("Apuntar").description("Un toque y a escribir.").supportedFamilies([.accessoryCircular])
+    }
 }
 
 /// Opens the field from Control Centre, the lock screen or the action button.

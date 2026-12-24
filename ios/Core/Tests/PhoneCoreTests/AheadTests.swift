@@ -11,7 +11,7 @@ import XCTest
     private func yearly(_ title: String, _ text: String) -> Reminder { Reminder(id: title, title: title, day: day(text), yearly: true) }
     private func event(_ title: String, _ text: String, yearly: Bool = false) -> Reminder { Reminder(id: "event:" + title, title: title, day: day(text), yearly: yearly) }
     private func agenda(_ tasks: [(String, String)] = [], _ dates: [Reminder] = []) -> Agenda { var a = Agenda(tasks: tasks.map { TaskEntry(id: $0.0, title: $0.0, due: day($0.1)) }); a.further = dates; return a }
-    private func quiet(_ a: Agenda) -> Agenda { var a = a; a.answers = ["reyes": .never, "san-valentin": .never, "navidad": .never]; return a }
+    private func quiet(_ a: Agenda) -> Agenda { var a = a; a.answers = ["reyes": .never, "san-valentin": .never, "navidad": .never, "dia-del-padre": .never, "dia-de-la-madre": .never]; return a }
 
     /// One notice given: the morning, its words and its buttons.
     private struct Given: Equatable { var day: String, title: String, body: String, buttons: [String] }
@@ -41,6 +41,8 @@ import XCTest
         XCTAssertEqual(given.filter { $0.day != "2027-01-01" }, [
             Given(day: "2027-01-04", title: "El DNI caduca en marzo", body: "Ya se puede renovar. Pide la cita con tiempo.", buttons: ["Apuntar la cita"] + usual),
             Given(day: "2027-02-04", title: "San Valentín es el domingo 14", body: "Quedan 10 días. ¿Te aviso cada año?", buttons: ["Apuntar un plan"] + asked),
+            Given(day: "2027-03-09", title: "El Día del Padre es el viernes 19", body: "Quedan 10 días. ¿Te aviso cada año?", buttons: ["Apuntar el regalo"] + asked),
+            Given(day: "2027-04-22", title: "El Día de la Madre es el domingo 2 de mayo", body: "Quedan 10 días. ¿Te aviso cada año?", buttons: ["Apuntar el regalo"] + asked),
             Given(day: "2027-04-23", title: "Marta cumple el lunes 3 de mayo", body: "Quedan 10 días: da tiempo a que llegue un regalo.", buttons: ["Apuntar el regalo"] + usual),
             Given(day: "2027-04-29", title: "Marta cumple el lunes", body: "Te queda el fin de semana para el regalo.", buttons: ["Apuntar el regalo", "Ya está"]),
             Given(day: "2027-06-25", title: "Viaje a Lisboa en 2 semanas", body: "Sales el viernes 9 de julio. Revisa reservas y documentación.", buttons: ["Apuntar qué falta"] + usual),
@@ -140,6 +142,30 @@ import XCTest
         a.answer(given.ahead!, .later, now: at("2027-05-10", 10), calendar); XCTAssertNil(again("2027-05-10")); a.answers?["cumple-marta-2027-05-20"] = nil; a.tasks.append(given.ahead!.write); XCTAssertNil(again("2027-05-10"))
         XCTAssertFalse(NoticePlan.make(quiet(agenda([], [yearly("Cumpleaños de Marta", "1990-05-20")])), now: at("2027-05-11"), calendar, said: said).contains { $0.ahead != nil }, "said once")
     }
+    /// The first Sunday of May, whatever the first of May is.
+    func testMothersDay() {
+        for date in ["2026-05-03", "2027-05-02", "2028-05-07", "2033-05-01"] { XCTAssertEqual(agenda().ahead(from: day(String(date.prefix(4)) + "-02-01"), calendar).first { $0.kind == .mother }?.day, day(date)) }
+        XCTAssertEqual(agenda().ahead(from: day("2027-05-03"), calendar).first { $0.kind == .mother }?.day, day("2028-05-07"), "gone by, the next year's")
+    }
+    /// Said once in «Apuntar», as he says it, it is told in time.
+    func testWrittenOnce() {
+        func written(_ text: String) -> [String] {
+            var a = quiet(agenda()); a.capture(CaptureParserReader().read(text, now: at("2027-01-01"), calendar: calendar, projects: []), now: at("2027-01-01"), calendar)
+            return live(a, from: "2027-01-02", to: "2027-12-01").map { $0.day + " " + $0.title }
+        }
+        XCTAssertEqual(written("El DNI caduca en marzo"), ["2027-01-04 El DNI caduca en marzo"]); XCTAssertEqual(written("el seguro del coche se renueva el 15 de septiembre"), ["2027-07-30 El seguro del coche se renueva el 15 de septiembre"])
+        XCTAssertEqual(written("cumple de Marta el 3 de mayo"), ["2027-04-23 Marta cumple el lunes 3 de mayo"]); XCTAssertEqual(written("aniversario de Ana y Luis el 16 de octubre"), ["2027-10-06 Aniversario de Ana y Luis el sábado 16"])
+    }
+    /// The Mac keeps what he answered for a phone that begins again; to one that does not know of answers, nothing is sent.
+    func testTheMacKeepsTheAnswers() {
+        var old = agenda(), new = old; new.answers = ["reyes": .never, "cumple-marta-2027-05-03": .later(day("2027-04-23"))]
+        var seen = SyncPicture(days: SyncSpan(start: at("2027-04-23", 0), end: at("2027-05-07", 0))); func ops() -> [SyncOp] { Connection.ops(from: old, to: new, seen: seen, now: at("2027-04-23")) }
+        XCTAssertEqual(ops(), []); seen.answers = [:]; let sent = ops(); XCTAssertEqual(sent, [.note(key: "cumple-marta-2027-05-03", value: "luego 2027-04-23"), .note(key: "reyes", value: "nunca")])
+        seen.answers = ["reyes": "nunca", "cumple-marta-2027-05-03": "luego 2027-04-23"]; old = new; XCTAssertEqual(ops(), [])
+        XCTAssertEqual(Connection.agenda(seen, over: Agenda(), now: at("2027-04-23"), calendar).answers, new.answers)
+        var mine = Agenda(); mine.answers = ["reyes": .yes]; XCTAssertEqual(Connection.agenda(seen, over: mine, now: at("2027-04-23"), calendar).answers?["reyes"], .yes, "the last thing he said here")
+        XCTAssertEqual(Connection.orders(sent + [.completeTask(id: "x", done: true)], from: old, to: new).count, 3, "refused, another change does not take it along")
+    }
     /// What is something to do is not a date that comes by itself.
     func testOnlyDates() {
         for title in ["Preparar el cumpleaños de Ana", "Renovar el DNI", "Regalo para Marta", "Seguro médico: llamar", "Vencer la pereza", "Viaje a Lisboa: reservar hotel"] { XCTAssertNil(Ahead.read(title, date: false), title) }
@@ -149,7 +175,7 @@ import XCTest
     /// Every notice finds its buttons: iOS shows none of a group it does not know.
     func testEveryGroupIsKnown() {
         let ids = AheadPlan.groups.map(\.id); XCTAssertEqual(Set(ids).count, ids.count)
-        for kind in Ahead.Kind.examples + [.anniversary, .inspection, .christmas] { for last in [false, true] { let one = Ahead(kind: kind, title: "X", day: day("2027-05-20")); XCTAssertTrue(ids.contains(AheadPlan.notice(one, key: one.key, last: last, on: day("2027-05-10"), agenda(), calendar).buttons)) } }
+        for kind in Ahead.Kind.examples + [.anniversary, .inspection, .christmas, .mother] { for last in [false, true] { let one = Ahead(kind: kind, title: "X", day: day("2027-05-20")); XCTAssertTrue(ids.contains(AheadPlan.notice(one, key: one.key, last: last, on: day("2027-05-10"), agenda(), calendar).buttons)) } }
         for group in AheadPlan.groups { XCTAssertTrue((2...3).contains(group.buttons.count)) }
     }
     /// For the list: the words of the notice, from the day it can be done until it is, or the day comes. A list does not ask about San Valentín.
