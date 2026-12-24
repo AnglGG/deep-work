@@ -119,7 +119,7 @@ public final class TaskColumnView: NSView {
     public func update(items list: TaskList, today: Date, states: [String: TaskRowState] = [:], context: TaskColumnContext = TaskColumnContext()) {
         let sameDay = calendar.isDate(today, inSameDayAs: self.today)
         self.today = today
-        for row in rows.values { row.today = today }
+        for row in rows.values { row.follow(today, sameDay: sameDay) }
         guard list != self.list || states != self.states || context != self.context || !sameDay else { return }
         self.list = list; self.states = states; self.context = context
         render()
@@ -159,7 +159,7 @@ public final class TaskColumnView: NSView {
         var visible: [String: TaskRowView] = [:]
         for item in listing.sections.flatMap(\.items) {
             let row = rows[item.id] ?? makeRow(item)
-            row.today = today; row.hoverSuspended = scrolling
+            row.hoverSuspended = scrolling
             var look = TaskRowView.Look()
             look.children = listing.children[item.id] ?? []; look.state = states[item.id]
             look.active = item.id == context.activeID; look.underToday = dueToday.contains(item.id); look.project = projects.project(item.id)
