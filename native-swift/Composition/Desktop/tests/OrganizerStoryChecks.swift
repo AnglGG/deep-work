@@ -557,9 +557,9 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try begin("deleted"); story.google.fate = { nil }; try reopen({ nil }, looking: false)
     try story.runtime.commands.start(objective: "Sobra"); story.clock.now += 1_200_000; try story.runtime.commands.finish(); spin(timeout: 5) { called("Deep work · Sobra").count == 1 }; spin(timeout: 0.3) { false }
     story.google.fate = busy; if let record = story.runtime.sessions.records().first(where: { $0.objective == "Sobra" }) { _ = try story.runtime.history.delete(id: record.id) }; spin(timeout: 0.5) { false }
-    try reopen(no, looking: false); spin(timeout: 5) { !story.runtime.calendar.syncConflicts.isEmpty }; spin(timeout: 0.3) { false }
+    try reopen(no, looking: false); spin(timeout: 15) { !story.runtime.calendar.syncConflicts.isEmpty && called("Deep work · Sobra").count == 1 }; spin(timeout: 0.3) { false }
     let stays = story.runtime.calendar.syncConflicts
-    try check("a deleted session whose event Google kept is in «Por resolver»", stays.map(\.title) == ["Sobra"] && stays.first?.deleting == true && stays.first?.choices == [.leave, .remove] && called("Deep work · Sobra").count == 1)
+    try check("a deleted session whose event Google kept is in «Por resolver» (\(stays.map { "\($0.title) \($0.deleting) \($0.choices)" }), \(called("Deep work · Sobra").count))", stays.map(\.title) == ["Sobra"] && stays.first?.deleting == true && stays.first?.choices == [.leave, .remove] && called("Deep work · Sobra").count == 1)
     story.google.fate = { nil }; if let one = stays.first { try story.runtime.calendar.resolveSyncConflict(one, .remove); try? story.runtime.replay() }
     spin(timeout: 5) { called("Deep work · Sobra").isEmpty }; spin(timeout: 0.5) { false }
     try check("…and goes when he says so", called("Deep work · Sobra").isEmpty && story.runtime.calendar.syncConflicts.isEmpty)
@@ -989,7 +989,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     story.organizer.openEditor(story.organizer.newDraft(start: hour(18), end: hour(19), title: "")); write(title: "Preparar la charla", notes: "Tres ideas"); editor().map { $0.onSave($0.written) }
     let said = spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no creó «Preparar la charla»") }; spin(timeout: 5) { story.app.shell.notice.isEmpty }; spin(timeout: 0.5) { false }
     let quiet = story.app.shell.notice.isEmpty
-    story.google.fate = { nil }; try died(); story.organizer.refusalSeconds = 60; look(); let again = story.app.shell.notice; story.app.shell.undoNotice()
+    story.google.fate = { nil }; try died(); story.organizer.refusalSeconds = 60; look(); spin(timeout: 15) { !story.app.shell.notice.isEmpty }; let again = story.app.shell.notice; story.app.shell.undoNotice()
     try check("draft: refused, it is said, and what he wrote waits for him also after closing (\(again))", said && quiet && again.hasPrefix("Google no creó «Preparar la charla»") && editor()?.written.notes == "Tres ideas" && there() && story.runtime.calendar.refusals.isEmpty)
     editor().map { $0.onSave($0.written) }; spin(timeout: 5) { named("Preparar la charla").count == 1 }
     try check("draft: …and saved again it gets there", named("Preparar la charla").first?["description"] as? String == "Tres ideas" && !there())
