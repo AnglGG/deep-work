@@ -137,7 +137,8 @@ final class PlannerItemView: NSView {
     var radius: CGFloat { bounds.height < 30 ? 9 : 14 }
     var border: CGFloat { bounds.height < 22 ? 1.5 : 2 }
     var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? 13 : 16 }
-    var topInset: CGFloat { narrow ? 9 : 8 }
+    /// An hour of the week holds its title and its hours only with less air over them.
+    var topInset: CGFloat { narrow ? (bounds.height < 60 ? 4 : 9) : 8 }
     var textWidth: CGFloat { max(1, visibleWidth - 2 * textInset) }
     /// The box keeps its true height: in one of half an hour or less it is the text that gets smaller, clear of the outline.
     var titleFont: NSFont { bounds.height < 22 ? PlannerText.lowFont : narrow || bounds.height < 28 ? PlannerText.narrowFont : PlannerText.titleFont }
@@ -408,6 +409,15 @@ final class PlannerItemView: NSView {
         }
         return item.project ?? item.source ?? (item.parts.isEmpty ? item.subtitle : nil)
     }
+    /// When it begins, and the title around it, where the hours do not fit under the title. nil when the title would lose a letter to it,
+    /// or a level of work inside the box would part the two.
+    private func leading(rows: Int, taken: Int, room: CGFloat, bottom: CGFloat) -> (String, [String])? {
+        guard hours != nil, look != .running, placement.short || CGFloat(taken) * titleLine + PlannerText.subLine > bottom || secondLine == nil, edges.isEmpty else { return nil }
+        let start = PlannerText.clock(item.start, calendar)
+        // Under the first line there is no ▶ to keep room for.
+        guard let lines = PlannerText.wrap(item.title, first: room - PlannerText.width(start, titleFont) - 5, width: textWidth, font: titleFont), lines.count <= rows else { return nil }
+        return (start, lines)
+    }
     /// Every line where it belongs, before stepping aside.
     var restingLines: [Line] {
         var lines: [Line] = [], top = titleTop
@@ -429,6 +439,13 @@ final class PlannerItemView: NSView {
         let shown = draft != nil && placement.short ? draftTitleRoom : room
         let titles = rows == 1 ? [PlannerText.compactTitle(item.title, width: shown, font: titleFont)]
             : PlannerText.wrap(item.title, width: shown, font: titleFont, maxLines: rows)
+        // No line to spare under it: the week says when it begins before the title, which still has to fit whole.
+        if narrow, layout == nil, draft == nil, !changing, !stuck, let (start, wrapped) = leading(rows: rows, taken: titles.count, room: room, bottom: bottom - top) {
+            let indent = PlannerText.width(start, titleFont) + 5
+            lines.append(Line(text: start, role: .sub, font: titleFont == PlannerText.lowFont ? PlannerText.lowSubFont : PlannerText.weekHourFont, x: x, top: top, height: titleLine))
+            for (index, title) in wrapped.enumerated() { lines.append(Line(text: title, role: .title, font: titleFont, x: index == 0 ? x + indent : x, top: top, height: titleLine)); top += titleLine }
+            return lines
+        }
         for title in titles { lines.append(Line(text: title, role: .title, font: titleFont, x: x, top: top, height: titleLine)); top += titleLine }
         guard !placement.short else { return lines }
         if let layout {
@@ -585,7 +602,7 @@ final class PlannerItemView: NSView {
         case .event:
             palette.soft.setFill(); shape.fill()
             if item.stale { outline { $0.setLineDash([4.5, 3], count: 2, phase: 0); palette.unmeasured.setStroke(); $0.stroke() } }
-        case .planned: palette.background.setFill(); shape.fill(); tint(shape); skyOutline()
+        case .planned: palette.planned(at: hour(bounds.midY)).setFill(); shape.fill(); tint(shape); skyOutline()
         case .running: palette.runningGround.setFill(); shape.fill(); skyOutline()
         case .unmeasured: palette.background.setFill(); shape.fill(); outline { palette.unmeasured.setStroke(); $0.stroke() }
         case .done:

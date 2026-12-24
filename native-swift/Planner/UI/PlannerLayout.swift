@@ -5,6 +5,8 @@ enum PlannerText {
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
     static let subFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    /// The hour before a title in the week.
+    static let weekHourFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
     /// Titles of the week's narrow columns, and of a block too low for the full size.
     static let narrowFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
     /// A box of under 22 pt (half an hour in a small window).
@@ -156,6 +158,17 @@ enum PlannerText {
             if width(String(characters[..<middle]) + "…", font) <= available { low = middle } else { high = middle - 1 }
         }
         return String(characters[..<low]) + "…"
+    }
+    /// The whole text in lines, the first of them narrower; nil where a word does not fit in its line.
+    static func wrap(_ text: String, first: CGFloat, width available: CGFloat, font: NSFont) -> [String]? {
+        var lines: [String] = [], current = ""
+        for word in text.split(separator: " ").map(String.init) {
+            let candidate = current.isEmpty ? word : current + " " + word
+            if width(candidate, font) <= (lines.isEmpty ? first : available) { current = candidate; continue }
+            guard !current.isEmpty, width(word, font) <= available else { return nil }
+            lines.append(current); current = word
+        }
+        return lines + [current]
     }
     /// Word wrapping that never splits a word: a word wider than the line is cut with «…», and with `maxLines`
     /// the last visible line ends with «…» when text is left over. `breaksLongWords` keeps the card's notes whole

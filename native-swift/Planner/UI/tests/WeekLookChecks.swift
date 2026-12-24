@@ -1,0 +1,42 @@
+import AppKit
+@testable import PlannerUI
+
+/// The week as it is really used: work done, one under way, what is left, other people's events, half hours and long titles.
+func weekLookChecks(_ root:URL,_ checks:Checks)throws{
+    let folder=root.appendingPathComponent("semana");try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+    func block(_ id:String,_ title:String,_ a:Double,_ b:Double,_ day:Int,done:Bool=false)->PlannerItem{
+        PlannerItem(id:id,kind:.block,title:title,start:at(a,day:day),end:at(b,day:day),depth:.deep,editable:true,session:done ? span(a,b,day:day):nil,realMinutes:done ? Int((b-a)*60):0,source:"Todoist",project:"Tienda")
+    }
+    func event(_ id:String,_ title:String,_ a:Double,_ b:Double,_ day:Int)->PlannerItem{PlannerItem(id:id,kind:.event,title:title,start:at(a,day:day),end:at(b,day:day),account:"Universidad")}
+    var items=[block("l1","Correos",8,8.5,0,done:true),block("l2","Conectar pagos",9,11.5,0,done:true),event("l3","Clase de Historia de la Moda",12,13.5,0),block("l4","Práctica 4 de Danza",16,18,0,done:true),
+        block("m1","Correos",8,8.5,1,done:true),block("m2","Página de planes",9,12,1,done:true),event("m3","Tutoría",15,16,1),block("m4","Llamar al gestor",17,17.5,1,done:true),
+        block("x1","Correos",8,8.5,2,done:true),block("x2","Revisar fotos del otoño",12.5,13.5,2),event("x3","Reunión de la tienda",15,15.75,2),block("x4","Trabajo de Arte",16.5,18.5,2),
+        block("j1","Correos",8,8.5,3),event("j2","Clase de Historia de la Moda",9,10.5,3),block("j3","Preparar los pedidos antes del viernes",11,12,3),block("j4","Práctica 4 de Danza",16,18,3),
+        block("v1","Correos",8,8.5,4),block("v2","Conectar pagos",9,12,4),block("v3","Llamar al gestor",12.5,13,4),block("v4","Presentación de Estudio",16,17,4),
+        block("s1","Recoger el pedido de la imprenta",10,11,5),event("s2","Obra de teatro",20,22,5),block("d1","Plan de la semana",18,18.5,6)]
+    var running=block("x0","Correcciones de la web",10,12,2);running.active=true;running.session=span(10,11.7,day:2);items.append(running)
+    let week=PlannerState(mode:.week,anchor:at(0),now:at(11.7,day:2),items:items,calendar:utc)
+    let view=PlannerView(state:week);view.frame=NSRect(x:0,y:0,width:1180,height:820);let window=host(view)
+    view.scroll(toHour:7.5)
+    let grid=view.grid
+    func texts(_ id:String)->[String]{grid.itemViews[id]!.lines.map(\.text)}
+    for tint in [0,0.10,0.16] as [CGFloat]{
+        PlannerPalette.plannedTint=tint;grid.itemViews.values.forEach{$0.needsDisplay=true};try snapshot(view,folder.appendingPathComponent("tinte-\(Int(tint*100)).png"))
+    }
+    PlannerPalette.plannedTint=0
+    let all=items.filter{!$0.active}.map{($0.id,$0.title,texts($0.id))}
+    let without=all.filter{ _,_,lines in !lines.contains{$0.range(of:#"\d:\d\d|\d h|\d min"#,options:.regularExpression) != nil}}
+    try checks.check("week: every block says when it is or how long it took: \(without)",without.isEmpty)
+    let cut=all.filter{$0.2.contains{$0.hasSuffix("…")}}
+    try checks.check("week: no title is cut: \(cut)",cut.isEmpty)
+    for box in grid.itemViews.values{
+        try checks.check("week: every line inside its box: \(box.item.title)",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height+1})
+        for line in box.lines{try checks.check("week: and none runs over its side: \(line.text)",line.x+PlannerText.width(line.text,line.font)<=box.bounds.width-2)}
+    }
+    let g=grid.geometry
+    try checks.check("week: a line between each two days, clear of the blocks",grid.dayLines.count==6 && grid.dayLines.allSatisfy{line in grid.placements.allSatisfy{!$0.frame.intersects(line)}})
+    try checks.check("week: today's column stands out, only it",grid.todayColumn.map{$0.minX<=g.columnX(2) && $0.maxX>=g.columnX(3)-g.gap && $0.maxX<=g.columnX(3)}==true)
+    var past=week;past.anchor=at(0,day:-14);view.update(past);try checks.check("week: another week has no today",grid.todayColumn==nil)
+    past=week;past.mode = .day;view.update(past);try checks.check("day: neither line nor column",grid.dayLines.isEmpty && grid.todayColumn==nil)
+    window.close()
+}
