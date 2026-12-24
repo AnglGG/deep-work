@@ -199,8 +199,8 @@ struct TaskRow: View {
             }.buttonStyle(.plain).accessibilityLabel(spoken).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
             if aside, let due = task.due { DueText(due: due).font(.subheadline).fixedSize().accessibilityHidden(true) }
             if let link = task.link, let name = task.linkName {
-                Link(destination: link) { Image(systemName: "safari").font(.title3) }.buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .accessibilityLabel("Abrir el enlace de \(task.title), \(name)").accessibilityIdentifier("abrir-\(task.id)")
+                Link(destination: link) { Image(systemName: "link").font(.body.weight(.medium)) }.buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .accessibilityLabel("Abrir \(name), \(task.title)").accessibilityIdentifier("abrir-\(task.id)")
             }
         }
         .frame(minHeight: 30).opacity(gone ? 0.4 : 1).animation(.default, value: gone).listRowInsets(.vertical, 7).listRowBackground(Color.black).listRowSeparator(.hidden)
