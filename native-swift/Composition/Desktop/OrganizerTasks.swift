@@ -187,6 +187,7 @@ import TasksUI
 
     /// Until the origins are known reads wait their turn, and a change is what it is with no connection: on disk at once,
     /// pending, and sent by the first refresh.
+    var waitsForOrigins: Bool { holding }
     private var holding = false, release: CheckedContinuation<Void, Never>?
     func hold() {
         holding = true

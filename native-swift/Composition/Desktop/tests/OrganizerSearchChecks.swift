@@ -2,6 +2,7 @@ import AppKit
 @testable import AppShell
 import CalendarDomain
 @testable import CaptureUI
+import CaptureDomain
 @testable import DesktopComposition
 @testable import PlannerUI
 import RoutinesDomain
@@ -76,5 +77,17 @@ import RoutinesDomain
     for text in ["/", "/l", "/ll", "/llam", "/llamada 7"] { let start = Date(); capture.text = text; capture.layoutSubtreeIfNeeded(); times.append(Date().timeIntervalSince(start) * 1000) }
     try check("search: measured with 2000 events, opening «/» and then each key: " + times.map { String(format: "%.1f", $0) }.joined(separator: " · ") + " ms", capture.lines.count > 1)
     capture.reset()
+
+    // Half written, and the app closed: the next one has it, with its link, though something else is in front by now.
+    let file = organizer.services.directory.appendingPathComponent("captura.json")
+    organizer.openCapture(); capture.link = CaptureLink(url: "https://example.com/a", title: "Una página"); capture.text = "Llamar a Ana"; capture.chosenPriority = 2
+    let onDisk = try JSONDecoder().decode(CaptureDraft.self, from: Data(contentsOf: file))
+    capture.onDraft = { _ in }; capture.reset(); organizer.connectCapture()
+    try check("capture: what was being written is on disk, and there again after opening", onDisk.text == "Llamar a Ana" && capture.text == "Llamar a Ana" && capture.chosenPriority == 2 && capture.link?.url == "https://example.com/a")
+    organizer.openCapture(); try check("capture: opened again it keeps its own link", capture.link?.title == "Una página" && capture.text == "Llamar a Ana")
+    let place = organizer.services.createIn; organizer.services.createIn = nil; capture.confirm()
+    try check("capture: with nowhere to save it, it stays", capture.text == "Llamar a Ana" && FileManager.default.fileExists(atPath: file.path))
+    organizer.services.createIn = place; capture.confirm()
+    try check("capture: saved, it is gone from the disk", capture.text.isEmpty && !FileManager.default.fileExists(atPath: file.path) && spin { fixture.source.items.values.contains { $0.title == "Llamar a Ana" } })
     try check("search: nothing is shown or activated", !fixture.window.window.isVisible && !NSApp.isActive)
 }

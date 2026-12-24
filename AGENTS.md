@@ -80,6 +80,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 | `…/Deep Work/Organizer/editor.json`: lo escrito en el editor de un bloque y sin guardar | `OrganizerDrafts` |
 | `…/Deep Work/Organizer/tasks.json`: caché de tareas y escrituras pendientes | `TaskStore` |
 | `…/Deep Work/Organizer/tasks-en-camino.json`: lo que se acaba de hacer y el motor aún no ha recogido | `OrganizerTasks` |
+| `…/Deep Work/Organizer/captura.json`: lo escrito en ⌥Espacio y sin guardar | `OrganizerCapture` |
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
 | `…/Deep Work/Calendar/`: caché de Google y de los calendarios del Mac, y cola de escrituras pendientes | `Calendar/Adapter` |
 | `~/Developer/t3-workspaces/organizador/omb/registro/`: registro diario; lo lee el informe semanal | `OrganizerFocus` |

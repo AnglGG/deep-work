@@ -8,7 +8,31 @@ import CaptureUI
 /// The one capture field (⌥Space anywhere, ⌘K and «Nueva tarea» in the window): a task, a calendar block or a birthday,
 /// through the same paths as the window (task engine, calendar, search).
 extension DesktopOrganizer {
+    /// What was being written when the app was closed.
+    private var draftURL: URL { services.directory.appendingPathComponent("captura.json") }
+    private func keepDraft(_ draft: CaptureDraft?) {
+        guard let draft else { try? FileManager.default.removeItem(at: draftURL); return }
+        do {
+            try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(draft).write(to: draftURL, options: .atomic)
+        } catch { shell?.notify("Lo que escribes no se está guardando en el Mac: termina antes de cerrar Deep Work.") }
+    }
+    /// Until the keychain answers there is nowhere to write: said there, over what is written.
+    private func unready(_ intent: CaptureIntent) -> String? {
+        switch intent {
+        case let .createTask(task): guard destination(id: task.destination.id) == nil else { return nil }
+        case .createBlock: guard !canPlan else { return nil }
+        case .createBirthday: return nil
+        case .none, .search: return nil
+        }
+        guard services.createIn == nil else { return nil }
+        return tasks.waitsForOrigins ? "Aún se están abriendo tus listas: pulsa ↵ otra vez en un momento" : "Conecta Todoist, Notion o Recordatorios en Ajustes para guardarlo"
+    }
+
     func connectCapture() {
+        if let data = try? Data(contentsOf: draftURL), let draft = try? JSONDecoder().decode(CaptureDraft.self, from: data) { capture.draft = draft }
+        capture.onDraft = { [weak self] in self?.keepDraft($0) }
+        capture.unready = { [weak self] in self?.unready($0) }
         screen.column.onNewTask = { [weak self] in self?.openCapture() }
         screen.column.keepsDates = { [weak self] origin in self?.source(origin)?.keepsDates(origin) ?? true }
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
@@ -132,7 +156,10 @@ extension DesktopOrganizer {
         let read = services.frontPage()
         captureOpening += 1
         let opening = captureOpening
-        capture.link = nil
+        // Something half written keeps its own link.
+        let started = capture.draft != nil
+        if !started { capture.link = nil }
+        if searching { capture.searchApart() }
         capture.projectImages = captureImages()
         capture.context = captureContext()
         capture.rows = captureRows()
@@ -140,7 +167,7 @@ extension DesktopOrganizer {
         presentCapture(capture)
         // Taking the keyboard selects what is written: the cursor goes back after the «/».
         if searching { capture.search() }
-        guard let read else { return }
+        guard let read, !started else { return }
         Task { [weak self] in
             let link = await read()
             // Closed, saved or opened again meanwhile: it is not that one's.

@@ -1,5 +1,10 @@
 import AppKit
 
+/// What is written and not saved yet. A click somewhere else, or the app closed, does not take it away: only saving it or esc.
+public struct CaptureDraft: Codable, Equatable {
+    public var text: String, priority: Int?, url: String?, linkTitle: String?
+}
+
 /// The ⌘K / ⌥Space panel: one field. What is understood in it (a day, an hour, a birthday, «#project») lights up as it is
 /// typed, and the line under it says where it will go before saving. The project is also picked from its chip (⇥ moves
 /// through them) and stays for the next one; the priority (⌘1–4) is per task. «/» (or ⌘F) searches
@@ -23,6 +28,10 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var onCreateBirthday: (CaptureBirthday) -> Void = { _ in }
     public var onOpenResult: (CaptureRow) -> Void = { _ in }
     public var onDismiss: () -> Void = {}
+    /// At each change; nil: there is nothing written.
+    public var onDraft: (CaptureDraft?) -> Void = { _ in }
+    /// Why that cannot be saved right now; what is written stays.
+    public var unready: (CaptureIntent) -> String? = { _ in nil }
     /// Project logos by project name (read by the coordinator; never bundled).
     public var projectImages: [String: NSImage] = [:] { didSet { refresh() } }
     /// Where a new task goes when the text names no «#project»: kept until changed, also across openings; nil is
@@ -79,6 +88,29 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     /// Clears the title, the priority and the link; the project stays.
     public func reset() { field.stringValue = ""; found = nil; link = nil; chosenPriority = nil }
+
+    private var told: CaptureDraft?
+    /// Set apart while something is searched for.
+    private var aside: CaptureDraft?
+    public var draft: CaptureDraft? {
+        get {
+            let text = field.stringValue
+            guard !text.hasPrefix("/"), !text.trimmingCharacters(in: .whitespaces).isEmpty else { return aside }
+            return CaptureDraft(text: text, priority: chosenPriority, url: link?.url, linkTitle: link?.title)
+        }
+        set {
+            field.stringValue = newValue?.text ?? ""; link = newValue.flatMap { new in new.url.map { CaptureLink(url: $0, title: new.linkTitle ?? "") } }
+            chosenPriority = newValue?.priority
+        }
+    }
+    /// Without the keyboard any more: what is written waits for the next time; a search does not.
+    func leave() {
+        if let back = aside { aside = nil; found = nil; draft = back } else if draft == nil { reset() }
+    }
+    /// The cursor after what is written, so the next key goes on with it instead of replacing it.
+    func goOn() { field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0) }
+    /// To search from nothing, with what was written set apart.
+    public func searchApart() { if let now = draft { aside = now; field.stringValue = ""; link = nil; chosenPriority = nil } }
 
     /// ⌘F: «/» before what is written, with the cursor after it.
     public func search() {
@@ -140,6 +172,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     func confirm() { if let selection { perform(lines[selection]) } else { save() } }
 
     func save() {
+        if let why = unready(parse.intent) { footer.text = why; NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: why]); return }
         switch parse.intent {
         case var .createTask(task): task.priority = chosenPriority; task.link = link; onCreateTask(task)
         case var .createBlock(block): block.link = link; onCreateBlock(block)
@@ -272,6 +305,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         footer.text = showsControls ? (showsLink ? "⌘L quita el enlace" : "⌘F busca") : lines.isEmpty ? "Busca en tus tareas, bloques y citas" : "↑↓ elegir · ↵ confirmar · esc cerrar"
         layoutContent()
         light()
+        let now = draft
+        if now != told { told = now; onDraft(now) }
     }
 
     /// Lights up what was understood, in place: only colours change, never the text, its selection or its undo.
