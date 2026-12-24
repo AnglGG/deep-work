@@ -41,8 +41,8 @@ final class CaptureSessionTests: XCTestCase {
     /// «a las 1…» on the way to «a las 17».
     func testAnHourHalfWrittenMovesNothing() {
         type("Dentista a las 1"); XCTAssertTrue(agenda.blocks.isEmpty)
-        type("Dentista a las 17", finished: true); XCTAssertEqual(agenda.blocks.map { $0.start.hour }, [17]); XCTAssertEqual(titles, ["De antes"])
-        type("Dentista a las 18", finished: true); XCTAssertEqual(agenda.blocks.map { $0.start.hour }, [18])
+        type("Dentista a las 17", finished: true); XCTAssertEqual(agenda.blocks.map { calendar.component(.hour, from: $0.start) }, [17]); XCTAssertEqual(titles, ["De antes"])
+        type("Dentista a las 18", finished: true); XCTAssertEqual(agenda.blocks.map { calendar.component(.hour, from: $0.start) }, [18])
     }
     func testNothingIsLostAndTheProjectOnlyWhenClear() {
         type("mañana\nPedir cajas para la tienda\nTiendas de campaña", finished: true)
@@ -64,7 +64,7 @@ final class CaptureSessionTests: XCTestCase {
         XCTAssertEqual(session.finished.compactMap { agenda.jotted($0.id, now: now, calendar)?.place }, ["", "Mañana, 10:00"])
         let id = agenda.blocks[0].id; session.reopen(); XCTAssertEqual(session.current, "Llamar a Marta mañana a las 10"); XCTAssertEqual(session.finished.map(\.title), ["Pan"])
         session.current = "Llamar a Marta mañana a las 11"; XCTAssertEqual(session.preview(over: agenda, with: reader, now: now, calendar).first?.jotted.said, "Mañana a las 11:00")
-        XCTAssertEqual(agenda.blocks.map(\.id), [id], "looking changes nothing"); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(agenda.blocks.map { $0.start.hour }, [11])
+        XCTAssertEqual(agenda.blocks.map(\.id), [id], "looking changes nothing"); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(agenda.blocks.map { calendar.component(.hour, from: $0.start) }, [11])
         session.finishLine(); session.remove(session.finished.first!); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(titles, ["De antes"]); XCTAssertEqual(session.made.count, 1)
     }
 }
