@@ -12,7 +12,10 @@ paneles, etiquetas ni IA dentro.
 2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 2 px y título de ese color sobre negro.
    Pasado sin medir: contorno `#48484C` y «Lo hice», con «Mover a 17:00» al lado: el primer hueco (`DayGaps.later`). El color no dice tipo, proyecto ni calendario.
 3. **Bloque en marcha.** Se llena de arriba abajo hasta ahora, con halo suave y cuenta atrás grande si mide ≥ 96 pt; +15 min,
-   Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio.
+   Pausar y Terminar. El nivel nunca corta el texto. La pausa es un corte limpio. En el iPhone (votado, 24/12/2026) el nombre, las horas, la cuenta
+   atrás y los botones van en una zona propia, con el tinte suave de lo previsto. El color solo cubre lo que ha pasado de verdad: cuando llega al final de esa zona, la llena de una vez y sigue bajando; si el bloque no da para más (≤ 108 pt) o comparte sus horas con otro, va entero de su color.
+   Cada bloque dice bajo su título cuándo es, y lo hecho, además, cuánto llevó; a la derecha, nada. Si solo cabe un renglón, va detrás del título, y en el que está en marcha, lo que queda; el nombre va siempre antes. Un bloque mide lo que dura: si hay alguno corto,
+   ese día las horas son más altas (`HourScale`).
 4. **Mover o estirar empuja** a los siguientes (`DayPush`). Reuniones y lo trabajado no se mueven; lo que no cabe vuelve a la
    lista con fecha de hoy. Un solo «Deshacer» lo devuelve todo.
 5. **Huecos** (`DayGaps`): desde 30 min dicen «1 h libre» (en el iPhone solo el primero; los demás, el mismo gesto sin texto); al tocarlos se elige una tarea y se pregunta por el siguiente.
