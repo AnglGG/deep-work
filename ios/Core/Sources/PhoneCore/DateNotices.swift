@@ -26,7 +26,7 @@ extension NoticePlan {
         }
         // The ones that everybody knows, if he said yes.
         for one in ahead where one.known.map({ agenda.answers?[$0] == .yes }) == true {
-            let name = one.kind == .kings ? "Reyes" : one.title; days[one.day, default: []].append(DayThing(id: one.key, title: name, minutes: nil, alone: "Hoy es \(name)", detail: ""))
+            let name = one.kind == .kings ? "Reyes" : one.title; days[one.day, default: []].append(DayThing(id: one.key, title: name, minutes: nil, alone: "Hoy es \(one.kind == .father || one.kind == .mother ? "el " : "")\(name)", detail: ""))
         }
         for task in agenda.pending(at: now) { if let due = task.due, days[due]?.contains(where: { $0.id == task.id }) != true {
             days[due, default: []].append(DayThing(id: task.id, title: task.title, minutes: nil, alone: task.title, detail: "Es para hoy"))

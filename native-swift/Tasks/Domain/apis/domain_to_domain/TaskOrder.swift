@@ -70,7 +70,7 @@ public struct TaskMemo: Equatable, Identifiable {
 }
 
 extension TaskRepeat {
-    public static func isBirthday(_ title: String) -> Bool { title.range(of: "\\bcumple", options: [.regularExpression, .caseInsensitive]) != nil }
+    public static func isBirthday(_ title: String) -> Bool { title.range(of: "\\b(cumple|aniversario)", options: [.regularExpression, .caseInsensitive]) != nil }
     /// The next anniversary of `day` from today on; 29 February waits for its leap year, as EventKit repeats it.
     public static func next(_ day: String, from now: Date, calendar: Calendar) -> String? {
         let today = TaskDates.day(now, calendar: calendar), monthDay = String(day.suffix(5)), year = calendar.component(.year, from: now)

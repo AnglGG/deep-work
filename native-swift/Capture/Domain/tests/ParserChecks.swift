@@ -110,12 +110,18 @@ func parserChecks(_ checks: Checks) throws {
         ("backup a las 12 de la noche", "block|backup|2026-11-09|00:00|60"),
         ("cena de cumpleaños de Marta el sábado a las 21:00", "block|cena de cumpleaños de Marta|2026-11-14|21:00|60"),
     ])
+    try table("what runs out some time of a month keeps its words", base, [
+        ("el DNI caduca en marzo", "task|el DNI caduca en marzo|2027-03-01|-"), ("el pasaporte caduca en marzo de 2028", "task|el pasaporte caduca en marzo de 2028|2028-03-01|-"),
+        ("la garantía vence en noviembre", "task|la garantía vence en noviembre|2026-11-30|-"), ("el seguro del coche se renueva en junio", "task|el seguro del coche se renueva en junio|2027-06-01|-"),
+        ("viaje a Roma en marzo", "task|viaje a Roma en marzo|-|-"), ("renovar el DNI el lunes, caduca en marzo", "task|renovar el DNI, caduca en marzo|2026-11-09|-"), ("el DNI caduca el 20 de marzo", "task|el DNI caduca|2027-03-20|-"),
+    ])
     try table("birthdays: once a year", base, [
         ("Cumpleaños de Luis el 14 de marzo", "birthday|Cumpleaños de Luis|2027-03-14"),
         ("cumpleaños de Luis el 14 de marzo de 1995", "birthday|cumpleaños de Luis|2027-03-14"),
         ("el cumple de Ana es el 3 de mayo", "birthday|el cumple de Ana|2027-05-03"),
         ("Cumpleaños de Marta mañana", "birthday|Cumpleaños de Marta|2026-11-09"),
         ("Marta cumple 30 años el 20 de noviembre", "birthday|Marta cumple 30 años|2026-11-20"),
+        ("aniversario de Ana y Luis el 16 de octubre", "birthday|aniversario de Ana y Luis|2027-10-16"),
         ("cumpleaños de Luis", "task|cumpleaños de Luis|-|-"),
         ("comprar el regalo del cumpleaños de Marta el viernes", "task|comprar el regalo del cumpleaños de Marta|2026-11-13|-"),
     ])

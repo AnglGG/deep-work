@@ -110,7 +110,8 @@ struct CaptureScan {
         while let last = words.last, connectors.contains(fold(last)) || last.trimmingCharacters(in: punctuation).isEmpty { words.removeLast() }
         while let first = words.first, ["y", "e"].contains(fold(first)) || first.trimmingCharacters(in: punctuation).isEmpty { words.removeFirst() }
         if let last = words.last { words[words.count - 1] = last.trimmingCharacters(in: CharacterSet(charactersIn: ",;:-–·")) }
-        return words.joined(separator: " ")
+        // A comma left alone, what was before it taken, goes back to its word.
+        return words.reduce(into: "") { text, word in text += (text.isEmpty || !consumed.isEmpty && (word == "," || word == ";") ? "" : " ") + word }
     }
 }
 

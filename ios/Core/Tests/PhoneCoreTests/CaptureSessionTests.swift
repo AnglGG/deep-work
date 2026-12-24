@@ -31,11 +31,12 @@ final class CaptureSessionTests: XCTestCase {
         XCTAssertEqual(session.said, "3 cosas apuntadas")
         let before = agenda; type("Llamar a Marta\nPan y pilas\nLuz", finished: true); XCTAssertEqual(agenda, before, "said again, nothing is made twice")
     }
-    /// A pause in the middle of a word: what goes out next is a change of that task, not another one.
+    /// Left for a moment in the middle of a word: what goes out next is a change of that task, not another one. Half written, nothing goes out.
     func testWritingOnChangesTheSameTask() {
-        type("Llamar a M"); let id = agenda.tasks[0].id
-        type("Llamar a Marta el viernes"); XCTAssertEqual(agenda.tasks[0].id, id); XCTAssertEqual(titles, ["Llamar a Marta", "De antes"]); XCTAssertNotNil(agenda.tasks[0].due)
-        type("Llamar a Marta"); XCTAssertNil(agenda.tasks[0].due); XCTAssertEqual(agenda.tasks.count, 2)
+        type("Llamar a M"); XCTAssertEqual(titles, ["De antes"], "only on this phone, until it is finished"); type("Llamar a M", finished: true); let id = agenda.tasks[0].id
+        type("Llamar a Marta el v"); XCTAssertEqual(titles, ["Llamar a M", "De antes"], "nor does what is being changed")
+        type("Llamar a Marta el viernes", finished: true); XCTAssertEqual(agenda.tasks[0].id, id); XCTAssertEqual(titles, ["Llamar a Marta", "De antes"]); XCTAssertNotNil(agenda.tasks[0].due)
+        type("Llamar a Marta", finished: true); XCTAssertNil(agenda.tasks[0].due); XCTAssertEqual(agenda.tasks.count, 2)
         type(""); XCTAssertEqual(titles, ["De antes"], "rubbed out, it is gone"); XCTAssertTrue(session.isEmpty)
     }
     /// «a las 1…» on the way to «a las 17».
