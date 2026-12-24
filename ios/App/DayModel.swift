@@ -543,7 +543,6 @@ import WidgetKit
         for place in JottedShelf.Place.allCases {
             guard !Dictation.shared.listening, session.isEmpty, let kept = Place.shelf.take(place) else { continue }
             session = kept; finishCapture()
-            if session.isEmpty { Place.shelf.keep(nil, place) }
         }
     }
     func finishCapture() {
