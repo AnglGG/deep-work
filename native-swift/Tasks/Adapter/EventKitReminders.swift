@@ -47,6 +47,7 @@ final class EventKitReminders: ReminderStore {
         if reminder.id.isEmpty {
             target = EKReminder(eventStore: store)
             target.calendar = try calendar(named: listName); target.notes = reminder.notes
+            if let rule = reminder.repeats.flatMap { TaskRule($0) } { target.addRecurrenceRule(Self.rule(rule)) }
             if reminder.repeats == TaskRepeat.yearly { target.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .yearly, interval: 1, end: nil)) }
         } else if let found = try stored(reminder.id) { target = found }
         else { throw TaskSourceError.rejected(status: 404, message: "ya no existe en Recordatorios") }
@@ -72,6 +73,12 @@ final class EventKitReminders: ReminderStore {
                         priority: priority(reminder.priority), completed: reminder.isCompleted, completedAt: reminder.completionDate,
                         modified: reminder.lastModifiedDate ?? reminder.creationDate ?? Date(timeIntervalSince1970: 0),
                         repeats: rule.map { $0.frequency == .yearly && $0.interval == 1 ? TaskRepeat.yearly : "sí" })
+    }
+    static func rule(_ rule: TaskRule) -> EKRecurrenceRule {
+        let every: EKRecurrenceFrequency = switch rule.every { case .day: .daily; case .week: .weekly; case .month: .monthly; case .year: .yearly }
+        // EventKit's week begins on Sunday.
+        let days = rule.days.compactMap { EKWeekday(rawValue: $0 % 7 + 1) }.map { EKRecurrenceDayOfWeek($0) }
+        return EKRecurrenceRule(recurrenceWith: every, interval: rule.interval, daysOfTheWeek: days.isEmpty ? nil : days, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil)
     }
     /// EventKit: 1–4 high, 5 medium, 6–9 low, 0 none.
     static func priority(_ value: Int) -> Int {

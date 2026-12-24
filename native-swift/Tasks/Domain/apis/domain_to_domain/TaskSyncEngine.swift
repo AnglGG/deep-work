@@ -128,8 +128,8 @@ public final class TaskSyncEngine {
     /// goes behind. The state Notion gives a new page is not known until it is made: `leftByEarlier` takes it for its own.
     private func beingMade(_ id: String, among units: [String]) -> TaskItem? {
         store.units.filter { units.contains($0.id) && $0.status.isPending }.flatMap(\.writes).lazy.compactMap { write -> TaskItem? in
-            guard write.taskID == id, case let .create(title, due, origin, _, _, _) = write.change else { return nil }
-            return TaskItem(id: id, origin: origin, originID: "", title: title, due: due, version: "")
+            guard write.taskID == id, case let .create(title, due, origin, _, _, _, repeats) = write.change else { return nil }
+            var item = TaskItem(id: id, origin: origin, originID: "", title: title, due: due, version: ""); item.repeats = repeats; return item
         }.first
     }
     /// Takes back a unit nothing was sent of, at once and on disk; nil: some of it may have left, use `undo`.
@@ -428,7 +428,7 @@ public final class TaskSyncEngine {
     }
 
     func sourceWrite(_ write: TaskWrite) -> TaskSourceWrite? {
-        if case let .create(_, _, origin, parent, _, _) = write.change {
+        if case let .create(_, _, origin, parent, _, _, _) = write.change {
             var parentOriginID: String?
             if let parent {
                 guard let item = store.item(id: parent), item.origin == origin else { return nil }
@@ -447,7 +447,7 @@ public final class TaskSyncEngine {
     nonisolated(nonsending) func reconcileUncertain(in lanes: Set<String>? = nil) async {
         for unit in store.units where within(unit, lanes) {
             for (index, write) in unit.writes.enumerated() where write.state == .uncertain {
-                guard case let .create(_, _, origin, _, _, _) = write.change, let sentAt = write.sentAt,
+                guard case let .create(_, _, origin, _, _, _, _) = write.change, let sentAt = write.sentAt,
                       now().timeIntervalSince(sentAt) >= Self.uncertainWindow, let source = source(for: origin) else { continue }
                 let found: TaskItem?
                 do { found = try await source.find(operationID: write.operationID, origin: origin, since: sentAt.addingTimeInterval(-60)) }
@@ -809,7 +809,7 @@ public final class TaskSyncEngine {
     }
 
     func writeOrigin(_ write: TaskWrite) -> TaskOrigin? {
-        if case let .create(_, _, origin, _, _, _) = write.change { return origin }
+        if case let .create(_, _, origin, _, _, _, _) = write.change { return origin }
         return store.item(id: write.taskID)?.origin
     }
 

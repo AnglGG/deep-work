@@ -65,6 +65,10 @@ func remindersChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("No answer is an error, never an empty list", !answered)
     store.silent = false
 
+    let weekly = try await source.apply(TaskSourceWrite(operationID: "w", change: .create(title: "Sacar la basura", due: TaskDue(date: "2026-11-09"), origin: .reminders, parent: nil, repeats: "FREQ=WEEKLY;BYDAY=MO,SU"), origin: .reminders, originID: nil, localID: "w"))
+    let rule = EventKitReminders.rule(TaskRule("FREQ=WEEKLY;BYDAY=MO,SU")!)
+    try checks.check("One that repeats, in Reminders: how often, and EventKit's week that begins on Sunday", store.items.first { $0.id == weekly }?.repeats == "FREQ=WEEKLY;BYDAY=MO,SU" && source.repeats(.reminders)
+        && rule.frequency == .weekly && Set(rule.daysOfTheWeek?.map(\.dayOfTheWeek.rawValue) ?? []) == [1, 2])
     // A birthday left unticked would not warn next year; other yearly reminders stay overdue.
     store.items = [Reminder(id: "b", title: "Cumpleaños de Marta", due: TaskDue(date: "2026-11-07"), repeats: TaskRepeat.yearly),
                    Reminder(id: "h", title: "Cumple de Eva", due: TaskDue(date: "2026-11-08"), repeats: TaskRepeat.yearly),

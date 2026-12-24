@@ -24,12 +24,15 @@ public protocol TaskSource: AnyObject {
     func notes(_ origin: TaskOrigin, originID: String) async throws -> String?
     /// Whether tasks of `origin` can carry a date (a Notion board without a date property cannot).
     func keepsDates(_ origin: TaskOrigin) -> Bool
+    /// Whether a task made in it can come back by itself.
+    func repeats(_ origin: TaskOrigin) -> Bool
 }
 
 extension TaskSource {
     public var idempotentCreates: Bool { false }
     public func notes(_ origin: TaskOrigin, originID: String) async throws -> String? { nil }
     public func keepsDates(_ origin: TaskOrigin) -> Bool { true }
+    public func repeats(_ origin: TaskOrigin) -> Bool { false }
 }
 
 public struct TaskPull {

@@ -487,7 +487,9 @@ extension DesktopOrganizer {
                 destination = organizer.destination(id: project.destination.id) ?? destination; place = project.place
             }
             guard let destination else { return .refused("Conecta Todoist, Notion o Recordatorios en el Mac") }
-            var made = await create(id, title, due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id)
+            // Where it cannot come back it is made once, and its name says how often: refused, that would be lost.
+            let rule = detail?.repeats.flatMap { TaskRule($0) }, keeps = organizer.source(destination.origin)?.repeats(destination.origin) == true
+            var made = await create(id, title + (keeps ? "" : rule.map { " (\($0.spanish))" } ?? ""), due, destination, place, detail?.link.flatMap(TaskLink.clean), step.id, repeats: keeps ? rule?.text : nil)
             // The length goes last: a base with nowhere to keep it (Notion) stops there.
             let more = [detail?.priority.flatMap { (1...3).contains($0) ? TaskChange.setPriority($0) : nil }, detail?.minutes.map { TaskChange.setEstimate($0) }].compactMap { $0 }
             if made == .done, !more.isEmpty, organizer.tasks.item(id: id) != nil {
@@ -557,9 +559,9 @@ extension DesktopOrganizer {
 
     // MARK: Tasks
 
-    private func create(_ id: String, _ title: String, _ due: SyncDue?, _ destination: OrganizerDestination, _ place: String?, _ link: String?, _ step: String) async -> SyncResult {
+    private func create(_ id: String, _ title: String, _ due: SyncDue?, _ destination: OrganizerDestination, _ place: String?, _ link: String?, _ step: String, repeats: String? = nil) async -> SyncResult {
         guard organizer.tasks.item(id: id) == nil else { return .done }
-        var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link))
+        var write = TaskWrite(.create(title: title, due: Self.due(due), origin: destination.origin, parent: nil, place: place, link: link, repeats: repeats))
         // The client's id is the task's and the write's: sent twice, the origin and the ledger see one.
         write.taskID = id; write.operationID = id
         let units = organizer.tasks.units

@@ -49,6 +49,8 @@ public struct TaskEntry: Codable, Hashable, Identifiable, Sendable {
     public var link: URL?
     /// Todoist repeats it and would refuse another day.
     public var repeats: Bool?
+    /// How often, for one made here (`TaskRule`): the Mac gives it back only as `repeats`.
+    public var rule: String?
     /// The hour of its date, «09:00». Not drawn: it goes back to its origin with the day.
     public var time: String?
     public init(id: String = UUID().uuidString, title: String, project: String = "", due: Day? = nil, priority: Int? = nil, done: Bool = false, link: URL? = nil, repeats: Bool? = nil, time: String? = nil) {

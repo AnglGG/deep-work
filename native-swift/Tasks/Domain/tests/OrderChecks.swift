@@ -33,6 +33,13 @@ func orderChecks(_ checks: Checks) throws {
         memos.map(\.id) == ["gone", "practice", "cumple", "limit"] && memos.map(\.daysLeft) == [-1, 2, 3, 4] && memos.map(\.yearly) == [false, false, true, false] && memos[2].day == "2026-11-11")
     try checks.check("Asked for further, the yearly dates of those days and nothing else",
         TaskMemo.upcoming([task("cumple", "2025-11-11", repeats: TaskRepeat.yearly), task("far", "2025-12-30", repeats: TaskRepeat.yearly), task("limit", deadline: "2026-12-20")], today: day, calendar: calendar, yearly: 70).map(\.id) == ["cumple", "far"])
+    let said: [(TaskRule, String, String, String)] = [
+        (TaskRule(.week, days: [1]), "FREQ=WEEKLY;BYDAY=MO", "every monday", "cada lunes"), (TaskRule(.week, days: [4, 1]), "FREQ=WEEKLY;BYDAY=MO,TH", "every monday, thursday", "cada lunes y jueves"),
+        (TaskRule(.week, days: [1, 2, 3, 4, 5]), "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "every weekday", "entre semana"), (TaskRule(.day), "FREQ=DAILY", "every day", "cada día"),
+        (TaskRule(.month, interval: 3), "FREQ=MONTHLY;INTERVAL=3", "every 3 months", "cada 3 meses"), (TaskRule(.year), "FREQ=YEARLY", "every year", "cada año"), (TaskRule(.week, days: [6, 7]), "FREQ=WEEKLY;BYDAY=SA,SU", "every saturday, sunday", "cada fin de semana"),
+    ]
+    try checks.check("How often: as calendars write it, as Todoist reads it and as it is said", said.allSatisfy { $0.0.text == $0.1 && TaskRule($0.1) == $0.0 && $0.0.todoist == $0.2 && $0.0.spanish == $0.3 }
+        && ["", "cada lunes", "FREQ=HOURLY", "FREQ=DAILY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=XX", "FREQ=DAILY;INTERVAL=0"].allSatisfy { TaskRule($0) == nil })
     let spring = Harness.date("2027-03-27T22:30:00Z")
     try checks.check("New year, leap years and clock changes count whole days",
         TaskRepeat.next("2024-02-29", from: day, calendar: calendar) == "2028-02-29" && TaskRepeat.next("2025-01-02", from: Harness.date("2026-12-31T10:00:00Z"), calendar: calendar) == "2027-01-02"

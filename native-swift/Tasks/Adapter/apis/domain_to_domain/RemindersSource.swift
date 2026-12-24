@@ -48,12 +48,13 @@ public final class RemindersSource: TaskSource {
         return (try? store.save(moved, in: listName)) != nil ? moved : reminder
     }
 
+    public func repeats(_ origin: TaskOrigin) -> Bool { true }
     public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { try store.reminder(originID).map(Self.item) }
 
     public func apply(_ write: TaskSourceWrite) async throws -> String? {
         switch write.change {
-        case let .create(title, due, _, _, place, link):
-            return try store.save(Reminder(title: title, notes: link, due: due, repeats: place == TaskRepeat.yearly ? place : nil), in: listName)
+        case let .create(title, due, _, _, place, link, repeats):
+            return try store.save(Reminder(title: title, notes: link, due: due, repeats: place == TaskRepeat.yearly ? place : repeats), in: listName)
         case let .restore(item):
             return try store.save(Reminder(title: item.title, notes: item.notes, due: item.due, priority: item.priority,
                                            repeats: item.repeats == TaskRepeat.yearly ? item.repeats : nil), in: listName)

@@ -1,7 +1,7 @@
 import Foundation
 @testable import CaptureDomain
 
-let todoist = CaptureDestination(id: "todoist", label: "Todoist")
+let todoist = CaptureDestination(id: "todoist", label: "Todoist", repeats: true)
 let bazarNotion = CaptureDestination(id: "notion-bazar", label: "Notion Bazar")
 let projects = [CaptureProject(name: "Bazar", destination: bazarNotion), CaptureProject(name: "Bazuca", destination: todoist),
                 CaptureProject(name: "Deep Work", destination: todoist), CaptureProject(name: "Universidad", destination: CaptureDestination(id: "notion", label: "Notion"))]
@@ -110,6 +110,19 @@ func parserChecks(_ checks: Checks) throws {
         ("backup a las 12 de la noche", "block|backup|2026-11-09|00:00|60"),
         ("cena de cumpleaños de Marta el sábado a las 21:00", "block|cena de cumpleaños de Marta|2026-11-14|21:00|60"),
     ])
+    let rules = [("cada lunes sacar la basura", "sacar la basura", "MO", "2026-11-09"), ("regar los lunes y jueves", "regar", "MO,TH", "2026-11-09"), ("fichar entre semana", "fichar", "MO,TU,WE,TH,FR", "2026-11-09"), ("llamar a casa todos los domingos", "llamar a casa", "SU", "2026-11-08"), ("limpiar cada fin de semana", "limpiar", "SA,SU", "2026-11-08")]
+        .map { ($0.0, $0.1, "FREQ=WEEKLY;BYDAY=" + $0.2, $0.3) } + [("cada día tomar la pastilla", "tomar la pastilla", "FREQ=DAILY", "2026-11-08"), ("cambiar el filtro cada 3 meses", "cambiar el filtro", "FREQ=MONTHLY;INTERVAL=3", "2026-11-08"), ("pagar el alquiler cada mes el día 5", "pagar el alquiler", "FREQ=MONTHLY", "2026-12-05"), ("revisar cuentas cada dos semanas desde el viernes", "revisar cuentas", "FREQ=WEEKLY;INTERVAL=2", "2026-11-13"), ("renovar el dominio todos los años el 3 de mayo", "renovar el dominio", "FREQ=YEARLY", "2027-05-03"),
+            ("pagar el alquiler cada día 5", "pagar el alquiler", "FREQ=MONTHLY", "2026-12-05"), ("pagar el alquiler el día 5 de cada mes", "pagar el alquiler", "FREQ=MONTHLY", "2026-12-05"), ("cerrar el mes el 31 de cada mes", "cerrar el mes", "FREQ=MONTHLY", "2026-12-31"),
+            ("leer cada día 10 páginas", "leer 10 páginas", "FREQ=DAILY", "2026-11-08"), ("correr cada día 5 km", "correr 5 km", "FREQ=DAILY", "2026-11-08"),
+            ("sacar la basura cada lunes desde el viernes", "sacar la basura", "FREQ=WEEKLY;BYDAY=MO", "2026-11-16")]
+    let wrong = rules.compactMap { text, title, rule, day -> String? in
+        guard case let .createTask(task) = CaptureParser.parse(text, context: base).intent, task.title == title, task.repeats == rule, task.day == day else { return "\(text): \(CaptureParser.parse(text, context: base).intent)" }; return nil
+    }
+    var elsewhere = base; elsewhere.projects = [CaptureProject(name: "Casa", destination: todoist)]
+    try checks.check("its day of the month, also with a project behind", { if case let .createTask(task) = CaptureParser.parse("pagar el alquiler cada día 5 #Casa", context: elsewhere).intent { task.title == "pagar el alquiler" && task.repeats == "FREQ=MONTHLY" && task.day == "2026-12-05" && task.project?.name == "Casa" } else { false } }())
+    let kept = CaptureParser.parse("pagar cada mes #Bazar", context: base)
+    try checks.check("where nothing comes back it stays written, and it is said", kept.notice?.hasPrefix("Notion Bazar no guarda repeticiones") == true && { if case let .createTask(task) = kept.intent { task.title == "pagar cada mes" && task.repeats == nil } else { false } }())
+    try checks.check("what repeats is a task that comes back, from its first day on \(wrong)", wrong.isEmpty)
     try table("what runs out some time of a month keeps its words", base, [
         ("el DNI caduca en marzo", "task|el DNI caduca en marzo|2027-03-01|-"), ("el pasaporte caduca en marzo de 2028", "task|el pasaporte caduca en marzo de 2028|2028-03-01|-"),
         ("la garantía vence en noviembre", "task|la garantía vence en noviembre|2026-11-30|-"), ("el seguro del coche se renueva en junio", "task|el seguro del coche se renueva en junio|2027-06-01|-"),
@@ -135,11 +148,11 @@ func parserChecks(_ checks: Checks) throws {
         "invitar a las 5 personas", "escribir a las 3 empresas", "reunión a las 25:00", "exportar el vídeo 9:16", "leer Juan 3:16", "mapa a escala 1:50",
         "llamar en 10 min", "ver las 24 horas de Le Mans", "subir el vídeo de 10 min", "entregar antes del viernes",
         "quedar el lunes o el martes", "llamar el viernes o mañana", "cita a las 5 o a las 6", "cena el viernes 14",
-        "gimnasio cada día 8:00", "leer lunes y miércoles 21:00", "correr los sábados 9:00", "pagar el alquiler cada mes",
+        "gimnasio cada día 8:00", "leer lunes y miércoles 21:00", "correr los sábados 9:00", "escapada fin de semana", "el primer lunes de cada mes revisar cuentas", "preparar la reunión de los lunes", "cancelar la clase de los jueves", "revisar el gasto de cada mes", "mirar si abre los domingos",
     ]
     try table("not a date, or not clear: as written", base, asWritten.map { ($0, "task|\($0)|-|-") })
     try checks.check("an unclear text lights nothing up and says why", ["cena el viernes 14": "El 14 no cae en viernes", "llamar el viernes o mañana": "Hay más de una fecha",
-        "cita a las 5 o a las 6": "Hay más de una hora", "gimnasio cada día 8:00": "Las repeticiones no se guardan"].allSatisfy { text, reason in
+        "cita a las 5 o a las 6": "Hay más de una hora", "gimnasio cada día 8:00": "Con hora no se repite", "leer lunes y miércoles": "No queda claro cada cuánto se repite"].allSatisfy { text, reason in
             let parse = CaptureParser.parse(text, context: base)
             return parse.understood.isEmpty && parse.notice?.hasPrefix(reason) == true
         })

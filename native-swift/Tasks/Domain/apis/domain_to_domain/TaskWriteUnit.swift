@@ -77,7 +77,7 @@ public struct TaskWrite: Codable, Hashable {
     }
 
     /// The link a create puts in the new task's notes.
-    var link: String? { if case let .create(_, _, _, _, _, link) = change { link } else { nil } }
+    var link: String? { if case let .create(_, _, _, _, _, link, _) = change { link } else { nil } }
     var isCreate: Bool { if case .create = change { true } else { false } }
     var isDelete: Bool { if case .delete = change { true } else { false } }
 }

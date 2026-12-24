@@ -741,7 +741,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     /// One field, as in the app: with an hour it goes to the calendar; with a day, to the list with its date; with neither, to the list.
     private func note(_ request: AssistantRequest) async throws -> [String: Any?] {
         let today = RoutineDays.key(now, calendar), what = "Apuntar"
-        var title = request.titulo, day = try request.fecha.map(dayKey), time = request.hora.map { $0.count == 4 ? "0" + $0 : $0 }, minutes = request.duracion_min, project: CaptureProject?, priority = request.prioridad
+        var title = request.titulo, day = try request.fecha.map(dayKey), time = request.hora.map { $0.count == 4 ? "0" + $0 : $0 }, minutes = request.duracion_min, project: CaptureProject?, repeats: String?, priority = request.prioridad
         let context = organizer.captureContext()
         if let text = request.texto?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             let parse = CaptureParser.parse(text, context: context)
@@ -751,7 +751,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 if time != nil, let said = CaptureParser.timed(text, context: context) {
                     title = title ?? said.title; day = day ?? said.day; minutes = minutes ?? said.durationMinutes
                 }
-                title = title ?? task.title; day = day ?? task.day; project = task.project; priority = priority ?? task.priority
+                title = title ?? task.title; day = day ?? task.day; project = task.project; priority = priority ?? task.priority; repeats = task.repeats
             case let .createBlock(block):
                 title = title ?? block.title; day = day ?? block.day; time = time ?? block.time; minutes = minutes ?? block.durationMinutes
             case .none: throw AssistantProblem("no_entendido", (parse.notice ?? "No se entiende el texto") + ". Prueba con los campos titulo, fecha y hora.")
@@ -792,7 +792,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             guard organizer.services.createIn != nil || project != nil else { throw AssistantProblem("sin_origen", "No hay dónde guardar tareas. Dile a Ángel que conecte Todoist, Notion o Recordatorios en Ajustes.") }
             made = id
             // How long is the block's: as a task's estimate it goes only when it was asked for (a Notion board may have nowhere to keep it).
-            ops.append(.createTask(id: id, title: name, due: day.map { SyncDue(day: $0) }, detail: SyncTaskDetail(project: project?.name, priority: priority, minutes: request.duracion_min)))
+            ops.append(.createTask(id: id, title: name, due: day.map { SyncDue(day: $0) }, detail: SyncTaskDetail(project: project?.name, priority: priority, minutes: request.duracion_min, repeats: repeats)))
         }
         if let time, let day {
             let read = try await load(day, writing: true).0, start = try moment(time, read.range, what)
