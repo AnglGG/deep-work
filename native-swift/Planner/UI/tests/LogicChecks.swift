@@ -98,7 +98,7 @@ func logicChecks(_ checks:Checks)throws{
         var dst=state(.day,items:[item]);dst.calendar=madrid;dst.anchor=local(12)
         let g=PlannerGeometry(state:dst,width:648),p=g.placements([item])[0],line=g.y(hour:9)
         try checks.check(name+": 09:00 sits on the 9:00 line and a drop there returns 09:00",g.days==[local(0)] && g.y(local(9),day:0)==line && g.y(local(12),day:0)==g.y(hour:12) &&
-            p.frame.minY==line+1.5 && p.frame.height==g.hourHeight-3 && g.snap(day:0,y:line)==local(9) && g.time(at:NSPoint(x:100,y:line+5))?.date==local(9) &&
+            p.frame.minY==line+g.air/2 && p.frame.height==g.hourHeight-g.air && g.snap(day:0,y:line)==local(9) && g.time(at:NSPoint(x:100,y:line+5))?.date==local(9) &&
             g.snap(day:0,y:line+10,rule:.down)==local(9) && g.snap(day:0,y:g.height)==local(g.lastHour))
     }
     try checks.check("snapping to 15 minutes",geometry.snap(day:0,y:geometry.y(hour:9.5)+5)==at(9.5) && geometry.time(at:NSPoint(x:20,y:100))==nil)

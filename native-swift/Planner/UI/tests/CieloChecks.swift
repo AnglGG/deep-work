@@ -90,10 +90,10 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("from another day, it says which day",grid.itemViews["danza"]!.move!.title=="Mover a hoy 20:45")
     var claimedBlock=worked(danza);claimedBlock.manual=true
     view.update(day(20.7,[bd,daily,pagos(),comer,claimedBlock,gestor,futbol,arte]))
-    try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["danza"]!.trailing=="1 h 30 · a mano" && grid.itemViews["danza"]!.flashes==1
+    try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["danza"]!.lines.contains{$0.text.hasSuffix("1 h 30 · a mano")} && grid.itemViews["danza"]!.flashes==1
         && grid.itemViews["danza"]!.accessibilityLabel()?.contains("apuntado a mano")==true && grid.itemViews["bd"]!.flashes==0)
     view.update(day(23.17,[worked(bd),daily,worked(pagos(done:["k1","k2","k3"])),comer,worked(danza,span(16.5,16.7)),worked(gestor),futbol,worked(arte)]))
-    try checks.check("a pause is a clean cut in the fill, out of the time worked",grid.itemViews["danza"]!.worked.count==2 && grid.itemViews["danza"]!.trailing=="1 h 18")
+    try checks.check("a pause is a clean cut in the fill, out of the time worked",grid.itemViews["danza"]!.worked.count==2 && grid.itemViews["danza"]!.lines.contains{$0.text.hasSuffix("1 h 18")})
     try snapshot(view,folder.appendingPathComponent("dia-terminado.png"))
     window.close()
 
@@ -256,7 +256,7 @@ private func lowChecks(_ folder:URL,_ checks:Checks)throws{
                 top>=box.border+1 && bottom<=box.bounds.height-box.border-0.5 && abs(line.top+line.height/2-box.bounds.height/2)<0.6)
         }
         let geometry=grid.geometry
-        try checks.check("low: half an hour is half an hour tall",abs(grid.itemViews["a"]!.frame.height-max(18,geometry.hourHeight/2-3))<0.01)
+        try checks.check("low: half an hour is half an hour tall",abs(grid.itemViews["a"]!.frame.height-max(18,geometry.hourHeight/2-geometry.air))<0.01)
         try checks.check("low: a running title is whole; «Ahora» only beside it",grid.itemViews["pagos"]!.lines[0].text=="Revisar la portada")
         try snapshot(view,folder.appendingPathComponent("bajos-\(mode)-\(Int(height)).png"));window.close()
     }}

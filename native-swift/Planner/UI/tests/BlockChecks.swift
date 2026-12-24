@@ -326,7 +326,7 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         var g=v.grid,f=g.itemViews["org"]!.frame
         g.mouseDown(with:mouse(.leftMouseDown,g,NSPoint(x:f.midX,y:f.minY+20)));g.mouseDragged(with:mouse(.leftMouseDragged,g,NSPoint(x:f.midX+10,y:f.minY+20+g.geometry.y(hour:0.5)-g.geometry.y(hour:0))))
         try snapshot(v,root.appendingPathComponent("\(theme)-block-gesture-move.png"))
-        try checks.check("\(theme) move shows the new time",g.itemViews["org"]!.item.start==at(16) && g.itemViews["org"]!.trailing=="16:00 – 17:30")
+        try checks.check("\(theme) move shows the new time",g.itemViews["org"]!.item.start==at(16) && g.itemViews["org"]!.lines.contains{$0.text.hasPrefix("16:00 – 17:30")})
         g.cancel()
         try checks.check("\(theme) esc puts the moved block back",g.itemViews["org"]!.frame==f && g.ghost==nil)
         v=pane([lunch,organizer,pr],from:14.8);g=v.grid;f=g.itemViews["org"]!.frame

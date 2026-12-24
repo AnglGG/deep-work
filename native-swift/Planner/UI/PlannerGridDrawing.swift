@@ -44,7 +44,7 @@ extension PlannerGrid {
             // same sky, never a step.
             for rect in placement.fills where rect.minY < placement.frame.minY - 1 || rect.maxY > placement.frame.maxY + 1 {
                 let from = geometry.hour(y: rect.minY), to = geometry.hour(y: rect.maxY)
-                marks.append(PlannerMark(rect, key: "\(from) \(to)") { PlannerPalette.fillSky(NSBezierPath(continuousRect: rect, radius: 9), in: rect, from: from, to: to) })
+                marks.append(PlannerMark(rect, key: "\(from) \(to)") { PlannerPalette.fillSky(NSBezierPath(continuousRect: rect, radius: 9), in: rect, from: from, to: to, strength: placement.item.active ? 1 : PlannerPalette.behind) })
             }
         }
         // A draft for a task in a block is one of the block's rows (the block draws it).
@@ -67,7 +67,12 @@ extension PlannerGrid {
         var marks = deadlineMarks()
         if let line = nowLine { marks.append(PlannerMark(line, key: "now") { [palette] in palette.now.setFill(); NSBezierPath(roundedRect: line, xRadius: 0.75, yRadius: 0.75).fill() }) }
         if let label = nowLabel {
-            marks.append(PlannerMark(label.rect, key: label.text) { [palette, nowFont] in (label.text as NSString).draw(at: label.rect.origin, withAttributes: [.font: nowFont, .foregroundColor: palette.now]) })
+            // The brightest thing of the column: now is found before anything else.
+            let pill = label.rect.insetBy(dx: -7, dy: -3)
+            marks.append(PlannerMark(pill, key: label.text) { [palette, nowFont] in
+                palette.now.setFill(); NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+                (label.text as NSString).draw(at: label.rect.origin, withAttributes: [.font: nowFont, .foregroundColor: palette.onForeground])
+            })
         }
         if let drop = dropMark { marks.append(drop) }
         return marks
