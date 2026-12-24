@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-import recorridos
+import recorridos  # It says in which simulator: the one that the turn gives (`TURNO_SIMULADOR`).
 
 PROJECT = recorridos.PROJECT
 SEEN = Path.home() / 'Library/Caches/deep-work-peliculas'
