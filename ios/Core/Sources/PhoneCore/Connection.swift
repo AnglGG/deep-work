@@ -189,7 +189,7 @@ import SyncDomain
             }
         }
         guard agenda != last else { return }
-        let now = now(), tangled = Self.tangled(from: last, to: agenda), all = Self.ops(from: last, to: agenda, seen: shown, now: now, sessions: !tangled)
+        let now = now(), tangled = Self.tangled(from: last, to: agenda), all = Self.ops(from: last, to: agenda, seen: shown, now: now, sessions: !tangled, calendar)
         let (asked, ops, line) = Self.shorter(all, tangled ? Self.timeline(from: last, to: agenda, now: now) : [], from: last, to: agenda)
         let orders = asked + (ops.isEmpty ? [] : Self.orders(ops, from: last, to: agenda)) + line
         if !orders.isEmpty {
@@ -221,11 +221,16 @@ import SyncDomain
 
     /// The changes that lead from one agenda to the other, over the Mac's picture the first came from.
     /// `sessions`: with what was measured; without it, `timeline` tells it.
-    static func ops(from old: Agenda, to new: Agenda, seen: SyncPicture, now: Date, sessions: Bool = true) -> [SyncOp] {
+    static func ops(from old: Agenda, to new: Agenda, seen: SyncPicture, now: Date, sessions: Bool = true, _ calendar: Calendar = .current) -> [SyncOp] {
         var tasks: [SyncOp] = [], stops: [SyncOp] = [], blocks: [SyncOp] = [], starts: [SyncOp] = [], begun: [(at: Date, ops: [SyncOp])] = [], rest: [SyncOp] = []
         func due(_ task: TaskEntry) -> SyncDue? { task.due.map { SyncDue(day: $0.description) } }
         // `seen` adds what the agenda leaves out: the time of a date, the end of a block that finished early.
         func seenDue(_ task: TaskEntry) -> SyncDue? { seen.tasks.first { $0.id == task.id }.map(\.due) ?? due(task) }
+        // It goes to another day at the hour it had, that this phone does not show; not to today at one already past (as on the Mac).
+        let clock = calendar.dateComponents([.hour, .minute], from: now), passed = String(format: "%02d:%02d", clock.hour!, clock.minute!), today = Day(now, calendar)
+        func moved(_ task: TaskEntry, _ before: TaskEntry) -> SyncDue? {
+            task.due.map { day in SyncDue(day: day.description, time: seenDue(before)?.time.flatMap { day == today && $0 <= passed ? nil : $0 }) }
+        }
         func inside(_ block: Block, _ agenda: Agenda) -> [SyncBlockTask] { block.tasks.compactMap { agenda.task($0) }.map { SyncBlockTask(id: $0.id, title: $0.title, done: $0.done) } }
         func slipped(_ work: Work?) -> TimeInterval { work?.pauses.reduce(0) { $0 + ($1.end?.timeIntervalSince($1.start) ?? 0) } ?? 0 }
         func seenSpan(_ block: Block) -> SyncSpan { seen.blocks.first { $0.id == block.id }?.span ?? SyncSpan(start: block.start, end: block.end.addingTimeInterval(-slipped(block.work))) }
@@ -238,7 +243,7 @@ import SyncDomain
                 if task.done { rest.append(.completeTask(id: task.id, done: true)) }
                 continue
             }
-            if task.due != before.due { rest.append(.setDue(task: task.id, from: seenDue(before), to: due(task))) }
+            if task.due != before.due { rest.append(.setDue(task: task.id, from: seenDue(before), to: moved(task, before))) }
             if task.title != before.title { rest.append(.setTitle(task: task.id, from: before.title, to: task.title)) }
             if task.priority != before.priority { rest.append(.setPriority(task: task.id, title: task.title, from: before.priority ?? 4, to: task.priority ?? 4)) }
             if task.done != before.done { rest.append(.completeTask(id: task.id, done: task.done)) }
