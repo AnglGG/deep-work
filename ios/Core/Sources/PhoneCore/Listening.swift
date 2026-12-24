@@ -3,15 +3,16 @@ import Foundation
 /// When someone who is talking has finished. Nothing to press: a couple of seconds quiet and it is over.
 public struct Listening: Equatable, Sendable {
     public enum State: Equatable, Sendable { case going, over, nothing }
-    private var began: Date, last: Date?, text = "", floor = 0.02
+    private var began: Date, word: Date?, loud: Date?, text = "", floor = 0.02
     public init(now: Date) { began = now }
-    /// `level`: how loud the room is, 0 to 1. Words count more than noise: with music on, it also ends.
+    /// `level`: how loud the room is, 0 to 1. Words come a little after the voice, so the voice holds it open too, but not for long: with music on, it
+    /// is over when no more words come.
     public mutating func hear(_ said: String, level: Double, now: Date) -> State {
-        if said != text { text = said; last = now }
-        // The room's own noise, learnt while nobody speaks.
-        else if level > max(0.05, floor * 3), let quiet = last, now.timeIntervalSince(quiet) < 1.2, !text.isEmpty { last = max(quiet, now.addingTimeInterval(-0.9)) }
-        else { floor = floor * 0.9 + min(level, 0.2) * 0.1 }
-        guard let last else { return now.timeIntervalSince(began) > 7 ? .nothing : .going }
+        if said != text { text = said; word = now }
+        if level > max(0.05, floor * 3) { loud = now }
+        else { floor = floor * 0.9 + level * 0.1 } // The room's own noise, learnt while nobody speaks.
+        guard let word else { return now.timeIntervalSince(began) > 7 ? .nothing : .going }
+        let last = max(word, min(loud ?? word, word.addingTimeInterval(1.5)))
         return now.timeIntervalSince(last) >= 2 ? .over : .going
     }
 }
