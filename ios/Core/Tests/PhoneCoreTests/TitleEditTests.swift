@@ -10,6 +10,8 @@ final class TitleEditTests: XCTestCase {
     /// Written here, it is his, whatever comes; and once saved it follows again.
     func testWhatHeWroteStays() {
         var edit = TitleEdit("Llamar a Marta"); edit.text += " y a Luis"; edit.arrived("Otro nombre"); XCTAssertEqual(edit.change, "Llamar a Marta y a Luis")
-        edit.saved(); XCTAssertNil(edit.change); edit.arrived("Llamar a Marta y a Luis hoy"); XCTAssertEqual(edit.text, "Llamar a Marta y a Luis hoy")
+        edit.saved(as: "Otro nombre"); XCTAssertNotNil(edit.change, "it could not be kept: it is tried again")
+        edit.text += " "; edit.saved(as: "Llamar a Marta y a Luis"); XCTAssertNil(edit.change, "but for a space at the end")
+        edit.arrived("Llamar a Marta y a Luis hoy"); XCTAssertEqual(edit.text, "Llamar a Marta y a Luis hoy")
     }
 }

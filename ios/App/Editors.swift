@@ -46,7 +46,7 @@ struct TaskSheet: View {
         .onChange(of: phase) { if phase != .active { keep() } }
     }
     /// Only what he wrote: untouched, the name it has now on the Mac stays.
-    private func keep() { if let written = title.change { model.rename(task, written); if model.saved.task(task.id)?.title == written { title.saved() } } }
+    private func keep() { if let written = title.change { model.rename(task, written); title.saved(as: model.saved.task(task.id)?.title) } }
 }
 
 /// «¿Qué haces a las 13:00?»: a block, new or not, with as many tasks as it takes. The day behind shows where it falls.
