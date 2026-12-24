@@ -14,7 +14,7 @@ final class PlannerItemView: NSView {
     /// Selected (BloqueGestos 2): an ink outline.
     var selected = false { didSet { if selected != oldValue { refreshControls(); needsDisplay = true } } }
     /// The next block of today that can start: under way now, its ▶ shows at rest; the others only on hover or selection.
-    var next = false { didSet { if next != oldValue { refreshControls() } } }
+    var next = false { didSet { if next != oldValue { refreshControls(); needsDisplay = true } } }
     /// The resize grip at the bottom edge: on a block selected by a click and while it is being moved or resized;
     /// gone once the pointer lets go of a drag (the block stays selected).
     var grip = false { didSet { if grip != oldValue { needsDisplay = true } } }
@@ -136,7 +136,7 @@ final class PlannerItemView: NSView {
     var narrow: Bool { visibleWidth < 200 }
     var radius: CGFloat { bounds.height < 30 ? 9 : 14 }
     var border: CGFloat { bounds.height < 22 ? 1.5 : 2 }
-    var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? 13 : 16 }
+    var textInset: CGFloat { visibleWidth < 90 ? 6 : narrow ? (visibleWidth < 130 ? 9 : 13) : 16 }
     /// An hour of the week holds its title and its hours, two lines, only with less air over and under them.
     var topInset: CGFloat { narrow ? (bounds.height < 72 ? weekAir : 9) : 8 }
     private var weekAir: CGFloat { min(4, max(2, (bounds.height - 2 * PlannerText.narrowLine) / 2)) }
@@ -245,7 +245,7 @@ final class PlannerItemView: NSView {
     /// do not fit; a finished one, ↻ on hover while it can go on.
     func refreshControls() {
         let pills = largePills || smallPills
-        if let play = control(.play, \.play, shown: !(draft != nil || stuck || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || underWay || restsVisible)))) {
+        if let play = control(.play, \.play, shown: !(draft != nil || stuck || readjustable || !(finishable ? !pills : finishedBlock ? resumable && hovered : startable && item.end > now && (hovered || underWay || !narrow && restsVisible)))) {
             play.resting = !hovered; play.mode = finishable ? .finish : finishedBlock ? .resume : .start
             play.setAccessibilityLabel(play.label + " «\(item.title)»")
         }
@@ -409,7 +409,7 @@ final class PlannerItemView: NSView {
         // In the week, what the title leaves free says the hours, whole or not at all.
         if narrow {
             let text = changing || look == .running ? PlannerText.range(item, calendar) : hours
-            let fitting = text.flatMap { text in [text, text.replacingOccurrences(of: " – ", with: "–")].first { PlannerText.width($0, PlannerText.subFont) <= textWidth } }
+            let fitting = text.flatMap { text in [text, text.replacingOccurrences(of: " – ", with: "–"), look == .done ? text : startText].first { PlannerText.width($0, PlannerText.subFont) <= textWidth } }
             return fitting ?? (changing ? text : nil)
         }
         if hoursBelow, let hours { return [hours, item.kind == .block ? item.project ?? item.source : nil].compactMap { $0 }.joined(separator: PlannerText.separator) }
