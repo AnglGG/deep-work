@@ -467,7 +467,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     try reopen(no, looking: false); spin(timeout: 3) { shown(id) == nil && shown("block2") != nil && story.runtime.calendar.refusals.count == 2 }
     story.organizer.refusalSeconds = 0.2; look(); let first = notice(); spin(timeout: 3) { !notice().isEmpty && notice() != first }; let second = notice(); spin(timeout: 3) { notice().isEmpty }
     try check("several, one after the other, each until it has been read", [first, second].sorted().map { $0.components(separatedBy: ":")[0] } == ["Google no creó «Cena» (hoy a las 20", "Google no quitó «Bloque 2» (hoy a las 16"] && notice().isEmpty)
-    try reopen({ nil }); spin(timeout: 0.3) { false }; let still = notice(); story.app.shell.undoNotice()
+    try reopen({ nil }); spin(timeout: 3) { !notice().isEmpty }; let still = notice(); story.app.shell.undoNotice()
     let back = story.organizer.screen.blockEditor?.written.title; story.organizer.screen.blockEditor?.onCancel(); try reopen({ nil }); spin(timeout: 0.3) { false }
     try check("read, they are gone for good, but for what he wrote, that waits until he takes it", still.hasPrefix("Google no creó «Cena»") && back == "Cena" && notice().isEmpty)
 
@@ -936,7 +936,7 @@ private final class Paper: SyncStore { var data: Data?; func load() throws -> Da
     story.organizer.openEditor(story.organizer.newDraft(start: hour(18), end: hour(19), title: "")); write(title: "Preparar la charla", notes: "Tres ideas"); editor().map { $0.onSave($0.written) }
     let said = spin(timeout: 5) { story.app.shell.notice.hasPrefix("Google no creó «Preparar la charla»") }; spin(timeout: 5) { story.app.shell.notice.isEmpty }; spin(timeout: 0.5) { false }
     let quiet = story.app.shell.notice.isEmpty
-    story.google.fate = { nil }; try died(); story.organizer.refusalSeconds = 60; look(); let again = story.app.shell.notice; story.app.shell.undoNotice()
+    story.google.fate = { nil }; try died(); story.organizer.refusalSeconds = 60; look(); spin(timeout: 15) { !story.app.shell.notice.isEmpty }; let again = story.app.shell.notice; story.app.shell.undoNotice()
     try check("draft: refused, it is said, and what he wrote waits for him also after closing (\(again))", said && quiet && again.hasPrefix("Google no creó «Preparar la charla»") && editor()?.written.notes == "Tres ideas" && there() && story.runtime.calendar.refusals.isEmpty)
     editor().map { $0.onSave($0.written) }; spin(timeout: 5) { named("Preparar la charla").count == 1 }
     try check("draft: …and saved again it gets there", named("Preparar la charla").first?["description"] as? String == "Tres ideas" && !there())
