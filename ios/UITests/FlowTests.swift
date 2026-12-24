@@ -150,7 +150,8 @@ final class FlowTests: XCTestCase {
         system("label CONTAINS %@", "Hoy: 2 cosas=08:58:59") // Tomorrow's: what is due, and that Marta's birthday is on Thursday.
         write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
         let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
-        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        // However tall the hours are: up, with room under it to be dragged.
+        for _ in 0..<8 where !block.exists || block.frame.minY > 340 { middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -min(170, block.exists ? block.frame.minY - 300 : 170))), withVelocity: .slow, thenHoldForDuration: 0.3) }
         let hour = block.frame.height / 1.5, start = block.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3))
         start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: hour * 1.25)), withVelocity: .slow, thenHoldForDuration: 0.2)
         wait("bloque-danza", "de 16:45 a 18:15"); system("label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=16:45:00", "Llamar al gestor=18:15:00")
@@ -298,7 +299,8 @@ final class FlowTests: XCTestCase {
         again("15:20", ["-datos", "ejemplo"]); let tall = hour(); up(); stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30")
         again("15:20"); let usual = hour(), top = block.frame.minY; XCTAssertLessThan(usual, tall - 6)
         stretch(block, -usual * 1.25); wait("bloque-danza", "de 15:30 a 15:45"); picture("corto")
-        XCTAssertEqual(hour(), tall, accuracy: 1, "taller hours"); XCTAssertEqual(block.frame.minY, top, accuracy: 6, "the block he is looking at does not move")
+        // Of so short a block, what is touched is taller than what is drawn, and begins above it.
+        XCTAssertEqual(hour(), tall, accuracy: 7, "taller hours"); XCTAssertEqual(block.frame.minY, top, accuracy: 17, "the block he is looking at does not move")
         // Twenty minutes into its three hours, it is ended: short by accident, and nothing else moves.
         again("10:20", ["-datos", "ejemplo"]); up()
         stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30"); again("10:21"); let before = hour(); XCTAssertEqual(before, usual, accuracy: 1); tap("terminar"); Thread.sleep(forTimeInterval: 1); XCTAssertEqual(hour(), before, accuracy: 1, "ending a block leaves the day as it was")
