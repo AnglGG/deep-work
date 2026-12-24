@@ -32,8 +32,8 @@ final class CaptureTests: XCTestCase {
     /// Pulled down, it is saved: each line goes up in its shape, several in a sentence are several, and they can be changed or taken back.
     func testPulledDownItIsSaved() {
         launch(); open(); let field = find("campo"); picture("apuntar-1-vacia")
-        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertTrue(find("ya-guardado").exists, "the first times")
-        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); Thread.sleep(forTimeInterval: 0.8); picture("apuntar-3-bloque")
+        field.typeText("Llamar a Marta mañana a las 10"); XCTAssertTrue(find("destino").soon(patience) { self.find("destino").label.contains("Mañana a las 10:00") }); picture("apuntar-2-hora"); XCTAssertEqual(find("ya-guardado").label, "Se guarda al bajar la hoja", "the first times, and the X would leave it out")
+        field.typeText("\n"); XCTAssertTrue(find("apuntado-Llamar a Marta").appears(within: patience)); XCTAssertEqual(field.value as? String ?? "", ""); Thread.sleep(forTimeInterval: 0.8); XCTAssertTrue(find("ya-guardado").label.hasPrefix("Ya está guardado")); picture("apuntar-3-bloque")
         field.typeText("Enviar la factura el lunes\nCena con Luis el sábado a las 21\nComprar pan y pagar la luz\n"); XCTAssertTrue(find("apuntado-Pagar la luz").appears(within: patience)); picture("apuntar-4-varias")
         // Rubbed out from an empty line, the last one comes back to be written on.
         field.typeText(XCUIKeyboardKey.delete.rawValue); XCTAssertTrue(field.soon(patience) { (field.value as? String)?.contains("luz") == true }); field.typeText(" y el gas\n")

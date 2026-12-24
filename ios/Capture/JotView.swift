@@ -34,7 +34,8 @@ struct JotView: View {
                 }
                 .padding(.top, 22)
             place(lines, one, tone)
-            if isNew { Text("Ya está guardado. Baja la hoja cuando quieras").font(.subheadline).foregroundStyle(Color.second).padding(.top, 5).opacity(session.isEmpty ? 0 : 1).animation(Move.smooth, value: session.isEmpty).accessibilityHidden(session.isEmpty).accessibilityIdentifier("ya-guardado") }
+            // Half written, the X leaves it out: only what is finished is said to be kept.
+            if isNew { Text(session.current.allSatisfy(\.isWhitespace) ? "Ya está guardado. Baja la hoja cuando quieras" : "Se guarda al bajar la hoja").font(.subheadline).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(Color.second).padding(.top, 5).opacity(session.isEmpty ? 0 : 1).animation(Move.smooth, value: session.isEmpty).accessibilityHidden(session.isEmpty).accessibilityIdentifier("ya-guardado") }
         }
         .padding(.horizontal, 22).padding(.bottom, 14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         // Light of the colour of what it says, behind the words.
