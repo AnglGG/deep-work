@@ -173,6 +173,26 @@ import XCTest
         var ended = paused; ended.finish(now: at(12), calendar)
         XCTAssertEqual(Connection.ops(from: paused, to: ended, seen: mac.picture, now: at(12)), [.finishWork(block: "x", title: "X", since: nil, at: at(11))])
     }
+    /// He goes on at the Mac past the hour of the block: the phone's clock ends nothing there, and takes no minutes away.
+    func testAMacsSessionPastItsTimeIsNotEndedFromHere() async throws {
+        let (mac, store, phone) = try await pair()
+        mac.picture.work = SyncWork(block: "pagos", title: "Conectar pagos", since: at(11), done: 0, target: 3600)
+        try await mac.work(clock); await phone.sync(); XCTAssertEqual(store.read().block("pagos")?.phase(at: clock), .running)
+        for hour in [12.02, 12.5, 13.5, 14.25] {
+            clock = at(hour); _ = try store.opened(now: clock, calendar); await phone.sync()
+            XCTAssertTrue(mac.transport.parcels.isEmpty, "at \(hour) the phone asks for nothing"); XCTAssertEqual(store.read().block("pagos")?.phase(at: clock), .done)
+            // And with a photo made while he goes on.
+            try await mac.work(clock); await phone.sync(); _ = try store.opened(now: clock, calendar); await phone.sync(); XCTAssertTrue(mac.transport.parcels.isEmpty)
+        }
+        XCTAssertEqual(mac.picture.work?.elapsed(at: clock), 3.25 * 3600)
+        // What he begins here next does end it, at that moment.
+        clock = at(15.5); store.update { $0.start("danza", now: clock, calendar) }; await phone.sync()
+        let ops = try mac.transport.parcels.values.map { try SyncCoding.decode(SyncOrder.self, $0.parcel.data) }.sorted { $0.number < $1.number }.flatMap(\.ops)
+        XCTAssertEqual(ops.first, .finishWork(block: "pagos", title: "Conectar pagos", since: at(11), at: clock)); XCTAssertTrue(ops.contains(.startWork(block: "danza", at: clock)))
+        // One begun here still ends by itself, and the Mac hears of it.
+        try await mac.work(clock); await phone.sync(); clock = at(17.1); _ = try store.opened(now: clock, calendar); await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertNil(mac.picture.work); XCTAssertEqual(mac.picture.blocks.first { $0.id == "danza" }?.worked, 5400)
+    }
     /// Paused and resumed on the lock screen with the app asleep: nothing had been sent between the two.
     func testAPauseNobodySentIsNotCountedAsWork() async throws {
         let (mac, store, phone) = try await pair()

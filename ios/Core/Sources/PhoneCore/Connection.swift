@@ -321,6 +321,9 @@ import SyncDomain
                 // It says how much was worked before, not when: at the beginning, and the rest was pause. Without it the pause would count as work, here
                 // and, on ending it here, on the Mac.
                 let start = min(b.span.start, work.since ?? now), paused = start.addingTimeInterval(Double(work.done))
+                // Begun here, it still ends by this clock.
+                let here = mine.block(b.id)?.work.map { $0.end == nil && $0.onMac != true } ?? false
+                defer { if !here { block.work?.onMac = true } }
                 if let since = work.since {
                     block.work = Work(start: start, pauses: since.timeIntervalSince(paused) > 1 ? [Pause(start: paused, end: since)] : []); block.end = since.addingTimeInterval(Double(left))
                 } else {

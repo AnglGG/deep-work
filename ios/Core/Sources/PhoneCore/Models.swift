@@ -65,6 +65,8 @@ public struct Work: Codable, Hashable, Sendable {
     public var end: Date?
     /// What the Mac measured, when it knows better than these hours.
     public var counted: TimeInterval?
+    /// Under way on the Mac, which goes on counting past its time until he ends it: this clock does not end it.
+    public var onMac: Bool?
     public init(start: Date, pauses: [Pause] = [], end: Date? = nil, counted: TimeInterval? = nil) {
         self.start = start; self.pauses = pauses; self.end = end; self.counted = counted
     }
