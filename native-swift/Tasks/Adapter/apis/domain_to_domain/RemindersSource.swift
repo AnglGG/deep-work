@@ -57,7 +57,7 @@ public final class RemindersSource: TaskSource {
             return try store.save(Reminder(title: title, notes: link, due: due, repeats: place == TaskRepeat.yearly ? place : repeats), in: listName)
         case let .restore(item):
             return try store.save(Reminder(title: item.title, notes: item.notes, due: item.due, priority: item.priority,
-                                           repeats: item.repeats == TaskRepeat.yearly ? item.repeats : nil), in: listName)
+                                           repeats: item.repeats.flatMap { $0 == TaskRepeat.yearly || TaskRule($0) != nil ? $0 : nil }), in: listName)
         default: break
         }
         guard let id = write.originID, var reminder = try store.reminder(id) else {

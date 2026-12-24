@@ -72,7 +72,15 @@ final class EventKitReminders: ReminderStore {
         return Reminder(id: reminder.calendarItemIdentifier, title: reminder.title ?? "", notes: reminder.notes, due: due(reminder.dueDateComponents),
                         priority: priority(reminder.priority), completed: reminder.isCompleted, completedAt: reminder.completionDate,
                         modified: reminder.lastModifiedDate ?? reminder.creationDate ?? Date(timeIntervalSince1970: 0),
-                        repeats: rule.map { $0.frequency == .yearly && $0.interval == 1 ? TaskRepeat.yearly : "sí" })
+                        repeats: rule.map { $0.frequency == .yearly && $0.interval == 1 ? TaskRepeat.yearly : (reminder.recurrenceRules?.count == 1 ? often($0, due: due(reminder.dueDateComponents)) : nil)?.text ?? "sí" })
+    }
+    /// How often, to put it back as it was after «Deshacer». nil: it says more than a `TaskRule` («el último viernes», «10 veces»).
+    static func often(_ rule: EKRecurrenceRule, due: TaskDue?) -> TaskRule? {
+        let days = rule.daysOfTheWeek ?? [], dates = rule.daysOfTheMonth?.map(\.intValue) ?? []
+        guard rule.recurrenceEnd == nil, days.allSatisfy({ $0.weekNumber == 0 }), days.isEmpty || rule.frequency == .weekly, dates.isEmpty || rule.frequency == .monthly && dates == [due.flatMap { Int($0.date.suffix(2)) } ?? 0],
+              [rule.monthsOfTheYear, rule.weeksOfTheYear, rule.daysOfTheYear, rule.setPositions].allSatisfy({ $0?.isEmpty ?? true }) else { return nil }
+        let every: TaskRule.Every? = switch rule.frequency { case .daily: .day; case .weekly: .week; case .monthly: .month; case .yearly: .year; @unknown default: nil }
+        return every.map { TaskRule($0, interval: rule.interval, days: days.map { ($0.dayOfTheWeek.rawValue + 5) % 7 + 1 }) }
     }
     static func rule(_ rule: TaskRule) -> EKRecurrenceRule {
         let every: EKRecurrenceFrequency = switch rule.every { case .day: .daily; case .week: .weekly; case .month: .monthly; case .year: .yearly }
