@@ -65,11 +65,13 @@ struct TaskSheet: View {
     /// Each thing in its row, what it is at one end and what it says at the other: a value is not mistaken for something to press.
     @ViewBuilder private var rows: some View {
         let due = task.due.map { Spanish.when($0, today: model.today, model.calendar).capitalizedFirst }, urgency = task.priority.map { ["Alta", "Media", "Baja"][max(0, min(2, $0 - 1))] }
-        Menu {
+        // Todoist refuses another day for one that repeats: it is said, not offered.
+        if task.repeats == true, let due { row("Se repite", "repeat", due, mark: nil, opens: false).accessibilityElement(children: .ignore).accessibilityLabel("Se repite, " + due).accessibilityIdentifier("tarea-repite") }
+        else { Menu {
             DueButtons(task: task)
             Button(picking ? "Cerrar el calendario" : "Elegir día…", systemImage: "calendar.badge.plus") { if task.due == nil { model.setDue(task, model.today) }; withAnimation(Move.smooth) { picking.toggle() } }
         } label: { row("Fecha", "calendar", due ?? "Ninguna", mark: task.due.map { $0 < model.today ? Color.red : $0 == model.today ? .orange : .primary }, menu: true) }
-            .accessibilityLabel("Fecha, " + (due ?? "ninguna")).accessibilityIdentifier("tarea-fecha")
+            .accessibilityLabel("Fecha, " + (due ?? "ninguna")).accessibilityIdentifier("tarea-fecha") }
         if picking, let due = task.due {
             DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { pick(Day($0, model.calendar)) }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange).padding(.horizontal, 10).transition(.opacity)
         }
@@ -85,7 +87,7 @@ struct TaskSheet: View {
         }
     }
     /// `mark`: the colour of its symbol, when it has something to say.
-    private func row(_ name: String, _ symbol: String, _ value: String, mark: Color?, menu: Bool = false) -> some View {
+    private func row(_ name: String, _ symbol: String, _ value: String, mark: Color?, menu: Bool = false, opens: Bool = true) -> some View {
         // With large text the value goes under its name: beside it, it was cut.
         let under = type > .xLarge, line = under ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
         return HStack(spacing: 12) {
@@ -95,7 +97,7 @@ struct TaskSheet: View {
                 if !under { Spacer(minLength: 0) }
                 Text(value).fontWeight(.medium).foregroundStyle(.primary).lineLimit(under ? nil : 1).multilineTextAlignment(.leading)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: menu ? "chevron.up.chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            if opens { Image(systemName: menu ? "chevron.up.chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
         }.padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 50).contentShape(.rect)
     }
 }

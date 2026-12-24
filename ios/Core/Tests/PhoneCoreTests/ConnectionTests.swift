@@ -551,7 +551,6 @@ import XCTest
         XCTAssertEqual(Connection.ops(from: old, to: new, seen: empty, now: clock).count, 3)
         AgendaUndo(before: old, after: new).apply(to: &new); XCTAssertEqual(Connection.ops(from: old, to: new, seen: empty, now: clock), [])
     }
-    /// An unreadable or missing file is an empty agenda, never the order to delete everything in Todoist and Google.
     /// «Deshacer» of an answer lasts: the Mac forgets it too, and it asks again.
     func testAnAnswerTakenBackDoesNotComeBack() async throws {
         let (mac, store, phone) = try await pair(); mac.picture.answers = ["reyes": "nunca"]; try await mac.work(clock); await phone.sync(); let before = store.read(); XCTAssertEqual(before.answers, ["reyes": .never])
@@ -560,6 +559,24 @@ import XCTest
         for _ in 0..<2 { await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never], "also while the Mac does not answer"); try await mac.work(clock) }
         await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never]); XCTAssertNil(store.read().task("regalo")); XCTAssertEqual(mac.picture.answers?["cumple-marta"], "")
     }
+    /// «Cada lunes sacar la basura»: written here, how often goes with it, and the day it begins. «Deshacer» knows it as its own after going and coming back.
+    func testWhatRepeatsSaysHowOften() async throws {
+        let (mac, store, phone) = try await pair(), what = CaptureParserReader().read("Cada lunes y jueves sacar la basura", now: clock, calendar: calendar, projects: []); var card: CapturePreview?
+        func sent() throws -> [SyncOp] { try mac.transport.parcels.values.flatMap { try SyncCoding.decode(SyncOrder.self, $0.parcel.data).ops } }
+        mac.picture.answers = [:]; try await mac.work(clock); await phone.sync(); let before = store.read()
+        store.update { card = $0.capture(what, now: self.clock, self.calendar) }; let after = store.read(); await phone.sync()
+        XCTAssertEqual(card?.title, "A la lista, cada lunes y jueves"); let made = try XCTUnwrap(store.read().tasks.first { $0.title == "Sacar la basura" }); XCTAssertEqual(made.repeats, true, "also while the Mac does not answer")
+        XCTAssertEqual(try sent(), [.createTask(id: made.id, title: "Sacar la basura", due: SyncDue(day: "2026-12-21"), detail: SyncTaskDetail(repeats: "FREQ=WEEKLY;BYDAY=MO,TH"))])
+        try await mac.work(clock); await phone.sync(); store.update { AgendaUndo(before: before, after: after).apply(to: &$0, now: self.clock) }; XCTAssertNil(store.read().task(made.id)); await phone.sync(); try await mac.work(clock); XCTAssertFalse(mac.picture.tasks.contains { $0.id == made.id })
+        // A Mac that would make it once: its name says it.
+        mac.picture.answers = nil; try await mac.work(clock); await phone.sync(); store.update { $0.capture(what, now: self.clock, self.calendar) }; await phone.sync()
+        XCTAssertEqual(try sent().compactMap { if case let .createTask(_, title, _, detail) = $0 { "\(title) \(detail?.repeats ?? "una vez")" } else { nil } }, ["Sacar la basura (cada lunes y jueves) una vez"])
+        // Made once, it is one like any other, and «Deshacer» still knows it.
+        let once = try XCTUnwrap(store.read().tasks.first { $0.title.hasPrefix("Sacar") }), was = store.read(); var gone = was; gone.tasks.removeAll { $0.id == once.id }
+        try await mac.work(clock); await phone.sync(); let now = try XCTUnwrap(store.read().task(once.id)); XCTAssertNil(now.repeats); XCTAssertEqual(now.title, "Sacar la basura (cada lunes y jueves)")
+        store.update { AgendaUndo(before: gone, after: was).apply(to: &$0, now: self.clock) }; XCTAssertNil(store.read().task(once.id))
+    }
+    /// An unreadable or missing file is an empty agenda, never the order to delete everything in Todoist and Google.
     func testALostFileDeletesNothingOnTheMac() async throws {
         let (mac, _, _) = try await pair(), url = folder.appendingPathComponent("agenda.json"), file = FileAgendaStore(url: url), own = folder.appendingPathComponent("own")
         let phone = try Connection(store: file, transport: mac.transport, folder: own, calendar: calendar) { [unowned self] in clock }

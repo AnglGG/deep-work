@@ -159,6 +159,7 @@ private struct FrontCell: View {
             case .birthday, .anniversary, .christmas, .kings, .father, .mother: "gift"
             case .valentine: "heart"
             case .trip: "suitcase"
+            case .exam: "graduationcap"
             case .papers: "person.text.rectangle"
             case .inspection, .insurance: "checkmark.shield"
             case .renewal, .expiry: "calendar.badge.exclamationmark"
@@ -206,17 +207,18 @@ struct TaskRow: View {
         .swipeActions(edge: .leading) { Button("Poner hora", systemImage: "calendar.badge.clock") { model.place(task) }.tint(.orange) }
         .swipeActions(edge: .trailing) {
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }.tint(.red)
-            Button("Mañana", systemImage: "sunrise") { model.setDue(task, model.today.adding(1, model.calendar)) }.tint(.indigo)
+            // Todoist refuses another day for one that repeats: it would go and come back.
+            if task.repeats != true { Button("Mañana", systemImage: "sunrise") { model.setDue(task, model.today.adding(1, model.calendar)) }.tint(.indigo) }
         }
         .contextMenu {
             Button("Poner hora…", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }
-            Section { DueButtons(task: task) }
+            if task.repeats != true { Section { DueButtons(task: task) } }
             Picker("Prioridad", systemImage: "exclamationmark", selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() }.pickerStyle(.menu)
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }
         }
     }
     private var spoken: String {
-        [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+        [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? "", task.repeats == true ? "se repite" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
@@ -230,7 +232,9 @@ struct DueLine: View {
         let due = underToday ? nil : task.due.map { DueText.text($0, model) }
         let project = Text(task.project)
         Group {
-            if let due { if task.project.isEmpty { due } else { Text("\(project) · \(due)") } } else if !task.project.isEmpty { project }
+            // How often is in its origin; here, that it comes back.
+            let back = task.repeats == true ? Text(" \(Image(systemName: "repeat"))") : Text(verbatim: "")
+            if let due { if task.project.isEmpty { Text("\(due)\(back)") } else { Text("\(project) · \(due)\(back)") } } else if !task.project.isEmpty { Text("\(project)\(back)") } else if task.repeats == true { back }
         }.font(.subheadline).foregroundStyle(.secondary)
     }
 }

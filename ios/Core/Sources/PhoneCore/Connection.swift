@@ -1,6 +1,7 @@
 import Foundation
 import SyncAdapter
 import SyncDomain
+import TasksDomain
 
 /// The phone's end of the synchronisation, and the only file that knows `SyncDomain` and iCloud.
 ///
@@ -336,8 +337,10 @@ import SyncDomain
 
         for task in new.tasks {
             guard let before = old.task(task.id) else {
-                let detail = SyncTaskDetail(project: task.project.isEmpty ? nil : task.project, priority: task.priority, link: task.link?.absoluteString)
-                tasks.append(.createTask(id: task.id, title: task.title, due: due(task), detail: detail == SyncTaskDetail() ? nil : detail))
+                // A Mac that does not know of answers does not know of this either: said in its name, it is not lost.
+                let rule = task.rule.flatMap { TaskRule($0) }, knows = seen.answers != nil
+                let detail = SyncTaskDetail(project: task.project.isEmpty ? nil : task.project, priority: task.priority, link: task.link?.absoluteString, repeats: knows ? rule?.text : nil)
+                tasks.append(.createTask(id: task.id, title: task.title + (knows ? "" : rule.map { " (\($0.spanish))" } ?? ""), due: due(task), detail: detail == SyncTaskDetail() ? nil : detail))
                 if task.done { rest.append(.completeTask(id: task.id, done: true)) }
                 continue
             }
@@ -454,6 +457,8 @@ import SyncDomain
             }
             return block
         }
+        // How often, only the phone that wrote it knows. Whether it does come back, its origin says.
+        for i in tasks.indices { tasks[i].rule = mine.task(tasks[i].id)?.rule }
         // A task that waits for the Mac to reopen it is nowhere in the picture yet.
         for task in mine.tasks where waiting.contains(task.id) && !task.done && !tasks.contains(where: { $0.id == task.id }) && !picture.tasks.contains(where: { $0.id == task.id }) { tasks.append(task) }
         var beyond = mine.blocks.filter { b in !blocks.contains { $0.id == b.id } && (waiting.contains(b.id) || !(b.start >= picture.days.start && b.start < picture.days.end)) }

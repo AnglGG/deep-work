@@ -88,7 +88,7 @@ private final class Story {
         try need(seen(h.engine.store.items) == seen(Array(remote.values)), "no acaban iguales:\n\(seen(h.engine.store.items))\n\(seen(Array(remote.values)))\n\(tale)")
         try need(h.engine.pending.isEmpty, "queda pendiente \(h.engine.pending.map { "\($0.title) \($0.status) \($0.writes.map { "\($0.state) deshacer \(String(describing: $0.undo)) \($0.lastError ?? "")" })" })\n\(tale)")
         for unit in h.engine.units { for write in unit.writes {
-            guard case let .create(title, _, _, _, _, _) = write.change else { continue }
+            guard case let .create(title, _, _, _, _, _, _) = write.change else { continue }
             let made = h.source.log.filter { $0 == "create:\(title)" }.count
             try need(made <= 1, "«\(title)» creada \(made) veces\n\(tale)")
             // Written once: it is there, somebody took it away, or its unit says it is not.

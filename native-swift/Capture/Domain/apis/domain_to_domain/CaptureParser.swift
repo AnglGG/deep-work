@@ -13,7 +13,8 @@ import Foundation
 ///   are in the afternoon («a las 5» = 17:00, «a las 05:00» = 5:00). «invitar a las 5 personas» is not an hour.
 /// - A time without a date is today if it has not passed yet, otherwise tomorrow. «medianoche» or «12 de la noche»
 ///   ends the named day (today by default), so it is 00:00 of the following day.
-/// - A repetition («cada día», «los lunes y miércoles») has nowhere to be kept: it stays as text.
+/// - A repetition («cada día», «los lunes y miércoles») makes a task that comes back, from its date or its first day on. With an hour, or where
+///   its list cannot repeat, it stays as text.
 /// - How long («30 min») is a block's; a task keeps it written in its title.
 /// - «#nombre» matches a project ignoring case, accents, spaces and hyphens, or by a unique prefix of 3+ letters.
 ///   An unknown or ambiguous one stays in the title.
@@ -49,7 +50,7 @@ public enum CaptureParser {
             return result(.createBirthday(CaptureBirthday(title: title, day: key(day))), nil)
         }
         let birthdayNotice = !when.birthday ? nil : when.day == nil ? "Di qué día es y te lo recordaré cada año" : "Sin acceso a Recordatorios no se repetirá cada año"
-        return result(.createTask(CaptureTask(title: title, project: owner, destination: destination, day: when.day.map(key))),
+        return result(.createTask(CaptureTask(title: title, project: owner, destination: destination, day: when.day.map(key), repeats: when.repeats)),
                       when.notice ?? birthdayNotice)
     }
 
@@ -73,25 +74,34 @@ public enum CaptureParser {
     /// ambiguous, or its destination cannot keep, is not taken and `notice` says so.
     private struct When {
         var scan: CaptureScan
-        var day: Date?, minutes: Int?, duration: Int?, midnight = false, birthday = false, notice: String?
+        var day: Date?, minutes: Int?, duration: Int?, midnight = false, birthday = false, repeats: String?, notice: String?
 
         /// `timed`: its hour is known apart, so it is a block's text.
         init(_ start: CaptureScan, context: CaptureContext, destination: CaptureDestination, timed: Bool = false) {
             scan = start
             let stays = "se queda en el título", calendar = context.calendar, today = calendar.startOfDay(for: context.now)
             birthday = Patterns.birthday.firstMatch(in: start.folded as String, range: NSRange(location: 0, length: start.folded.length)) != nil
-            guard birthday || !CaptureParser.repeats(start) else { notice = "Las repeticiones no se guardan: " + stays; return }
+            var fits: (Date) -> Date? = { $0 }
+            if !birthday, CaptureParser.repeats(start) {
+                guard let rule = CaptureParser.rule(scan) else { notice = "No queda claro cada cuánto se repite: " + stays; return }
+                guard destination.repeats, !timed else { notice = timed ? "Un bloque no se repite: " + stays : "\(destination.label) no guarda repeticiones: " + stays; return }
+                scan.consume(rule.range); repeats = rule.text
+                // The day it begins is one of its own, also from a date he says: «cada lunes desde el viernes».
+                fits = { from in (0..<400).lazy.compactMap { calendar.date(byAdding: .day, value: $0, to: from) }.first { (rule.days.isEmpty || rule.days.contains(RoutineDays.isoWeekday($0, calendar))) && (rule.monthDay == nil || rule.monthDay == calendar.component(.day, from: $0)) } }
+                if CaptureParser.range(scan) != nil || CaptureParser.time(scan) != nil { scan = start; repeats = nil; notice = "Con hora no se repite: " + stays; return }
+            }
             switch CaptureParser.date(scan, today: today, calendar: calendar, birthday: birthday) {
             case let .found(range, value):
                 scan.consume(range)
                 guard case .none = CaptureParser.date(scan, today: today, calendar: calendar, birthday: birthday, second: true) else {
-                    scan = start; notice = "Hay más de una fecha: " + stays; return
+                    scan = start; repeats = nil; notice = "Hay más de una fecha: " + stays; return
                 }
                 day = value
             case let .said(value): day = value
-            case let .unclear(reason): notice = reason + ": " + stays; return
+            case let .unclear(reason): scan = start; repeats = nil; notice = reason + ": " + stays; return
             case .none: break
             }
+            if repeats != nil { day = fits(day ?? today); return }
             if let (range, from, span) = CaptureParser.range(scan) { minutes = from; duration = span; scan.consume(range) }
             else if let (ranges, value, isMidnight) = CaptureParser.time(scan) { minutes = value; midnight = isMidnight; ranges.forEach { scan.consume($0) } }
             if minutes != nil, CaptureParser.time(scan) != nil {
@@ -144,6 +154,32 @@ public enum CaptureParser {
         if !exact.isEmpty { return exact.count == 1 ? exact[0] : nil }
         let prefixed = projects.filter { key($0.name).hasPrefix(wanted) }
         return wanted.count >= 3 && prefixed.count == 1 ? prefixed[0] : nil
+    }
+
+    /// How often, and the words that say it; `monthDay`: «el día 5 de cada mes». nil: it repeats, but «lunes y miércoles» or «fin de semana» alone may be two days, or one,
+    /// and «la reunión de los lunes» or «el primer lunes de cada mes» is something else.
+    static func rule(_ scan: CaptureScan) -> (range: NSRange, text: String, days: [Int], monthDay: Int?)? {
+        func rule(_ range: NSRange, _ every: String, _ interval: Int = 1, _ days: [Int] = [], monthDay: Int? = nil) -> (NSRange, String, [Int], Int?)? {
+            // «mirar si abre los domingos»: what somebody else does.
+            let before = scan.folded.substring(to: range.location).split { !$0.isLetter && !$0.isNumber }
+            guard !referring.contains(scan.word(before: range)), !before.contains("si"), !before.contains("que") else { return nil }
+            let codes = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+            return (range, "FREQ=" + every + (interval == 1 ? "" : ";INTERVAL=\(interval)") + (days.isEmpty ? "" : ";BYDAY=" + days.map { codes[$0 - 1] }.joined(separator: ",")), days, monthDay)
+        }
+        if let match = scan.matches(Patterns.everyMonthDay).first, let day = (scan.group(match, 1) ?? scan.group(match, 2)).flatMap({ Int($0) }) { return (1...31).contains(day) ? rule(match.range, "MONTHLY", monthDay: day) : nil }
+        if let match = scan.matches(Patterns.workdays).first { return rule(match.range, "WEEKLY", 1, [1, 2, 3, 4, 5]) }
+        if let match = scan.matches(Patterns.weekends).first { return rule(match.range, "WEEKLY", 1, [6, 7]) }
+        if let match = scan.matches(Patterns.everyDay).first { return rule(match.range, "DAILY") }
+        if let match = scan.matches(Patterns.everySome).first {
+            let count = scan.group(match, 1).map(Patterns.number) ?? 1, unit = scan.group(match, 2) ?? scan.group(match, 3)!
+            guard (1...366).contains(count) else { return nil }
+            return rule(match.range, unit.hasPrefix("d") ? "DAILY" : unit.hasPrefix("s") ? "WEEKLY" : unit.hasPrefix("m") ? "MONTHLY" : "YEARLY", count)
+        }
+        if let match = scan.matches(Patterns.weekdayList).first(where: { scan.group($0, 1) != nil }) {
+            let list = scan.group(match, 2)!, days = Patterns.weekday.matches(in: list, range: NSRange(location: 0, length: (list as NSString).length)).map { Patterns.isoWeekday((list as NSString).substring(with: $0.range)) }
+            return rule(match.range, "WEEKLY", 1, Array(Set(days)).sorted())
+        }
+        return nil
     }
 
     /// «cada día», «entre semana», «los viernes», «lunes y miércoles».
@@ -369,7 +405,13 @@ enum Patterns {
     /// A «#» being typed: the last word of the text, without a space after it.
     static let typingProject = NSRegularExpression("(?<![\\p{L}\\p{N}#])#([\\p{L}\\p{N}_-]*)$")
     static let repetition = NSRegularExpression(start + "(?:cada dia|todos los dias|a diario|diariamente|cada (?:\\d{1,3}|dos|tres|cuatro|cinco|seis|siete) dias"
-        + "|cada (?:semana|mes|ano)|todas las semanas|todos los (?:meses|anos)|entre semana|de lunes a viernes|(?:los )?dias laborables|(?:los |cada |todos los )?fines? de semana)" + end)
+        + "|cada (?:\\d{1,3}|dos|tres|cuatro|cinco|seis) (?:semanas|meses|anos)|cada (?:semana|mes|ano)|todas las semanas|todos los (?:meses|anos)|entre semana|de lunes a viernes|(?:los )?dias laborables|cada fin de semana|(?:los |cada |todos los )?fines de semana)" + end)
+    static let everyDay = NSRegularExpression(start + "(?:cada dia|todos los dias|a diario|diariamente)" + end)
+    /// «cada día 5» at the end, or «del mes»: «leer cada día 10 páginas» is every day.
+    static let everyMonthDay = NSRegularExpression(start + "(?:cada dia (\\d{1,2})(?: del mes|(?=(?:\\s*#\\S+)*\\s*$))|(?:el |los )?(?:dias? )?(\\d{1,2}) de cada mes)" + end + "(?![:/.]\\d)(?!\\s*(?:h|horas?|mins?|minutos?)" + end + ")")
+    static let everySome = NSRegularExpression(start + "(?:cada (?:(\\d{1,3}|dos|tres|cuatro|cinco|seis|siete) )?(dias?|semanas?|mes(?:es)?|anos?)|tod[oa]s l[oa]s (semanas|meses|anos))" + end)
+    static let workdays = NSRegularExpression(start + "(?:entre semana|de lunes a viernes|(?:los )?dias laborables)" + end)
+    static let weekends = NSRegularExpression(start + "(?:los|cada|todos los) fin(?:es)? de semana" + end)
     static let weekdayList = NSRegularExpression(start + "(todos los |los |cada )?((?:\(days))(?:\\s*(?:,|y)\\s*(?:el |los )?(?:\(days)))*)" + end)
     static let weekday = NSRegularExpression(days)
 

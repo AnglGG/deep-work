@@ -200,17 +200,17 @@ import TasksUI
     private func lanes(of origin: TaskOrigin?) -> Set<String>? { origin.flatMap(engine.lane).map { [$0] } }
     private func lanes(of unit: TaskWriteUnit) -> Set<String>? {
         let all = unit.writes.map { write -> String? in
-            let origin: TaskOrigin? = if case let .create(_, _, origin, _, _, _) = write.change { origin } else { item(id: write.taskID)?.origin ?? read.first { $0.id == write.taskID }?.origin ?? write.sentFrom?.origin ?? made(write.taskID) }
+            let origin: TaskOrigin? = if case let .create(_, _, origin, _, _, _, _) = write.change { origin } else { item(id: write.taskID)?.origin ?? read.first { $0.id == write.taskID }?.origin ?? write.sentFrom?.origin ?? made(write.taskID) }
             return origin.flatMap(engine.lane)
         }
         return all.contains(nil) || all.isEmpty ? nil : Set(all.compactMap { $0 })
     }
     func origin(unit id: String) -> TaskOrigin? {
-        unit(id)?.writes.lazy.compactMap { write in if case let .create(_, _, origin, _, _, _) = write.change { origin } else { self.item(id: write.taskID)?.origin ?? write.sentFrom?.origin } }.first
+        unit(id)?.writes.lazy.compactMap { write in if case let .create(_, _, origin, _, _, _, _) = write.change { origin } else { self.item(id: write.taskID)?.origin ?? write.sentFrom?.origin } }.first
     }
     /// Where a task not seen by now was asked for: taken back, or refused.
     private func made(_ task: String) -> TaskOrigin? {
-        (units + awaited + kept.units).lazy.flatMap(\.writes).compactMap { write in if write.taskID == task, case let .create(_, _, origin, _, _, _) = write.change { origin } else { nil } }.first
+        (units + awaited + kept.units).lazy.flatMap(\.writes).compactMap { write in if write.taskID == task, case let .create(_, _, origin, _, _, _, _) = write.change { origin } else { nil } }.first
     }
     private func unit(_ id: String) -> TaskWriteUnit? { units.first { $0.id == id } ?? (awaited + kept.units).first { $0.id == id } }
 
@@ -305,10 +305,10 @@ import TasksUI
         guard !units.isEmpty else { return items }
         var items = items
         for write in units.flatMap(\.writes) where write.state == .pending && write.undo == nil {
-            if case let .create(title, due, origin, parent, _, _) = write.change {
+            if case let .create(title, due, origin, parent, _, _, repeats) = write.change {
                 guard !items.contains(where: { $0.id == write.taskID }) else { continue }
                 var item = TaskItem(id: write.taskID, origin: origin, originID: "", title: title, due: due, version: "")
-                item.parentID = parent; items.append(item); continue
+                item.parentID = parent; item.repeats = repeats; items.append(item); continue
             }
             guard let index = items.firstIndex(where: { $0.id == write.taskID }) else { continue }
             switch write.change {

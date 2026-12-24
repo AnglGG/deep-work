@@ -50,7 +50,7 @@ import RoutinesDomain
     capture.confirm()
     try check("⌘K creates the task in its origin through the engine, with the day read out of its title",
         spin { source.items.values.contains { $0.title == "Comprar pilas" && $0.due == TaskDue(date: tomorrowKey) } }
-        && { if case let .create(title, due, origin, parent, _, _)? = source.writes.last?.change { title == "Comprar pilas" && due?.date == tomorrowKey && origin == .todoist && parent == nil } else { false } }())
+        && { if case let .create(title, due, origin, parent, _, _, _)? = source.writes.last?.change { title == "Comprar pilas" && due?.date == tomorrowKey && origin == .todoist && parent == nil } else { false } }())
     try check("The created task joins the column", spin { organizer.tasks.items.contains { $0.title == "Comprar pilas" } })
     spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
@@ -91,7 +91,7 @@ import RoutinesDomain
     organizer.openCapture()
     capture.text = "Cumpleaños de Luis mañana"; capture.confirm()
     try check("A birthday is written to Reminders to repeat every year", spin { reminders.writes.contains {
-        if case let .create(title, due, .reminders, _, place, _) = $0.change { title == "Cumpleaños de Luis" && due?.date == tomorrowKey && place == TaskRepeat.yearly } else { false } } })
+        if case let .create(title, due, .reminders, _, place, _, _) = $0.change { title == "Cumpleaños de Luis" && due?.date == tomorrowKey && place == TaskRepeat.yearly } else { false } } })
     spin { shell.view.notice.stringValue == "Te lo recordaré cada año." }
     shell.undoNotice()
     try check("Its undo removes it", spin { reminders.items.isEmpty })
@@ -122,7 +122,7 @@ import RoutinesDomain
     try check("Picking completes the tag without creating", capture.text == "Revisar logo #Tienda " && !source.items.values.contains { $0.title == "Revisar logo" })
     capture.confirm()
     try check("The task is created inside the project's Todoist project", spin {
-        source.writes.contains { if case let .create(title, _, _, _, place, _) = $0.change { title == "Revisar logo" && place == "p-tienda" } else { false } } })
+        source.writes.contains { if case let .create(title, _, _, _, place, _, _) = $0.change { title == "Revisar logo" && place == "p-tienda" } else { false } } })
     spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
     spin { !source.items.values.contains { $0.title == "Revisar logo" } }

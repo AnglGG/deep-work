@@ -1,4 +1,5 @@
 import Foundation
+import TasksDomain
 import DayDomain
 
 /// Every change the phone can make. Pure: the clock and the calendar come from outside.
@@ -238,6 +239,9 @@ public struct AgendaUndo: Equatable, Sendable {
         // The day of a task went with its block: it does not come back alone.
         let tied = Set(kept.flatMap(\.tasks) + moved.filter { old in kept.contains { $0.id == old.id } }.flatMap(\.tasks)).filter { before.task($0)?.due != after.task($0)?.due }
         defer { let has = agenda.ids; agenda.removed?.removeAll(where: has.contains); for id in had.subtracting(has).sorted() { agenda.note(removed: id) } }
+        // One written here that comes back, seen again from the Mac: it is the same, also where it could not and its name says how often.
+        for new in after.tasks where before.task(new.id) == nil { if let rule = new.rule.flatMap({ TaskRule($0) }), let i = agenda.tasks.firstIndex(where: { $0.id == new.id }), agenda.tasks[i].due == new.due, !agenda.tasks[i].done,
+            [new.title, new.title + " (\(rule.spanish))"].contains(agenda.tasks[i].title) { agenda.tasks[i] = new } }
         Self.revert(&agenda.tasks, before.tasks, after.tasks) { !tied.contains($0.id) }
         // What is running now started after this change: it stays, and what had ended stays ended. The task a block turned into, changed since, is the
         // one that counts: the block does not come back beside it.

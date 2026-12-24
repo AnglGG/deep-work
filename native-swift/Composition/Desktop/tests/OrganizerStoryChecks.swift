@@ -136,7 +136,7 @@ private final class TodoistDouble: TaskSource, @unchecked Sendable {
     private func make(_ write: TaskSourceWrite) throws -> String? {
         if let id = answered[write.operationID] { return id }
         count += 1
-        if case let .create(title, due, _, _, _, link) = write.change { let id = "r\(count)"; kept[id] = TaskItem(origin: .todoist, originID: id, title: title, due: due, version: "v\(count)"); kept[id]!.notes = link; answered[write.operationID] = id; return id }
+        if case let .create(title, due, _, _, _, link, _) = write.change { let id = "r\(count)"; kept[id] = TaskItem(origin: .todoist, originID: id, title: title, due: due, version: "v\(count)"); kept[id]!.notes = link; answered[write.operationID] = id; return id }
         if case let .restore(copy) = write.change { let id = "r\(count)"; var item = copy; item.id = ""; item.originID = id; item.version = "v\(count)"; kept[id] = item; answered[write.operationID] = id; return id }
         guard let id = write.originID, var item = kept[id] else { throw TaskSourceError.rejected(status: 404, message: "not found") }
         switch write.change {

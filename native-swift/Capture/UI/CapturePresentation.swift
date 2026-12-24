@@ -53,7 +53,7 @@ enum CapturePresentation {
             outcome = CaptureOutcome(place: "Que no se te olvide, " + day(birthday.day, context), tint: .day)
             details = ["cada año, en Recordatorios"]
         case let .createTask(task):
-            outcome = CaptureOutcome(place: "A la lista" + (task.day.map { ", para " + day($0, context) } ?? ""), tint: task.day == nil ? .none : .day)
+            outcome = CaptureOutcome(place: "A la lista" + (task.repeats == nil ? "" : ", se repite") + (task.day.map { ", para " + day($0, context) } ?? ""), tint: task.day == nil ? .none : .day)
             // What stays written matters more than the origin, which the project chip already says.
             details = parse.notice != nil ? [] : [[task.project?.name, task.destination.label].compactMap { $0 }.joined(separator: " · ")]
         }

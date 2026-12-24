@@ -632,7 +632,9 @@ public enum SyncResult: Equatable, Sendable {
         case let .deleteTask(id, title, due):
             guard let task = host.task(id) else { return .already }
             // Undoing never takes away what Ángel did with it afterwards.
-            return task.title == title && task.due == due ? .perform : .stop(.conflict("«\(task.title)» ha cambiado después"))
+            // Made where it could not come back, this Mac wrote how often in its name: that is not his.
+            let own = undoing && [" (cada ", " (entre semana)"].contains { task.title.hasPrefix(title + $0) } && task.title.hasSuffix(")") && !task.title.dropFirst(title.count + 2).dropLast().contains { "()".contains($0) }
+            return (task.title == title || own) && task.due == due ? .perform : .stop(.conflict("«\(task.title)» ha cambiado después"))
         case let .createBlock(id, _, span, _): return host.block(id, near: span.start) == nil ? .perform : .already
         case let .changeBlock(id, from, to):
             guard let block = host.block(id, near: from.start) else { return made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe")) }
