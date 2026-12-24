@@ -68,8 +68,8 @@ func logicChecks(_ checks:Checks)throws{
     var early=state(.day);early.now=at(3)
     var past=state(.day);past.anchor=at(0,day:-1)
     var later=state(.day,items:weekItems());later.anchor=at(0,day:1)
-    try checks.check("today opens four hours before now, never before 0:00",PlannerGeometry.openingHour(state(.day))==9 &&
-        PlannerGeometry.openingHour({var s=state(.day);s.now=at(12+40/60.0);return s}())==8 && PlannerGeometry.openingHour(early)==0)
+    try checks.check("today opens four hours before now, or where its first block begins; before that, at now",PlannerGeometry.openingHour(state(.day))==9 &&
+        PlannerGeometry.openingHour({var s=state(.day);s.now=at(12+40/60.0);return s}())==8 && PlannerGeometry.openingHour(early)==3 && PlannerGeometry.openingHour({var s=state(.day,items:[]);s.now=at(3);return s}())==0)
     try checks.check("with 8:00–24:00 in view a day opens at 8:00, or earlier when it is earlier now",PlannerGeometry.openingHour(state(.day),fits:true)==8 && PlannerGeometry.openingHour(early,fits:true)==3
         && PlannerGeometry.hourHeight(viewport:820)==49.75 && PlannerGeometry.hourHeight(viewport:300)==PlannerGeometry.minimumHourHeight)
     try checks.check("another day opens at its first block, or 8:00",PlannerGeometry.openingHour(later)==9 && PlannerGeometry.openingHour(past)==8)
