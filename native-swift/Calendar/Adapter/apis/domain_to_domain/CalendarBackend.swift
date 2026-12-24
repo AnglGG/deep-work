@@ -40,6 +40,8 @@ public protocol CalendarBackend: AnyObject {
     /// See `CalendarService`.
     var refusals: [CalendarRefusal] { get }
     func keepRefusal(_ id: String, for steps: [String])
+    func waits(_ eventID: String) -> Bool
+    var queueProblem: String? { get }
     /// What would be refused now of a series with a change still on its way (`fields` nil: it is deleted), to say it before asking anything.
     func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope>
     /// Triggers an immediate incremental sync (debounced unless `force` is true) and drains any pending outbox.
@@ -76,6 +78,8 @@ extension CalendarBackend {
                                          completion: @escaping (Error?) -> Void) throws -> Bool { false }
     public var refusals: [CalendarRefusal] { [] }
     public func keepRefusal(_ id: String, for steps: [String]) {}
+    public func waits(_ eventID: String) -> Bool { false }
+    public var queueProblem: String? { nil }
     public func held(_ occurrence: CalendarEvent, to fields: CalendarEvent?) -> Set<CalendarScope> { [] }
     public func syncNow(force: Bool) {}
     public func setForeground(_ foreground: Bool) {}

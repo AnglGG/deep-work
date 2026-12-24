@@ -1,11 +1,13 @@
 """Runs one command for at most so many seconds: past them it and everything it started are stopped, and the exit code is 124.
 
 Used by `turno.sh`. Five lanes for every checkout of this Mac: the first is always open; the others only while there is memory, power and
-processor to spare, more for each one and more if someone is at the Mac. One simulator at a time, and what measures runs alone. First come, first served.
+processor to spare, more for each one and more if someone is at the Mac. One simulator, and a second one while nobody is at the Mac; what measures runs
+alone. First come, first served.
 Each turn leaves a line in `~/Library/Logs/deep-work-turno.jsonl`, only in this Mac: who, how long it waited and what it worked on.
 """
 import collections
 import fcntl
+import functools
 import json
 import os
 from pathlib import Path
@@ -30,8 +32,8 @@ KINDS = [('compilar', ('swift-frontend', 'swiftc', '/clang', '/ld ', 'actool', '
 
 
 FOLDER = Path(os.environ.get('TURNO_CARPETA') or tempfile.gettempdir())
-# The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other. A simulator only goes there,
-# so there are never two, whoever starts them.
+# The first lock is the one `lockf` took: a checkout with the old script and one with this respect each other. `SIMULATOR` is of who has it, so two never
+# share it, whoever starts them; `SECOND`, of who has its own lock and any other lane.
 # Five since 23/12/2026: 89 turns had used 0.6 cores each of the ten, and waited 17 minutes for it.
 LANES = ('deep-work-turno.lock', 'deep-work-turno-2.lock', 'deep-work-turno-3.lock', 'deep-work-turno-4.lock', 'deep-work-turno-5.lock')
 BESIDE_PHONE = 3  # At most so many beside a simulator. It was one while each start of it, whole and from nothing, took the Mac for a minute.
@@ -40,8 +42,16 @@ BORN = 90  # Seconds that a simulator takes the Mac when it starts: the same che
 CHARGE = 40  # Below this, on battery, nobody comes in; from here up, one at a time and no simulator.
 LOOK = 15  # Seconds between looks at the power while it is what one waits for: there may be ten waiting, for hours, on battery.
 WARM = 600  # Seconds that the simulator stays on after its turn: starting it is the dearest thing there is.
+OVERTAKEN = 1200  # Seconds that a long turn of the simulator lets the short ones by: one minute of flow waited 39 behind whole runs (24/12/2026).
 SETTLE = 20  # Seconds from the last one that came in to the third: what it takes, its compilers and processes, does not show at once.
 SIMULATOR = 'Turno 17e'  # Its own name: old copies of this script turned «iPhone 17e» off under whoever was using it.
+SECOND = SIMULATOR + ' B'  # For those that say they take the one they are given (`GIVEN`): the rest have the name of the first written in them.
+SECOND_LOCK = 'deep-work-simulador-b.lock'
+GIVEN = 'TURNO_SIMULADOR'
+FREE = 40  # Memory that has to be left, in %, for the second simulator to go in: it takes some 3 GB.
+# Seconds without touching the Mac for the second simulator to go in. If someone comes back it ends what it was doing: in the slow cores it took four
+# times as long, and with both working the Mac answered the same (24/12/2026).
+AWAY = 120
 # `ios/build.sh` only compiles unless it is told a simulator (`DESTINO`) or to test.
 PHONE = SIMULATED + (r'''DESTINO=(?!["']?generic/|["']{2}|\s|$).''', r'ios/build\.sh\b[^\n;&|]*\stest\b')
 ALONE = ('bench.py', 'xctrace')
@@ -53,8 +63,8 @@ def expanded(word, given):
     return os.path.expanduser(re.sub(r'\$\{?(\w+)\}?', lambda each: given.get(each[1], each[0]), word))
 
 
-def said(command, folder=None):
-    """The command and the text of the scripts it names, and of those they name: what it is going to do is written there."""
+def parts(command, folder=None):
+    """The command and the text of each script it names, and of those they name: what it is going to do is written there."""
     folder, text, seen, pending, given = Path(folder or Path.cwd()), [], set(), [(' '.join(command), 0)], dict(os.environ)
     while pending:
         words, depth = pending.pop(); text.append(words)
@@ -69,14 +79,23 @@ def said(command, folder=None):
                 if path in seen or path.name in OURS or not path.is_file() or path.stat().st_size > 200_000: continue
                 seen.add(path); pending.append((path.read_text(errors='ignore'), depth + 1))
             except (OSError, ValueError): pass
-    return '\n'.join(text)
+    return text
+
+
+def said(command, folder=None): return '\n'.join(parts(command, folder))
 
 
 def needs(command):
-    text = said(command)
+    each = parts(command); text = '\n'.join(each)
     # Without its comments, which say how to use it, and with each order in one line.
-    orders = re.sub(r'\\\n', ' ', re.sub(r'(?m)^\s*#.*$', '', text)) + f"\nDESTINO={os.environ.get('DESTINO', '')}"
-    return {'phone': os.environ.get('TURNO_IPHONE') == '1' or any(re.search(sign, orders) for sign in PHONE),
+    each = [re.sub(r'\\\n', ' ', re.sub(r'(?m)^\s*#.*$', '', part)) for part in each]
+    # One script that has a simulator of its own written in it is enough to need the first: it would use it from under who has it.
+    either = any(GIVEN in part for part in each) and not any(GIVEN not in part and re.search(rf'{SIMULATOR}|[0-9A-F]{{8}}-[0-9A-F-]{{27}}|\bbooted\b', part) for part in each)
+    orders = '\n'.join(each) + f"\nDESTINO={os.environ.get('DESTINO', '')}"
+    # Some flows, by name, and not all of them.
+    few = re.search(r'-only-testing\b', orders) and not re.search(r'(?:recorridos|peliculas)\.(?:sh|py)', orders)
+    phone = os.environ.get('TURNO_IPHONE') == '1' or any(re.search(sign, orders) for sign in PHONE)
+    return {**({'short': True} if phone and (few or os.environ.get('TURNO_CORTO') == '1') else {}), **({'either': True} if phone and either else {}), 'phone': phone,
             'alone': os.environ.get('TURNO_SOLO') == '1' or any(sign in text for sign in ALONE)}
 
 
@@ -120,11 +139,27 @@ def room(running=1):
         if 'Battery Power' in read('pmset', '-g', 'batt'): return False  # One at a time: `unpowered`.
         # The load average counts who waits, and a simulator is a crowd that does little: what is left of the processor, over a second.
         free, spare = int(read('sysctl', '-n', 'kern.memorystatus_level')), int(read('iostat', '-n', '0', '-c', '2', '-w', '1').split()[-4])
-        idle = next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
+        alone = idle()
     except (OSError, TypeError, ValueError, IndexError, subprocess.SubprocessError): return False
     away, here = {1: (25, 10), 2: (28, 20), 3: (32, 25), 4: (36, 30)}, {1: (30, 20), 2: (35, 30), 3: (38, 40), 4: (42, 45)}
-    memory, processor = (away if idle > 300 else here)[min(running, 4)]
+    memory, processor = (away if alone > 300 else here)[min(running, 4)]
     return free >= memory and spare >= processor
+
+
+def idle(): return next((int(line.split()[-1]) / 1e9 for line in read('ioreg', '-c', 'IOHIDSystem', '-d', '4', '-r').splitlines() if 'HIDIdleTime' in line), 0)
+
+
+@functools.lru_cache(None)
+def there(): return f'    {SECOND} (' in read('xcrun', 'simctl', 'list', 'devices', 'available', seconds=30)
+
+
+def second():
+    """Whether the second simulator may go in now: it is there, the Mac is plugged in, with memory, and nobody is at it. Only in the real queue."""
+    if not real(): return False
+    try:
+        if idle() < AWAY or int(read('sysctl', '-n', 'kern.memorystatus_level')) < FREE or 'Battery Power' in read('pmset', '-g', 'batt'): return False
+        return there()
+    except (OSError, ValueError, subprocess.SubprocessError): return False
 
 
 def newborn(listing=None):
@@ -167,6 +202,17 @@ def queue(own=None):
     return sorted(waiting, key=lambda ticket: ticket['since'])
 
 
+def ahead(own, waiting, now=None):
+    """Those of `waiting` that go before `own`. Whoever came first; but those of the simulator share their places out among themselves, the short
+    first, and the long that has waited enough as one of them. One order for everybody: with pairs of rules three could wait in a circle."""
+    now = now or time.time()
+    line = sorted([own, *waiting], key=lambda each: each['since'])
+    places = [place for place, each in enumerate(line) if each['phone'] and not each['alone']]
+    fair = sorted((line[place] for place in places), key=lambda each: (not each.get('short') and now - each['since'] < OVERTAKEN, each['since']))
+    for place, each in zip(places, fair): line[place] = each
+    return line[:next(place for place, each in enumerate(line) if each is own)]
+
+
 def turn(command, since, room=room, every=1.0):
     """Waits for its lane. Returns what it needs and the locks it holds; the lane is freed when they close, also if this process dies."""
     folder = FOLDER / 'deep-work-cola'
@@ -182,7 +228,7 @@ def turn(command, since, room=room, every=1.0):
                 ticket.seek(0); ticket.truncate(); ticket.write(json.dumps({'since': since, **own})); ticket.flush(); said_before = own
             # Nobody comes in while one is starting: what is running already has enough with it.
             if newborn(): time.sleep(every); continue
-            before = [each for each in queue(path) if each['since'] < since]
+            waiting = queue(path); before = ahead({'since': since, **own}, waiting)
             if real():
                 now = power()
                 if why := unpowered(own, now, any(not empty(name) for name in LANES)):
@@ -190,18 +236,22 @@ def turn(command, since, room=room, every=1.0):
                     time.sleep(LOOK); continue
                 # Those of the simulator wait for the plug: they hold nobody else meanwhile.
                 if now[0]: before = [each for each in before if not each['phone']]
-            held = grant(own, before, room, every)
+            held = grant(own, before, room, every, narrow=any(each['phone'] and not each['alone'] and not each.get('either') for each in waiting))
             if held and needs(command) == own: return own, held
             for file in held or []: file.close()
             time.sleep(every)
     finally: path.unlink(missing_ok=True); ticket.close()
 
 
-def grant(own, before, room, every=1.0):
-    """The locks to go now, or None. The first lane is for whoever came first; the others, for the first of those without a simulator."""
+def grant(own, before, room, every=1.0, second=second, narrow=False):
+    """The locks to go now, or None. The first lane is for whoever came first; the others, for the first of those that can go in them.
+    `narrow`: someone waits that can only use the first simulator; who can use either leaves it."""
     # One that runs alone and has just come lets the others by: closed from the first moment, the Mac stood empty while the last turn ended.
     if not own['alone']: before = [each for each in before if not each['alone'] or time.time() - each.get('since', 0) > PATIENCE]
-    if not before and (first := take(FOLDER / LANES[0])):
+    # The second has just come in and may be starting its own.
+    if own['phone'] and not empty(SECOND_LOCK) and time.time() - (FOLDER / SECOND_LOCK).stat().st_mtime < SETTLE: return None
+    leaves = narrow and own.get('either') and empty(SECOND_LOCK) and sum(empty(name) for name in LANES[1:]) >= len(LANES) - BESIDE_PHONE and second()
+    if not before and not leaves and (first := take(FOLDER / LANES[0])):
         held = [first]
         for name in LANES[1:] if own['alone'] else ():
             if not (more := take(FOLDER / name)):
@@ -214,8 +264,13 @@ def grant(own, before, room, every=1.0):
         while own['phone'] and not own['alone'] and sum(not empty(name) for name in LANES[1:]) > BESIDE_PHONE: time.sleep(every)
         os.utime(first.fileno())
         return held
+    if own['alone'] or own['phone'] and not own.get('either'): return None
     # One that runs alone closes the other lanes only once it is the next: behind others, it would leave them empty all that time.
-    if own['phone'] or own['alone'] or any(place == 0 if each['alone'] else not each['phone'] for place, each in enumerate(before)): return None
+    if any(place == 0 for place, each in enumerate(before) if each['alone']): return None
+    # Those of the same kind that came before, and who waits for the second simulator if now it can go in.
+    if own['phone']:
+        if any(each.get('either') for each in before) or not empty(SECOND_LOCK) or not second(): return None
+    elif any(not each['phone'] for each in before if not each['alone']) or (any(each.get('either') for each in before) and empty(SECOND_LOCK) and second()): return None
     # How many run says how much has to be left, not which lane is free: the second may empty before the third.
     running, free = [], None
     for name in LANES:
@@ -224,33 +279,41 @@ def grant(own, before, room, every=1.0):
         elif free or name == LANES[0]: file.close()
         else: free = file
     if not free: return None
-    if len(running) > BESIDE_PHONE and LANES[0] in running and (FOLDER / LANES[0]).read_text(errors='ignore') == 'simulador': free.close(); return None
+    phones = (LANES[0] in running and (FOLDER / LANES[0]).read_text(errors='ignore') == 'simulador') or own['phone'] or not empty(SECOND_LOCK)
+    if len(running) > BESIDE_PHONE and phones: free.close(); return None
     entered = max((os.stat(FOLDER / name).st_mtime for name in running), default=0)
+    if own['phone']:
+        # Never two being born at once: `newborn` does not see yet the one that has just come in.
+        if time.time() - entered < SETTLE or not (twin := take(FOLDER / SECOND_LOCK)): free.close(); return None
+        os.utime(free.fileno()); os.utime(twin.fileno())
+        return [free, twin]
     if (len(running) < 2 or time.time() - entered >= SETTLE) and room(max(1, len(running))):
         os.utime(free.fileno())
         return [free]
     free.close(); return None
 
 
-def quiet_phone():
+def quiet_phone(name=SIMULATOR):
     """Leaves the simulator on for the next one, and someone to turn it off if nobody comes. With a folder of its own (the checks) this queue is
     not the real one: it does not know who is using it."""
     if not real(): return
     try:
-        if any(ticket['phone'] for ticket in queue()) or not read('pgrep', '-x', 'launchd_sim'): return
-        if int(read('sysctl', '-n', 'kern.memorystatus_level')) < 30: read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
-        else: subprocess.Popen([sys.executable, __file__, '--apagar', str(WARM)], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Who waits may never get the second, if Ángel comes back: that one always has who turns it off.
+        if (name == SIMULATOR and any(ticket['phone'] for ticket in queue())) or not read('pgrep', '-x', 'launchd_sim'): return
+        if int(read('sysctl', '-n', 'kern.memorystatus_level')) < 30: read('xcrun', 'simctl', 'shutdown', name, seconds=30)
+        else: subprocess.Popen([sys.executable, __file__, '--apagar', str(WARM), name], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, ValueError, subprocess.SubprocessError): pass
 
 
-def cool(seconds):
+def cool(seconds, name=SIMULATOR):
     """Turns the simulator off after so many seconds, unless another turn of it has begun or waits: that one will see to it. At once if the Mac
     is closed on battery, whoever waits. By the clock on the wall: the other one stops while the Mac sleeps, and it stayed on for hours."""
-    begun, first = time.time(), FOLDER / LANES[0]
+    begun, lock = time.time(), FOLDER / (LANES[0] if name == SIMULATOR else SECOND_LOCK)
     while not (away := carried()) and time.time() - begun < seconds: time.sleep(min(LOOK, max(0, seconds - time.time() + begun)))
     try:
-        if (not away and any(ticket['phone'] for ticket in queue())) or (first.stat().st_mtime > begun and first.read_text(errors='ignore') == 'simulador'): return
-        read('xcrun', 'simctl', 'shutdown', SIMULATOR, seconds=30)
+        if name == SIMULATOR and not away and any(ticket['phone'] for ticket in queue()): return
+        if lock.stat().st_mtime > begun and (name == SECOND or lock.read_text(errors='ignore') == 'simulador'): return
+        read('xcrun', 'simctl', 'shutdown', name, seconds=30)
     except (OSError, subprocess.SubprocessError): pass
 
 
@@ -273,14 +336,14 @@ def stop(pids, how):
             except (ProcessLookupError, PermissionError): pass
 
 
-def simulated(devices=Path.home() / 'Library/Developer/CoreSimulator/Devices'):
-    """The processes of the queue's simulator: they hang from launchd, not from the turn, and go on by themselves."""
+def simulated(own=SIMULATOR, devices=Path.home() / 'Library/Developer/CoreSimulator/Devices'):
+    """The processes of that simulator of the queue: they hang from launchd, not from the turn, and go on by themselves."""
     for line in subprocess.check_output(['ps', '-axo', 'pid=,command='], text=True, errors='replace').splitlines():
         pid, _, command = line.strip().partition(' ')
         if not command.startswith('launchd_sim ') or not (udid := re.search(r'/Devices/([0-9A-F-]{36})/', command)): continue
         try: name = plistlib.loads((devices / udid[1] / 'device.plist').read_bytes()).get('name')
         except (OSError, ValueError, plistlib.InvalidFileException): continue
-        if name == SIMULATOR: return family(int(pid))
+        if name == own: return family(int(pid))
     return []
 
 
@@ -405,13 +468,16 @@ def main(arguments):
         lines = [json.loads(line) for line in LOG.read_text().splitlines()] if LOG.exists() else []
         print(summary(lines, time.time(), float(arguments[1]) if len(arguments) > 1 else 24))
         return 0
-    if arguments[0] == '--apagar': cool(float(arguments[1])); return 0
+    if arguments[0] == '--apagar': cool(float(arguments[1]), *arguments[2:3]); return 0
     command, begun, spent = arguments[1:], time.time(), collections.Counter()
     try: queued = float(os.environ.pop('TURNO_DESDE').replace(',', '.'))
     except (KeyError, ValueError): queued = begun
     own, held = turn(command, queued)
-    for mark in ('TURNO_SOLO', 'TURNO_IPHONE'): os.environ.pop(mark, None)  # Of this turn, not of what it runs: another inside would inherit it.
+    for mark in ('TURNO_SOLO', 'TURNO_IPHONE', 'TURNO_CORTO'): os.environ.pop(mark, None)  # Of this turn, not of what it runs: another inside would inherit it.
     lane = 'todos' if own['alone'] else str(1 + next(n for n, name in enumerate(LANES) if held[0].name.endswith('/' + name)))
+    beside = lane not in ('1', 'todos')
+    simulator = SECOND if own['phone'] and beside else SIMULATOR
+    if own['phone']: os.environ[GIVEN] = simulator
     begun, clock = time.time(), time.monotonic()
     def leave(number, _):
         # Stopped from outside: nothing it started goes on without a turn.
@@ -422,22 +488,21 @@ def main(arguments):
     if own['alone']: os.environ.pop('DEEPWORK_TIMES', None)
     else: os.environ['DEEPWORK_TIMES'] = 'off'
     # The simulator and who is at the Mac go before what works beside them, also for the disk.
-    beside = lane not in ('1', 'todos')
     os.nice(15 if beside else 10)
     command = ['/usr/sbin/taskpolicy', '-d', 'utility', *command] if beside else command
     watch = Watch()
     # Left frozen by a turn that was killed at once: this one would wait for a simulator that does not answer.
-    if own['phone'] and real(): stop(reversed(simulated()), signal.SIGCONT)
-    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if beside else None, halt=carried if real() else None,
-                    others=simulated if own['phone'] else list)
+    if own['phone'] and real(): stop(reversed(simulated(simulator)), signal.SIGCONT)
+    try: code = run(command, float(arguments[0]), spent=spent, forbidden='simulador' if beside and not own['phone'] else None, halt=carried if real() else None,
+                    others=(lambda: simulated(simulator)) if own['phone'] else list)
     finally:
-        if not beside: quiet_phone()
+        if not beside or own['phone']: quiet_phone(simulator)
         for file in held: file.close()
     code = code if code >= 0 else 128 - code  # Ended by a signal: as a shell says it.
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     ended = time.time()
     note({'fin': round(ended), 'espera': round(begun - queued, 1), 'trabajo': round(time.monotonic() - clock - spent['parado'], 1), 'cpu': round(used.ru_utime + used.ru_stime, 1),
-          'en': {kind: round(value, 1) for kind, value in spent.items()}, 'codigo': code, 'carril': lane, 'libre': watch.end(), 'carpeta': Path.cwd().name, 'orden': ' '.join(arguments[1:])[:300]})
+          'en': {kind: round(value, 1) for kind, value in spent.items()}, 'codigo': code, 'carril': lane, **({'simulador': simulator} if own['phone'] else {}), 'libre': watch.end(), 'carpeta': Path.cwd().name, 'orden': ' '.join(arguments[1:])[:300]})
     return code
 
 

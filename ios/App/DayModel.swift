@@ -10,10 +10,16 @@ import WidgetKit
     @Shown private(set) var model: DayModel?
     func open() {
         guard model == nil else { return }
-        model = DayModel(store: Place.store)
+        model = DayModel(store: Place.store); model?.bringPlan()
         if Place.cloud != nil, let model { Task { await model.subscribe() } }
     }
     func wake() { open(); model?.wake() }
+    /// Something done outside the app, or answering a notice, goes to the Mac now: iOS may stop the app before the task begins.
+    @discardableResult func deliver() -> Task<Void, Never> {
+        open()
+        let time = Moment()
+        return Task { await model?.synced(); time.over() }
+    }
 }
 
 /// What the screen shows and every action on it. The rules are in PhoneCore; this only applies them and saves.
@@ -47,6 +53,15 @@ import WidgetKit
     weak var system: UndoManager?
     /// The block being made or edited, while its panel is open.
     @Shown var plan: BlockPlan?
+    /// What is being written in its «Tarea nueva», and why it could not be saved.
+    @Shown var planText = ""
+    @Shown private(set) var planProblem: String?
+    /// As the sheet was opened.
+    @Shown private var opened: BlockPlan?
+    /// The one that could not be saved: once it is another, why no longer holds.
+    @Shown private var failed: BlockPlan?
+    private struct PlanDraft: Codable { var plan: BlockPlan, opened: BlockPlan, text: String }
+    private static let planKey = "ficha"
     @Shown var day: Day
     /// Asks the hours to scroll there.
     @Shown private(set) var target: Target?
@@ -80,7 +95,8 @@ import WidgetKit
         guard let saved = try? store.opened(now: now, Place.calendar) else { return nil }
         self.store = store; self.saved = saved; self.now = now; day = Day(now, Place.calendar)
         connect()
-        Place.listen { [weak self] in self?.reload() }
+        // Written by another process (Compartir) with this one asleep: it leaves as soon as it wakes.
+        Place.listen { [weak self] in guard let self else { return }; let was = saved; reload(); if saved != was { sync() } }
     }
 
     /// What the last time left known is said from the first frame. Without its files (no room to write them) it is tried again.
@@ -88,7 +104,10 @@ import WidgetKit
         if connection == nil {
             connection = try? Connection(store: store, container: Place.cloud, folder: .applicationSupportDirectory.appendingPathComponent("Sync"), calendar: Place.calendar) { Place.now }
         }
-        failures = connection?.failures ?? []; problem = connection?.trouble
+        failures = connection?.failures ?? []
+        // What is waiting for the Mac cannot be read: nothing would leave, and nobody would say it.
+        problem = connection == nil ? "Lo que haces aquí no está saliendo hacia el Mac: cierra Deep Work y ábrelo otra vez, o libera espacio" : connection?.trouble
+        known = connection?.lastDay ?? known
     }
 
     // MARK: Clock and file
@@ -188,7 +207,8 @@ import WidgetKit
     }
     private func undo(_ undo: AgendaUndo) {
         hiding?.cancel()
-        together { toast = nil; leaving = []; change(undoable: false) { undo.apply(to: &$0, now: now) } }
+        var stays: String?
+        together { toast = nil; leaving = []; change(stays, undoable: false) { stays = undo.apply(to: &$0, now: now) } }
         Haptic.settle()
     }
 
@@ -238,7 +258,7 @@ import WidgetKit
             return pushed ?? (start == nil ? "Hasta las \(new.end.clock)" : "A las \(new.start.clock)")
         }
         change(said(), letGo: letGo) { a in
-            let before = a; defer { pushed = a.pushed(since: before, by: id, calendar) }
+            let before = a; defer { pushed = a.taken(id, since: before, now: now, calendar) ?? a.pushed(since: before, by: id, calendar) }
             if let start { others = a.move(id, to: start, now: now, calendar) } else if let end { others = a.resize(id, to: end, now: now, calendar) }
         }
         Haptic.settle()
@@ -269,15 +289,22 @@ import WidgetKit
         let n = block.tasks.compactMap { saved.task($0) }.count { !$0.done }
         return n == 0 ? "" : n == 1 ? ". Queda 1 tarea" : ". Quedan \(n) tareas"
     }
-    func finish() {
+    func finish(written: Set<String> = []) {
         close(); var ended: Block?
-        change(ended.map { "\($0.title), \(Spanish.duration($0.workedTime(at: now)))" + left($0) }) { ended = $0.finish(now: now, calendar) }
+        change(ended.map { "\($0.title), \(Spanish.duration($0.workedTime(at: now)))" + left($0) }) { ended = $0.finish(now: now, calendar, written: written) }
         Haptic.close(); askIfAhead()
     }
     func extend(_ block: Block) { move(block.id, end: block.projectedEnd(at: now).addingTimeInterval(900)) }
-    func didIt(_ id: String) { close(); change("Hecho") { $0.didIt(id) }; Haptic.close() }
+    func didIt(_ id: String, written: Set<String> = []) { close(); change("Hecho") { $0.didIt(id, written: written) }; Haptic.close() }
+    /// To the hour its button said; if that was taken meanwhile nothing moves, and the button says the new one.
+    func moveLater(_ id: String, to start: Date) {
+        close(); var went = false
+        change(went ? saved.block(id).map { "\(when($0)), \($0.title)" } : "Ese hueco ya no está libre") { went = $0.moveLater(id, to: start, now: now, calendar) }
+        Haptic.settle()
+        if went { askForNotices(for: id) }
+    }
     func toList(_ block: Block) { close(); change("En la lista") { $0.sendToList(block.id, due: block.tasks.isEmpty ? day : nil) } }
-    func remove(_ block: Block) { close(); change("Quitado") { $0.removeBlock(block.id) } }
+    func remove(_ block: Block) { dropPlan(); close(); change("Quitado") { $0.removeBlock(block.id) } }
     func step(_ task: TaskEntry) { change { $0.complete(task.id, !task.done) }; Haptic.complete() }
 
     // MARK: List
@@ -290,7 +317,30 @@ import WidgetKit
     func openTask(_ id: String) { Haptic.pick(light: true); sheet = .task(id) }
     func close() { sheet = nil }
     /// The sheet is gone, by the finger or by a button.
-    func closed() { if sheet == nil { if plan?.id != nil { askIfAhead() }; plan = nil } }
+    func closed() {
+        guard sheet == nil else { return }
+        // Something else took its place (a notice, «Apuntar»): what was written is still to be saved or thrown away.
+        if planTouched { return sheet = .plan }
+        if plan?.id != nil { askIfAhead() }
+        // The day behind went along with a day that was not saved: back to where the block is.
+        let block = plan?.id.flatMap { saved.block($0) }
+        together(nil) { if let came { day = block.map { Day($0.start, calendar) } ?? came }; plan = nil }
+        came = nil
+    }
+    /// The day the block's sheet was opened on, once another is chosen in it. Never drawn.
+    private var came: Day?
+    /// Up to where a block can be taken: the days the Mac knows.
+    var lastDay: Day { max(today, known ?? today.adding(13, calendar)) }
+    @Shown private var known: Day?
+    /// The hours behind follow the day chosen, to see where it falls.
+    func replan(_ start: Date) {
+        together(nil) {
+            plan?.start = start
+            guard Day(start, calendar) != day else { return }
+            if came == nil { came = day }
+            day = Day(start, calendar); target = Target(day: day, hour: start.hour, animated: false)
+        }
+    }
     @discardableResult func done(_ task: TaskEntry) -> Bool { leave(task); return change("Hecha") { $0.complete(task.id, true) } }
     /// From its circle in a list: kept at once, whatever happens to the app next. What waits is only the drawing.
     func finish(_ task: TaskEntry) {
@@ -311,6 +361,38 @@ import WidgetKit
 
     // MARK: A block, new or not
 
+    var planTouched: Bool { plan != nil && (plan != opened || !planText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+    /// On disk as it is written, like what is written in +: iOS may close the app at any moment.
+    func keepPlan() {
+        if plan != failed { planProblem = nil }
+        guard let plan, let opened, planTouched, let data = try? JSONEncoder().encode(PlanDraft(plan: plan, opened: opened, text: planText)) else { return Place.shared?.removeObject(forKey: Self.planKey) ?? () }
+        Place.shared?.set(data, forKey: Self.planKey)
+    }
+    private func dropPlan() { opened = plan; planText = ""; planProblem = nil; Place.shared?.removeObject(forKey: Self.planKey) }
+    func discardPlan() { dropPlan(); close() }
+    private func show(_ new: BlockPlan) { plan = new; opened = new; planText = ""; planProblem = nil; sheet = .plan }
+    /// Another one is asked for with this one half written: first this.
+    private func busy() -> Bool {
+        guard planTouched else { return false }
+        failed = plan; planProblem = "Guarda esto o descártalo antes de abrir otro"; sheet = .plan; Haptic.pick(light: true); return true
+    }
+    /// What was half written when the app was closed. Its block may have gone meanwhile: then it is a new one.
+    func bringPlan() {
+        guard let data = Place.shared?.data(forKey: Self.planKey), var draft = try? JSONDecoder().decode(PlanDraft.self, from: data) else { return }
+        // Saved, and closed before this could be thrown away.
+        if draft.plan.fresh.contains(where: { saved.task($0.id) != nil }) { return Place.shared?.removeObject(forKey: Self.planKey) ?? () }
+        if let block = draft.plan.id.flatMap({ saved.block($0) }) {
+            let now = saved.plan(for: block); draft.plan = draft.plan.over(now, from: draft.opened); draft.opened = now
+        } else { draft.plan.id = nil }
+        // Saved already, all of it: there is nothing half written.
+        if draft.plan == draft.opened, draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return Place.shared?.removeObject(forKey: Self.planKey) ?? () }
+        plan = draft.plan; opened = draft.opened; planText = draft.text; day = Day(draft.plan.start, calendar); sheet = .plan
+        // Another day was chosen in it: thrown away, back to where the block is.
+        if let block = draft.plan.id.flatMap({ saved.block($0) }), Day(block.start, calendar) != day { came = Day(block.start, calendar) }
+    }
+    /// Before an action of the sheet: what is written in it goes first. False: it could not be saved, and the sheet says why.
+    func planSaved() -> Bool { !planTouched || savePlan() }
+
     struct Choice: Identifiable { var task: TaskEntry, detail: String?; var id: String { task.id } }
     /// What can go in it: what it had, what was just written and the list, with «lo primero» on top.
     var choices: [Choice] {
@@ -325,9 +407,10 @@ import WidgetKit
     }
     /// At that hour, up to an hour long: less if something comes before.
     func openPlan(at start: Date, tasks: [String] = []) {
+        if busy() { return }
         let next = saved.blocks(on: day, calendar).map(\.start).filter { $0 > start }.min() ?? day.end(calendar)
-        plan = BlockPlan(start: start, length: max(900, min(3600, next.timeIntervalSince(start))), tasks: tasks)
-        Haptic.pick(light: true); sheet = .plan; scroll(to: start)
+        show(BlockPlan(start: start, length: max(900, min(3600, next.timeIntervalSince(start))), tasks: tasks))
+        Haptic.pick(light: true); scroll(to: start)
     }
     /// In the first gap from the day on screen.
     func openPlan(for task: TaskEntry) {
@@ -360,7 +443,7 @@ import WidgetKit
             return Haptic.settle()
         }
     }
-    func edit(_ block: Block) { plan = saved.plan(for: block); sheet = .plan; if block.work == nil { scroll(to: block.start) } }
+    func edit(_ block: Block) { if busy() { return }; show(saved.plan(for: block)); if block.work == nil { scroll(to: block.start) } }
     func pick(_ id: String) {
         Haptic.pick(light: true)
         withAnimation(Move.quick) { if let i = plan?.tasks.firstIndex(of: id) { plan?.tasks.remove(at: i) } else { plan?.tasks.append(id) } }
@@ -369,20 +452,33 @@ import WidgetKit
         let task = TaskEntry(title: title)
         withAnimation(Move.smooth) { plan?.fresh.append(task); plan?.tasks.append(task.id) }
     }
-    func savePlan(starting: Bool = false) {
-        guard let plan else { return }
-        defer { if starting, let id = plan.id { start(id) } }
+    /// The sheet goes only once it is saved.
+    @discardableResult func savePlan(starting: Bool = false) -> Bool {
+        // Once: the sheet is still there while it goes down.
+        guard sheet == .plan, let plan else { return false }
+        let opened = opened ?? plan
         var made: (id: String, others: Int)?, pushed: String?
         let old = plan.id.flatMap { saved.block($0) }?.start
         func said() -> String {
-            guard let made, let block = saved.block(made.id) else { return "Ahí no cabe" }
+            guard let made, let block = saved.block(made.id) else { return "" }
             return pushed ?? "\(when(block)), \(block.title)"
         }
-        close()
-        change(said(), animation: Move.entry) { let before = $0; made = $0.save(plan, now: now, calendar); pushed = made.flatMap { [after = $0] made in after.pushed(since: before, by: made.id, calendar) } }
+        let kept = change(made == nil ? nil : said(), animation: Move.entry, failed: "No se ha podido guardar. Lo que has escrito sigue en la ficha") {
+            let before = $0; var mine = plan
+            if let block = plan.id.flatMap({ before.block($0) }) { mine = plan.over(before.plan(for: block), from: opened) } else { mine.id = nil }
+            made = $0.save(mine, starting: starting, now: now, calendar); pushed = made.flatMap { [after = $0] made in after.taken(made.id, since: before, now: now, calendar) ?? after.pushed(since: before, by: made.id, calendar) } }
+        guard kept, let made else {
+            keepPlan(); failed = self.plan; planProblem = kept ? "Ahí no cabe: cambia la hora o la duración" : "No se ha podido guardar"
+            return false
+        }
+        dropPlan(); close()
         Haptic.settle()
-        if !starting, let made, saved.block(made.id)?.start != old { askForNotices(for: made.id) }
+        if starting, let id = plan.id { start(id); return true }
+        if saved.block(made.id)?.start != old { askForNotices(for: made.id) }
+        return true
     }
+    /// «Lo hice» is of the hour it had: one half changed in the sheet is not saved with it.
+    func planAtItsHour() { if let opened { plan?.start = opened.start; plan?.length = opened.length } }
 
     // MARK: Capture
 

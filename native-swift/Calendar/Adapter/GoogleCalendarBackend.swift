@@ -82,7 +82,9 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// changes from now on, and what it kept as it was would never come back.
     private var unread: Set<String> = []
     /// Refused with nobody waiting for the answer, by `opID`.
-    private var orphans: Set<String> = []
+    private var orphans: Set<String> = [], live: Set<String> = []
+    /// Answered, and not yet noted on the main thread. Under `stateLock`.
+    private var landing: [String: String] = [:]
 
     /// Durable persistent outbox + coalescing queue (disk-backed when `cacheDirectory != nil` or `durableOutbox == true`).
     var outbox: GoogleCalendarOutbox
@@ -1187,6 +1189,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             }
 
             let execResult = executeOutboxOp(op)
+            stateLock.withLock { landing[op.opID] = op.eventID }
             switch execResult {
             case .done(let event, let newTag, let rawUpdated, let refreshCalIDs):
                 outbox.completeInFlight(op.opID, tag: newTag)
@@ -1206,6 +1209,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                 let is429: Bool = { if case HTTPError.rateLimited = underlyingError { return true }; return false }()
                 let canRetry = durableOutbox || (is429 && op.attempts < 3)
                 if canRetry {
+                    defer { stateLock.withLock { landing[op.opID] = nil } }
                     let requeued = outbox.requeueInFlight(op.opID, retryAfter: retryAfter, now: clock())
                     let wait = requeued?.nextRetryAt.map { max(0.02, $0.timeIntervalSince(clock())) } ?? 0.5
                     if durableOutbox && !networkOnline {
@@ -1389,6 +1393,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     private func finishOutboxOpSuccess(_ op: GoogleOutboxOp, event: CalendarEvent?, newTag: String?,
                                        rawUpdated: [(calID: String, record: GoogleRawRecord?)], refreshCalIDs: [String]) {
         let callbacks = opCallbacks.removeValue(forKey: op.opID) ?? []
+        stateLock.withLock { landing[op.opID] = nil }
         let latestGen = stateLock.withLock { eventGeneration[op.eventID] ?? 0 }
         let isStale = op.generation < (stateLock.withLock { appliedEventGeneration[op.eventID] ?? 0 })
 
@@ -1440,15 +1445,20 @@ final class GoogleCalendarBackend: CalendarBackend {
     var refusals: [CalendarRefusal] {
         outbox.untold.filter { orphans.contains($0.opID) && !unread.contains($0.calendarID) }.map { op in
             let change: CalendarRefusal.Change = switch op.kind { case .create: .create; case .patch, .saveSeries: .change; case .delete, .deleteSeries: .remove }
-            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""], copies: op.copies ?? [])
+            return CalendarRefusal(id: op.opID, change: change, event: op.event, before: op.expected, reason: op.refused ?? "", steps: op.steps ?? [""], copies: op.copies ?? [], live: live.contains(op.opID))
         }
     }
     func keepRefusal(_ id: String, for steps: [String]) { outbox.keepRefusal(id, for: steps) }
+    /// Also between Google's answer and what it changes here.
+    func waits(_ eventID: String) -> Bool { stateLock.withLock { landing.values.contains(eventID) } || outbox.snapshotAll().contains { $0.eventID == eventID } }
+    var queueProblem: String? { outbox.problem }
 
     /// `spared`: what was not made because this was refused (`refuseInFlight`).
     private func finishOutboxOpFailure(_ op: GoogleOutboxOp, error: Error, spared: [GoogleOutboxOp] = []) {
         let callbacks = opCallbacks.removeValue(forKey: op.opID) ?? []
-        if !callbacks.isEmpty { outbox.keepRefusal(op.opID, for: []) }
+        stateLock.withLock { landing[op.opID] = nil }
+        // A gesture of his is said at once, but perhaps to nobody: whoever draws it forgets it once it has been in front of him.
+        if !callbacks.isEmpty { if (op.steps ?? [""]) == [""] { orphans.insert(op.opID); live.insert(op.opID) } else { outbox.keepRefusal(op.opID, for: []) } }
         switch op.kind {
         case .create, .patch:
             if var pending = pendingWrites[op.eventID] {

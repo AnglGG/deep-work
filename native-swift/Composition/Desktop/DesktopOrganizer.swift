@@ -80,19 +80,30 @@ struct OrganizerState: Codable, Equatable {
     /// (elsewhere too), so its tasks are back in the bandeja.
     private(set) var readDays: Set<String> = []
     var todayEvents: [CalendarEvent] { todayReading.events }
+    /// Whether a session cut short by the app dying has been told since it opened.
+    var cutTold = false
     /// The Google pill of the bar («Reconectar Google», «Abriendo Google…»), when Google needs Ángel.
     var googleNotice: OrganizerNotice?
     /// Tasks whose «done» has been sent and has no answer yet.
     var completing: Set<String> = []
+    /// Whether the last one discarded has been looked for since the app opened (`takeUpDiscarded`).
+    var discardLooked = false
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
     /// The event in the editor as it was when it opened; and as it was when he was told that it had changed, with what he was told.
     var editing: (seen: CalendarEvent, now: CalendarEvent?, told: [String])?
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// A refusal kept until he has read it has the turn on the notice (`tellRefusals`), and how long reading it takes.
     var tellingRefusal = false, refusalSeconds: TimeInterval = 10
+    /// Those that came with the app open and him somewhere else.
+    var missedRefusals: Set<String> = []
+    /// The day each refusal with something written was last told, and those of what was saved from the editor, or made, with the app open.
+    var toldToday: [String: Date] = [:], written: Set<String> = []
+    var editorFile = EditorFile()
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
     /// needs signing in again (Reconectar).
     var googleCache: [CalendarEvent] = []
+    /// Said once that what is being captured cannot be written down.
+    var draftFailed = false
     var googleUpdated: Date?
     /// Google status of the last planner read (the calendar screen's own schedule is not refreshed here).
     private(set) var calendarQuery = CalendarQuery()
@@ -165,6 +176,8 @@ struct OrganizerState: Codable, Equatable {
     var meetingWake: Timer?
     var running: Bool { timer != nil }
     private var observers: [NSObjectProtocol] = []
+    /// Said in the sync detail until the app is closed: its file could not be read on opening, or cannot be written now.
+    private var stateProblem: String?, stateUnsaved = false
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
     var calendar: Calendar { services.calendar }
 
@@ -199,10 +212,13 @@ struct OrganizerState: Codable, Equatable {
     }
     private func savedState() -> OrganizerState {
         try? FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
-        guard let data = try? Data(contentsOf: stateURL) else { return OrganizerState() }
-        if let state = try? JSONDecoder().decode(OrganizerState.self, from: data) { return state }
+        guard FileManager.default.fileExists(atPath: stateURL.path) else { return OrganizerState() }
+        if let data = try? Data(contentsOf: stateURL), let state = try? JSONDecoder().decode(OrganizerState.self, from: data) { return state }
         // Damaged: a copy stays beside it, as the next change writes over it.
-        try? FileManager.default.copyItem(at: stateURL, to: services.directory.appendingPathComponent("organizer-state-ilegible-\(Int(Date().timeIntervalSince1970)).json"))
+        stateProblem = "no se ha podido leer qué tareas iban en cada bloque ni otros ajustes; hay una copia del archivo en la carpeta de Deep Work"
+        let aside = services.directory.appendingPathComponent("organizer-state-ilegible-\(Int(Date().timeIntervalSince1970)).json")
+        // One that cannot even be read cannot be copied either.
+        do { try FileManager.default.copyItem(at: stateURL, to: aside) } catch { try? FileManager.default.moveItem(at: stateURL, to: aside) }
         return OrganizerState()
     }
 
@@ -252,6 +268,8 @@ struct OrganizerState: Codable, Equatable {
         // Read again here: Ajustes may have changed them while the keychain answered.
         (catalog, projectsFile) = services.savedProjects?() ?? (value.catalog, value.projectsFile)
         tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar, sleep: services.pause))
+        // Open since before: from now on it knows his lists.
+        capture.context = captureContext(); capture.rows = captureRows()
         renderStatus()
     }
 
@@ -302,7 +320,8 @@ struct OrganizerState: Codable, Equatable {
 
     /// Tasks from every origin and Gestor's list. Never blocks the main thread.
     func refresh() async {
-        guard !refreshing else { return }
+        // One of them does not answer: the others are read all the same.
+        guard !refreshing else { if tasks.stuck(for: 5) { await tasks.refresh(now: now()) }; return }
         skippedRefreshes = 0
         refreshing = true; render()
         await tasks.refresh(now: now())
@@ -341,7 +360,8 @@ struct OrganizerState: Codable, Equatable {
         do {
             try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(state).write(to: stateURL, options: .atomic)
-        } catch { shell?.notify("No se pudo guardar el estado del organizador.") }
+            if stateUnsaved { stateUnsaved = false; renderSoon() }
+        } catch { shell?.notify("No se pudo guardar el estado del organizador."); if !stateUnsaved { stateUnsaved = true; renderSoon() } }
     }
 
     // MARK: Rendering
@@ -488,10 +508,11 @@ struct OrganizerState: Codable, Equatable {
             context: columnContext(now: now))
         renderStatus()
         rendered()
+        takeUpDiscarded()
         followOvertime()
         followMeetings()
         notices?.follow()
-        tellRefusals()
+        settleFollows(); takeUpDraft(); tellCut(); tellRefusals()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read.
@@ -639,6 +660,8 @@ struct OrganizerState: Codable, Equatable {
         if let problem = tasks.persistError ?? tasks.loadError {
             lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error))
         }
+        if let problem = runtime.calendar.queueProblem { lines.append(OrganizerStatusLine(name: "Cambios para Google", note: problem, tone: .error)) }
+        if let problem = stateUnsaved ? "no se puede guardar en el disco lo que cambias en los bloques" : stateProblem { lines.append(OrganizerStatusLine(name: "Datos de los bloques", note: problem, tone: .error)) }
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
         screen.setStatus(lines)
@@ -828,7 +851,7 @@ struct OrganizerState: Codable, Equatable {
                 unit = tasks.units.first { $0.id == unitID } ?? unit
             }
             switch unit.status {
-            case .undone: restore()
+            case .undone: restore(); tellMissing(unit)
             // Still on its way: the local marks wait for the engine's answer, however late (`settlePendingUndos`).
             case .undoing: pendingUndos[unitID] = restore; shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
             // Refused in the meantime: there is nothing of it.
@@ -846,10 +869,15 @@ struct OrganizerState: Codable, Equatable {
             guard let unit = tasks.units.first(where: { $0.id == unitID }) else { pendingUndos[unitID] = nil; continue }
             switch unit.status {
             case .undoing: continue
-            case .undone: pendingUndos[unitID] = nil; restore()
+            case .undone: pendingUndos[unitID] = nil; restore(); tellMissing(unit)
             default: pendingUndos[unitID] = nil; shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit))
             }
         }
+    }
+    /// A deleted task that is back without all it had under it.
+    func tellMissing(_ unit: TaskWriteUnit) {
+        let missing = unit.writes.map(\.missing).reduce(0, +)
+        if missing > 0 { shell?.notify("«\(unit.title)» ha vuelto sin \(missing == 1 ? "una de sus subtareas" : "\(missing) de sus subtareas"): su lista no la\(missing == 1 ? "" : "s") ha aceptado.") }
     }
     static func undoRefusal(_ unit: TaskWriteUnit) -> String {
         unit.writes.contains { $0.undo == .failed("repeats") } ? "No se pudo deshacer: se repite y ya ha pasado a su siguiente fecha." : undoRefusal(unit.status)
@@ -962,10 +990,9 @@ struct OrganizerState: Codable, Equatable {
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
         let place = shell?.holdUndo(), making = createTask(title: title, due: due, origin: destination.origin, minutes: nil)
         Task {
-            let (result, steps, _) = await making.value
+            let (_, steps, id) = await making.value
             render()
-            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard !steps.isEmpty else { shell?.dropUndo(place); return }
+            guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(place); return }
             offerUndo("\(Self.quoted(title)) creada en \(destination.label).", place: place) { [weak self] in self?.undoUnits(steps) }
         }
     }
@@ -1218,7 +1245,7 @@ struct OrganizerState: Codable, Equatable {
     func writeMove(_ id: String, start: Date, end: Date, scope: CalendarScope, tells: Bool = false) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end); fields.tellsGuests = tells
-        let place = shell?.holdUndo()
+        let place = shell?.holdUndo(), follow = scope == .this ? keepFollow(event, start: start) : nil
         do {
             var replanned: (() -> Void)?, ticket: CalendarUndoTicket?, undone = false
             // Both single occurrences and series moves go to Google in the background (0 main-thread network blocks).
@@ -1226,10 +1253,11 @@ struct OrganizerState: Codable, Equatable {
             let bgDone: (Error?) -> Void = { [weak self] error in
                 // A later change of the same block took over: this one keeps its place in ⌘Z, without a notice.
                 guard let self else { return }
+                defer { tasks.forget(follow: follow?.id) }
                 guard blockWrites[id]?.token == token else {
                     // A newer move of the same block took its notice (⌃⌥→ twice): its task still goes with it, a step at a time.
                     if error != nil { dropUndo(place) }
-                    else if !undone, scope == .this, let ticket, let back = followDay(event, start: start, landed: { [weak self] in self?.shell?.fillUndo(place, "Bloque y tarea movidos.") }) {
+                    else if !undone, scope == .this, let ticket, let back = followDay(event, start: start, asked: follow, landed: { [weak self] in self?.shell?.fillUndo(place, "Bloque y tarea movidos.") }) {
                         fillUndo(place, "Bloque movido.", telling: telling(ticket)) { [weak self] in try self?.undoCalendar(ticket); replanned?(); back(); self?.render() }
                     }
                     return
@@ -1243,7 +1271,7 @@ struct OrganizerState: Codable, Equatable {
                 render()
                 // Taken back while Google answered: nothing follows it.
                 if undone { return }
-                if scope == .this { movedBlock(event, start: start, replanned: replanned, ticket: ticket ?? runtime.calendar.undoTicket, place: place) }
+                if scope == .this { movedBlock(event, start: start, replanned: replanned, ticket: ticket ?? runtime.calendar.undoTicket, place: place, follow: follow) }
                 else { seriesChanged("Serie movida en Google Calendar.", place, split: scope == .following ? event : nil) }
             }
             let queued = scope == .this
@@ -1255,7 +1283,7 @@ struct OrganizerState: Codable, Equatable {
                 blockWrites[id] = (token, .pending)
                 // ⌘Z undoes it from now on, without waiting for Google (there may be no network).
                 if let ticket, ticket.isUseful {
-                    fillUndo(place, "Bloque movido.", telling: telling(ticket)) { [weak self] in try self?.undoCalendar(ticket); undone = true; replanned?(); self?.render() }
+                    fillUndo(place, "Bloque movido.", telling: telling(ticket)) { [weak self] in try self?.undoCalendar(ticket); undone = true; self?.tasks.forget(follow: follow?.id, trip: true); replanned?(); self?.render() }
                 } else { blockSeries(place) }
                 replanned = replanSessions(from: event, to: fields)
                 render(); return
@@ -1268,8 +1296,8 @@ struct OrganizerState: Codable, Equatable {
                 self.render()
             }
             guard scope == .this else { seriesChanged("Serie movida en Google Calendar.", place, split: scope == .following ? event : nil); return }
-            movedBlock(event, start: start, replanned: replanned, ticket: runtime.calendar.undoTicket, place: place)
-        } catch { dropUndo(place); shell?.notify(error.localizedDescription); render() }
+            movedBlock(event, start: start, replanned: replanned, ticket: runtime.calendar.undoTicket, place: place, follow: follow); tasks.forget(follow: follow?.id)
+        } catch { tasks.forget(follow: follow?.id); dropUndo(place); shell?.notify(error.localizedDescription); render() }
     }
 
     /// A title in a notice: which one it speaks of, without filling the window.
@@ -1287,26 +1315,56 @@ struct OrganizerState: Codable, Equatable {
     @discardableResult func blockSeries(_ place: UUID?) -> UUID? { shell?.blockUndo("Un cambio en una serie solo se corrige a mano.", id: place) }
 
     /// After a block moved: a task's block taken to another day moves the task's day too; «Deshacer» undoes both.
-    func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?, ticket: CalendarUndoTicket, place: UUID?) {
+    func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?, ticket: CalendarUndoTicket, place: UUID?, follow: TaskWriteUnit? = nil) {
         var back: (() -> Void)?
         let who = telling(ticket), undo: () throws -> Void = { [weak self] in try self?.undoCalendar(ticket); replanned?(); back?(); self?.render() }
         let token = offerUndo("Bloque movido.", place: place, telling: who, action: undo)
         // The task is named once its origin has the new day, and only over this change's own notice.
-        back = followDay(event, start: start) { [weak self] in
+        back = followDay(event, start: start, asked: follow) { [weak self] in
             if self?.shell?.shows(token) == true { self?.offerUndo("Bloque y tarea movidos.", place: token, telling: who, action: undo) }
         }
     }
     /// The task of a block taken to another day goes with it when it was due that day. Returns the way back.
     /// `landed`: its origin has the new day. One Todoist repeats stays, it would refuse it (`TodoistSource`).
-    func followDay(_ event: CalendarEvent, start: Date, landed: (() -> Void)? = nil) -> (() -> Void)? {
+    /// `asked`: what was kept for it with the block (`keepFollow`).
+    func followDay(_ event: CalendarEvent, start: Date, asked: TaskWriteUnit? = nil, landed: (() -> Void)? = nil) -> (() -> Void)? {
+        guard let (item, day) = following(event, start: start) else { return nil }
+        return due(item, day, asked: asked, landed: landed)
+    }
+    /// Before Google is asked for the block: closed meanwhile, its task goes with it all the same (`settleFollows`).
+    func keepFollow(_ event: CalendarEvent, start: Date) -> TaskWriteUnit? {
+        guard let (item, day) = following(event, start: start, counting: true), let from = CalendarDates.parse(event.start) else { return nil }
+        let unit = TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(day), taskID: item.id)])
+        tasks.keep(.init(event: event.eventID, start: CalendarDates.text(start), from: RoutineDays.key(from, calendar), unit: unit))
+        return unit
+    }
+    /// Google has answered with the app closed: the task goes where its block is, unless somebody has given it another day since.
+    func settleFollows() {
+        guard stateLoaded, tasks.refreshedAt != nil else { return }
+        // Moved several times in a row, it is one trip: from where the first left it to where Google has it.
+        for (event, trips) in Dictionary(grouping: tasks.orphans, by: \.event) where !runtime.calendar.waits(event) {
+            let days = trips.compactMap { CalendarDates.parse($0.start) }.map { read(visibleRange(mode: .day, anchor: $0)) }, id = runtime.calendar.currentID(event)
+            guard days.allSatisfy(\.ready) else { continue }
+            let block = days.lazy.flatMap(\.events).first { $0.eventID == id }.flatMap { CalendarDates.parse($0.start) }
+            // Of what it had on disk it may be the day it left: it is being read again.
+            if block == nil, runtime.calendar.events(in: CalendarRange(start: visibleRange(mode: .day, anchor: now()).start, end: visibleRange(mode: .day, anchor: now()).end)).syncing { continue }
+            if let block, let trip = trips.last(where: { CalendarDates.parse($0.start).map { calendar.isDate($0, inSameDayAs: block) } == true }),
+               let write = trip.unit.writes.first, case let .setDue(day?) = write.change, let item = tasks.item(id: write.taskID), !item.completed, item.due?.date == trips[0].from {
+                _ = due(item, day, asked: trip.unit)
+            }
+            trips.forEach { tasks.forget(follow: $0.unit.id, trip: true) }
+        }
+    }
+    /// `counting`: with the moves of it that Google has not answered.
+    private func following(_ event: CalendarEvent, start: Date, counting: Bool = false) -> (TaskItem, TaskDue)? {
         guard let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), !item.completed, item.repeats == nil || item.origin != .todoist, let old = CalendarDates.parse(event.start),
-              !calendar.isDate(old, inSameDayAs: start), (dueOnItsWay[taskID]?.day ?? item.due?.date) == RoutineDays.key(old, calendar) else { return nil }
-        return due(item, TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time), landed: landed)
+              !calendar.isDate(old, inSameDayAs: start), ((counting ? tasks.bound(taskID) : nil) ?? dueOnItsWay[taskID]?.day ?? item.due?.date) == RoutineDays.key(old, calendar) else { return nil }
+        return (item, TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time))
     }
     /// Gives a task a day in its origin; the returned closure takes it back, also while the write is on its way.
-    func due(_ item: TaskItem, _ due: TaskDue, landed: (() -> Void)? = nil) -> () -> Void {
+    func due(_ item: TaskItem, _ due: TaskDue, asked: TaskWriteUnit? = nil, landed: (() -> Void)? = nil) -> () -> Void {
         // One after the other: two days in a row for the same task never cross on their way.
-        let before = dueOnItsWay[item.id]?.write, asked = TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)])
+        let before = dueOnItsWay[item.id]?.write, asked = asked ?? TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: item.id)])
         tasks.keep([asked])
         let write = Task { () -> String? in
             _ = await before?.value

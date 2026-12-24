@@ -19,6 +19,8 @@ public final class EventKitCalendarService: CalendarService {
     public var unsent: Bool { loaded?.unsent ?? false }
     public var refusals: [CalendarRefusal] { loaded?.refusals ?? [] }
     public func keepRefusal(_ id: String, for steps: [String]) { loaded?.keepRefusal(id, for: steps) }
+    public func waits(_ eventID: String) -> Bool { loaded?.waits(eventID) ?? false }
+    public var queueProblem: String? { loaded?.queueProblem }
     public init() {
         authorization = Self.systemPermission
         request = { completion in

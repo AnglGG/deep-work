@@ -44,6 +44,8 @@ final class TaskRowEditor: NSObject, NSTextFieldDelegate {
         }
         for chip in [date, priority] { chip.onBlur = { [weak self] in self?.saveIfFocusLeft() } }
         save.onBlur = { [weak self] in self?.saveIfFocusLeft() }
+        // ⌘Q with it open: there is no later turn for `saveIfFocusLeft`.
+        NotificationCenter.default.addObserver(self, selector: #selector(leaving), name: NSApplication.willTerminateNotification, object: nil)
         let loop: [NSView] = [title, date, priority, save]
         for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
         choosePriority(chosenPriority); chooseDate(chosenDate)
@@ -74,13 +76,11 @@ final class TaskRowEditor: NSObject, NSTextFieldDelegate {
 
     /// `refocus` puts the cursor back on an empty title; when focus has already gone elsewhere the error only shows.
     func commit(refocus: Bool = true) {
-        guard var changes = TaskText.titleChange(base, title.stringValue) else {
+        guard let changes = changes() else {
             error = "El título no puede quedar vacío"; row.needsDisplay = true
             if refocus { row.window?.makeFirstResponder(title) }
             return
         }
-        if chosenDate != base.due?.date { changes += TaskDateMenu.changes(base, to: chosenDate, now: row.today, calendar: row.calendar) }
-        if chosenPriority != base.priority { changes.append(.setPriority(chosenPriority)) }
         row.endEditing()
         if !changes.isEmpty { row.onEdit(base.id, changes) }
     }
@@ -88,6 +88,20 @@ final class TaskRowEditor: NSObject, NSTextFieldDelegate {
     var hasFocus: Bool {
         guard let responder = row.window?.firstResponder else { return false }
         return controls.contains { responder === $0 } || responder === title.currentEditor()
+    }
+    @objc private func leaving() { if row.editor === self { commit(refocus: false) } }
+    /// Its row goes from the list with it open (done elsewhere, another day, a filter): what is written is saved all the same, once the list has settled.
+    func rowGone() {
+        guard row.editor === self, let changes = changes(), !changes.isEmpty else { return }
+        row.editor = nil
+        DispatchQueue.main.async { [edit = row.onEdit, id = base.id] in edit(id, changes) }
+    }
+    /// What he has changed; nil: the title is empty.
+    private func changes() -> [TaskChange]? {
+        guard var changes = TaskText.titleChange(base, title.stringValue) else { return nil }
+        if chosenDate != base.due?.date { changes += TaskDateMenu.changes(base, to: chosenDate, now: row.today, calendar: row.calendar) }
+        if chosenPriority != base.priority { changes.append(.setPriority(chosenPriority)) }
+        return changes
     }
     /// Checked once focus has settled: moving between its own controls does not save.
     func saveIfFocusLeft() {

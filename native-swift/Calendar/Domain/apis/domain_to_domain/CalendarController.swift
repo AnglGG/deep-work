@@ -83,6 +83,8 @@ public final class CalendarController {
     }
     public var refusals: [CalendarRefusal] { service.refusals }
     public func keepRefusal(_ id: String, for steps: [String]) { service.keepRefusal(id, for: steps) }
+    public func waits(_ eventID: String) -> Bool { service.waits(eventID) }
+    public var queueProblem: String? { service.queueProblem }
     /// The day whose events `schedule` keeps for edits and undo.
     public func setRange(_ date: Date) { range = CalendarDates.range(date) }
 }

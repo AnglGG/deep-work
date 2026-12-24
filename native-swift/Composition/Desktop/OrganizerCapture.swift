@@ -8,7 +8,32 @@ import CaptureUI
 /// The one capture field (⌥Space anywhere, ⌘K and «Nueva tarea» in the window): a task, a calendar block or a birthday,
 /// through the same paths as the window (task engine, calendar, search).
 extension DesktopOrganizer {
+    /// What was being written when the app was closed.
+    private var draftURL: URL { services.directory.appendingPathComponent("captura.json") }
+    private func keepDraft(_ draft: CaptureDraft?) {
+        guard let draft else { try? FileManager.default.removeItem(at: draftURL); return }
+        do {
+            try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(draft).write(to: draftURL, options: .atomic)
+            draftFailed = false
+        } catch { if !draftFailed { shell?.notify("Lo que escribes no se está guardando en el Mac: termina antes de cerrar Deep Work.") }; draftFailed = true }
+    }
+    /// Until the keychain answers there is nowhere to write: said there, over what is written.
+    private func unready(_ intent: CaptureIntent) -> String? {
+        switch intent {
+        case let .createTask(task): guard destination(id: task.destination.id) == nil else { return nil }
+        case .createBlock: guard !canPlan else { return nil }
+        case .createBirthday: return nil
+        case .none, .search: return nil
+        }
+        guard services.createIn == nil else { return nil }
+        return tasks.waitsForOrigins ? "Aún se están abriendo tus listas: pulsa ↵ otra vez en un momento" : "Conecta un calendario, Todoist, Notion o Recordatorios en Ajustes para guardarlo"
+    }
+
     func connectCapture() {
+        if let data = try? Data(contentsOf: draftURL), let draft = try? JSONDecoder().decode(CaptureDraft.self, from: data) { capture.draft = draft }
+        capture.onDraft = { [weak self] in self?.keepDraft($0) }
+        capture.unready = { [weak self] in self?.unready($0) }
         screen.column.onNewTask = { [weak self] in self?.openCapture() }
         screen.column.keepsDates = { [weak self] origin in self?.source(origin)?.keepsDates(origin) ?? true }
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
@@ -132,7 +157,10 @@ extension DesktopOrganizer {
         let read = services.frontPage()
         captureOpening += 1
         let opening = captureOpening
-        capture.link = nil
+        // Something half written keeps its own link.
+        let started = capture.draft != nil
+        if !started { capture.link = nil }
+        if searching { capture.searchApart() }
         capture.projectImages = captureImages()
         capture.context = captureContext()
         capture.rows = captureRows()
@@ -140,7 +168,7 @@ extension DesktopOrganizer {
         presentCapture(capture)
         // Taking the keyboard selects what is written: the cursor goes back after the «/».
         if searching { capture.search() }
-        guard let read else { return }
+        guard let read, !started else { return }
         Task { [weak self] in
             let link = await read()
             // Closed, saved or opened again meanwhile: it is not that one's.
@@ -165,10 +193,9 @@ extension DesktopOrganizer {
         let making = createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
             origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url)
         Task {
-            let (result, steps, _) = await making.value
+            let (_, steps, id) = await making.value
             render()
-            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
-            guard !steps.isEmpty else { shell?.dropUndo(step); return }
+            guard !steps.isEmpty, tasks.item(id: id) != nil else { shell?.dropUndo(step); return }
             offerUndo(Self.quoted(task.title) + " creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".", place: step) { [weak self] in
                 self?.undoUnits(steps)
             }
@@ -192,13 +219,15 @@ extension DesktopOrganizer {
             var (result, steps) = await confirm(made, source: source), left = rest.map(\.id)
             // Refused: what was going behind it does not go.
             defer { tasks.forget(left) }
-            guard Self.reached(result) else { return (result, steps, create.taskID) }
+            // It is nowhere else to be seen: said with its name and kept until he reads it (`tellRefusals`).
+            guard Self.reached(result) else { tasks.watch([made.id]); return (result, steps, create.taskID) }
             for unit in rest {
                 left.removeAll { $0 == unit.id }
                 let (next, more) = await confirm(unit, source: source)
                 steps += more
                 if result == .applied || !Self.reached(next) { result = next }
-                guard Self.reached(next) else { break }
+                // «Sin su duración» is said with what was made.
+                guard Self.reached(next) else { if case .setPriority = unit.writes[0].change { tasks.watch([unit.id]) }; break }
             }
             return (result, steps, create.taskID)
         })
@@ -248,7 +277,7 @@ extension DesktopOrganizer {
         Task {
             let (result, steps, _) = await making.value
             render()
-            if case let .failed(reason) = result { shell?.dropUndo(step); shell?.notify(reason); return }
+            if case .failed = result { shell?.dropUndo(step); return }
             offerUndo(notice, place: step) { [weak self] in self?.undoUnits(steps) }
         }
     }

@@ -83,6 +83,7 @@ struct BlockSheet: View {
     @Environment(DayModel.self) private var model
     @Environment(\.dynamicTypeSize) private var type
     @State private var fresh = ""
+    @State private var leaving = false
     @FocusState private var writing: Bool
 
     var body: some View {
@@ -90,17 +91,30 @@ struct BlockSheet: View {
             let block = plan.id.flatMap { model.saved.block($0) }, phase = block?.phase(at: model.now), measured = block?.work != nil
             NavigationStack {
                 List {
+                    if let problem = model.planProblem { Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityIdentifier("plan-problema") } }
                     if !measured {
                         Section {
                             // Read from the model, never from the plan this was drawn with: typing fast, letters were lost.
                             TextField(model.saved.name(for: model.saved.tasks(of: plan)), text: Binding { model.plan?.title ?? "" } set: { model.plan?.title = $0 }).accessibilityIdentifier("plan-nombre").accessibilityLabel("Nombre")
                             // With very large text the length did not fit beside the hour.
-                            let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                            let line = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout()), day = Day(plan.start, model.calendar)
                             line {
-                                DatePicker("Empieza", selection: Binding { model.plan?.start ?? plan.start } set: { model.plan?.start = $0 }, in: model.day.start(model.calendar)...model.day.end(model.calendar).addingTimeInterval(-900), displayedComponents: .hourAndMinute).labelsHidden().fixedSize().accessibilityIdentifier("plan-empieza")
-                                Stepper(value: Binding { model.plan?.length ?? plan.length } set: { model.plan?.length = $0 }, in: 900...max(900, model.day.end(model.calendar).timeIntervalSince(plan.start)), step: 900) {
+                                DatePicker("Empieza", selection: Binding { model.plan?.start ?? plan.start } set: { model.replan($0) }, in: day.start(model.calendar)...day.end(model.calendar).addingTimeInterval(-900), displayedComponents: .hourAndMinute).labelsHidden().fixedSize().accessibilityIdentifier("plan-empieza")
+                                Stepper(value: Binding { model.plan?.length ?? plan.length } set: { model.plan?.length = $0 }, in: 900...max(900, day.end(model.calendar).timeIntervalSince(plan.start)), step: 900) {
                                     Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: type.isAccessibilitySize ? .leading : .trailing).accessibilityIdentifier("plan-dura")
                                 }.accessibilityLabel("Dura")
+                            }
+                            // Only one already there, and in a single row: the tasks stay in sight. A past block keeps its own day until another is chosen.
+                            if let block {
+                                let first = min(model.today, Day(block.start, model.calendar)), last = max(model.lastDay, day)
+                                line {
+                                    if let next = model.saved.tomorrow(block, now: model.now, model.calendar) {
+                                        Button(Spanish.tomorrow(next, model.calendar)) { model.close(); model.move(block.id, start: next.same) }.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).lineLimit(type.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
+                                            .disabled(model.planTouched).accessibilityIdentifier("ficha-Mañana")
+                                    } else { Text("Día") }
+                                    if !type.isAccessibilitySize { Spacer(minLength: 8) }
+                                    DatePicker("Día", selection: Binding { model.plan?.start ?? plan.start } set: { model.replan($0) }, in: first.start(model.calendar)...last.end(model.calendar).addingTimeInterval(-900), displayedComponents: .date).labelsHidden().fixedSize().accessibilityIdentifier("plan-dia")
+                                }
                             }
                         }
                     }
@@ -121,25 +135,36 @@ struct BlockSheet: View {
                 }
                 .labelStyle(RowLabel()).navigationTitle(plan.id == nil ? "¿Qué haces a las \(plan.start.clock)?" : block?.title ?? "").navigationSubtitle(Spanish.when(Day(plan.start, model.calendar), today: model.today, model.calendar).capitalizedFirst + (plan.tasks.isEmpty ? "" : plan.tasks.count == 1 ? " · 1 tarea" : " · \(plan.tasks.count) tareas")).toolbarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { model.close() }.accessibilityIdentifier("cancelar") }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar", systemImage: "xmark") { if model.planTouched { leaving = true } else { model.close() } }.confirmationDialog("¿Descartar lo escrito?", isPresented: $leaving) { discard }.accessibilityIdentifier("cancelar") }
                     ToolbarItem(placement: .confirmationAction) { Button(plan.id == nil ? "Poner" : "Guardar", systemImage: "checkmark") { add(); model.savePlan() }.accessibilityIdentifier("plan-guardar") }
                     if let block, let phase { actions(block, phase) }
                 }
             }
+            // Not by the finger with something written in it: it leaves by its buttons, that ask.
+            .interactiveDismissDisabled(model.planTouched)
+            .onAppear { fresh = model.planText }
+            .onChange(of: fresh) { model.planText = fresh; model.keepPlan() }.onChange(of: model.plan) { model.keepPlan() }
             .presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
     }
     @ToolbarContentBuilder private func actions(_ block: Block, _ phase: Phase) -> some ToolbarContent {
         if phase == .running || phase == .paused {
             ToolbarItemGroup(placement: .bottomBar) {
-                Button("+15 min") { model.close(); model.extend(block) }.accessibilityIdentifier("ficha-+15 min")
-                Button(phase == .paused ? "Seguir" : "Pausar") { model.close(); model.togglePause() }.accessibilityIdentifier("ficha-pausar")
+                Button("+15 min") { first { model.close(); model.extend(block) } }.accessibilityIdentifier("ficha-+15 min")
+                Button(phase == .paused ? "Seguir" : "Pausar") { first { model.close(); model.togglePause() } }.accessibilityIdentifier("ficha-pausar")
             }
             ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) { Button("Terminar") { model.finish() }.accessibilityIdentifier("ficha-Terminar") }
+            ToolbarItem(placement: .bottomBar) { Button("Terminar") { add(); let written = written; first { model.finish(written: written) } }.accessibilityIdentifier("ficha-Terminar") }
         } else {
             ToolbarSpacer(.flexible, placement: .bottomBar)
-            if phase == .missed { ToolbarItem(placement: .bottomBar) { Button("Lo hice") { model.didIt(block.id) }.accessibilityIdentifier("ficha-Lo hice") } }
+            if phase == .missed {
+                if let to = model.saved.later(block, now: model.now, model.calendar) {
+                    // What is half changed here is kept with the tick, never lost to a move.
+                    ToolbarItem(placement: .bottomBar) { Button(Spanish.move(block, to: to, now: model.now, model.calendar)) { model.moveLater(block.id, to: to) }.disabled(model.planTouched).accessibilityLabel(Spanish.move(block, to: to, now: model.now, model.calendar, whole: true)).accessibilityIdentifier("ficha-Mover") }
+                    ToolbarSpacer(.fixed, placement: .bottomBar)
+                }
+                ToolbarItem(placement: .bottomBar) { Button("Lo hice") { add(); let written = written; model.planAtItsHour(); first { model.didIt(block.id, written: written) } }.accessibilityIdentifier("ficha-Lo hice") }
+            }
             else { ToolbarItem(placement: .bottomBar) { Button("Empezar") { add(); model.savePlan(starting: true) }.accessibilityIdentifier("ficha-Empezar") } }
         }
     }
@@ -159,8 +184,12 @@ struct BlockSheet: View {
             .accessibilityElement(children: .ignore).accessibilityLabel((completes ? (task.done ? "Desmarcar " : "Completar ") : on ? "Quitar " : "Añadir ") + [task.title, choice.detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityIdentifier("elegir-\(task.id)")
     }
+    private var discard: some View { Button("Descartar", role: .destructive) { model.discardPlan() } }
+    private var written: Set<String> { Set(model.plan?.fresh.map(\.id) ?? []) }
+    /// What is written goes with it.
+    private func first(_ action: () -> Void) { add(); if model.planSaved() { action() } }
     private func add() {
-        let text = fresh.trimmingCharacters(in: .whitespacesAndNewlines); fresh = ""
+        let text = fresh.trimmingCharacters(in: .whitespacesAndNewlines); fresh = ""; model.planText = ""
         if !text.isEmpty { model.add(text) }
     }
 }

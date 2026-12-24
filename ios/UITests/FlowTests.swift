@@ -12,6 +12,8 @@ private extension XCUIElement {
     }
     func appears(within seconds: TimeInterval) -> Bool { soon(seconds) { exists } }
     func leaves(within seconds: TimeInterval) -> Bool { soon(seconds) { !exists } }
+    /// Seen whole, where it stays: while a day slides in it is there already, and cannot be pressed.
+    func settles(within seconds: TimeInterval) -> Bool { soon(seconds) { exists && isHittable } }
 }
 
 /// The main flows, on the prototype's Monday at 11:42.
@@ -143,7 +145,8 @@ final class FlowTests: XCTestCase {
             throw XCTSkip("this simulator refuses them until it is started again with the permission given")
         }
         XCTAssertFalse(app.staticTexts["Los avisos no están saliendo."].exists)
-        system("label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=15:30:00", "Llamar al gestor=17:30:00", "Preparar la presentación de Estudio=09:00:00")
+        system("label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=15:30:00", "Llamar al gestor=17:30:00", "Entregar la práctica de Historia de la Moda=08:58:59")
+        system("label CONTAINS %@", "Hoy: 2 cosas=08:58:59") // Marta's birthday and what is due that day.
         write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
         let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -160,7 +163,7 @@ final class FlowTests: XCTestCase {
     func testOpensOverTheOlderApp() throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["OVER_THE_OLDER_APP"] == nil, "only from ios/upgrade.sh")
         app.launchArguments = ["-verAvisos", "YES"]; app.launch()
-        system("label BEGINSWITH 'permiso 2' AND label CONTAINS 'esperan 2:' AND label CONTAINS %@ AND label CONTAINS %@", "Pagar la luz=09:00:00", "Dentista=19:00:00")
+        system("label BEGINSWITH 'permiso 2' AND label CONTAINS 'esperan 2:' AND label CONTAINS %@ AND label CONTAINS %@", "Pagar la luz=08:58:59", "Dentista=19:00:00")
         XCTAssertFalse(question.exists); bar("Tareas"); XCTAssertTrue(app.buttons["Completar Pagar la luz"].firstMatch.waitForExistence(timeout: patience)); picture("tras-actualizar")
         // Changed with the new one, they follow.
         write("Correr mañana a las 10"); system("label CONTAINS 'esperan 3:'"); XCTAssertFalse(question.waitForExistence(timeout: 2)); app.terminate(); app.launch(); system("label CONTAINS 'esperan 3:'")
@@ -193,18 +196,36 @@ final class FlowTests: XCTestCase {
         tap("guardar"); bar("Tareas"); XCTAssertTrue(app.buttons["Idea a medias"].firstMatch.appears(within: patience))
         bar("Apuntar"); XCTAssertEqual(find("campo").value as? String ?? "", "")
     }
+    /// Nor what is half written in a block: with the app closed, and with a button that is not «Guardar».
+    func testNothingWrittenInABlockIsLost() {
+        launch(); tap("bloque-danza"); find("plan-nueva").tap(); find("plan-nueva").typeText("Llamar al banco\n")
+        let written = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Quitar Llamar al banco'")).firstMatch; XCTAssertTrue(written.appears(within: patience))
+        app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.launch()
+        XCTAssertTrue(written.appears(within: patience), "the sheet is there again, as it was")
+        let handle = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)); handle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(find("plan-guardar").appears(within: patience)); XCTAssertTrue(written.appears(within: patience), "pulled down, it stays")
+        tap("cancelar"); XCTAssertTrue(app.buttons["Descartar"].firstMatch.appears(within: patience)); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap(); XCTAssertTrue(app.buttons["Descartar"].firstMatch.leaves(within: patience))
+        // Going away it still covers «Guardar».
+        XCTAssertTrue(written.appears(within: patience)); XCTAssertTrue(find("plan-guardar").settles(within: patience))
+        tap("plan-guardar"); XCTAssertTrue(written.leaves(within: patience)); tap("bloque-danza"); XCTAssertTrue(written.appears(within: patience))
+        tap("cancelar"); XCTAssertTrue(written.leaves(within: patience), "nothing new, nothing to ask")
+    }
     /// A day opens where it begins, and says who had to move.
     func testDaysOpenAtTheirStart() {
-        launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
+        launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").settles(within: patience))
         let gift = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Cumpleaños de Marta'")).firstMatch; XCTAssertTrue(gift.appears(within: patience)); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(gift.isHittable, "cumple"); picture("jueves")
         app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
-        // Asked once, it answered while the day was still changing.
-        tap("hoy"); let pause = find("pausar"); XCTAssertTrue(pause.soon(patience) { pause.exists && pause.isHittable }, "at this hour")
+        tap("hoy"); XCTAssertTrue(find("pausar").settles(within: patience))
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); tap("guardar")
         tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); tap("elegir-k2"); tap("plan-guardar")
         // An hour, the usual length: it says what is in it and has its buttons without opening it.
         let made = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'accion-' AND label BEGINSWITH 'Empezar, Bloque de trabajo'")).firstMatch
         XCTAssertTrue(made.appears(within: patience)); made.tap(); XCTAssertTrue(find("pausar").appears(within: patience)); picture("una-hora"); tap("pausar"); picture("una-hora-pausa"); tap("terminar")
+    }
+    /// To tomorrow in one tap: it says where it lands and who made room, and comes back.
+    func testToTomorrow() {
+        launch(); tap("bloque-danza"); tap("ficha-Mañana"); title("Mañana a las 18:00. Trabajo de Arte pasa a las 19:30"); picture("a-manana")
+        tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
     }
     /// Typing fast loses nothing.
     func testFastTyping() {

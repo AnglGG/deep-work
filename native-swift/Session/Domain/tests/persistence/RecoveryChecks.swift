@@ -11,6 +11,8 @@ func recoveryChecks(_ directory: URL) throws {
     let before = recovered.active!
     try expect(before.phase == "paused" && (try store.load().active?.phase) == "running",
                "B1 recovery has logical paused snapshot before persisted update")
+    let counted = SessionTime.milliseconds(before.checkpointAt)
+    try expect(initial.cutShort == nil && counted != nil && recovered.cutShort == counted, "a session cut short says until when it counted")
     try recovered.historyTransaction(id: "recovered-history", operation: .editSegment,
                                     recordID: before.id, before: before, segmentIndex: 0) {
         recovered.active?.objective = "edited after recovery"
