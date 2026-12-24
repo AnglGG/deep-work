@@ -71,7 +71,9 @@ final class CaptureTests: XCTestCase {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = NSSelectorFromString("pressLockButton")
         launch(); open(); find("campo").typeText("Llamar a Marta mañana a las 10\nEnviar la factura el lunes\nPan y pilas"); XCUIDevice.shared.perform(lock); Thread.sleep(forTimeInterval: 1.5)
         XCUIDevice.shared.press(.home); XCTAssertTrue(system.staticTexts["3 cosas apuntadas"].firstMatch.appears(within: patience)); XCTAssertFalse(system.buttons["Deshacer"].firstMatch.exists); picture("bloqueo-1")
-        app.activate(); XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String, "Pan y pilas", "one goes on where one was")
+        // Touched, the app. With another card behind, the first touch only opens the pile.
+        let card = system.staticTexts["3 cosas apuntadas"].firstMatch; card.tap(); if !app.wait(for: .runningForeground, timeout: 4) { card.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String, "Pan y pilas", "one goes on where one was"); XCTAssertTrue(find("deshacer-apuntado").exists)
         find("campo").typeText("\n\n"); tab("Tareas"); XCTAssertTrue(listed(there("Pan y pilas")))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Pan y pilas'")).count, 1)
     }
