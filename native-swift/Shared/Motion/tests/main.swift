@@ -26,6 +26,18 @@ func between(_ value: Double?, _ one: Double, _ other: Double) -> Bool { value.m
 do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
+    // At launch the logos ask for icons from another thread while the window asks for its own: unguarded, this ends the process.
+    let guarding = NSLock()
+    nonisolated(unsafe) var made: [Int: NSImage] = [:]
+    func size(_ index: Int) -> CGFloat { 10 + CGFloat(index) / 1000 }
+    DispatchQueue.concurrentPerform(iterations: 8) { thread in
+        for index in thread * 500..<(thread + 1) * 500 {
+            let image = ThemeIcon.check.image(size: size(index))
+            guarding.withLock { made[index] = image }
+        }
+    }
+    try expect("Icons asked from several threads at once are all kept", made.count == 4000 && made.allSatisfy { ThemeIcon.check.image(size: size($0.key)) === $0.value })
+
     // Continuous corners: a capsule (radius = half the height) keeps round ends, not bevels; a card keeps its corner inside.
     let roundCapsule = NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: 30, height: 18), radius: 9)
     let diagonal = NSPoint(x: 9 - 8.5 * cos(.pi / 4), y: 9 - 8.5 * sin(.pi / 4))

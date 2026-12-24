@@ -157,13 +157,16 @@ public enum ThemeIcon: String {
     case server = "server.rack", check = "checkmark"
 
     private struct Drawn: Hashable { var name: String, size: CGFloat, weight: CGFloat }
+    /// The logos are drawn on another thread at launch while the window asks for its own icons.
+    private static let lock = NSLock()
     nonisolated(unsafe) private static var drawn: [Drawn: NSImage] = [:]
     /// The template symbol at `size` points.
     public func image(size: CGFloat = 15, weight: NSFont.Weight = .regular) -> NSImage {
         let key = Drawn(name: rawValue, size: size, weight: weight.rawValue)
-        if let known = Self.drawn[key] { return known }
+        if let known = Self.lock.withLock({ Self.drawn[key] }) { return known }
         let image = NSImage(systemSymbolName: rawValue, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight)) ?? NSImage()
-        image.isTemplate = true; Self.drawn[key] = image
+        image.isTemplate = true
+        Self.lock.withLock { Self.drawn[key] = image }
         return image
     }
     /// Draws the symbol centred in `rect`, as tall as text of that height, tinted with `color`.
