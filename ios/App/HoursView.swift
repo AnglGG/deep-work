@@ -15,7 +15,14 @@ struct HoursView: View {
     var foot: CGFloat
 
     private var scale: CGFloat { min(max(type, 0.9), 2) }
-    private var hour: CGFloat { 62 * scale }
+    /// How tall an hour is here, decided as the day opens. Then it only grows, when something short is put in it: ending a block, taking one
+    /// away or holding one under the finger never move the rest of the day.
+    @State private var points: CGFloat?
+    private var hour: CGFloat { (points ?? HourScale.points(for: own.map(length))) * scale }
+    private var own: [Block] { model.saved.blocks(on: day, model.calendar).filter { !$0.isEvent } }
+    private func length(_ b: Block) -> TimeInterval { b.end.timeIntervalSince(b.start) }
+    /// The short one that asks for taller hours, among what is still to be done: what was ended early is short by accident.
+    private var short: [Block] { own.filter { $0.phase(at: model.now) != .done && length($0) >= 600 && length($0) < HourScale.short } }
     private var gutter: CGFloat { 60 * min(scale, 1.35) }
 
     var body: some View {
@@ -46,12 +53,22 @@ struct HoursView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
         // Before it is first drawn: a turn later, the day came in from midnight for a frame.
-        .onAppear { position = ScrollPosition(y: top(model.target.flatMap { $0.day == day ? $0.hour : nil } ?? model.opening(day), first)) }
+        .onAppear { points = points ?? HourScale.points(for: own.map(length)); position = ScrollPosition(y: top(model.target.flatMap { $0.day == day ? $0.hour : nil } ?? model.opening(day), first)) }
+        .onChange(of: short.map { "\($0.id) \(length($0))" }) { grow() }
         .onChange(of: model.target) { if let t = model.target, t.day == day { go(to: t.hour, first, animated: t.animated) } }
         .accessibilityIdentifier(model.day == day ? "horas" : "horas-\(day)")
         }
     }
 
+    /// All at once, and what he is looking at stays where it was: the block that asks for it, or the hour at the top if it is out of sight
+    /// (it came from the Mac, or went to another day).
+    private func grow() {
+        guard let least = short.min(by: { length($0) < length($1) }), case let wanted = HourScale.points(for: [length(least)]), wanted * scale > hour + 0.5 else { return }
+        let at = scroll.view?.contentOffset.y, top = at ?? 0, block = y(least.start.hour, 0) + 10, seen = block >= top && block < top + viewport - foot
+        let down = (seen ? CGFloat(least.start.hour) : max(0, top - 10) / hour) * (wanted * scale - hour)
+        var once = Transaction(animation: nil); once.disablesAnimations = true
+        withTransaction(once) { points = wanted; if let at { position = ScrollPosition(y: max(0, at + down)) } }
+    }
     private func y(_ h: Double, _ first: Int) -> CGFloat { CGFloat(h - Double(first)) * hour }
     /// Leaves that hour 52 pt under the top, like the prototype.
     private func go(to h: Double, _ first: Int, animated: Bool) {
@@ -69,9 +86,11 @@ struct HoursView: View {
     /// Always in sight, like the all-day events of Calendar: what did not reach the Mac, birthdays and dates.
     @ViewBuilder private var pinned: some View {
         let all = dayNotices, dates = all.filter { model.agenda.task($0.id) == nil }, due = all.filter { model.agenda.task($0.id) != nil }
-        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil || NoticeState.shared.failing {
+        if !all.isEmpty || !model.failures.isEmpty || model.trouble != nil || model.waiting != nil || NoticeState.shared.failing {
             VStack(alignment: .leading, spacing: 0) {
                 if let trouble = model.trouble { Label(trouble, systemImage: "exclamationmark.icloud").font(.subheadline).foregroundStyle(.orange).padding(.vertical, 6).padding(.horizontal, 20) }
+                // It goes on by itself: said in grey, where what is not up to date is looked for, and gone when it is done.
+                if let waiting = model.waiting { Label("\(waiting). Lo último que cambiaste aún no ha llegado.", systemImage: "clock").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 6).padding(.horizontal, 20).accessibilityIdentifier("esperando") }
                 if NoticeState.shared.failing {
                     HStack { Label("Los avisos no están saliendo.", systemImage: "bell.slash").foregroundStyle(.orange); Spacer(); Button("Ajustes") { open(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
                         .font(.subheadline).padding(.vertical, 6).padding(.horizontal, 20).accessibilityIdentifier("avisos-fallan")
@@ -117,8 +136,9 @@ struct HoursView: View {
     private func nowLine(_ blocks: [Block], _ first: Int) -> some View {
         let busy = blocks.contains { $0.start <= model.now && $0.projectedEnd(at: model.now) > model.now }
         return ZStack(alignment: .topLeading) {
-            Text(model.now.clock).font(.system(size: 14 * min(scale, 1.35), weight: .bold).monospacedDigit()).contentTransition(.numericText()).fixedSize()
-                .frame(width: gutter - 16, height: 20, alignment: .trailing).offset(x: 8 - gutter, y: -10)
+            // The brightest thing of the column: now is found before anything else.
+            Text(model.now.clock).font(.system(size: 13 * min(scale, 1.35), weight: .bold).monospacedDigit()).contentTransition(.numericText()).fixedSize().foregroundStyle(.black)
+                .frame(width: gutter - 11, height: 22 * min(scale, 1.35)).background(Color.ink, in: .capsule).offset(x: 6 - gutter, y: -11 * min(scale, 1.35))
             Capsule().fill(.white).frame(height: 2).offset(y: -1).opacity(busy ? 0 : 1)
         }.offset(y: y(model.now.hour, first)).allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -132,23 +152,12 @@ struct HoursView: View {
     }
     private func gaps(_ first: Int) -> some View {
         let all = model.agenda.alone == true ? [] : model.gaps(day)
+        let offers = all.isEmpty ? [] : model.offers
         return ForEach(all, id: \.end) { gap in
             let height = max(10, gap.duration / 3600 * hour - 3)
             let hour_ = hour
-            // A tap asks what; holding offers the first tasks, and letting go on one puts it there: one gesture.
-            Menu {
-                Section("A las \(gap.start.clock)") {
-                    ForEach(model.offers) { offer in Button { model.place(offer.task, in: gap) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } } }
-                }
-            } label: {
-                // The first one says what a gap is; the rest are the same black, and answer to the same touch.
-                // A long gap says it where it starts, or it would be off screen.
-                Color.clear.overlay(alignment: gap.duration > 7200 ? .topLeading : .leading) {
-                    if gap == all.first { Text("\(Spanish.duration(gap.duration)) libre").contentTransition(.identity).font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
-                }
-                    .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
-            } primaryAction: { model.openPlan(at: gap.start) }
-                .menuStyle(.button).buttonStyle(.plain)
+            GapMenu(gap: gap, offers: offers, words: gap == all.first ? "\(Spanish.duration(gap.duration)) libre" : nil, height: height, scale: scale,
+                    place: { [model] in model.place($0, in: gap) }, open: { [model] in model.openPlan(at: gap.start) }).equatable()
                 .frame(height: min(height, max(44, 2 * hour_)), alignment: .top).offset(y: y(gap.start.hour, first) + 1.5)
                 .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityValue("\(Spanish.spokenDuration(gap.duration)) \(gap.duration == 3600 ? "libre" : "libres")").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
                 .transition(.opacity)
@@ -157,25 +166,53 @@ struct HoursView: View {
     /// Where the block being made falls.
     @ViewBuilder private func ghost(_ first: Int) -> some View {
         if model.sheet == .plan, let plan = model.plan, Day(plan.start, model.calendar) == day, plan.id.flatMap({ model.saved.block($0) })?.work == nil {
-            let h = min(20, plan.start.hour), height = max(20 * scale, plan.length / 3600 * hour - 3)
+            let h = min(20, plan.start.hour), height = max(20 * scale, plan.length / 3600 * hour - gap(plan.length))
             Text("Aquí, \(Spanish.duration(plan.length))").font(.system(size: 15 * scale, weight: .semibold)).foregroundStyle(Color.over(h)).padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, alignment: .leading).frame(height: height)
                 .background { RoundedRectangle(cornerRadius: height < 34 * scale ? 10 : 16, style: .continuous).fill(Color.hour(h)).shadow(color: .hour(h).opacity(0.6), radius: 21) }
-                .offset(y: y(plan.start.hour, first) + 1.5).animation(Move.smooth, value: plan.start).animation(Move.smooth, value: plan.length).transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
+                .offset(y: y(plan.start.hour, first) + gap(plan.length) / 2).animation(Move.smooth, value: plan.start).animation(Move.smooth, value: plan.length).transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
         }
     }
+    /// The same air between every two blocks; what lasts less than half an hour cannot spare it.
+    private func gap(_ length: TimeInterval) -> CGFloat { length < 1800 ? 3 : 6 }
     private func grid(_ blocks: [Block], _ first: Int) -> some View {
         let places = DayColumns.assign(blocks.map { DaySlot(id: $0.id, start: $0.start, end: $0.projectedEnd(at: model.now)) })
         return GeometryReader { room in
             ForEach(blocks) { block in
                 let place = places[block.id] ?? .init(column: 0, of: 1), width = (room.size.width - CGFloat(place.of - 1) * 3) / CGFloat(place.of)
                 let length = block.projectedEnd(at: model.now).timeIntervalSince(block.start) / 3600
-                BlockView(block: block, width: width, height: max(20 * scale, length * hour - 3), scale: scale, hour: hour, narrow: place.of > 1, scroll: scroll)
-                    .frame(width: width).offset(x: CGFloat(place.column) * (width + 3), y: y(block.start.hour, first) + 1.5)
+                BlockView(block: block, width: width, height: max(20 * scale, length * hour - gap(length * 3600)), scale: scale, hour: hour, narrow: place.of > 1, scroll: scroll)
+                    .frame(width: width).offset(x: CGFloat(place.column) * (width + 3), y: y(block.start.hour, first) + gap(length * 3600) / 2)
                     .zIndex(model.held == block.id ? 3 : [.running, .paused].contains(block.phase(at: model.now)) ? 2 : 1)
                     .transition(.asymmetric(insertion: .modifier(active: Fall(on: true), identity: Fall(on: false)), removal: .opacity))
             }
         }
+    }
+}
+/// A tap asks what; holding offers the tasks, and letting go on one puts it there: one gesture, or two if it is further down. SwiftUI makes the whole
+/// menu again each time this is drawn, open or not: only when what it says changes.
+private struct GapMenu: View, Equatable {
+    var gap: DateInterval, offers: [DayModel.Choice]
+    var words: String?
+    var height: CGFloat, scale: CGFloat
+    var place: (TaskEntry) -> Void, open: () -> Void
+    nonisolated static func == (a: GapMenu, b: GapMenu) -> Bool { a.gap == b.gap && a.offers == b.offers && a.words == b.words && a.height == b.height && a.scale == b.scale }
+    var body: some View {
+        Menu {
+            Section("A las \(gap.start.clock)") { ForEach(offers.prefix(6), content: put) }
+            if offers.count > 6 { Section { ForEach(offers.dropFirst(6), content: put) } }
+        } label: {
+            // The first one says what a gap is; the rest are the same black, and answer to the same touch.
+            // A long gap says it where it starts, or it would be off screen.
+            Color.clear.overlay(alignment: gap.duration > 7200 ? .topLeading : .leading) {
+                if let words { Text(words).contentTransition(.identity).font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
+            }
+                .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
+        } primaryAction: { open() }
+            .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain)
+    }
+    private func put(_ offer: DayModel.Choice) -> some View {
+        Button { place(offer.task) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } }
     }
 }
 /// A task falling into its hour.

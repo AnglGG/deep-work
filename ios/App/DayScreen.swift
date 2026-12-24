@@ -21,7 +21,7 @@ struct RootView: View {
         .tabViewBottomAccessory(isEnabled: model.toast != nil) { if let toast = model.toast { ToastView(toast: toast) } }
         .sheet(item: $model.sheet, onDismiss: { covered = model.sheet != nil; model.closed() }) { sheet in
             switch sheet {
-            case .capture: CaptureView(agenda: model.saved, now: model.now, link: .constant(nil), cancel: model.close, save: model.save, draft: Place.shared)
+            case .capture: JotView(agenda: model.saved, now: model.now, session: $model.session, recent: model.recent, isNew: model.timesWritten < 3, typed: model.typed, done: model.close, takeBack: model.takeBack, leave: model.leaveCapture, undo: model.undo)
             case .task(let id): if let task = model.saved.task(id) { TaskSheet(task: task) }
             case .plan: if model.plan != nil { BlockSheet() }
             }
@@ -113,6 +113,8 @@ private struct DayCell: View {
                 Text("\(day.day)").font(.title3.weight(on ? .semibold : .regular))
                     .foregroundStyle(on ? (today ? Color.over(hour) : .black) : today ? .hour(max(8, min(20, hour))) : .primary)
                     .frame(width: 36, height: 36).background(on ? (today ? Color.hour(hour) : .white) : .clear, in: .circle)
+                // How the day is before opening it: its blocks, in the colour of their hour.
+                HStack(spacing: 3) { ForEach(blocks.filter { !$0.isEvent }.prefix(4)) { Circle().fill(Color.hour($0.start.hour)).frame(width: 5, height: 5) } }.frame(height: 6)
             }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect).transaction(value: on) { $0.animation = nil } // Fading, the number went through black on black.
         }.buttonStyle(.plain)
             .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? (model.agenda.alone == true ? "" : "Libre") : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")

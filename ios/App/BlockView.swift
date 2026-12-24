@@ -14,6 +14,8 @@ struct BlockView: View {
     /// What the finger is doing: moving, or stretching the lower edge.
     @State private var stretching = false
     @State private var wanted: Date?
+    /// How tall the title and the line under it come out.
+    @State private var tall: (title: CGFloat?, line: CGFloat?)
 
     private var now: Date { model.now }
     private var phase: Phase { block.phase(at: now) }
@@ -24,33 +26,49 @@ struct BlockView: View {
     private var to: Double { from + end.timeIntervalSince(block.start) / 3600 }
     /// Height in the prototype's points: what fits does not depend on the text size.
     private var room: CGFloat { height / scale }
-    private var tight: Bool { room < 34 }
-    private var big: Bool { live && room > 96 && !narrow }
+    /// One line: the title, and after it when.
+    private var tight: Bool { room < 40 }
+    private var big: Bool { live && room > 108 && !narrow }
+    /// While it runs, its name, its hours, the time left and its buttons have a place of their own. Colour is only for the time gone by: until that is
+    /// as much as this place takes, it keeps the soft tint of what is planned; then it fills at once, and the level goes on under it.
+    /// By construction it crosses none of them, and never says more than what was worked. A block with no more height than that is all of its colour, and the time left says how far it is.
+    private static let head: CGFloat = 92
+    /// How much of its colour what is done keeps.
+    private static let behind = 0.5
+    private var headed: Bool { big && !stacked }
+    private var stepTop: CGFloat { headed ? Self.head + 2 : 59 }
     /// With height to spare, a long title is read whole. Not while it runs the whole width: its lines step aside for the level.
-    private var wraps: Bool { (!live || narrow) && steps.isEmpty && room > 76 + foot }
+    private var wraps: Bool { (!live || narrow || small) && steps.isEmpty && room > 76 + foot }
+    /// An hour that runs keeps little for its name, between the edge and the time left: a long one takes both lines, before its hours.
+    private var doubled: Bool { small && !under && !wraps && wide(block.title, 16) > width - 28 - smallWidth }
     /// With very large text the countdown goes under the title instead of beside it.
     private var stacked: Bool { big && large }
     /// Very large text: a name is never cut. It takes the lines there is room for, before anything else, and only then it gets smaller.
     private var large: Bool { scale > 1.4 }
     private var wordsRoom: CGFloat { max(18 * scale, height - (tight ? 4 : beside ? 10 : 14) * scale - (big ? max(0, room - 58) : beside ? 0 : below ? 26 : feet ? foot : 0) * scale) }
-    private var showsLine: Bool { !line.isEmpty && !beside && !stacked && room >= (large && !live ? 84 + foot : 48) }
+    private var showsLine: Bool { !line.isEmpty && !doubled && !beside && !stacked && room >= (large && !live ? 84 + foot : 40) }
+    /// Its tasks that still exist: one deleted leaves its name in the block.
+    private var found: [TaskEntry] { block.tasks.compactMap { model.agenda.task($0) } }
     private var steps: [TaskEntry] {
         guard live || phase == .done, room > 150, block.tasks.count > 1 else { return [] }
-        return Array(block.tasks.compactMap { model.agenda.task($0) }.prefix(Int((room - 59 - 8 - (feet ? foot : 0)) / 34)))
+        return Array(found.prefix(max(0, Int((room - stepTop - 8 - (feet ? foot : 0)) / 34))))
     }
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: tight ? 10 : 16, style: .continuous) }
+    private var corners: CGFloat { room < 34 ? 10 : 16 }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: corners, style: .continuous) }
 
     var body: some View {
-        let worked: [(top: CGFloat, bottom: CGFloat)] = block.worked(at: now).map { part in
+        let real: [(top: CGFloat, bottom: CGFloat)] = block.worked(at: now).map { part in
             (part.start.timeIntervalSince(block.start) / 3600 * hour, phase == .done && part.end >= block.end ? height : min(height, part.end.timeIntervalSince(block.start) / 3600 * hour))
         }
-        let level = phase == .done ? 0 : worked.last?.bottom ?? 0
+        let gone = real.last?.bottom ?? 0, waiting = headed && !LevelText.fills(head: Self.head, level: gone / scale)
+        let (level, lift) = waiting ? (0, [CGFloat](repeating: 0, count: 2 + steps.count)) : settle(phase == .done ? 0 : gone)
+        let worked = waiting ? [(top: CGFloat(0), bottom: CGFloat(0))] : painted(real, to: level)
         // Where «Mover» would take it: worked out once for all who draw it.
         let later = phase == .missed ? model.saved.later(block, now: now, model.calendar) : nil, offer = later.flatMap(self.offer)
-        let lift = offsets(level), full = worked.count == 1 && worked[0].top <= 0 && worked[0].bottom >= height
+        let full = worked.count == 1 && worked[0].top <= 0 && worked[0].bottom >= height
         ZStack(alignment: .topLeading) {
             // The outline is the sky with the block's own ground over it: two flat layers. Stroking a gradient keeps a picture of each block, 1 MB.
-            let ground = block.isEvent ? Color.surface : live ? Color(hex: 0x161618) : .black, inner = RoundedRectangle(cornerRadius: (tight ? 10 : 16) - 2, style: .continuous)
+            let ground = block.isEvent ? Color(hex: 0x141416) : waiting ? Color.hour(from).mix(with: .black, by: 0.8) : live ? Color(hex: 0x161618) : phase == .missed || phase == .done ? .black : Color.hour(from).mix(with: .black, by: 0.87), inner = RoundedRectangle(cornerRadius: corners - 2, style: .continuous)
             // Done keeps it too, unseen: gone, its glow stayed behind at the old height while the block closed.
             if held || live || phase == .done { shape.fill(ground).shadow(color: held ? .hour(from).opacity(0.55) : .hour(now.hour).opacity(phase == .paused ? 0.2 : 0.5), radius: held ? 23 : 20, y: held ? 0 : 10).opacity(held || live ? 1 : 0) }
             if block.isEvent { shape.fill(ground) }
@@ -61,11 +79,14 @@ struct BlockView: View {
             // What changes from one state to another changes at once: fading, there were frames without a title.
             if worked.isEmpty { words(lift, inside: false, offer: offer).transition(.identity) }
             else {
-                LinearGradient.sky(from, to).mask(alignment: .top) { fills(worked) }.clipShape(shape).transition(.identity)
+                // What is behind weighs a little less than what is to come.
+                LinearGradient.sky(from, to).mask(alignment: .top) { fills(worked) }.clipShape(shape).opacity(phase == .done ? Self.behind : 1).transition(.identity)
                 // The countdown moves every second: under masks it would redraw the whole block with it.
-                if !full { words(lift, inside: false, clock: crossing(level)).mask { ZStack(alignment: .top) { Rectangle(); fills(worked).blendMode(.destinationOut) }.compositingGroup() }.transition(.identity) }
-                words(lift, inside: true, clock: crossing(level)).mask(alignment: .top) { fills(worked) }.transition(.identity)
-                if big && !stacked && !crossing(level) { corner.foregroundStyle(level > 28 * scale ? .over(from + 0.2) : Color.ink).accessibilityHidden(true).transition(.identity) }
+                if !full { words(lift, inside: false).mask { ZStack(alignment: .top) { Rectangle(); fills(worked).blendMode(.destinationOut) }.compositingGroup() }.transition(.identity) }
+                // Ended before the place of its name was filled, its words are there at once: following the colour, for a moment there were none.
+                words(lift, inside: true).mask(alignment: .top) { fills(worked).transaction { if phase == .done { $0.animation = nil } } }.transition(.identity)
+                if headed { countdown(34, .leading).frame(height: 38 * scale).padding(.leading, 13).padding(.top, 52 * scale).foregroundStyle(waiting ? Color.ink : .over(from + 0.2)).accessibilityHidden(true).transition(.identity) }
+                if small, !under { countdown(22, .trailing).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 100).foregroundStyle(Color.over(from + 0.2)).accessibilityHidden(true).transition(.identity) }
             }
         }
         .frame(height: height).clipShape(Unclipped())
@@ -74,7 +95,7 @@ struct BlockView: View {
         .gesture(hold)
         .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isButton).accessibilityActions { actions(later) }.accessibilityIdentifier("bloque-\(block.id)")
         .overlay(alignment: .topLeading) { controls(lift, offer) }
-        .scaleEffect(held ? 1.025 : 1).animation(Move.smooth, value: held)
+        .scaleEffect(held ? 1.025 : 1).animation(Move.smooth, value: held).animation(Move.smooth, value: waiting)
     }
 
     private func fills(_ parts: [(top: CGFloat, bottom: CGFloat)]) -> some View {
@@ -86,48 +107,70 @@ struct BlockView: View {
             }
         }
     }
-    /// Title, project and steps step aside so the level never cuts them.
-    private func offsets(_ level: CGFloat) -> [CGFloat] {
-        let lines = [(top: 10.0, height: 22.0), (32, 18)] + steps.indices.map { (59 + 34 * Double($0) + 5, 24) }
-        // An hour has no room to step aside: they went out of the block or over each other. In both inks they are read through the level.
-        guard live, !tight, big else { return lines.map { _ in 0 } }
-        return LevelText.offsets(level: level / scale, lines: lines, spare: min(14, room - 58 - 34 * CGFloat(steps.count))).map { $0 * scale }
+    /// What is filled. While it runs its head is, from the start, and a pause is seen from there down; without room for more than a head, all of it.
+    private func painted(_ real: [(top: CGFloat, bottom: CGFloat)], to level: CGFloat) -> [(top: CGFloat, bottom: CGFloat)] {
+        guard live else { return real }
+        if stacked { return real.isEmpty ? [] : Array(real.dropLast()) + [(top: real[real.count - 1].top, bottom: level)] }
+        guard headed else { return [(top: 0, bottom: height)] }
+        var parts = [(top: CGFloat(0), bottom: Self.head * scale)]
+        for (i, part) in real.enumerated() {
+            let bottom = i == real.count - 1 ? level : part.bottom
+            if part.top <= parts[0].bottom + 1, parts.count == 1 { parts[0].bottom = max(parts[0].bottom, bottom) } else { parts.append((top: part.top, bottom: bottom)) }
+        }
+        return parts
+    }
+    /// Where the level is drawn, and how much the tasks step aside so that it cuts none of them; with very large text, the title and its line too.
+    private func settle(_ level: CGFloat) -> (level: CGFloat, lift: [CGFloat]) {
+        let still = [CGFloat](repeating: 0, count: 2 + steps.count)
+        guard live, headed || stacked else { return (level, still) }
+        let rows = steps.indices.map { (Double(stepTop) + 34 * Double($0) + 5, 24.0) }
+        guard stacked else {
+            let from = max(level, Self.head * scale), found = LevelText.settle(level: from / scale, [.init(rows, room: Double(room))])
+            return (min(height, max(Self.head * scale, found.level * scale)), [0, 0] + found.offsets[0].map { CGFloat($0) * scale })
+        }
+        // Of each box, what its letters take.
+        let title = (tall.title ?? 22 * scale) / scale
+        let found = LevelText.settle(level: level / scale, [.init([(11.5, Double(title) - 3), (Double(11 + title), Double((tall.line ?? 18 * scale) / scale) - 2)] + rows, room: Double(room))])
+        return (min(height, max(0, found.level * scale)), found.offsets[0].map { CGFloat($0) * scale })
     }
 
-    /// The level is going through the countdown: only then both inks are needed.
-    private func crossing(_ level: CGFloat) -> Bool { level > 12 * scale && level < 46 * scale }
-    private var corner: some View { countdown(34).frame(height: 40 * scale).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 14).padding(.top, 8 * scale) }
-    private func words(_ lift: [CGFloat], inside: Bool, clock: Bool = true, offer: Offer? = nil) -> some View {
-        let ink: Color = inside ? .over(from + 0.2) : block.isEvent || phase == .missed ? .second : .ink
+    private func words(_ lift: [CGFloat], inside: Bool, offer: Offer? = nil) -> some View {
+        let ink: Color = inside ? .over(from + 0.2, dim: phase == .done ? Self.behind : 1) : block.isEvent || phase == .missed ? .second : .ink, second = block.isEvent ? Color.quiet : inside ? ink : ink.opacity(0.85)
         let title: Color = inside ? ink : block.isEvent || phase == .missed ? .second : live ? .ink : Color(DayColor.title(hour: from + 0.1))
         // With both buttons on the second line the title keeps to the first.
         let row = offer?.spot == .row, wraps = wraps && !row, extra = offer.map { $0.spot == .beside || row ? $0.width + 8 : 0 } ?? 0
         return ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(block.title).font(.system(size: 16 * scale, weight: .semibold)).foregroundStyle(title).lineLimit(large ? 4 : wraps ? 3 : 1).minimumScaleFactor(large ? 0.5 : 1)
+                    let name = Text(block.title).font(.system(size: (room < 26 ? 14 : 16) * scale, weight: .semibold)).foregroundStyle(title)
+                    // With no line under it, when it is (or how long is left) goes after the title, never at the other end; and it gives way to it.
+                    if tight, !large {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) { name.fixedSize(); Text(live ? Self.clock(block.remaining(at: now)) : when).font(.system(size: 13 * scale).monospacedDigit()).foregroundStyle(second).fixedSize().transaction { $0.animation = nil } }
+                            name.lineLimit(1)
+                        }.transition(.identity)
+                    } else { name.lineLimit(large ? 4 : doubled ? 2 : wraps ? (small ? 2 : 3) : 1).minimumScaleFactor(large ? 0.5 : small ? 0.85 : 1) }
                     Spacer(minLength: 0)
-                    if !big, !under, !detail.isEmpty { Text(detail).font(.system(size: 13 * scale).monospacedDigit()).fixedSize().transaction { $0.animation = nil }.transition(.identity) }
-                }.frame(minHeight: large && tight ? nil : 22 * scale, maxHeight: large || wraps ? nil : 22 * scale).layoutPriority(1).padding(.trailing, big ? (stacked ? 0 : 118 * scale) : row ? 0 : action != nil && !below ? actionWidth + extra : small ? 98 : 0).offset(y: lift[0])
+                }.frame(minHeight: large && tight ? nil : 22 * scale, maxHeight: large || wraps ? nil : (doubled ? 40 : 22) * scale).layoutPriority(1).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.title = $0 }.padding(.trailing, big ? (stacked ? 0 : 118 * scale) : row ? 0 : action != nil && !below ? actionWidth + extra : small ? smallWidth : 0).offset(y: lift[0])
                 if stacked { countdown(18).frame(height: 18 * scale).offset(y: lift[1]) }
                 else if beside { ViewThatFits(in: .horizontal) { Text(line).fixedSize(); Color.clear.frame(width: 1) }.font(.system(size: 13 * scale).monospacedDigit()).frame(height: 18 * scale, alignment: .leading).padding(.trailing, actionWidth) }
-                else if showsLine { Text(line).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).padding(.trailing, small ? 98 : row ? actionWidth + extra : 0).offset(y: lift[1]) }
+                else if showsLine { Text(line).font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.line = $0 }.padding(.trailing, small ? smallWidth : row ? actionWidth + extra : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
-            }.contentTransition(.identity).frame(maxHeight: large ? wordsRoom : wraps ? height - (offer?.spot == .bottom ? 40 : 18 + foot) * scale : nil, alignment: large && tight ? .center : .top).padding(.horizontal, 14).padding(.top, tight ? (large ? 2 * scale : max(0, (height - 22 * scale) / 2)) : (beside ? 6 : 10) * scale)
-            if big && !stacked && clock { corner }
+            }.contentTransition(.identity).frame(maxHeight: large ? wordsRoom : wraps ? height - (offer?.spot == .bottom ? 40 : 18 + foot) * scale : nil, alignment: large && tight ? .center : .top).padding(.horizontal, 14).padding(.top, tight ? (large ? 2 * scale : max(0, (height - 22 * scale) / 2)) : (beside ? 6 : room < 60 && !large ? max(2, (room - 40) / 2) : 10) * scale)
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 HStack(spacing: 11) {
                     Check(on: step.done, ring: ink, fill: ink).font(.system(size: 19 * scale))
                     Text(step.title).font(.system(size: 15 * scale)).lineLimit(large ? 2 : 1).minimumScaleFactor(large ? 0.6 : 1)
-                }.frame(height: 34 * scale).padding(.leading, 14).padding(.trailing, !narrow && (i == steps.count - 1 || room - 59 - 34 * CGFloat(i + 1) < 50) ? 124 : 14).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2]).transition(.asymmetric(insertion: .opacity, removal: .identity))
+                    if i == steps.count - 1, found.count > steps.count { Text("+\(found.count - steps.count)").font(.system(size: 15 * scale)).fixedSize() }
+                }.frame(height: 34 * scale).padding(.leading, 14).padding(.trailing, stacked && (i == steps.count - 1 || room - 59 - 34 * CGFloat(i + 1) < 50) ? 124 : 14).offset(y: (stepTop + 34 * CGFloat(i)) * scale + lift[i + 2]).transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
         }.foregroundStyle(ink).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).accessibilityHidden(true)
     }
-    private func countdown(_ size: CGFloat) -> some View {
+    private func countdown(_ size: CGFloat, _ side: TextAlignment = .trailing) -> some View {
         Group {
             if phase == .paused { Text(Self.clock(block.remaining(at: now))) }
             else { Text(timerInterval: Place.real(min(now, block.end))...Place.real(block.end), countsDown: true) }
-        }.font(.system(size: size * scale, weight: .light).monospacedDigit()).tracking(-0.04 * size * scale).multilineTextAlignment(.trailing).lineLimit(1)
+        }.font(.system(size: size * scale, weight: .light).monospacedDigit()).tracking(-0.04 * size * scale).multilineTextAlignment(side).lineLimit(1)
     }
     static func clock(_ seconds: TimeInterval) -> String {
         let s = Int(seconds.rounded()), h = s / 3600
@@ -135,29 +178,17 @@ struct BlockView: View {
     }
     /// An hour, the usual length: the buttons go beside the text, not under it.
     private var small: Bool { live && !big && room > 40 && !narrow }
-    /// Beside those buttons the title has little room: the time left goes under it, or the title was cut.
-    private var under: Bool { (small || narrow) && room >= 48 }
-    /// Beside a button at the foot only the hour fits.
-    private var line: String { [under ? detail : "", beside ? "" : about].filter { !$0.isEmpty }.joined(separator: " · ") }
-    /// While it runs, until when; else its project, or what is in it.
-    private var about: String {
-        let own = model.agenda.subtitle(of: block)
-        switch phase {
-        case .running:
-            let several = block.tasks.count > 1 && steps.isEmpty
-            // With the time left before it there is no room for the project too, and until when was cut.
-            return [several ? own : under ? "" : block.project, (narrow ? "hasta " : "hasta las ") + block.end.clock].filter { !$0.isEmpty }.joined(separator: " · ")
-        case .paused: return "En pausa"
-        default: return steps.isEmpty ? own : block.project
-        }
+    /// With larger text the big countdown left its name no room for a word: how long is left goes under it.
+    private var under: Bool { small && scale > 1.1 }
+    /// Its buttons, and the time left before them.
+    private var smallWidth: CGFloat { under ? 98 : 104 + (block.remaining(at: now) >= 3600 ? 80 : 58) * scale }
+    /// One kind of thing in one place: under the title, always when it is. What is done says after it what it took.
+    private var line: String {
+        if under { return (phase == .paused ? "En pausa · " : "") + Self.clock(block.remaining(at: now)) }
+        if narrow, phase == .running { return [Self.clock(block.remaining(at: now)), "hasta " + block.end.clock].joined(separator: " · ") }
+        return phase == .done ? when + " · " + Spanish.duration(block.workedTime(at: now)) : phase == .paused ? "En pausa" + (small ? "" : " · " + when) : when
     }
-    /// Planned on the hour or the half, the column of hours beside it already says when. It says it itself at 10:10, or while now hides that hour.
-    private var detail: String {
-        if held { return "\(block.start.clock) – \(block.end.clock)" }
-        if live { return Self.clock(block.remaining(at: now)) }
-        if phase == .done { return Spanish.duration(block.workedTime(at: now)) }
-        return model.calendar.component(.minute, from: block.start) % 30 == 0 && !model.nowCovers(block.start) ? "" : block.start.clock
-    }
+    private var when: String { "\(block.start.clock) – \((live ? block.end : end).clock)" }
 
     // MARK: Buttons
 
@@ -167,7 +198,7 @@ struct BlockView: View {
         return held ? nil : phase == .due || model.next == block.id ? ("Empezar", { model.start(block.id) }) : phase == .missed ? ("Lo hice", { model.didIt(block.id) }) : nil
     }
     /// Half the width: its buttons go to the foot, or the title had room for three letters. The words end above them.
-    private var below: Bool { (narrow || large) && action != nil && room >= 56 }
+    private var below: Bool { (narrow || large) && action != nil && room >= 52 }
     /// In an hour the button is beside the second line, not under it.
     private var beside: Bool { below && room < 50 + foot }
     private var feet: Bool { narrow && live && room > 120 }
@@ -179,13 +210,13 @@ struct BlockView: View {
     /// alone where there is more: under the project, or at the bottom if the title or what is in it take two lines. Where it does not fit, its
     /// sheet and VoiceOver have it.
     private struct Offer { enum Spot { case beside, row, low, bottom }; var to: Date, text: String, width: CGFloat, spot: Spot }
+    private func wide(_ text: String, _ size: CGFloat) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size * scale, weight: .semibold)]).width) }
     private func offer(_ to: Date) -> Offer? {
         // Sharing its hours, or with very large text, there is no room for both: its own go to the foot.
         guard !held, !narrow, !large else { return nil }
-        func wide(_ text: String, _ size: CGFloat) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size * scale, weight: .semibold)]).width) }
         let text = Spanish.move(block, to: to, now: now, model.calendar), own = wide(text, 13) + 20, both = own + 8 + actionWidth
-        let title = 38 + wide(block.title, 16) + (detail.isEmpty ? 0 : wide(detail, 13) + 10), one = title + actionWidth <= width && 28 + wide(about, 13) <= width
-        let spot: Offer.Spot? = title + both <= width ? .beside : room >= 80 ? (own + 20 <= width ? one ? .low : .bottom : nil) : room >= 56 && both + 20 <= width ? .row : nil
+        let title = 38 + wide(block.title, 16) + (tight ? wide(when, 13) + 10 : 0), one = title + actionWidth <= width && 28 + wide(line, 13) <= width
+        let spot: Offer.Spot? = title + both <= width ? .beside : room >= 80 ? (own + 20 <= width ? one ? .low : .bottom : nil) : room >= 52 && both + 20 <= width ? .row : nil
         return spot.map { Offer(to: to, text: text, width: own, spot: $0) }
     }
     private func mover(_ offer: Offer) -> some View {
@@ -211,7 +242,7 @@ struct BlockView: View {
             }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 Button { model.step(step) } label: { Color.clear.frame(maxWidth: .infinity).frame(height: 34 * scale).contentShape(.rect.inset(by: min(0, (34 * scale - 44) / 2))) }
-                    .padding(.trailing, 124).offset(y: (59 + 34 * CGFloat(i)) * scale + lift[i + 2])
+                    .padding(.trailing, stacked ? 124 : 14).offset(y: (stepTop + 34 * CGFloat(i)) * scale + lift[i + 2])
                     .accessibilityLabel((step.done ? "Desmarcar " : "Completar ") + step.title).accessibilityAddTraits(step.done ? .isSelected : []).accessibilityIdentifier("paso-\(step.id)")
             }
             if big || small || feet {
@@ -219,7 +250,7 @@ struct BlockView: View {
                     Button(phase == .paused ? "Seguir" : "Pausar", systemImage: phase == .paused ? "play.fill" : "pause.fill") { model.togglePause() }.contentTransition(.symbolEffect(.replace)).accessibilityIdentifier("pausar")
                     Button("Terminar", systemImage: "stop.fill") { model.finish() }.accessibilityIdentifier("terminar")
                 }.labelStyle(.iconOnly).font(.system(size: 17, weight: .semibold)).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(small ? .small : .large)
-                    .padding(.trailing, 10).padding(.bottom, small ? 0 : 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: small ? .trailing : .bottomTrailing).transition(.asymmetric(insertion: .opacity, removal: .identity))
+                    .padding(.trailing, 10).padding(.vertical, small ? 0 : 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: small ? .trailing : headed ? .topTrailing : .bottomTrailing).transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
         }.frame(height: height)
     }

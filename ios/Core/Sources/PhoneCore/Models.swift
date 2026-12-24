@@ -194,6 +194,9 @@ public struct Agenda: Codable, Equatable, Sendable {
     public var mac: [MacNotice]?
     /// The Mac measures something that is no block of the day: until when.
     public var macWorksUntil: Date?
+    /// Written here with something that could mean two things, and when he last left it for another day.
+    public var unclear: [Unclear]?
+    public var later: Date?
     /// Dates that are not shown yet: only for the notices that come before them.
     public var further: [Reminder]?
     /// What he said to those: by the name of one that everybody knows, for good, or by the date.
@@ -203,5 +206,5 @@ public struct Agenda: Codable, Equatable, Sendable {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
     /// The same to the eye: `removed` is only for the Mac, and `takenBack` for `Connection`.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
 }

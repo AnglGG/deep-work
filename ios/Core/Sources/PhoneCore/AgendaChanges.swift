@@ -197,7 +197,7 @@ extension Agenda {
 }
 
 extension Agenda {
-    fileprivate var ids: Set<String> { Set(tasks.map(\.id) + blocks.map(\.id) + reminders.map(\.id)) }
+    public var ids: Set<String> { Set(tasks.map(\.id) + blocks.map(\.id) + reminders.map(\.id)) }
 }
 
 /// A work block while it is being made or edited: one task, several, or none.
@@ -252,6 +252,10 @@ public struct AgendaUndo: Equatable, Sendable {
             agenda.blocks[i].work!.pauses.append(Pause(start: ended, end: now)); agenda.blocks[i].work!.onMac = nil; agenda.blocks[i].end = old.end.addingTimeInterval(now.timeIntervalSince(ended))
         }
         Self.revert(&agenda.reminders, before.reminders, after.reminders)
+        // What he had answered to a date still to come: unanswered, it asks again.
+        for key in Set((before.answers ?? [:]).keys).union((after.answers ?? [:]).keys) where before.answers?[key] != after.answers?[key] && agenda.answers?[key] == after.answers?[key] {
+            agenda.answers?[key] = before.answers?[key]
+        }
         // The steps already done of a block that comes back left the file with it.
         for block in before.blocks where !after.blocks.contains(where: { $0.id == block.id }) && agenda.block(block.id) != nil {
             agenda.tasks += block.tasks.filter { agenda.task($0) == nil }.compactMap { id in before.tasks.first { $0.id == id && $0.done } }

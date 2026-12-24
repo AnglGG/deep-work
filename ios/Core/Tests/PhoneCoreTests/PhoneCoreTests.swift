@@ -21,8 +21,13 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(edge(449, [(0, 4), (4, 8)]), 449, "Nor one after another from midnight")
         XCTAssertEqual(edge(30, [(0, 2)]), 0, "Near midnight it opens at its start")
         XCTAssertEqual(edge(500, [(7.5, 9)], most: 40), 500, "Placing a block, hardly any room to move")
+        XCTAssertEqual(edge(440, [(6.5, 7), (7.25, 8)]), 444, "Not four points of the one before")
     }
 
+    func testShortBlocksMakeTheHoursTaller() {
+        XCTAssertEqual(HourScale.points(for: []), 62); XCTAssertEqual(HourScale.points(for: [3600, 7200]), 62, "An hour is read as it is")
+        XCTAssertEqual(HourScale.points(for: [2700]), 56 / 0.75, accuracy: 0.01); XCTAssertEqual(HourScale.points(for: [3600, 1800]), 108); XCTAssertEqual(HourScale.points(for: [900]), 108); XCTAssertEqual(HourScale.points(for: [60, 3600]), 62, "A minute is an accident")
+    }
     func testReturnEndsATaskWhereverTheCursorIs() {
         func read(_ old: String, _ new: String) -> [String?] { let r = ReturnKey.read(old, new); return [r.ended, r.rest] }
         XCTAssertEqual(read("Llamar", "Llamar\n"), ["Llamar", ""])
@@ -371,15 +376,44 @@ final class PhoneCoreTests: XCTestCase {
 
     // MARK: Drawing
 
+    /// Colour never says more than what was worked: the place of the name fills once the time gone by takes all of it, not before.
+    func testColourIsTimeGoneBy() {
+        XCTAssertFalse(LevelText.fills(head: 92, level: 0)); XCTAssertFalse(LevelText.fills(head: 92, level: 91.5))
+        XCTAssertTrue(LevelText.fills(head: 92, level: 92)); XCTAssertTrue(LevelText.fills(head: 92, level: 140))
+    }
+
+    /// Every height from half an hour to four, at every point of the level: no line cut, none over another nor out of the block, and the
+    /// level hardly moves.
     func testLevelNeverCutsText() {
-        let lines: [(top: Double, height: Double)] = [(10, 22), (32, 18), (59, 24), (93, 24), (127, 24)]
-        for level in stride(from: 0.0, through: 183, by: 0.5) {
-            for spare in [0.0, 14] {
-                let moved = LevelText.offsets(level: level, lines: lines, spare: spare)
-                for (line, d) in zip(lines, moved) {
-                    let top = line.top + d
-                    XCTAssertFalse(level > top + 0.01 && level < top + line.height - 0.01, "level \(level) cuts \(line)")
+        func check(_ columns: [LevelText.Column], _ height: Double, most: Double, _ what: String) {
+            for level in stride(from: 0.0, through: height, by: 0.5) {
+                let (drawn, offsets) = LevelText.settle(level: level, columns)
+                XCTAssertLessThanOrEqual(abs(drawn - level), most, "\(what), \(height): the level at \(level) goes to \(drawn)")
+                for (column, moved) in zip(columns, offsets) {
+                    var last = 0.0
+                    for (line, d) in zip(column.lines, moved) {
+                        let top = line.top + d
+                        XCTAssertFalse(drawn > top + 0.01 && drawn < top + line.height - 0.01, "\(what), \(height): level \(drawn) cuts \(line)")
+                        XCTAssertGreaterThanOrEqual(top, last - 0.01, "\(what), \(height): one line over another at \(level)"); last = top + line.height
+                    }
+                    XCTAssertLessThanOrEqual(last, column.room, "\(what), \(height): out of its room at \(level)")
                 }
+            }
+        }
+        for height in stride(from: 29.0, through: 33, by: 1) { check([.init([((height - 19) / 2, 19)], room: height)], height, most: 7, "half an hour") }
+        for height in stride(from: 34.0, through: 47, by: 1) { check([.init([(11.5, 19)], room: height)], height, most: 4, "half an hour in a taller day, and three quarters") }
+        for height in stride(from: 58.0, through: 96, by: 1) { check([.init([(11.5, 19), (33, 16)], room: height)], height, most: 1, "an hour") }
+        // Under its head, 92 points of its own, the tasks: never over it.
+        for height in stride(from: 150.0, through: 320, by: 1) {
+            let rows = (0..<max(0, min(4, Int((height - 102) / 34)))).map { (99 + 34 * Double($0), 24.0) }
+            for level in stride(from: 92.0, through: height, by: 0.5) {
+                let (drawn, offsets) = LevelText.settle(level: level, [.init(rows, room: height)])
+                for (line, d) in zip(rows, offsets[0]) { let top = line.0 + d; XCTAssertGreaterThanOrEqual(top, 86, "over its head at \(level)"); XCTAssertFalse(drawn > top + 0.01 && drawn < top + 23.99, "\(height): level \(drawn) cuts \(line)") }
+            }
+        }
+        for height in stride(from: 97.0, through: 260, by: 1) {
+            for steps in 0...max(0, min(4, Int((height - 67) / 34))) where height > 150 || steps == 0 {
+                check([.init([(11.5, 19), (33, 16)] + (0..<steps).map { (59 + 34 * Double($0) + 5, 24) }, room: height), .init([(15, 27)], room: height - 54)], height, most: 7, "\(steps) tasks")
             }
         }
     }

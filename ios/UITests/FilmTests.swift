@@ -27,7 +27,7 @@ final class FilmTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS '24'")).firstMatch.tap(); still()
     }
     func testFicha() { launch(); bar("Tareas"); still(); find("tarea-c").tap(); still(1.6); find("listo").tap(); still(1.6) }
-    func testCaptura() { launch(); bar("Apuntar"); still(1.8); find("campo").typeText("Dentista el viernes a las 7"); still(); find("guardar").tap(); still(1.8) }
+    func testCaptura() { launch(); bar("Apuntar"); still(1.8); find("campo").typeText("Dentista el viernes a las 7"); still(); find("campo").typeText("\n"); still(1.8); find("campo").typeText("\n"); still(1.8) }
     func testCompletar() { launch(); bar("Tareas"); still(); find("completar-c").tap(); still(2) }
     func testTerminar() { launch(); find("terminar").tap(); still(2) }
 }

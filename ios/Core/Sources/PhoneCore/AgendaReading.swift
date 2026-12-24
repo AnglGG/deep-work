@@ -139,6 +139,18 @@ public enum DayColumns {
     }
 }
 
+/// How tall an hour is drawn. A day with short blocks gives them room to be read and touched: the day is scrolled anyway.
+public enum HourScale {
+    public static let usual: CGFloat = 62, tallest: CGFloat = 108
+    /// Under this a block asks for taller hours: its title and its hours would touch its edges.
+    public static let short: TimeInterval = 3240
+    /// `lengths` in seconds. Fifty-six points are two lines with air; a quarter of an hour is one line, as tall as it lasts.
+    public static func points(for lengths: [TimeInterval]) -> CGFloat {
+        guard let shortest = lengths.filter({ $0 >= 600 }).min(), shortest < short else { return usual }
+        return min(tallest, max(usual, 56 / (shortest / 3600)))
+    }
+}
+
 /// Where a day opens, so that its upper edge cuts nothing in two.
 public enum EdgeRule {
     /// A little higher than wanted if something is cut there; the same place if that is more than `most` away, or now would be out of sight.
@@ -146,18 +158,49 @@ public enum EdgeRule {
         var top = wanted
         while let cut = things.filter({ $0.top < top + 14 && $0.bottom > top + 4 }).map(\.top).min() { top = cut - 18 }
         top = max(0, top)
-        return wanted - top > most ? wanted : top
+        let found = wanted - top > most ? wanted : top
+        // A hair of what ended just before is worse than nothing of it.
+        let hair = things.map(\.bottom).filter { $0 > found && $0 <= found + 5 }.max() ?? found
+        return things.contains { $0.top < hair + 4 && $0.bottom > hair + 4 && $0.top >= found } ? found : hair
     }
 }
 
-/// The level of a running block never cuts a line of text: the line steps aside.
+/// The level of a running block never cuts a line of text: the lines step aside, and where they cannot, the level gives way by the least.
 public enum LevelText {
-    /// `lines` are (top, height); `spare` is the room left under the last one. Returns how much each line moves down.
-    public static func offsets(level: Double, lines: [(top: Double, height: Double)], spare: Double) -> [Double] {
-        guard let hit = lines.firstIndex(where: { level > $0.top && level < $0.top + $0.height }) else { return lines.map { _ in 0 } }
-        let gap = level - lines[hit].top
-        // Room below: that line and the next ones go under the level. No room: only that line goes back above it.
-        return lines.indices.map { gap < spare ? ($0 >= hit ? gap : 0) : ($0 == hit ? gap - lines[hit].height : 0) }
+    /// Lines one under another, each (top, height), and the room they have from the top of the block.
+    public struct Column: Sendable {
+        public var lines: [(top: Double, height: Double)], room: Double
+        public init(_ lines: [(top: Double, height: Double)], room: Double) { self.lines = lines; self.room = room }
+    }
+    /// Whether the place at the top, `head` tall, is of its colour: only once the time gone by takes all of it. Colour never says more than what was worked.
+    public static func fills(head: Double, level: Double) -> Bool { level >= head }
+    /// The most the level gives way. Past that, the two inks are read through it.
+    public static let most = 14.0
+    /// Where the level is drawn, and how much each line of each column moves.
+    public static func settle(level: Double, _ columns: [Column]) -> (level: Double, offsets: [[Double]]) {
+        for step in stride(from: 0, through: most, by: 0.5) {
+            for tried in step == 0 ? [level] : [level - step, level + step] {
+                let all = columns.map { offsets(level: tried, $0) }
+                if !all.contains(where: { $0 == nil }) { return (tried, all.map { $0! }) }
+            }
+        }
+        return (level, columns.map { $0.lines.map { _ in 0 } })
+    }
+    /// The first lines over the level and the rest under it, each group pushed only as far as it takes; nil if they do not fit.
+    private static func offsets(level: Double, _ column: Column) -> [Double]? {
+        let lines = column.lines, edge = 2.0
+        var best: [Double]?, least = Double.infinity
+        for above in 0...lines.count {
+            var tops = lines.map(\.top), limit = level
+            for i in (0..<above).reversed() { tops[i] = min(tops[i], limit - lines[i].height); limit = tops[i] }
+            guard above == 0 || tops[0] >= min(edge, lines[0].top) else { continue }
+            limit = level
+            for i in above..<lines.count { tops[i] = max(tops[i], limit); limit = tops[i] + lines[i].height }
+            guard above == lines.count || limit <= max(column.room - edge, lines[lines.count - 1].top + lines[lines.count - 1].height) else { continue }
+            let moved = zip(tops, lines).map { $0 - $1.top }, cost = moved.reduce(0) { $0 + abs($1) }
+            if cost < least { best = moved; least = cost }
+        }
+        return best
     }
 }
 

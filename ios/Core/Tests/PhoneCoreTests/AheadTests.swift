@@ -152,10 +152,40 @@ import XCTest
         for kind in Ahead.Kind.examples + [.anniversary, .inspection, .christmas] { for last in [false, true] { let one = Ahead(kind: kind, title: "X", day: day("2027-05-20")); XCTAssertTrue(ids.contains(AheadPlan.notice(one, key: one.key, last: last, on: day("2027-05-10"), agenda(), calendar).buttons)) } }
         for group in AheadPlan.groups { XCTAssertTrue((2...3).contains(group.buttons.count)) }
     }
+    /// For the list: the words of the notice, from the day it can be done until it is, or the day comes. A list does not ask about San Valentín.
+    func testWhatAsksForSomethingNow() {
+        var a = agenda([("El DNI caduca", "2027-04-20")], [yearly("Cumpleaños de Marta", "1990-02-15"), yearly("Cumpleaños de Luis", "1990-03-15")]); func rows(_ when: String) -> [String] { a.asking(now: at(when, 12), calendar).map { $0.title + " · " + $0.button } }
+        XCTAssertEqual(rows("2027-02-04"), []); XCTAssertEqual(rows("2027-02-05"), ["Marta cumple el lunes 15 · Apuntar el regalo"]); XCTAssertEqual(rows("2027-02-15"), [], "that day it is of today")
+        a.answers = ["san-valentin": .yes]; XCTAssertEqual(rows("2027-02-10"), ["San Valentín es el domingo · Apuntar un plan", "Marta cumple el lunes · Apuntar el regalo"])
+        a.answer(a.asking(now: at("2027-02-10"), calendar)[1].offer, .write, now: at("2027-02-10"), calendar); XCTAssertEqual(rows("2027-02-10"), ["San Valentín es el domingo · Apuntar un plan"]); XCTAssertEqual(a.tasks.first?.title, "Comprar el regalo de Marta")
+        XCTAssertEqual(rows("2027-03-01"), ["El DNI caduca el 20 de abril · Apuntar la cita"])
+    }
     /// An answer is his: the Mac's photo does not take it away, nor the file that began again.
     func testTheAnswersStay() {
         var mine = agenda(); mine.answers = ["reyes": .never]
         let picture = SyncPicture(days: SyncSpan(start: at("2026-12-24", 0), end: at("2027-01-07", 0)), further: [SyncReminder(id: "m", title: "Cumpleaños de Marta", due: SyncDue(day: "2027-02-20"), yearly: true)])
         let new = Connection.agenda(picture, over: mine, now: at("2026-12-24"), calendar); XCTAssertEqual(new.answers, ["reyes": .never]); XCTAssertEqual(new.further?.map(\.title), ["Cumpleaños de Marta"]); XCTAssertEqual(new.reminders, [], "it is not shown yet")
+    }
+    /// The list begins with what is now and with what can still be done, three at most, and nothing twice.
+    func testFront() {
+        var a = quiet(agenda([("El DNI caduca", "2026-12-30")], []))
+        a.reminders = [yearly("Cumpleaños de Marta", "1990-12-27"), yearly("Cumpleaños de Miguel", "1991-12-21"), Reminder(id: "gas", title: "Revisión del gas", day: day("2026-12-20")), yearly("Cumpleaños de Ana", "1992-03-02")]
+        func front(_ a: Agenda, _ text: String) -> [String] { a.front(now: at(text), calendar).rows.map { switch $0 { case let .date(r, _): r.title; case let .asks(row): row.button } } }
+        XCTAssertEqual(front(a, "2026-12-21"), ["Revisión del gas", "Cumpleaños de Miguel", "Apuntar el regalo"], "late, today, and what can be done")
+        func later(_ a: Agenda, _ text: String) -> [String] { a.front(now: at(text), calendar).later.compactMap { if case let .date(r, _) = $0 { r.title } else { nil } } }
+        XCTAssertEqual(later(a, "2026-12-21"), ["Cumpleaños de Ana"], "Marta is already above"); XCTAssertEqual(a.front(now: at("2026-12-21"), calendar).tasks, [], "the paper did not fit: it is still in the list")
+        // Three that are over take it all: she is not lost for it.
+        var full = a; full.reminders.append(Reminder(id: "luz", title: "Pagar la luz", day: day("2026-12-19"))); XCTAssertEqual(later(full, "2026-12-21"), ["Cumpleaños de Marta", "Cumpleaños de Ana"])
+        // Any kind that asks is there once, whatever it comes from.
+        var trip = quiet(agenda([("El DNI caduca", "2026-12-30")])); trip.reminders = [event("Viaje a Lisboa", "2026-12-29")]
+        XCTAssertEqual(front(trip, "2026-12-21"), ["Apuntar qué falta", "Apuntar la cita"]); XCTAssertEqual(later(trip, "2026-12-21"), []); XCTAssertEqual(trip.front(now: at("2026-12-21"), calendar).tasks, ["El DNI caduca"])
+        // Answered from here, it is not asked again: it comes back as a date, three days before.
+        guard case let .asks(row)? = a.front(now: at("2026-12-21"), calendar).rows.last else { return XCTFail() }
+        let before = a; a.answer(row.offer, .write, now: at("2026-12-21"), calendar)
+        var back = a; AgendaUndo(before: before, after: a).apply(to: &back, now: at("2026-12-21")); XCTAssertEqual(front(back, "2026-12-21").last, "Apuntar el regalo", "undone, it asks again"); XCTAssertEqual(back.tasks.map(\.title), before.tasks.map(\.title))
+        a.reminders.removeAll { $0.id == "gas" }
+        XCTAssertEqual(front(a, "2026-12-21"), ["Cumpleaños de Miguel", "Apuntar la cita"]); XCTAssertEqual(a.tasks.first?.title, "Comprar el regalo de Marta")
+        XCTAssertEqual(front(a, "2026-12-25").last, "Cumpleaños de Marta")
+        XCTAssertEqual(front(quiet(agenda()), "2026-12-21"), [])
     }
 }
