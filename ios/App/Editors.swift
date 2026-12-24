@@ -20,13 +20,14 @@ struct TaskSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Button("Borrar tarea", systemImage: "trash", role: .destructive) { model.remove(task) }.buttonStyle(.glass).tint(.secondary).accessibilityIdentifier("ficha-Borrar")
-                    Spacer()
-                    Button("Listo", systemImage: "checkmark") { model.close() }.buttonStyle(.glassProminent).tint(.white).foregroundStyle(.black).accessibilityIdentifier("listo")
-                }.labelStyle(.iconOnly).buttonBorderShape(.circle).controlSize(.large)
-                name.padding(.top, -4)
+                HStack(alignment: .top, spacing: 12) {
+                    name.padding(.top, 6)
+                    Button("Listo", systemImage: "checkmark") { model.close() }.buttonStyle(.glassProminent).tint(.white).foregroundStyle(.black).labelStyle(.iconOnly).buttonBorderShape(.circle).controlSize(.large).accessibilityIdentifier("listo")
+                }
                 VStack(spacing: 0) { rows }.background(.fill.tertiary, in: .rect(cornerRadius: 22, style: .continuous)).buttonStyle(.plain)
+                // The last thing, and quiet: at the top it was where one looks for a way out.
+                Button { model.remove(task) } label: { Label("Borrar tarea", systemImage: "trash").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).padding(.vertical, -10).accessibilityIdentifier("ficha-Borrar")
             }
             .padding(.horizontal, 20).padding(.top, 20)
             // The sheet is as tall as what it holds.
@@ -87,7 +88,7 @@ struct TaskSheet: View {
         Button { model.openPlan(for: task) } label: { row("Hora", "clock", "Poner", mark: nil) }.accessibilityLabel("Poner hora").accessibilityIdentifier("ficha-Poner hora")
         if let link = task.link, let name = task.linkName {
             Divider().padding(.leading, 50)
-            Link(destination: link) { row("Enlace", "safari", name, mark: nil) }.accessibilityLabel("Abrir el enlace, " + name).accessibilityIdentifier("ficha-abrir")
+            Link(destination: link) { row("Enlace", "link", name, mark: nil) }.accessibilityLabel("Abrir el enlace, " + name).accessibilityIdentifier("ficha-abrir")
         }
     }
     private var urgent: Color? { task.due.map { $0 < model.today ? Color.red : $0 == model.today ? .orange : .primary } }
