@@ -134,7 +134,7 @@ import WidgetKit
     }
     func subscribe() async { await connection?.subscribe() }
     func answer(_ failure: Connection.Failure, retry: Bool) {
-        connection?.answer(failure, retry: retry); sync()
+        if connection?.answer(failure, retry: retry) == false { say("No se ha podido guardar", undo: nil) }; sync()
     }
     private func tick() {
         ticking?.cancel()

@@ -48,6 +48,16 @@ import XCTest
         XCTAssertEqual(mac.picture.tasks.first { $0.id == "luz" }?.due, SyncDue(day: "2026-12-18", time: "10:00"))
         store.update { $0.setDue("luz", nil) }; await phone.sync(); try await mac.work(clock); await phone.sync(); XCTAssertNil(try XCTUnwrap(mac.picture.tasks.first { $0.id == "luz" }).due)
     }
+    /// The Mac's picture says nothing of a day so far away: what it refused of it does not stay as if it were there.
+    func testABlockRefusedBeyondThePictureGoes() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar)
+        store.update { _ = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar) }
+        await phone.sync(); let there = store.read().blocks.contains { $0.title == "Revisión anual" }
+        mac.refuse = true; try await mac.work(clock); await phone.sync()
+        XCTAssertTrue(there); XCTAssertEqual(phone.failures.map(\.again), [true]); XCTAssertFalse(store.read().blocks.contains { $0.title == "Revisión anual" })
+        mac.refuse = false; phone.answer(phone.failures[0], retry: true); await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertTrue(mac.picture.blocks.contains { $0.title == "Revisión anual" }); XCTAssertTrue(phone.failures.isEmpty)
+    }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {
         await phone.sync(); let mine = store.read()

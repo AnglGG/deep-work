@@ -80,7 +80,7 @@ struct HoursView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(f.title).font(.subheadline.weight(.semibold))
                         Text("No ha llegado al Mac. \(f.reason)").font(.footnote).foregroundStyle(.orange)
-                        HStack { Button("Repetir") { model.answer(f, retry: true) }; Button("Descartar") { model.answer(f, retry: false) } }.buttonStyle(.bordered).controlSize(.small).padding(.vertical, 6)
+                        HStack { if f.again { Button("Repetir") { model.answer(f, retry: true) } }; Button("Descartar") { model.answer(f, retry: false) } }.buttonStyle(.bordered).controlSize(.small).padding(.vertical, 6)
                     }.padding(.top, 6).padding(.horizontal, 20)
                 }
                 ForEach(dates) { row($0, symbol: $0.urgent ? "gift" : "bell") }

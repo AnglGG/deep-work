@@ -147,6 +147,8 @@ public struct Reminder: Codable, Hashable, Identifiable, Sendable {
     public init(id: String = UUID().uuidString, title: String, day: Day, minutes: Int? = nil, yearly: Bool = false) {
         self.id = id; self.title = title; self.day = day; self.minutes = minutes; self.yearly = yearly
     }
+    /// An all-day event of Google: it is not done nor taken away from here.
+    public var isEvent: Bool { id.hasPrefix("event:") }
     /// The next date from `today`; a one-off keeps its own date even when past.
     public func next(from today: Day, _ calendar: Calendar) -> Day {
         guard yearly else { return day }
