@@ -17,6 +17,7 @@ func listingChecks(_ checks: Checks) throws {
     let late = listing(items.filter { $0.id == "invoice" || $0.id == "practice" })
     try checks.check("One group alone needs no name; under «En curso» it has it", late.map(\.title) == [nil]
         && listing(items.filter { ["meeting", "invoice"].contains($0.id) }, TaskColumnContext(activeID: "meeting")).map(\.title) == ["En curso", "Atrasado"])
+    try checks.check("Today's alone is named: its rows do not have to say «hoy» each", listing(items.filter { $0.id == "essay" }).map(\.title) == ["Hoy"])
     try checks.check("Subtasks go inside their parent", TaskListing(items: items, today: today, calendar: calendar, context: TaskColumnContext(), parkedOpen: false, first: { _ in false })
         .children["essay"]?.map(\.id) == ["outline", "sources", "draft"] && !plain.flatMap(\.items).contains { $0.parentID != nil })
     try checks.check("On the same day and priority the projects listed first go first", listing(items, first: { $0.id == "article" }).first { $0.title == "Sin fecha" }.map(ids) == ["article", "gift"])
