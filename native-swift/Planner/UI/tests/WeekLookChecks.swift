@@ -75,5 +75,5 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
         for i in resting.indices.dropFirst() where resting[i].top==resting[i-1].top && drawn[i].top != drawn[i-1].top{apart.append(minute)}
     }
     try checks.check("week: the hour never parts from the word it follows: \(apart)",apart.isEmpty)
-    var failed=block("d","Preparar pedidos",11,12,1);failed.writeStatus = .failed;few.items=[failed];tight.update(few);try whole(tight.grid.itemViews["d"]!,"820 marca")
+    var marked=block("d","Preparar pedidos",11,12,1);marked.writeStatus = .failed;few.items=[marked];tight.update(few);try whole(tight.grid.itemViews["d"]!,"820 marca")
 }
