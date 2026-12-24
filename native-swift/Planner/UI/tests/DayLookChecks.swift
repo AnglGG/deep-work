@@ -37,6 +37,17 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check("day: at \(minute) the level crosses neither words, time nor buttons (\(level))",things.count>=5 && things.allSatisfy{level<=$0.minY+0.5 || level>=$0.maxY-0.5})
         try snapshot(view,folder.appendingPathComponent("largo-\(Int(minute*100)).png"))
     }
+    // Two hours with tasks at the usual height: its level goes by its rows and cuts none.
+    PlannerGeometry.airy=false
+    let low=PlannerView(state:PlannerState(mode:.day,anchor:at(0),now:at(9),items:[],calendar:utc));low.frame=NSRect(x:0,y:0,width:900,height:820);let there=host(low);var crossed:[Int]=[]
+    for minute in 1..<120{
+        var two=block("w","Conectar pagos",9,11);two.active=true;two.session=span(9,9+Double(minute)/60);two.countdown = .running(until:at(11));two.parts=(0..<2).map{PlannerBlockPart(id:"w\($0)",title:"Página \($0)")}
+        low.update(PlannerState(mode:.day,anchor:at(0),now:at(9+Double(minute)/60),items:[two],calendar:utc));let it=low.grid.itemViews["w"]!
+        guard it.large else{crossed.append(-minute);continue}
+        if let level=it.worked.last?.maxY,level<it.bounds.height-1,it.lines.contains(where:{level>$0.top+($0.isPart ? 2.6:0.6) && level<$0.top+$0.height-($0.isPart ? 2.6:0.6)}){crossed.append(minute)}
+    }
+    there.close();PlannerGeometry.airy=true
+    try checks.check("day: two hours, its place on top and no row cut: \(crossed.prefix(8))",crossed.isEmpty)
     // Every length, running and not, in the day and in three days: it says when it is, and nothing crosses anything.
     for (mode,width) in [(PlannerMode.day,900),(.day,560),(.threeDays,1000)] as [(PlannerMode,CGFloat)]{for hours in [0.25,0.5,0.75,1,1.25,1.5,2,3]{for (running,title,tasks) in [(false,"Conectar pagos",0),(true,"Conectar pagos",0),(false,"Preparar los pedidos antes del viernes",2),(true,"Preparar los pedidos antes del viernes",2)]{
         var one=block("u",title,9,9+hours);one.parts=(0..<tasks).map{PlannerBlockPart(id:"p\($0)",title:"Página de planes con todos sus precios")};if running{one.active=true;one.session=span(9,9+hours/3);one.countdown = .running(until:at(9+hours))}

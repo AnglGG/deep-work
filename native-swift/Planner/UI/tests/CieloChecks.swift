@@ -394,8 +394,8 @@ private func hourChecks(_ folder:URL,_ checks:Checks)throws{
     state.now=at(8);view.update(state)
     try snapshot(view,folder.appendingPathComponent("tres-dias-horas.png"))
     state.mode = .week;state.items=[block("w","Danza","Universidad",9,11),block("lleno",long,"Universidad",12,13),worked(block("hecho","Correos","Tienda",15,17))];view.update(state)
-    try checks.check("week: under the title, the hours where they fit; a title that is cut anyway goes after its hour: \(texts("w")) \(texts("lleno")) \(texts("hecho"))",
-        texts("w")==["Danza","9:00 – 11:00"] && texts("lleno").first=="12:00" && texts("lleno").last?.hasSuffix("…")==true && texts("hecho")==["Correos","2 h"])
+    try checks.check("week: under the title, the hours where they fit: \(texts("w")) \(texts("lleno")) \(texts("hecho"))",
+        texts("w")==["Danza","9:00 – 11:00"] && !texts("lleno").contains{$0.contains("12:00")} && texts("hecho")==["Correos","2 h"])
     for box in ["w","lleno","hecho"].map({grid.itemViews[$0]!}){try checks.check("week: every line inside its box",box.lines.allSatisfy{$0.top>=0 && $0.top+$0.height<=box.bounds.height})}
     state.items=[block("w","Danza","Universidad",10,12)];view.update(state)
     try checks.check("week: the widest hours fit in the smallest window: \(texts("w"))",texts("w").count==2)
