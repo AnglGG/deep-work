@@ -197,9 +197,11 @@ import SyncDomain
         do { if retry { return try client.retry(failure.id) != nil }; try client.dismiss(failure.id); return true } catch { return false }
     }
     /// `mine` without what has just been refused and has not been asked for again since, of the days the picture does not reach: nothing else would take it back.
-    static func refused(_ mine: Agenda, _ orders: [SyncOrder], waiting: Set<String>) -> Agenda {
+    /// `taken`: what the Mac did take; asked for after a refusal, it is what counts.
+    static func refused(_ mine: Agenda, _ orders: [SyncOrder], taken: [SyncOrder], waiting: Set<String>) -> Agenda {
         var mine = mine
-        for op in orders.reversed().flatMap({ $0.ops.reversed() }) {
+        for (number, op) in orders.reversed().flatMap({ order in order.ops.reversed().map { (order.number, $0) } }) {
+            if let id = placed(op), taken.contains(where: { $0.number > number && $0.ops.contains { newer($0, op, id) } }) { continue }
             switch op {
             case let .createBlock(id, _, _, _) where !waiting.contains(id): mine.blocks.removeAll { $0.id == id && $0.work == nil }
             case let .changeBlock(id, from, to) where !waiting.contains(id):
@@ -208,6 +210,15 @@ import SyncDomain
             }
         }
         return mine
+    }
+
+    /// The block an order puts somewhere: what `refused` takes back.
+    private static func placed(_ op: SyncOp) -> String? { switch op { case let .createBlock(id, _, _, _), let .changeBlock(id, _, _): id; default: nil } }
+    /// Taken by the Mac, `new` says more of that block than the refusal of `old`: it was made again, or put at another hour.
+    private static func newer(_ new: SyncOp, _ old: SyncOp, _ id: String) -> Bool {
+        if case .createBlock(id, _, _, _) = new { return true }
+        guard case .changeBlock(id, _, _) = new, case .changeBlock = old else { return false }
+        return true
     }
 
     /// After each change here, and when the app comes to the front.
@@ -250,8 +261,10 @@ import SyncDomain
             // Something changed meanwhile: it goes out first, in the next pass.
             guard a == last else { return }
             let waiting = Set(client.pending.flatMap(\.ops).flatMap(\.touches)), fresh = client.notices.filter { a.takenBack?.contains($0.id) != true }.compactMap(\.order)
-            var new = Self.agenda(client.picture, over: Self.refused(a, fresh, waiting: waiting), waiting: waiting, now: now(), calendar)
-            new.takenBack = client.notices.isEmpty ? nil : client.notices.map(\.id)
+            var new = Self.agenda(client.picture, over: Self.refused(a, fresh, taken: client.taken, waiting: waiting), waiting: waiting, now: now(), calendar)
+            // One with another change of its block still on its way has not been taken back yet: it is, or not, once that one is answered.
+            let held = Set(fresh.filter { $0.ops.contains { Self.placed($0).map(waiting.contains) ?? false } }.map(\.id)), back = client.notices.map(\.id).filter { !held.contains($0) }
+            new.takenBack = back.isEmpty ? nil : back
             if new != a { try leaving(new, next: nil) }
             a = new; mine = new
         }

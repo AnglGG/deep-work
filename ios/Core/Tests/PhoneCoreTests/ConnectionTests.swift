@@ -90,6 +90,30 @@ import XCTest
         XCTAssertEqual(phone.failures.count, 1); XCTAssertEqual(store.read().block(id)?.start, far.at(minutes: 600, calendar))
         XCTAssertEqual(store.read().task("luz")?.due, far); XCTAssertEqual(store.read().task("luz")?.time, "10:00")
     }
+    /// Made and moved before the Mac answered, and refused one after the other: the first refusal waits for the second, and then it goes.
+    func testAFarBlockRefusedInTwoGoesDoesNotStay() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar); mac.short = true; mac.refuse = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock)
+        store.update { _ = $0.move(id, to: far.addingTimeInterval(7200), now: clock, calendar) }; await phone.sync()
+        XCTAssertEqual(phone.failures.count, 1); XCTAssertNotNil(store.read().block(id), "its move is still on its way")
+        try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(phone.failures.count, 2); XCTAssertNil(store.read().block(id))
+    }
+    /// Moved and refused, with the way back already gone out, and moved again and taken: that old refusal, seen late, does not put it back.
+    func testARefusalThatWaitedDoesNotMoveABlockBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar), later = far.addingTimeInterval(7200); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        mac.refuse = true; try await mac.work(clock); mac.refuse = false
+        store.update { _ = $0.move(id, to: far, now: clock, calendar) }; await phone.sync(); XCTAssertEqual(phone.failures.count, 1)
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later); XCTAssertEqual(store.read().block(id)?.start, later)
+    }
     /// Both ends agree and nothing is left to send.
     private func settle(_ mac: Mac, _ store: MemoryAgendaStore, _ phone: Connection) async throws {
         await phone.sync(); let mine = store.read()
