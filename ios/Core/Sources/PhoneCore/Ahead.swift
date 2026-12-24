@@ -4,7 +4,7 @@ import Foundation
 /// wrote, or one that everybody knows.
 public struct Ahead: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case birthday(String), anniversary, valentine, christmas, kings, papers(String), inspection, insurance, renewal, expiry, trip
+        case birthday(String), anniversary, valentine, father, mother, christmas, kings, papers(String), inspection, insurance, renewal, expiry, trip
     }
     public var kind: Kind
     /// Its words, as they are written.
@@ -17,20 +17,22 @@ public struct Ahead: Equatable, Sendable {
         let name: String = switch kind {
         case let .birthday(who): "cumple-" + (Self.own(who).first ?? Spanish.fold(who))
         case .valentine: Self.valentine
+        case .father: Self.father
+        case .mother: Self.mother
         case .kings: Self.kings
         case .christmas: Self.christmas
         default: Self.words(title).joined(separator: "-")
         }
         return "\(name)-\(day)"
     }
-    static let valentine = "san-valentin", kings = "reyes", christmas = "navidad"
+    static let valentine = "san-valentin", kings = "reyes", christmas = "navidad", father = "dia-del-padre", mother = "dia-de-la-madre"
     /// One that everybody knows: he is asked, the first time, whether he wants to hear of it. Its name, for good.
-    public var known: String? { switch kind { case .valentine: Self.valentine; case .kings: Self.kings; case .christmas: Self.christmas; default: nil } }
+    public var known: String? { switch kind { case .valentine: Self.valentine; case .father: Self.father; case .mother: Self.mother; case .kings: Self.kings; case .christmas: Self.christmas; default: nil } }
 
     /// How many days before. A present has to arrive; papers need an appointment; an insurance is left a month before; an inspection keeps its date only in the last thirty days.
     var lead: Int {
         switch kind {
-        case .birthday, .anniversary, .valentine: 10
+        case .birthday, .anniversary, .valentine, .father, .mother: 10
         case .kings: 21
         case .christmas: 28
         case .papers: 56
@@ -41,11 +43,11 @@ public struct Ahead: Equatable, Sendable {
         }
     }
     /// With fewer days left there is nothing to do any more but the day itself.
-    var least: Int { switch kind { case .birthday, .anniversary, .valentine, .kings, .christmas: 2; default: 1 } }
+    var least: Int { switch kind { case .birthday, .anniversary, .valentine, .father, .mother, .kings, .christmas: 2; default: 1 } }
     /// Done in an office: said on a working day.
     var office: Bool { switch kind { case .papers, .inspection, .insurance: true; default: false } }
     /// What costs money or days if it is forgotten goes first; then people; then the calendar's.
-    var rank: Int { switch kind { case .papers, .inspection, .insurance, .renewal, .expiry: 0; case .birthday, .anniversary, .trip: 1; case .valentine, .kings, .christmas: 2 } }
+    var rank: Int { switch kind { case .papers, .inspection, .insurance, .renewal, .expiry: 0; case .birthday, .anniversary, .trip: 1; case .valentine, .father, .mother, .kings, .christmas: 2 } }
 }
 
 extension Ahead {
@@ -96,6 +98,16 @@ public enum AheadAnswer: Codable, Hashable, Sendable {
     case done
     /// «Más tarde», pressed that day: once more, halfway.
     case later(Day)
+    /// As the Mac keeps it, without knowing what it says.
+    var code: String { switch self { case .yes: "si"; case .never: "nunca"; case .done: "ya"; case let .later(day): "luego \(day)" } }
+    init?(code: String) {
+        switch code {
+        case "si": self = .yes
+        case "nunca": self = .never
+        case "ya": self = .done
+        default: guard code.hasPrefix("luego "), let day = Day(String(code.dropFirst(6))) else { return nil }; self = .later(day)
+        }
+    }
 }
 
 extension Agenda {
@@ -109,10 +121,13 @@ extension Agenda {
         }
         for task in tasks where !task.done { if let due = task.due, let kind = Ahead.read(task.title, date: false) { add(Ahead(kind: kind, title: task.title, day: due, task: task.id)) } }
         // Not before the Mac's dates are here: with nothing known, or an older Mac, nobody asks.
-        if further != nil { for (kind, title, month, day) in [(Ahead.Kind.valentine, "San Valentín", 2, 14), (.christmas, "Navidad", 12, 25), (.kings, "Los Reyes", 1, 6)] {
-            let date = Reminder(id: "", title: title, day: Day(year: today.year, month: month, day: day), yearly: true).next(from: today, calendar)
-            add(Ahead(kind: kind, title: title, day: date))
-        } }
+        guard further != nil else { return all }
+        for (kind, title, month, day) in [(Ahead.Kind.valentine, "San Valentín", 2, 14), (.father, "Día del Padre", 3, 19), (.christmas, "Navidad", 12, 25), (.kings, "Los Reyes", 1, 6)] {
+            add(Ahead(kind: kind, title: title, day: Reminder(id: "", title: title, day: Day(year: today.year, month: month, day: day), yearly: true).next(from: today, calendar)))
+        }
+        // The first Sunday of May.
+        func mothers(_ year: Int) -> Day { let first = Day(year: year, month: 5, day: 1); return first.adding(7 - first.weekday(calendar), calendar) }
+        add(Ahead(kind: .mother, title: "Día de la Madre", day: mothers(today.year) >= today ? mothers(today.year) : mothers(today.year + 1)))
         return all
     }
     /// He has already written it down, or put it in a day: nothing to say. Another date of the same sort is not that: two insurances kept each other quiet.
@@ -122,6 +137,7 @@ extension Agenda {
         case let .birthday(who): its = [Ahead.own(who).first ?? Spanish.fold(who)]; what = ["regalo"]
         case .anniversary: its = Ahead.own(one.title); what = ["regalo", "detalle"]
         case .valentine: its = ["valentin"]; what = []
+        case .father, .mother: its = [one.kind == .father ? "padre" : "madre"]; what = ["regalo", "regalos"]
         case .kings: its = ["reyes"]; what = ["regalo", "regalos"]
         case .christmas: its = ["navidad"]; what = ["regalo", "regalos"]
         // Whose, if it says so: the car's, or the house's.

@@ -88,6 +88,7 @@ public enum CaptureParser {
                     scan = start; notice = "Hay más de una fecha: " + stays; return
                 }
                 day = value
+            case let .said(value): day = value
             case let .unclear(reason): notice = reason + ": " + stays; return
             case .none: break
             }
@@ -156,6 +157,8 @@ public enum CaptureParser {
     enum DateReading {
         case none
         case found(NSRange, Date)
+        /// A date that stays written: «caduca en marzo» says a month, and a day would be more than he said.
+        case said(Date)
         /// It names a day that does not exist or does not agree: nothing is read, and it says why.
         case unclear(String)
     }
@@ -243,6 +246,12 @@ public enum CaptureParser {
                 let month = c.month! + ahead
                 if let date = exact(c.year! + (month - 1) / 12, (month - 1) % 12 + 1, day), date >= today { return .found(match.range, date) }
             }
+        }
+        // What runs out some day of a month may do it on the first; of this one, before it ends.
+        if !second, !scan.matches(Patterns.runsOut).isEmpty, let match = matches(Patterns.inMonth).first {
+            let month = Patterns.months[scan.group(match, 1)!]!, year = scan.group(match, 2)
+            if month == calendar.component(.month, from: today), year.map({ Int($0) == calendar.component(.year, from: today) }) ?? true { return .said(calendar.date(byAdding: .day, value: -1, to: resolve(1, month % 12 + 1, nil)!)!) }
+            if let date = resolve(1, month, year) { return .said(date) }
         }
         return .none
     }
@@ -377,9 +386,12 @@ enum Patterns {
         + "(?:(?: de (\(monthPattern))|/(\\d{1,2}))(?:(?: de |/)(\\d{4}|\\d{2}))?)?" + end + "(?![:/.]\\d)(?!\\s*(?:h|horas?|mins?|minutos?)" + end + ")")
     static let numericDate = NSRegularExpression(start + "(?:para |desde )?(?:el )?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?" + end + "(?!/)")
     static let namedDate = NSRegularExpression(start + "(?:para |desde )?(?:el )?(?:dia )?(\\d{1,2}) de (\(monthPattern))(?: (?:de|del) (\\d{4}))?" + end)
+    static let runsOut = NSRegularExpression(start + "(?:caducan?|vencen?|expiran?|se renuevan?)" + end)
+    static let inMonth = NSRegularExpression(start + "en (\(monthPattern))(?: (?:de|del) (\\d{4}))?" + end)
     static let dayOfMonth = NSRegularExpression(start + "(?:para |desde )?el dia (\\d{1,2})" + end + "(?![:/.]\\d)(?! de )")
     /// «Cumpleaños de Luis …», «el cumple de Ana …», «Marta cumple 30 años …»; not «preparar el cumpleaños de Luis».
-    static let birthday = NSRegularExpression("^(?:el )?cumple(?:anos)? del? \\S|^\\S+(?: \\S+)? cumple(?: \\d{1,3})? anos" + end)
+    /// And «aniversario de Ana y Luis …».
+    static let birthday = NSRegularExpression("^(?:el )?(?:cumple(?:anos)?|aniversario) del? \\S|^\\S+(?: \\S+)? cumple(?: \\d{1,3})? anos" + end)
 
     static let said = "a las|a la|sobre las|sobre la|a eso de las|a eso de la"
     static let part = "(?:\\s+de la (manana|tarde|noche|madrugada)|\\s*([ap])\\.?m\\.?)?"

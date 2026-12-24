@@ -59,18 +59,18 @@ public enum AheadPlan {
         var all: [(id: String, buttons: [(AheadButton, String)])] = []
         for kind in Ahead.Kind.examples {
             let id = prefix + kind.button.id, write = (AheadButton.write, kind.button.title), done = (AheadButton.done, "Ya está")
-            all.append((id, [write, done, (.later, "Más tarde")])); all.append((id + "-ultima", [write, done]))
-            if [.valentine, .kings, .christmas].contains(kind) { all.append((id + "-pregunta", [write, (.tell, "Solo avisar"), (.never, "No, nunca")])) }
+            if !all.contains(where: { $0.id == id }) { all.append((id, [write, done, (.later, "Más tarde")])); all.append((id + "-ultima", [write, done])) }
+            if [.valentine, .father, .kings].contains(kind) { all.append((id + "-pregunta", [write, (.tell, "Solo avisar"), (.never, "No, nunca")])) }
         }
         return all
     }
 }
 
 extension Ahead.Kind {
-    static var examples: [Ahead.Kind] { [.birthday(""), .valentine, .kings, .papers(""), .insurance, .renewal, .expiry, .trip] }
+    static var examples: [Ahead.Kind] { [.birthday(""), .valentine, .father, .kings, .papers(""), .insurance, .renewal, .expiry, .trip] }
     var button: (id: String, title: String) {
         switch self {
-        case .birthday, .anniversary: ("regalo", "Apuntar el regalo")
+        case .birthday, .anniversary, .father, .mother: ("regalo", "Apuntar el regalo")
         case .valentine: ("plan", "Apuntar un plan")
         case .kings, .christmas: ("regalos", "Apuntar los regalos")
         case .papers, .inspection: ("cita", "Apuntar la cita")
@@ -94,6 +94,7 @@ extension Ahead {
         case let .birthday(who): return "\(who.capitalizedFirst) cumple \(date)"
         case .anniversary: return "\(words) \(date)"
         case .valentine: return "San Valentín es \(date)"
+        case .father, .mother: return "El \(title) es \(date)"
         case .kings: return "Los Reyes son \(Spanish.span(left))"
         case .christmas: return "Navidad es \(Spanish.span(left))"
         case .trip: return "\(words) \(Spanish.span(left))"
@@ -108,7 +109,7 @@ extension Ahead {
             let weekend = (1..<max(left, 1)).contains { today.adding($0, calendar).weekday(calendar) == 6 }
             return weekend ? "Te queda el fin de semana para el regalo." : days + " para el regalo."
         case .anniversary: return days + " para un detalle."
-        case .valentine: return days + "." + (asks ? " ¿Te aviso cada año?" : "")
+        case .valentine, .father, .mother: return days + "." + (asks ? " ¿Te aviso cada año?" : "")
         case .kings, .christmas: return (left > 13 ? "Lo que pidas ahora llega con margen." : days + " para los regalos.") + (asks ? " ¿Te aviso cada año?" : "")
         // Real Decreto 255/2025: in the last 180 days. Of the others nothing is said that has not been looked up.
         case .papers("dni"): return "Ya se puede renovar. Pide la cita con tiempo."
@@ -132,6 +133,7 @@ extension Ahead {
         case let .birthday(who): ("Comprar el regalo de \(who.capitalizedFirst)", before(4))
         case .anniversary: ("Regalo: \(words)", before(4))
         case .valentine: ("Plan para San Valentín", before(4))
+        case .father, .mother: ("Comprar el regalo del \(title)", before(4))
         case .kings: ("Comprar los regalos de Reyes", before(4))
         case .christmas: ("Comprar los regalos de Navidad", before(4))
         case let .papers(paper): ("Pedir cita: \(["dni", "nie", "tie"].contains(paper) ? paper.uppercased() : paper)\(whose)", today)

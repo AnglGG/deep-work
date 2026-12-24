@@ -140,6 +140,7 @@ final class Disk: SyncStore {
             for (key, hours) in stretches[id] ?? [:] where key == step.undoes || hours == DateInterval(start: span.start, end: span.end) { stretches[id]?[key] = nil }
             blocks[id]?.finished = false; total(id)
         case let .addReminder(reminder): reminders[reminder.id] = reminder
+        case .note: break
         case let .removeReminder(reminder): reminders[reminder.id] = nil; removed.insert(reminder.id)
         }
     }
