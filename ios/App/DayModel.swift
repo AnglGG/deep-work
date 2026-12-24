@@ -311,7 +311,7 @@ import WidgetKit
 
     // MARK: A block, new or not
 
-    struct Choice: Identifiable { var task: TaskEntry, detail: String?; var id: String { task.id } }
+    struct Choice: Identifiable, Equatable { var task: TaskEntry, detail: String?; var id: String { task.id } }
     /// What can go in it: what it had, what was just written and the list, with «lo primero» on top.
     var choices: [Choice] {
         guard let plan else { return [] }
