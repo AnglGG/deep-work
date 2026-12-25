@@ -19,7 +19,7 @@ extension Agenda {
     public func pending(at now: Date) -> [TaskEntry] {
         let held = Set(blocks.filter { [.planned, .due, .running, .paused].contains($0.phase(at: now)) }.flatMap(\.tasks))
         let open = tasks.filter { !$0.done && !held.contains($0.id) }, byID = Dictionary(open.map { ($0.id, $0) }) { a, _ in a }
-        return TaskOrder.byDay(open.map(\.item)).compactMap { byID[$0.id] }
+        return TaskOrder.byPriority(open.map(\.item)).compactMap { byID[$0.id] }
     }
     /// «Lo primero», and why: the Mac's rule.
     public func first(now: Date, _ calendar: Calendar) -> (task: TaskEntry, why: String)? {

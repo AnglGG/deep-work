@@ -30,8 +30,8 @@ import TasksDomain
     try check("Foreign event is grey and read-only with its account", items.contains { $0.kind == .event && $0.title == "Reunión de equipo" && !$0.editable && $0.account == "Tienda" })
     try check("Own Deep Work block without a task is an editable block", items.contains { $0.kind == .block && $0.title == "Escribir memoria" && $0.editable && $0.taskID == nil })
     let column = fixture.organizer.screen.column
-    try check("The column lists the origin's tasks by date, the undated last", column.items.count == 5 && column.listing.sections.map { $0.items.map(\.title) }
-        == [["Revisar presupuesto"], ["Llamar al gestor", "Práctica 4 de Danza"], ["Preparar demo"], ["Ideas para el blog"]])
+    try check("The column lists the origin's tasks by priority, within each by date", column.items.count == 5 && column.listing.sections.map { $0.items.map(\.title) }
+        == [["Revisar presupuesto"], ["Llamar al gestor", "Práctica 4 de Danza", "Preparar demo", "Ideas para el blog"]])
     try check("Deadline flags: open tasks with a Todoist deadline in the visible days, never at risk; `due` alone gives none", {
         let calendar = fixture.organizer.calendar, now = fixture.at(12), today = calendar.startOfDay(for: now)
         func key(_ days: Int) -> String { RoutineDays.key(calendar.date(byAdding: .day, value: days, to: today)!, calendar) }

@@ -155,14 +155,14 @@ public final class TaskColumnView: NSView {
         filterButton.setAccessibilityLabel("Filtrar por proyecto: " + projects.label)
         newTask.isHidden = emptyHint != nil
 
-        let missing = Set(context.today?.missing.map(\.id) ?? []), dueToday = Set(listing.sections.first { $0.kind == .today }?.items.map(\.id) ?? [])
+        let missing = Set(context.today?.missing.map(\.id) ?? [])
         var visible: [String: TaskRowView] = [:]
         for item in listing.sections.flatMap(\.items) {
             let row = rows[item.id] ?? makeRow(item)
             row.hoverSuspended = scrolling
             var look = TaskRowView.Look()
             look.children = listing.children[item.id] ?? []; look.state = states[item.id]
-            look.active = item.id == context.activeID; look.underToday = dueToday.contains(item.id); look.project = projects.project(item.id)
+            look.active = item.id == context.activeID; look.project = projects.project(item.id)
             look.placeholder = missing.contains(item.id); look.switching = context.switching; look.filling = filling != nil
             // «Universidad · Todoist»: its project, or the list it is in, and its origin.
             let place = look.project?.name ?? item.project

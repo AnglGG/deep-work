@@ -25,8 +25,8 @@ func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
               && listed.tasks[0].tint != nil && listed.tasks[1].tint == nil && OrganizerNotch.tint("Bazar") == OrganizerNotch.tint("Bazar"))
     let extra = (0..<14).map { TaskItem(id: "p\($0)", origin: .todoist, originID: "p\($0)", title: "Objetivo", priority: 1, version: "v") }
     let capped = OrganizerNotch.tasks(items + extra, now: now, calendar: calendar, active: "p13", project: { _ in nil })
-    try check("The list's order (dated first, then the undated P1s), the count covers every loaded task and the active one fits",
-        capped.tasks.prefix(4).map(\.id) == ["late", "timed", "open", "p0"] && capped.tasks[11].id == "p13" && capped.total == 18 && capped.more == 5)
+    try check("The list's order (P1s first, then unprioritized by date), the count covers every loaded task and the active one fits",
+        capped.tasks.prefix(4).map(\.id) == ["p0", "p1", "p2", "p3"] && capped.tasks[11].id == "p13" && capped.total == 18 && capped.more == 5)
     let undated = OrganizerNotch.tasks(items + extra, now: now, calendar: calendar, active: "p1",
         context: TaskColumnContext(activeID: "p1"), project: { _ in nil })
     try check("An active undated task leads «En curso» and appears once",

@@ -1,8 +1,19 @@
 import Foundation
 
-/// The list's one order, shared by the Mac and the iPhone: by day (overdue first), the undated last; on the same day by
-/// priority, then by hour, then the order given.
+/// Orders shared by the Mac and the iPhone: the list goes by priority (P1…P3, then without priority; on the same priority by
+/// day, hour, and order given), while `byDay` serves the nearest-due suggestion.
 public enum TaskOrder {
+    public static func byPriority(_ items: [TaskItem], first: (TaskItem) -> Bool = { _ in false }) -> [TaskItem] {
+        items.enumerated().sorted { a, b in
+            let (x, y) = (a.element, b.element)
+            if level(x) != level(y) { return level(x) < level(y) }
+            let (dx, dy) = (x.due?.date ?? "9999", y.due?.date ?? "9999")
+            if dx != dy { return dx < dy }
+            let (tx, ty) = (x.due?.time ?? "99", y.due?.time ?? "99"), (fx, fy) = (first(x), first(y))
+            if tx != ty { return tx < ty }
+            return fx != fy ? fx : a.offset < b.offset
+        }.map(\.element)
+    }
     public static func byDay(_ items: [TaskItem], first: (TaskItem) -> Bool = { _ in false }) -> [TaskItem] {
         items.enumerated().sorted { a, b in
             let (x, y) = (a.element, b.element), (dx, dy) = (x.due?.date ?? "9999", y.due?.date ?? "9999")
