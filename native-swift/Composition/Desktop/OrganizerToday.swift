@@ -3,7 +3,7 @@ import TasksDomain
 import TasksUI
 import RoutinesDomain
 
-/// The day's list Gestor (the bot on the home server) leaves in the Syncthing folder:
+/// The day's list Gestor (the bot of the home server, removed on 2026-12-14) left in the plan folder:
 /// `<planFolder>/propuestas/dia-AAAA-MM-DD.json`. Untrusted data, checked whole: Deep Work only shows it (section
 /// «Hoy» of the column) and writes nothing because of it. The items' order is their priority; tasks are found by
 /// origin and origin id, never by title (the title is shown only while the task is not loaded).
@@ -108,7 +108,7 @@ struct GestorDay: Equatable {
     private static let utc: Calendar = { var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "UTC")!; return calendar }()
 }
 
-/// The folder shared with the server: `propuestas/` is written only by Gestor, `registro/` only by this Mac.
+/// The plan folder: `propuestas/` is written only by Gestor, `registro/` only by this Mac.
 /// Only the exact `dia-<day>.json` is read (never temporaries, `*.sync-conflict*` or the old `plan-*.json`), and no
 /// symbolic link is followed. Nothing is written outside `registro/`, and nothing at all while the folder is missing.
 struct GestorFolder: Sendable {

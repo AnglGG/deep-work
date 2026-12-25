@@ -153,6 +153,11 @@ import TasksDomain
         Set((try? FileManager.default.contentsOfDirectory(atPath: plan.path)) ?? []) == ["propuestas", "registro"]
             && (try? FileManager.default.contentsOfDirectory(atPath: plan.appendingPathComponent("registro").path)) == ["registro-\(day).json"])
 
+    // The log was lost for days when its folder, outside the app's data, was deleted.
+    let home = plan.appendingPathComponent("home"), data = home.appendingPathComponent("Library/Application Support/Deep Work")
+    try check("In production the log is kept with the app's data, where the weekly report reads it",
+        OrganizerProduction(directory: data, home: home).services.planFolder?.path == data.appendingPathComponent("Organizer").path)
+
     // Coalesced: many events, one write.
     let writes = organizer.logWrites
     organizer.lastLog = [:]

@@ -12,7 +12,7 @@ from pathlib import Path
 from . import activity
 
 ORGANIZER_CONFIG = Path.home() / ".config/deep-work/organizer.json"
-LOG_FOLDER = Path.home() / "Developer/t3-workspaces/organizador/omb/registro"
+LOG_FOLDER = Path.home() / "Library/Application Support/Deep Work/Organizer/registro"
 UNASSIGNED = "Sin asignar"
 LOOKBACK_DAYS = 14
 LIST_LIMIT = 200  # Deep Work's most sessions per answer (HandleFocusRequest.listSessions).

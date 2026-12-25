@@ -48,8 +48,8 @@ public struct OrganizerServices {
     /// Reads `organizer.json` and the keychain. The organizer calls it once at start on a background queue and then
     /// replaces `sources`, `origins`, `createIn` and `notionWorkspaces`; nil when they are given up front.
     public var configure: (@Sendable () -> OrganizerConfigured)?
-    /// Folder shared with Gestor by Syncthing (`organizador/omb`), where Gestor leaves the day's list. Nothing reads it
-    /// yet: the day's list will. nil in fixtures.
+    /// Where the day log is written (`registro/`) and an outside list of the day would be read (`propuestas/`): the
+    /// organizer's own folder in production. nil in fixtures.
     public var planFolder: URL?
     /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
