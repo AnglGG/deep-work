@@ -12,7 +12,7 @@ final class BlockNoticeTests: XCTestCase {
         Agenda(blocks: [Block(id: "a", title: "Conectar pagos", start: at(10), end: at(11.5)), Block(id: "c", title: "Comer con Ana", start: at(14), end: at(15), isEvent: true),
                         Block(id: "r", title: "Daily", start: at(16), end: at(16.5), isEvent: true, join: URL(string: "https://meet.example.com/x")), Block(id: "b", title: "Danza", start: at(17), end: at(18))])
     }
-    private func plan(_ a: Agenda, _ h: Double, _ pending: Set<String> = []) -> [PlannedNotice] { NoticePlan.make(a, now: at(h), calendar, pending: pending) }
+    private func plan(_ a: Agenda, _ h: Double, _ pending: Set<String> = []) -> [PlannedNotice] { NoticePlan.make(a.plain, now: at(h), calendar, pending: pending) }
     private func said(_ a: Agenda, _ h: Double) -> [String: Date] { Dictionary(uniqueKeysWithValues: plan(a, h).map { ($0.block!.id, $0.at) }) }
 
     func testHisBlocksOnTheHourMeetingsAMinuteBeforeAndTheRestSilent() {
@@ -87,7 +87,7 @@ final class BlockNoticeTests: XCTestCase {
     func testAMeetingHeardOfAtTheLastMoment() {
         let late = 16 - 0.5 / 60, notice = plan(day, late).first
         XCTAssertEqual(notice?.block?.id, "r"); XCTAssertEqual(notice?.at, at(late).addingTimeInterval(1))
-        XCTAssertNotEqual(NoticePlan.make(day, now: at(late), calendar, known: [notice!.id]).first?.block?.id, "r"); XCTAssertNil(said(day, 16)["r"])
+        XCTAssertNotEqual(NoticePlan.make(day.plain, now: at(late), calendar, known: [notice!.id]).first?.block?.id, "r"); XCTAssertNil(said(day, 16)["r"])
     }
     /// The Mac measures something that is no block: what comes meanwhile waits for its end, and is never lost.
     @MainActor func testASessionOfTheMacWithoutABlockHoldsThem() throws {

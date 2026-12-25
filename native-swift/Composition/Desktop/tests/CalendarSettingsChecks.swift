@@ -37,6 +37,25 @@ import Sessions
     try check("The calendar settings survive a restart with the session untouched", restarted.calendar.settings.visibleIDs == ["readonly"]
         && restarted.calendar.settings.destination == "work" && restarted.sessions.snapshot().active?.id == active?.id)
     try check("The app menu opens Ajustes with ⌘,", app.shell.makeMenu().items[0].submenu!.items.contains { $0.title == "Ajustes…" && $0.keyEquivalent == "," })
+    // A press outside closes it: AppKit tells the shell, as here.
+    let shell: ShellHost = app.shell
+    func closing() -> (popover: NSPopover, panel: OrganizerSettingsPanel) {
+        shell.notify(""); shell.showCalendarSettings()
+        let popover = shell.calendarPopover!; return (popover, popover.contentViewController!.view as! OrganizerSettingsPanel)
+    }
+    func outside(_ popover: NSPopover) -> String { shell.popoverWillClose(Notification(name: NSPopover.willCloseNotification, object: popover)); return shell.notice }
+    var last = closing()
+    try check("Ajustes closed with nothing changed says nothing", outside(last.popover).isEmpty)
+    last = closing(); last.panel.general.notionToken.stringValue = "ntn_prueba"
+    let told = outside(last.popover)
+    shell.calendarPopover = NSPopover(); shell.undoNotice()
+    try check("A connection not saved is said without its key, and «Volver» brings it back as it was (\(told))", told.contains("«General»") && !told.contains("ntn_")
+        && shell.calendarPopover === last.popover && last.panel.general.notionToken.stringValue == "ntn_prueba")
+    last = closing(); let ticks = last.panel.calendars as! CalendarChooser, before = runtime.calendar.settings.visibleIDs
+    ticks.visible.first?.performClick(nil)
+    try check("Calendars ticked and not saved are said, and nothing is saved by itself", outside(last.popover).contains("«Calendarios»") && runtime.calendar.settings.visibleIDs == before)
+    shell.notify(""); ticks.dismiss()
+    try check("«Cancelar» says nothing: he has left it himself", outside(last.popover).isEmpty)
     try conflictTabChecks(root.appendingPathComponent("conflicts"), check)
 }
 

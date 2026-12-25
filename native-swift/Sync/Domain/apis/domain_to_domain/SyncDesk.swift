@@ -632,7 +632,9 @@ public enum SyncResult: Equatable, Sendable {
         case let .deleteTask(id, title, due):
             guard let task = host.task(id) else { return .already }
             // Undoing never takes away what Ángel did with it afterwards.
-            return task.title == title && task.due == due ? .perform : .stop(.conflict("«\(task.title)» ha cambiado después"))
+            // Made where it could not come back, this Mac wrote how often in its name: that is not his.
+            let own = undoing && [" (cada ", " (entre semana)"].contains { task.title.hasPrefix(title + $0) } && task.title.hasSuffix(")") && !task.title.dropFirst(title.count + 2).dropLast().contains { "()".contains($0) }
+            return (task.title == title || own) && task.due == due ? .perform : .stop(.conflict("«\(task.title)» ha cambiado después"))
         case let .createBlock(id, _, span, _): return host.block(id, near: span.start) == nil ? .perform : .already
         case let .changeBlock(id, from, to):
             guard let block = host.block(id, near: from.start) else { return made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe")) }
@@ -649,12 +651,12 @@ public enum SyncResult: Equatable, Sendable {
             if undoing, host.work()?.block == id { return .stop(.conflict("«\(block.title)» está en marcha")) }
             guard block.movable else { return .stop(.refused("Este bloque ya no se quita desde aquí: bórralo en el Mac")) }
             return block.span == span || host.aside(id, from: span) ? .perform : .stop(.conflict("En el Mac está a otra hora"))
-        case let .startWork(id, _):
+        case let .startWork(id, at):
             if let work = host.work(), !made.contains("work") {
                 if work.block == id { return work.running ? .already : .perform }
                 return .stop(.conflict("En el Mac hay otra sesión en marcha: \(work.title)"))
             }
-            return undoing || host.block(id, near: nil) != nil || made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe"))
+            return undoing || (host.block(id, near: at) ?? host.block(id, near: nil)) != nil || made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe"))
         // Time worked is always taken, whatever happened to its block.
         case .pauseWork, .finishWork, .logWork, .unlogWork, .addReminder, .removeReminder, .note: return .perform
         }

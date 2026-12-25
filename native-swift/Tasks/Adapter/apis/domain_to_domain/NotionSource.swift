@@ -141,7 +141,9 @@ public final class NotionSource: TaskSource {
         guard case let .notion(_, database) = write.origin, let mapping = mapping(database) else {
             throw TaskSourceError.rejected(status: 0, message: "database not configured")
         }
-        if case let .create(title, due, _, _, place, link) = write.change { return try await create(title, due, place, link, write.operationID, mapping) }
+        if case let .create(title, due, _, _, place, link, repeats) = write.change {
+            if repeats != nil { throw TaskSourceError.rejected(status: 0, message: "no repite tareas: apúntala sin proyecto, o en Todoist") }
+            return try await create(title, due, place, link, write.operationID, mapping) }
         guard let id = write.originID else { throw TaskSourceError.rejected(status: 0, message: "missing page") }
         let body: [String: Any]
         switch write.change {

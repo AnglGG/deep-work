@@ -8,7 +8,7 @@ extension SyncPicture {
         switch op {
         case let .createTask(id, title, due, detail):
             guard !tasks.contains(where: { $0.id == id }) else { return }
-            tasks.append(SyncTask(id: id, title: title, project: detail?.project ?? "", due: due, priority: detail?.priority ?? 4, link: detail?.link))
+            tasks.append(SyncTask(id: id, title: title, project: detail?.project ?? "", due: due, priority: detail?.priority ?? 4, link: detail?.link, repeats: detail?.repeats == nil ? nil : true))
         case let .completeTask(id, done):
             let known = tasks.first { $0.id == id }, entry = blocks.lazy.flatMap(\.tasks).first { $0.id == id }, past = doneToday.first { $0.id == id }
             if !done {

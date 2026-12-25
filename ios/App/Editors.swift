@@ -5,45 +5,108 @@ import SwiftUI
 struct TaskSheet: View {
     @Environment(DayModel.self) private var model
     var task: TaskEntry
-    @State private var title = ""
+    @State private var title: TitleEdit
     @State private var selection: TextSelection?
+    @State private var picking = false
+    @State private var tall: CGFloat = 320
     @FocusState private var naming: Bool
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric private var icon: CGFloat = 24
+
+    /// With its title from the first frame: written a moment later, the sheet grew after it was up.
+    init(task: TaskEntry) { self.task = task; _title = State(initialValue: TitleEdit(task.title)) }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Button { if task.done { model.step(task) } else { model.done(task) } } label: { Check(on: task.done).font(.body).imageScale(.large) }.buttonStyle(.borderless).accessibilityLabel(task.done ? "Desmarcar" : "Completar").accessibilityIdentifier("ficha-Hecha")
-                        TextField("Título", text: $title, selection: $selection, axis: .vertical).font(.headline).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
-                        .onChange(of: title) { if title.contains("\n") { title = title.replacingOccurrences(of: "\n", with: ""); model.rename(task, title) } }
-                    }
-                    if let link = task.link, let name = task.linkName { Link(destination: link) { Label(name, systemImage: "safari") }.accessibilityIdentifier("ficha-abrir") }
-                } footer: { if !task.project.isEmpty { Text(task.project) } }
-                Section {
-                    Toggle(isOn: Binding { task.due != nil } set: { model.setDue(task, $0 ? model.today : nil) }.animation()) {
-                        Label { VStack(alignment: .leading) { Text("Fecha"); if let due = task.due { Text(Spanish.when(due, today: model.today, model.calendar)).font(.footnote).foregroundStyle(.tint).accessibilityIdentifier("tarea-fecha") } } } icon: { Image(systemName: "calendar") }
-                    }.tint(.green).accessibilityIdentifier("con-fecha")
-                    if let due = task.due {
-                        DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { model.setDue(task, Day($0, model.calendar)) }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange)
-                    }
-                    Picker(selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() } label: { Label("Prioridad", systemImage: "exclamationmark") }.accessibilityIdentifier("prioridad")
-                }
-                Section { Button("Poner hora", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }.accessibilityIdentifier("ficha-Poner hora") }
-                Section { Button("Borrar tarea", role: .destructive) { model.remove(task) }.tint(.red).accessibilityIdentifier("ficha-Borrar") }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                // With very large text it goes over the title, that needs the whole line for its words.
+                if type.isAccessibilitySize { done.frame(maxWidth: .infinity, alignment: .trailing); name.padding(.top, -4) }
+                else { HStack(alignment: .top, spacing: 12) { name.padding(.top, 6); done } }
+                VStack(spacing: 0) { rows }.background(.fill.tertiary, in: .rect(cornerRadius: 22, style: .continuous)).buttonStyle(.plain)
+                // The last thing, and quiet: at the top it was where one looks for a way out.
+                Button { model.remove(task) } label: { Label("Borrar tarea", systemImage: "trash").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).padding(.vertical, -10).accessibilityIdentifier("ficha-Borrar")
             }
-            .labelStyle(RowLabel()).navigationTitle("Tarea").toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Listo", systemImage: "checkmark") { model.close() }.accessibilityIdentifier("listo") }
+            .padding(.horizontal, 20).padding(.top, 20)
+            // The sheet is as tall as what it holds.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).presentationDetents([.height(tall)]).presentationDragIndicator(.hidden)
+        // Through the glass, what is behind was a stain among its rows: the red of the number of tasks.
+        .presentationBackground(Color.surface)
+        // It opens to go on writing; the next tap puts the cursor where it falls.
+        .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.text.endIndex) } } }
+        .onDisappear { keep() }
+        // A change from the Mac does not step on what is being written; and what is written is kept if the app is left.
+        .onChange(of: task.title) { title.arrived(task.title) }
+        .onChange(of: phase) { if phase != .active { keep() } }
+        .onChange(of: task.due) { if task.due == nil { picking = false } }
+    }
+    /// Only what he wrote: untouched, the name it has now on the Mac stays.
+    private func keep() { if let written = title.change { model.rename(task, written); title.saved(as: model.saved.task(task.id)?.title) } }
+    /// Another day of the month is a choice, and the calendar goes; the wheel of months and years only changes those, and it stays to choose the day.
+    /// From the 31st they may bring the last of a shorter month: that is not a choice either.
+    private func pick(_ day: Day) {
+        guard task.repeats != true else { return }
+        let old = task.due, short = old.map { $0.month != day.month && $0.day > day.day && day.adding(1, model.calendar).day == 1 } ?? false
+        let chosen = old?.day != day.day && !short; model.setDue(task, day)
+        if chosen { withAnimation(Move.smooth) { picking = false } }
+    }
+    private var done: some View {
+        Button("Listo", systemImage: "checkmark") { model.close() }.buttonStyle(.glassProminent).tint(.white).foregroundStyle(.black).labelStyle(.iconOnly).buttonBorderShape(.circle).controlSize(.large).accessibilityIdentifier("listo")
+    }
+    private var name: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Button { if task.done { model.step(task) } else { model.done(task) } } label: { Check(on: task.done).font(.title2).contentShape(.rect.inset(by: -8)) }.buttonStyle(.plain).accessibilityLabel(task.done ? "Desmarcar" : "Completar").accessibilityIdentifier("ficha-Hecha")
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Título", text: $title.text, selection: $selection, axis: .vertical).font(.title2.weight(.semibold)).focused($naming).submitLabel(.done).accessibilityIdentifier("tarea-titulo")
+                    .onChange(of: title.text) { if title.text.contains("\n") { title.text = title.text.replacingOccurrences(of: "\n", with: ""); naming = false; keep() } }
+                if !task.project.isEmpty { Text(task.project).foregroundStyle(.secondary) }
             }
         }
-        // It opens to go on writing; the next tap puts the cursor where it falls.
-        .onChange(of: naming) { if naming { DispatchQueue.main.async { selection = TextSelection(insertionPoint: title.endIndex) } } }
-        .onAppear { title = task.title }.onDisappear { model.rename(task, title) }
-        // A change from the Mac does not step on what is being written; and what is written is kept if the app is left.
-        .onChange(of: task.title) { if !naming { title = task.title } }
-        .onChange(of: phase) { if phase != .active { model.rename(task, title) } }
+    }
+    /// Each thing in its row, what it is at one end and what it says at the other: a value is not mistaken for something to press.
+    @ViewBuilder private var rows: some View {
+        let due = task.due.map { Spanish.when($0, today: model.today, model.calendar).capitalizedFirst }, urgency = task.priority.map { ["Alta", "Media", "Baja"][max(0, min(2, $0 - 1))] }
+        if task.repeats == true, let due {
+            // Its day is set by what it repeats: another one here would be only this time, and it is not said.
+            row("Se repite", "repeat", due, mark: urgent, arrow: nil).accessibilityElement(children: .ignore).accessibilityLabel("Se repite, " + due).accessibilityIdentifier("tarea-repite")
+        } else {
+            Menu {
+                DueButtons(task: task)
+                Button(picking ? "Cerrar el calendario" : "Elegir día…", systemImage: "calendar.badge.plus") { if task.due == nil { model.setDue(task, model.today) }; withAnimation(Move.smooth) { picking.toggle() } }
+            } label: { row("Fecha", "calendar", due ?? "Ninguna", mark: urgent, arrow: "chevron.up.chevron.down") }
+                .accessibilityLabel("Fecha, " + (due ?? "ninguna")).accessibilityIdentifier("tarea-fecha")
+            if picking, let due = task.due {
+                DatePicker("Día", selection: Binding { due.start(model.calendar) } set: { pick(Day($0, model.calendar)) }, displayedComponents: .date).datePickerStyle(.graphical).tint(.orange).padding(.horizontal, 10).transition(.opacity)
+            }
+        }
+        Divider().padding(.leading, 50)
+        Menu { Picker("Prioridad", selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() } }
+            label: { row("Prioridad", "exclamationmark", urgency ?? "Ninguna", mark: task.priority == nil ? nil : .orange, arrow: "chevron.up.chevron.down") }
+            .accessibilityLabel(urgency.map { "Prioridad " + $0.lowercased() } ?? "Sin prioridad").accessibilityIdentifier("prioridad")
+        Divider().padding(.leading, 50)
+        Button { model.openPlan(for: task) } label: { row("Hora", "clock", "Poner", mark: nil) }.accessibilityLabel("Poner hora").accessibilityIdentifier("ficha-Poner hora")
+        if let link = task.link, let name = task.linkName {
+            Divider().padding(.leading, 50)
+            Link(destination: link) { row("Enlace", "link", name, mark: nil) }.accessibilityLabel("Abrir el enlace, " + name).accessibilityIdentifier("ficha-abrir")
+        }
+    }
+    private var urgent: Color? { task.due.map { $0 < model.today ? Color.red : $0 == model.today ? .orange : .primary } }
+    /// `mark`: the colour of its symbol, when it has something to say.
+    private func row(_ name: String, _ symbol: String, _ value: String, mark: Color?, arrow: String? = "chevron.right") -> some View {
+        // With large text the value goes under its name: beside it, it was cut.
+        let under = type > .xLarge, line = under ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+        return HStack(spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(mark ?? .secondary).frame(width: icon)
+            line {
+                Text(name).foregroundStyle(under ? .secondary : .primary)
+                if !under { Spacer(minLength: 0) }
+                Text(value).fontWeight(.medium).foregroundStyle(.primary).lineLimit(under ? nil : 1).multilineTextAlignment(.leading)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: arrow ?? "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).opacity(arrow == nil ? 0 : 1)
+        }.padding(.horizontal, 14).padding(.vertical, 12).frame(minHeight: 50).contentShape(.rect)
     }
 }
 

@@ -103,8 +103,8 @@ final class FlowTests: XCTestCase {
         launch("ejemplo", ["-avisar", "YES"], asks: true); XCTAssertFalse(question.waitForExistence(timeout: 2)); bar("Tareas"); tap("completar-b"); XCTAssertTrue(question.waitForExistence(timeout: patience))
         // Wanted from a panel that opens another: when both are gone.
         launch(asks: true); bar("Tareas"); tap("tarea-c")
-        app.switches.firstMatch.switches.firstMatch.tap(); XCTAssertTrue(find("tarea-fecha").waitForNonExistence(timeout: patience)); app.switches.firstMatch.switches.firstMatch.tap(); wait("tarea-fecha", "hoy")
-        app.swipeUp(); tap("ficha-Poner hora"); XCTAssertFalse(question.waitForExistence(timeout: 2)); tap("cancelar"); XCTAssertTrue(question.waitForExistence(timeout: patience))
+        due("Sin fecha", "ninguna"); due("Hoy", "Hoy")
+        tap("ficha-Poner hora"); XCTAssertFalse(question.waitForExistence(timeout: 2)); tap("cancelar"); XCTAssertTrue(question.waitForExistence(timeout: patience))
         // Planned on the Mac and only used here: ending a block, and looking at one.
         launch(asks: true); XCTAssertFalse(question.exists); tap("terminar"); XCTAssertTrue(question.waitForExistence(timeout: patience))
         launch(asks: true); tap("bloque-danza"); XCTAssertTrue(find("plan-nueva").waitForExistence(timeout: patience)); XCTAssertFalse(question.exists, "never over a panel")
@@ -150,7 +150,11 @@ final class FlowTests: XCTestCase {
         system("label CONTAINS %@", "Hoy: 2 cosas=08:58:59") // Tomorrow's: what is due, and that Marta's birthday is on Thursday.
         write("Dentista mañana a las 19"); system("label CONTAINS %@", "Dentista=19:00:00"); tap("hoy")
         let hours = find("horas"), middle = hours.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.6)), block = find("bloque-danza")
-        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        // However tall the hours are: under the header, with room below it to be dragged. A drag may go further than it says, so it is looked at again.
+        for _ in 0..<10 {
+            let off = block.exists ? 300 - block.frame.minY : -170; if abs(off) < 30 { break }
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: max(-170, min(170, off)))), withVelocity: .slow, thenHoldForDuration: 0.3); Thread.sleep(forTimeInterval: 0.6)
+        }
         let hour = block.frame.height / 1.5, start = block.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3))
         start.press(forDuration: 0.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: hour * 1.25)), withVelocity: .slow, thenHoldForDuration: 0.2)
         wait("bloque-danza", "de 16:45 a 18:15"); system("label CONTAINS %@ AND label CONTAINS %@", "Práctica 4 de Danza=16:45:00", "Llamar al gestor=18:15:00")
@@ -195,7 +199,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(written.appears(within: patience), "the sheet is there again, as it was")
         let handle = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)); handle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
         XCTAssertTrue(find("plan-guardar").appears(within: patience)); XCTAssertTrue(written.appears(within: patience), "pulled down, it stays")
-        tap("cancelar"); XCTAssertTrue(app.buttons["Descartar"].firstMatch.appears(within: patience)); app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.83)).tap(); XCTAssertTrue(app.buttons["Descartar"].firstMatch.leaves(within: patience))
+        tap("cancelar"); XCTAssertTrue(app.buttons["Descartar"].firstMatch.appears(within: patience)); app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.3)).tap(); XCTAssertTrue(app.buttons["Descartar"].firstMatch.leaves(within: patience))
         // Going away it still covers «Guardar».
         XCTAssertTrue(written.appears(within: patience)); XCTAssertTrue(find("plan-guardar").settles(within: patience))
         tap("plan-guardar"); XCTAssertTrue(written.leaves(within: patience)); tap("bloque-danza"); XCTAssertTrue(written.appears(within: patience))
@@ -208,6 +212,8 @@ final class FlowTests: XCTestCase {
         app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
         tap("hoy"); XCTAssertTrue(find("pausar").settles(within: patience))
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); over()
+        // The day goes to what was written down: back to now before touching anything.
+        XCTAssertTrue(find("bloque-gestor").settles(within: patience)); bar("Día"); XCTAssertTrue(find("terminar").settles(within: patience))
         tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); tap("elegir-k2"); tap("plan-guardar")
         // An hour, the usual length: it says what is in it and has its buttons without opening it.
         let made = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'accion-' AND label BEGINSWITH 'Empezar, Bloque de trabajo'")).firstMatch
@@ -219,6 +225,15 @@ final class FlowTests: XCTestCase {
         tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
     }
     /// What his life asks for goes before the list, with its button; undone, it asks again.
+    /// His contacts' birthdays, made up here: offered at the end of the list, once; with a yes they are there, but for the one the calendar says already.
+    func testContactsAreOfferedOnce() {
+        let made = ["-contactos", "Marta Ruiz=12-24,Luis Vega=12-30"], again = made + ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"], offer = find("contactos-pregunta"), luis = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Luis Vega cumple'")).firstMatch
+        func end() { bar("Tareas"); for _ in 0..<8 where !offer.exists || !find("contactos-no").isHittable { app.swipeUp(velocity: .fast) } }
+        func reopened() { app.terminate(); app.launchArguments = again; app.launch(); end(); XCTAssertFalse(offer.exists, "only once") }
+        launch("ejemplo", made); end(); XCTAssertTrue(offer.exists); XCTAssertFalse(luis.exists); picture("contactos-pregunta"); tap("contactos-no"); XCTAssertTrue(offer.leaves(within: patience)); reopened()
+        launch("ejemplo", made); end(); tap("contactos-si"); XCTAssertTrue(offer.leaves(within: patience)); for _ in 0..<8 where !luis.exists { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(luis.appears(within: patience)); XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Marta Ruiz'")).firstMatch.exists, "Marta is there already"); picture("contactos-si"); reopened()
+    }
     func testAnswerFromTheList() {
         launch(); bar("Tareas"); let gift = app.buttons["Apuntar el regalo"].firstMatch; XCTAssertTrue(gift.appears(within: patience)); picture("lista-franja")
         XCTAssertLessThan(gift.frame.maxY, find("tarea-c").frame.minY, "before the tasks"); gift.tap(); XCTAssertTrue(gift.leaves(within: patience))
@@ -234,22 +249,32 @@ final class FlowTests: XCTestCase {
     }
     func testEditATask() {
         launch(); bar("Tareas"); picture("lista"); tap("tarea-c")
-        wait("tarea-fecha", "el jueves"); app.switches.firstMatch.switches.firstMatch.tap(); XCTAssertTrue(find("tarea-fecha").leaves(within: patience)); app.switches.firstMatch.switches.firstMatch.tap(); wait("tarea-fecha", "hoy")
-        tap("prioridad"); app.buttons["Alta"].firstMatch.tap()
+        wait("tarea-fecha", "El jueves"); due("Sin fecha", "ninguna"); due("Elegir día…", "Hoy"); XCTAssertTrue(app.datePickers.firstMatch.appears(within: patience)); picture("tarea-dia")
+        // Another month from the wheels is not a day chosen yet: the calendar waits. A day is, and it goes.
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'selector de año'")).firstMatch.tap(); let month = app.pickerWheels.firstMatch; XCTAssertTrue(month.appears(within: patience))
+        month.adjust(toPickerWheelValue: "Enero"); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(app.datePickers.firstMatch.exists, "it closed before choosing the day"); picture("tarea-mes")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'selector de año'")).firstMatch.tap(); XCTAssertTrue(month.leaves(within: patience))
+        app.datePickers.buttons.matching(NSPredicate(format: "label CONTAINS[c] '14 de enero'")).firstMatch.tap(); XCTAssertTrue(app.datePickers.firstMatch.leaves(within: patience), "a day chosen, the calendar goes")
+        due("Hoy", "Hoy"); XCTAssertFalse(app.datePickers.firstMatch.exists)
+        tap("prioridad"); app.buttons["Alta"].firstMatch.tap(); wait("prioridad", "alta")
         find("tarea-titulo").tap(); find("tarea-titulo").typeText(" y ensayarla\n"); picture("tarea")
         tap("listo"); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, hoy")
-        tap("tarea-c"); app.swipeUp(); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
-        tap("tarea-b"); app.swipeUp(); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
+        tap("tarea-c"); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
+        tap("tarea-b"); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
         tap("plan-guardar"); XCTAssertTrue(find("tarea-b").leaves(within: patience))
     }
+    /// From the menu of the date of a task's sheet.
+    private func due(_ choice: String, _ said: String) { tap("tarea-fecha"); let b = app.buttons[choice].firstMatch; XCTAssertTrue(b.appears(within: patience), choice); b.tap(); wait("tarea-fecha", said) }
     /// Touch, write, and touch what is found: three steps from the day.
     func testSearch() {
         continueAfterFailure = true
         let field = app.searchFields.firstMatch
         func ready() { XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience), "ready to write") }
         launch(); picture("buscar-1-reposo"); bar("Buscar"); ready(); picture("buscar-2-abierta")
-        field.typeText("estudio"); XCTAssertTrue(find("encontrado-j1").appears(within: patience)); XCTAssertTrue(find("tarea-g").exists, "by its project"); picture("buscar-3-resultados")
-        tap("tarea-c"); tap("listo"); XCTAssertEqual(field.value as? String, "estudio")
+        field.typeText("estudio"); XCTAssertTrue(find("encontrado-j1").appears(within: patience)); XCTAssertTrue(find("tarea-g").appears(within: patience), "by its project"); picture("buscar-3-resultados")
+        tap("tarea-c"); XCTAssertTrue(find("listo").appears(within: patience)); XCTAssertTrue(app.keyboards.firstMatch.leaves(within: patience), "only the sheet")
+        tap("listo"); XCTAssertTrue(find("listo").leaves(within: patience)); XCTAssertFalse(app.keyboards.firstMatch.exists, "it is not asked for again")
+        XCTAssertEqual(field.value as? String, "estudio")
         tap("encontrado-j1"); title("Jueves 24"); XCTAssertTrue(find("bloque-j1").appears(within: patience)); XCTAssertTrue(find("bloque-j1").isHittable)
         XCTAssertFalse(app.keyboards.firstMatch.exists); picture("buscar-4-dia")
         bar("Buscar"); XCTAssertEqual(field.value as? String, "estudio", "still there to open the next one"); ready()
@@ -298,7 +323,8 @@ final class FlowTests: XCTestCase {
         again("15:20", ["-datos", "ejemplo"]); let tall = hour(); up(); stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30")
         again("15:20"); let usual = hour(), top = block.frame.minY; XCTAssertLessThan(usual, tall - 6)
         stretch(block, -usual * 1.25); wait("bloque-danza", "de 15:30 a 15:45"); picture("corto")
-        XCTAssertEqual(hour(), tall, accuracy: 1, "taller hours"); XCTAssertEqual(block.frame.minY, top, accuracy: 6, "the block he is looking at does not move")
+        // What is touched of a quarter of an hour is taller than what is drawn: its middle is where it is, not its top.
+        XCTAssertEqual((next.frame.minY - block.frame.midY) / 1.875, tall, accuracy: 3, "taller hours"); XCTAssertEqual(block.frame.midY, top + tall / 8, accuracy: 6, "the block he is looking at does not move")
         // Twenty minutes into its three hours, it is ended: short by accident, and nothing else moves.
         again("10:20", ["-datos", "ejemplo"]); up()
         stretch(next, tall / 2); wait("bloque-gestor", "de 17:30 a 18:30"); again("10:21"); let before = hour(); XCTAssertEqual(before, usual, accuracy: 1); tap("terminar"); Thread.sleep(forTimeInterval: 1); XCTAssertEqual(hour(), before, accuracy: 1, "ending a block leaves the day as it was")
@@ -366,7 +392,7 @@ final class FlowTests: XCTestCase {
         // Closed, the extension still answers for a while: what counts is Safari being there again.
         XCTAssertTrue(menu.soon(patience) { menu.exists && menu.isHittable })
         app.activate(); bar("Tareas")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Abrir el enlace de leer'")).firstMatch.appears(within: patience))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Abrir ' AND label CONTAINS[c] ', leer'")).firstMatch.appears(within: patience))
     }
     /// The app open at midnight: today is the new day.
     func testMidnight() {
@@ -421,6 +447,7 @@ final class FlowTests: XCTestCase {
         bar("Tareas"); title("Nada pendiente"); picture("vacio-grande")
         bar("Apuntar"); find("campo").typeText("Comprar pan"); XCTAssertTrue(find("destino").appears(within: patience)); XCTAssertTrue(find("destino").isHittable); picture("apuntar-grande"); over()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Comprar pan'")).firstMatch.appears(within: patience)); picture("lista-grande")
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tarea-' AND label CONTAINS 'Comprar pan'")).firstMatch.tap(); XCTAssertTrue(find("ficha-Poner hora").appears(within: patience)); picture("ficha-grande"); tap("listo")
         bar("Día"); picture("dia-grande")
     }
 }

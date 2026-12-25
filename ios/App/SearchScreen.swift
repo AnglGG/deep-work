@@ -14,7 +14,8 @@ struct SearchScreen: View {
             List {
                 ForEach(found) { one in
                     switch one {
-                    case .task(let task): if task.done { done(task) } else { TaskRow(task: task) }
+                    // Still wanted, the keyboard came back while the sheet was going up, and with the phone busy the sheet did not open.
+                    case .task(let task): if task.done { done(task) } else { TaskRow(task: task) { typing = false } }
                     case .occasion(let one): occasion(one)
                     }
                 }
@@ -37,7 +38,7 @@ struct SearchScreen: View {
     private func done(_ task: TaskEntry) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button { model.step(task) } label: { Check(on: true).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless).accessibilityLabel("Desmarcar \(task.title)")
-            Button { model.openTask(task.id) } label: {
+            Button { typing = false; model.openTask(task.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(task.title).multilineTextAlignment(.leading)
                     if !task.project.isEmpty { Text(task.project).font(.subheadline) }

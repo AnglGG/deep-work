@@ -41,8 +41,8 @@ public struct NoticeRecord: Equatable, Sendable {
     public func off() { refusals = 0; again = false }
 
     /// Not read is not empty: what there is stays, and nothing new is owed. It is looked at again when it can be read.
-    public func place(_ store: any AgendaStore, now: Date, _ calendar: Calendar, counts: Bool) async {
-        if let agenda = try? store.read() { await place(agenda, now: now, calendar, counts: counts) }
+    public func place(_ store: any AgendaStore, people: [Reminder]? = nil, now: Date, _ calendar: Calendar, counts: Bool) async {
+        if var agenda = try? store.read() { agenda.people = people; await place(agenda, now: now, calendar, counts: counts) }
     }
     /// `counts`: a refusal in the background may be a passing one, and says nothing.
     public func place(_ agenda: Agenda, now: Date, _ calendar: Calendar, counts: Bool) async {
@@ -56,7 +56,8 @@ public struct NoticeRecord: Equatable, Sendable {
         // What is put right goes on top, and hid the block's, that is the one with «Empezar».
         if covered { for given in await centre.given().filter({ $0.block != nil }).sorted(by: { $0.block!.start < $1.block!.start }) { await centre.lift(given.id) } }
         let waiting = await centre.waiting(), has = Dictionary(waiting.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), before = memory.owed.union(has.keys)
-        let plan = NoticePlan.make(agenda, now: now, calendar, pending: before, known: memory.known, said: memory.said), wanted = Set(plan.map(\.id))
+        // Without the contacts it is not known whether a birthday has been said already under its mark: a new one waits for the app.
+        let plan = NoticePlan.make(agenda, now: now, calendar, pending: before, known: memory.known, said: memory.said).filter { agenda.people != nil || has[$0.id] != nil || $0.ahead?.key.hasPrefix(Ahead.birthday) != true || !memory.said.keys.contains { $0.hasPrefix(Person.prefix) } }, wanted = Set(plan.map(\.id))
         let stale = waiting.filter { !wanted.contains($0.id) && agenda.knows($0) }.map(\.id), new = plan.filter { notice in has[notice.id].map { !Self.same($0, notice) && agenda.knows($0) } ?? true }
         // The new ones first, so that he is never without; unless iOS, over its 64, would choose which to drop.
         let full = waiting.count + new.count > 64
@@ -72,7 +73,7 @@ public struct NoticeRecord: Equatable, Sendable {
         if !full { centre.cancel(stale) }
         memory.remember(taken.compactMap { $0.block?.key }, now: now)
         // On what morning each date is said, for it to be said once and for two a week to be two. What iOS did not take has not been said.
-        memory.say(Dictionary(plan.filter { there.contains($0.id) }.flatMap { notice in notice.saying.map { ($0, Day(notice.at, calendar)) } }, uniquingKeysWith: { a, _ in a }), from: now, calendar)
+        memory.say(Dictionary(plan.filter { there.contains($0.id) }.flatMap { notice in notice.saying.map { ($0, Day(notice.at, calendar)) } }, uniquingKeysWith: { a, _ in a }), from: now, calendar) { agenda.people == nil && $0.hasPrefix(Person.prefix) }
         // Also one still to come that nobody has heard of: a session covers it whole, and may end before.
         let known = memory.known, owed = agenda.blocks.filter { agenda.owes($0, now: now) }.filter { let key = BlockNotice($0).key; return before.contains(key) || wanted.contains(key) || $0.start > now && !known.contains(key) }
         memory.owe(Set(owed.map { BlockNotice($0).key }).subtracting(there).union(memory.owed.filter { !agenda.knows(BlockNotice.block(of: $0)) }))
@@ -98,6 +99,8 @@ extension Agenda {
     /// said that it no longer is.
     func knows(_ id: String) -> Bool { alone != true || block(id) != nil || task(id) != nil || reminders.contains { $0.id == id } || removed?.contains(id) == true }
     fileprivate func knows(_ notice: NoticeRecord) -> Bool {
+        // The contacts could not be read this time: what was said of them, by itself or in a day's list, stays as it was.
+        if people == nil, notice.things.contains(where: { $0.contains(Person.prefix) }) || notice.id.hasPrefix(AheadPlan.prefix + Person.prefix) { return false }
         if alone != true { return true }
         if let block = notice.block { return knows(block.id) }
         // A day's list with something in it that is not known stays as it was.

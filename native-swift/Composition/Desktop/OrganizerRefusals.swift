@@ -55,8 +55,8 @@ extension DesktopOrganizer {
         }
     }
 
-    private static func creation(_ unit: TaskWriteUnit) -> (title: String, due: TaskDue?, origin: TaskOrigin, place: String?, link: String?)? {
-        unit.writes.lazy.compactMap { write in if case let .create(title, due, origin, _, place, link) = write.change { (title, due, origin, place, link) } else { nil } }.first
+    private static func creation(_ unit: TaskWriteUnit) -> (title: String, due: TaskDue?, origin: TaskOrigin, place: String?, link: String?, repeats: String?)? {
+        unit.writes.lazy.compactMap { write in if case let .create(title, due, origin, _, place, link, repeats) = write.change { (title, due, origin, place, link, repeats) } else { nil } }.first
     }
     /// «Todoist no creó «Llamar al gestor»: …», of what its list refused after he had been told that it waited.
     private func words(_ unit: TaskWriteUnit) -> String {
@@ -73,7 +73,7 @@ extension DesktopOrganizer {
         for change in tasks.units.filter({ $0.dependsOn.contains(unit.id) }).flatMap(\.writes).map(\.change) {
             switch change { case let .setPriority(value): priority = value; case let .setEstimate(value): minutes = value; default: break }
         }
-        let making = createTask(title: made.title, due: made.due, origin: made.origin, minutes: minutes, place: made.place, priority: priority, link: made.link); render()
+        let making = createTask(title: made.title, due: made.due, origin: made.origin, minutes: minutes, place: made.place, priority: priority, link: made.link, repeats: made.repeats); render()
         Task { _ = await making.value; render() }
     }
 

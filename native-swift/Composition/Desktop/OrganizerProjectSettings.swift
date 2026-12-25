@@ -1,4 +1,5 @@
 import AppKit
+import CalendarUI
 import TasksDomain
 import TasksUI
 import MotionSystem
@@ -374,6 +375,12 @@ final class OrganizerSettingsPanel: NSView {
         self.tab = tab
         for (index, (kind, view)) in tabs.enumerated() { view.isHidden = kind != tab; if kind == tab { picker.selectedSegment = index } }
         needsLayout = true
+    }
+
+    /// By the names of the tabs, never what is written in them.
+    var unsaved: String? {
+        let left = [calendarSettingsUnsaved(calendars) ? "«Calendarios»" : nil, general.unsaved ? "«General»" : nil].compactMap { $0 }
+        return left.isEmpty ? nil : "Ajustes se ha cerrado sin guardar lo que cambiaste en " + left.joined(separator: " y en ") + "."
     }
 
     @objc private func picked() { show(tabs[picker.selectedSegment].0) }

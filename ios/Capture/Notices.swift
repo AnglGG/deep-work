@@ -50,6 +50,13 @@ import UserNotifications
         guard await center.notificationSettings().authorizationStatus == .notDetermined || again, Place.shared?.bool(forKey: "preguntado") != true else { return await schedule() }
         NoticeState.shared.wanted = true
     }
+    /// He said no to them, here or in Ajustes.
+    var silent: Bool { get async {
+        #if DEBUG || MEDIR
+        if UserDefaults.standard.bool(forKey: "sinPermisos") { return false }
+        #endif
+        return [.denied, .provisional].contains(await center.notificationSettings().authorizationStatus)
+    } }
     /// With «Ahora no», iOS is told without asking him anything (`.provisional`): only so does the app have its place in Ajustes › Notificaciones.
     func answer(_ yes: Bool) async {
         NoticeState.shared.wanted = false
@@ -66,7 +73,7 @@ import UserNotifications
     private func place() async {
         // After «Ahora no» it is `.provisional`, and nothing is scheduled (`testSayingNoGivesNothing`); once he turns something on in Ajustes, `.authorized`.
         if await center.notificationSettings().authorizationStatus == .authorized {
-            await desk.place(Place.store, now: Place.now, Place.calendar, counts: active())
+            await desk.place(Place.store, people: ContactDates.read(), now: Place.now, Place.calendar, counts: active())
         } else { desk.off() }
         NoticeState.shared.failing = desk.refusals > 1
         guard desk.again, again == nil else { return }

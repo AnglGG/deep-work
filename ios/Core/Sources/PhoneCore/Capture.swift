@@ -19,6 +19,8 @@ public struct Understanding: Equatable, Sendable {
     /// What is missing, or what stayed written because it was not clear.
     public var notice: String?
     public var link: URL?
+    /// How often it comes back (`TaskRule`).
+    public var repeats: String?
 }
 
 /// A page shared from another app.
@@ -81,10 +83,11 @@ public struct CapturePreview: Equatable, Sendable {
 }
 extension CapturePreview {
     /// What goes to the list, with its day or without it.
-    init(list due: Day?, now: Date, _ calendar: Calendar) {
+    init(list due: Day?, repeats rule: TaskRule? = nil, now: Date, _ calendar: Calendar) {
         let today = Day(now, calendar)
         guard let due else { self.init(title: "A la lista", detail: "Lo colocas en el día cuando quieras.", tint: .list, saved: "En la lista"); return }
         let when = Spanish.when(due, today: today, calendar), past = due < today
+        if let rule { self.init(title: "A la lista, \(rule.spanish)", detail: "Empieza \(when). Al hacerla, vuelve sola a su siguiente día.", tint: .dated, saved: "En la lista, \(rule.spanish)"); return }
         self.init(title: "A la lista, para \(when)", detail: past ? "Ese día ya pasó: sale la primera." : due == today ? "Sale arriba, con lo de hoy." : "Sube en la lista según se acerca. Te aviso ese día.",
                   tint: .dated, saved: "En la lista, para \(when)")
     }
@@ -96,8 +99,10 @@ extension Agenda {
     public mutating func capture(_ what: Understanding, now: Date, _ calendar: Calendar) -> CapturePreview {
         let today = Day(now, calendar)
         func list(_ due: Day?) -> CapturePreview {
-            tasks.insert(TaskEntry(title: what.title, project: what.project, due: due, link: what.link), at: 0)
-            return CapturePreview(list: due, now: now, calendar)
+            var task = TaskEntry(title: what.title, project: what.project, due: due, link: what.link)
+            let rule = what.repeats.flatMap(TaskRule.init); task.rule = rule?.text; task.repeats = rule == nil ? nil : true
+            tasks.insert(task, at: 0)
+            return CapturePreview(list: due, repeats: rule, now: now, calendar)
         }
         func calendarPlace(_ day: Day, _ start: Date, _ duration: Int) -> CapturePreview {
             // The link lives in a task, that the block holds.
@@ -124,7 +129,7 @@ extension Agenda {
         case .remember(let day):
             reminders.append(Reminder(title: what.title, day: day, yearly: true))
             let when = Spanish.when(day, today: today, calendar)
-            return CapturePreview(title: "Que no se te olvide, \(when)", detail: "Te aviso unos días antes y ese mismo día.", tint: .remember, saved: "Te aviso \(when)")
+            return CapturePreview(title: "Que no se te olvide, \(when)", detail: "Te aviso con tiempo y ese mismo día.", tint: .remember, saved: "Te aviso \(when)")
         }
     }
     public func preview(_ what: Understanding, now: Date, _ calendar: Calendar) -> CapturePreview {

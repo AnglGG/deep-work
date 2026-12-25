@@ -29,6 +29,7 @@ import AppShell
             guard let organizer else { return NSView() }
             return organizer.settingsPanel(calendar: calendarSettingsView(controller: runtime.calendar, note: DesktopOrganizer.calendarNote, onDismiss: dismiss))
         }
+        shell.settingsUnsaved = { ($0 as? OrganizerSettingsPanel)?.unsaved }
         shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
         shell.onStartNext = { [weak organizer] in organizer?.startNext() }
         shell.onSearch = { [weak organizer] in organizer?.openCapture(searching: true) }
