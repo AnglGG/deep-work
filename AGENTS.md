@@ -105,7 +105,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 
 - `build.sh` firma con `Apple Development: Ángel Gallego (FYT3CY62ZP)`. Las copias de prueba van con firma ad hoc y se borran solas.
 - El icono aprobado está fijado por hash en `scripts/app_icon.py`; cambiarlo a propósito es editar los dos en el mismo commit.
-- Solo si Ángel lo pide: `python3 scripts/install.py [candidata.app]` (`--dry-run` para probar). Rechaza la app abierta, una firma
+- Solo si Ángel lo pide: `python3 scripts/install.py [candidata.app]` (`--dry-run` para probar; `--when-closed`, si está abierta, espera a que él la cierre). Rechaza la app abierta, una firma
   inválida o un icono no aprobado, deja un único respaldo en zip y comprueba que `state.json` no cambió. Nada de copias `.app` a mano.
 - `Power/Adapter/launchd/install.py` (vigilante de la tapa) nunca se ejecuta desde una compilación o una prueba.
 - Al cerrar la tarea borra tus `.app` de prueba; si alguna se registró: `lsregister -u <ruta>`. Red de seguridad: `limpiar-apps-fantasma`.

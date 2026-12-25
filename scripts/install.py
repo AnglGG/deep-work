@@ -1,6 +1,7 @@
 """Install a verified candidate as ~/Applications/Deep Work.app — the only way Deep Work should be installed.
 
 Usage: python3 scripts/install.py [candidate.app] [--dry-run]
+       python3 scripts/install.py [candidate.app] --when-closed  # waits for Ángel to quit Deep Work, then installs
        python3 scripts/install.py --check candidate.app     # CI: icon + bundle id + signature, ignores a running app
        python3 scripts/install.py --latest [--feed URL] [--dry-run]
                                                              # first install: newest release from the signed feed
@@ -45,6 +46,10 @@ SPARKLE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
 
 
 class InstallError(RuntimeError):
+    pass
+
+
+class AppOpen(InstallError):
     pass
 
 
@@ -136,10 +141,10 @@ def run(*command):
 def install(candidate, dry_run=False):
     candidate = candidate.resolve()
     problems = candidate_problems(candidate)
-    if running(): problems.append('Deep Work is open: close it first')
     if subprocess.run(['codesign', '--verify', '--deep', '--strict', str(candidate)], capture_output=True).returncode:
         problems.append('signature does not verify (strict/deep)')
     if problems: raise InstallError('; '.join(problems))
+    if running(): raise AppOpen('Deep Work is open: close it first')
     if dry_run: return 'dry run: candidate is installable'
     tag = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
     state_before = digest(STATE)
@@ -147,6 +152,9 @@ def install(candidate, dry_run=False):
     if staged.exists(): shutil.rmtree(staged)
     run('ditto', str(candidate), str(staged))
     os.utime(staged)  # ditto keeps the build folder's old date, and the Dock keeps the old icon of an app whose date is the same.
+    if running():  # opened again while the copy was being made
+        shutil.rmtree(staged)
+        raise AppOpen('Deep Work is open: close it first')
     backup = None
     if INSTALLED.exists():
         swap(staged, INSTALLED)  # staged now holds the previous install
@@ -172,22 +180,38 @@ def install(candidate, dry_run=False):
     return '\n'.join(lines + left)
 
 
+def install_when_closed(candidate, sleep=time.sleep):
+    """Install the first time Deep Work is closed. It never closes or opens the app: that is Ángel's."""
+    before = digest(INSTALLED / 'Contents/MacOS/DeepWork')
+    with tempfile.TemporaryDirectory() as work:
+        kept = Path(work) / 'Deep Work.app'  # the build folder may be rebuilt while this waits
+        run('ditto', str(candidate.resolve()), str(kept))
+        while True:
+            if digest(INSTALLED / 'Contents/MacOS/DeepWork') != before:
+                raise InstallError('another version was installed while waiting')
+            try: return install(kept)
+            except AppOpen: sleep(2)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('candidate', type=Path, nargs='?',
                         default=Path(__file__).resolve().parents[1] / 'build/Deep Work.app')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--when-closed', action='store_true', help='wait until Deep Work is closed, then install')
     parser.add_argument('--check', action='store_true', help='only the checks CI can run on a build')
     parser.add_argument('--latest', action='store_true', help='download and install the newest release')
     parser.add_argument('--feed', default=release_info.FEED_URL)
     args = parser.parse_args()
+    if args.when_closed and (args.dry_run or args.check): parser.error('--when-closed installs: no --dry-run or --check')
+    put = install_when_closed if args.when_closed else lambda candidate: install(candidate, args.dry_run)
     try:
         if args.check: print(check(args.candidate)); sys.exit(0)
-        if not args.latest: print(install(args.candidate, args.dry_run)); sys.exit(0)
+        if not args.latest: print(put(args.candidate)); sys.exit(0)
         key = release_info.public_key(Path(__file__).resolve().parents[1])
         if not key: raise InstallError('no public EdDSA key (scripts/sparkle-public-key.txt)')
         with tempfile.TemporaryDirectory() as work:
             candidate = download_latest(args.feed, key, Path(work))
-            print(install(candidate, args.dry_run))
+            print(put(candidate))
     except InstallError as error:
         sys.exit(f'install refused: {error}')
