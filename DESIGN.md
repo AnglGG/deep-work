@@ -19,7 +19,7 @@ paneles, etiquetas ni IA dentro.
    ese día las horas son más altas (`HourScale`).
 4. **Mover o estirar empuja** a los siguientes (`DayPush`). Reuniones y lo trabajado no se mueven; lo que no cabe vuelve a la
    lista con fecha de hoy. Un solo «Deshacer» lo devuelve todo.
-5. **Huecos** (`DayGaps`): desde 30 min dicen «1 h libre» (en el iPhone solo el primero; los demás, el mismo gesto sin texto); al tocarlos se monta un bloque: se marcan varias tareas, se elige cuánto dura (pastillas de 30 min–3 h, stepper, `⌥↑/⌥↓` o borde inferior) y se pone. Un clic en una tarea solo la marca; solo «Poner» (o «Empezar» desde ahora) crea el bloque.
+5. **Huecos** (`DayGaps`): desde 30 min dicen «1 h libre» (en el iPhone solo el primero; los demás, el mismo gesto sin texto); al tocarlos se monta un bloque: se marcan varias tareas, se elige cuánto dura (pastillas de 30 min–3 h, `⌥↑/⌥↓` o borde inferior) y se pone. Un clic en una tarea solo la marca; solo «Poner» (o «Empezar» desde ahora) crea el bloque. El editor de bloques solo enseña lo que el bloque tiene (título, hora y duración, tareas elegidas y los datos que se salen de lo habitual); lo demás vive en «Más opciones ⌄».
 6. **Un campo** para apuntar: sin fecha, a la lista; con día, a la lista con fecha; con hora, al calendario. Antes de guardar se
    ilumina lo entendido y se dice dónde irá.
 7. **Los controles son los del sistema** (Ángel, 22/12/2026): botones, menús, casillas, interruptores, campos, fechas, popovers,

@@ -173,6 +173,7 @@ extension DesktopOrganizer {
         // Its place may not be known yet, just opened: it does not change by itself.
         var places = blockDestinations(); if written, !places.contains(draft.destination) { places.append(draft.destination) }
         let editor = PlannerBlockEditor(draft, calendar: calendar, destinations: places)
+        editor.usualCalendarID = runtime.calendar.settings.destination
         editor.autoTitle = { [weak self] list in self?.automaticBlockName(for: list.map(\.id)) ?? BlockName.fallback }
         editor.taskChoices = blockTaskChoices(except: seen?.eventID)
         editor.onCancel = { [weak self] in self?.closeEditor() }

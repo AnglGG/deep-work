@@ -52,12 +52,10 @@ public final class TaskColumnView: NSView {
     /// The task toggled for the block being composed.
     public var onPick: (String) -> Void = { _ in }
     public var onCancelFilling: () -> Void = {}
-    /// Duration changed via quick pill or stepper (new length in minutes).
+    /// Duration changed via quick pill (new length in minutes).
     public var onComposeDuration: (Int) -> Void = { _ in }
     /// «Poner» / «Empezar» pressed to create the composed block.
     public var onComposeCommit: () -> Void = {}
-    /// Pencil «Más opciones (⌘E)» pressed to open the full editor with everything set so far.
-    public var onComposeMore: () -> Void = {}
     /// «Nueva tarea», or N: the one capture field.
     public var onNewTask: () -> Void = {}
     /// A new filter (empty: every project).
@@ -86,9 +84,8 @@ public final class TaskColumnView: NSView {
     let edge = TaskScrollEdge(bottom: false), footEdge = TaskScrollEdge(bottom: true)
     let newTask: TaskButton, filterButton: TaskButton, emptyAction: TaskButton, parkedToggle: TaskButton
     static let durationPresets: [(minutes: Int, label: String)] = [(30, "30 min"), (60, "1 h"), (90, "1 h 30"), (120, "2 h"), (180, "3 h")]
-    let composeStepper = NSStepper()
     private(set) var composeDurationPills: [TaskButton] = []
-    let composeCancel: TaskButton, composeMore: TaskButton, composeCommit: TaskButton
+    let composeCancel: TaskButton, composeCommit: TaskButton
     private(set) var rows: [String: TaskRowView] = [:]
     private(set) var memoRows: [TaskMemoRow] = []
     private(set) var listing = TaskListing()
@@ -111,7 +108,6 @@ public final class TaskColumnView: NSView {
         emptyAction = TaskButton(.text, title: "Abrir Ajustes", label: "Abrir Ajustes", style: style) {}
         parkedToggle = TaskButton(.link, label: "", style: style) {}
         composeCancel = TaskButton(.cancelCompose, title: "Cancelar", label: "Cancelar", style: style) {}
-        composeMore = TaskButton(.moreOptions, title: "", label: "Más opciones", style: style) {}
         composeCommit = TaskButton(.confirm, title: "Poner", label: "Poner", style: style) {}
         super.init(frame: frame)
         newTask.handler = { [weak self] in self?.onNewTask() }
@@ -119,12 +115,7 @@ public final class TaskColumnView: NSView {
         emptyAction.handler = { [weak self] in self?.onConnect?() }
         parkedToggle.handler = { [weak self] in self?.toggleParked() }
         composeCancel.handler = { [weak self] in self?.onCancelFilling() }
-        composeMore.handler = { [weak self] in self?.onComposeMore() }
-        composeMore.toolTip = "Más opciones (⌘E)"
         composeCommit.handler = { [weak self] in self?.onComposeCommit() }
-        composeStepper.minValue = 15; composeStepper.maxValue = 720; composeStepper.increment = 15; composeStepper.valueWraps = false
-        composeStepper.controlSize = .small; composeStepper.target = self; composeStepper.action = #selector(stepperChanged)
-        composeStepper.setAccessibilityLabel("Duración del bloque en minutos")
         composeDurationPills = Self.durationPresets.map { preset in
             TaskButton(.duration(false), title: preset.label, label: "Duración \(preset.label)", style: style) { [weak self] in
                 self?.onComposeDuration(preset.minutes)
@@ -140,7 +131,7 @@ public final class TaskColumnView: NSView {
         scrollToken = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView,
                                                              queue: .main) { [weak self] _ in self?.followDetail(); self?.scrolled() }
         headingView.paint = { [weak self] in self?.drawHeading() }
-        for view in [headingView, scroll, edge, footEdge, newTask, filterButton, composeStepper, composeCancel, composeMore, composeCommit] + composeDurationPills as [NSView] {
+        for view in [headingView, scroll, edge, footEdge, newTask, filterButton, composeCancel, composeCommit] + composeDurationPills as [NSView] {
             addSubview(view)
         }
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Tareas")
@@ -180,10 +171,6 @@ public final class TaskColumnView: NSView {
                                     excluding: context.planned.union(context.running).union(context.activeID.map { [$0] } ?? []).union(subtasks))
     }
 
-    @objc private func stepperChanged() {
-        let minutes = max(15, Int(round(composeStepper.doubleValue / 15)) * 15)
-        onComposeDuration(minutes)
-    }
     static func composeDurationText(_ minutes: Int) -> String {
         let h = minutes / 60, m = minutes % 60
         if h == 0 { return "\(m) min" }
@@ -210,20 +197,18 @@ public final class TaskColumnView: NSView {
         newTask.isHidden = emptyHint != nil
 
         let isComposing = composing != nil
-        composeStepper.isHidden = !isComposing; composeCancel.isHidden = !isComposing
-        composeMore.isHidden = !isComposing; composeCommit.isHidden = !isComposing
+        composeCancel.isHidden = !isComposing; composeCommit.isHidden = !isComposing
         if let comp = composing {
             let maxMin = max(15, comp.maxMinutes), curMin = min(maxMin, max(15, comp.minutes))
-            composeStepper.maxValue = Double(maxMin); composeStepper.doubleValue = Double(curMin)
             let commitTitle = Self.composeCommitTitle(comp)
             composeCommit.title = commitTitle; composeCommit.setAccessibilityLabel(commitTitle)
             let hourTint = style.hour(hour(of: comp.start))
             for (preset, pill) in zip(Self.durationPresets, composeDurationPills) {
-                pill.isHidden = false
                 let fits = preset.minutes <= maxMin
+                pill.isHidden = !fits
                 pill.isEnabled = fits
-                pill.toolTip = fits ? nil : "Solo hay \(Self.composeDurationText(maxMin)) libres"
-                pill.changes { pill.tint = hourTint; pill.kind = .duration(curMin == preset.minutes) }
+                pill.toolTip = nil
+                if fits { pill.changes { pill.tint = hourTint; pill.kind = .duration(curMin == preset.minutes) } }
             }
         } else {
             for pill in composeDurationPills { pill.isHidden = true }
@@ -341,16 +326,15 @@ public final class TaskColumnView: NSView {
         let x = Self.inset + TaskRowView.leading, trailingX = bounds.width - Self.inset - TaskRowView.trailing
         if let question {
             let questionBottom = 8 + Self.questionLine * (question.twoLines ? 2 : 1)
-            let durationY = questionBottom + 6, pillsY = durationY + 28 + 8
-            headerHeight = pillsY + 28 + 12
-            composeStepper.sizeToFit()
-            let stSize = composeStepper.frame.size
-            composeStepper.frame = NSRect(x: trailingX - stSize.width, y: durationY + ((28 - stSize.height) / 2).rounded(), width: stSize.width, height: stSize.height)
+            let durationY = questionBottom + 4
+            let visiblePills = composeDurationPills.filter { !$0.isHidden }
+            let pillsY = durationY + 20 + 6
+            headerHeight = visiblePills.isEmpty ? durationY + 20 + 12 : pillsY + 24 + 12
             var px = x
-            for pill in composeDurationPills {
-                let w = max(40, pill.fittingWidth)
-                pill.frame = NSRect(x: px, y: pillsY + 2, width: w, height: 24)
-                px += w + 6
+            for pill in visiblePills {
+                let w = max(36, pill.fittingWidth)
+                pill.frame = NSRect(x: px, y: pillsY, width: w, height: 24)
+                px += w + 4
             }
         } else {
             headerHeight = heading.map { _ in Self.headingLine * (subheading == nil ? 1 : 2) + 26 } ?? 8
@@ -361,12 +345,10 @@ public final class TaskColumnView: NSView {
         newTask.frame = NSRect(x: Self.inset + TaskRowView.leading - 10, y: foot + 2, width: min(newTask.fittingWidth, width - filter - 4), height: Self.footHeight - 4)
         if composing != nil {
             let barY = foot + Self.footHeight + 6, barH: CGFloat = 28
-            let cancelW = max(72, composeCancel.fittingWidth)
-            let moreW: CGFloat = 32
+            let cancelW = max(68, composeCancel.fittingWidth)
             let commitW = max(72, composeCommit.fittingWidth)
-            composeCancel.frame = NSRect(x: x, y: barY, width: cancelW, height: barH)
-            composeMore.frame = NSRect(x: composeCancel.frame.maxX + 6, y: barY, width: moreW, height: barH)
-            composeCommit.frame = NSRect(x: max(composeMore.frame.maxX + 8, trailingX - commitW), y: barY, width: commitW, height: barH)
+            composeCancel.frame = NSRect(x: x - 6, y: barY, width: cancelW, height: barH)
+            composeCommit.frame = NSRect(x: max(composeCancel.frame.maxX + 8, trailingX - commitW), y: barY, width: commitW, height: barH)
         }
         headingView.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight); headingView.needsDisplay = true
         scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, foot - 4 - headerHeight))
@@ -430,10 +412,10 @@ public final class TaskColumnView: NSView {
             style.line(question.hour, x: hourX, top: hourTop, width: width, height: Self.questionLine, font: Self.questionFont, color: style.hour(hour(of: comp.start)))
             let endParts = calendar.dateComponents([.hour, .minute], from: comp.end)
             let endText = String(format: "%d:%02d", endParts.hour ?? 0, endParts.minute ?? 0)
-            let until = (endParts.hour == 1 ? "Hasta la " : "Hasta las ") + endText + " · " + Self.composeDurationText(comp.minutes)
-            let durationY = 8 + Self.questionLine * (question.twoLines ? 2 : 1) + 6
-            let textW = max(20, composeStepper.frame.minX - x - 8)
-            style.line(until, x: x, top: durationY, width: textW, height: 28, font: style.font(13), color: style.muted)
+            let onPreset = Self.durationPresets.contains { $0.minutes == comp.minutes && $0.minutes <= comp.maxMinutes }
+            let until = (endParts.hour == 1 ? "Hasta la " : "Hasta las ") + endText + (onPreset ? "" : " · " + Self.composeDurationText(comp.minutes))
+            let durationY = 8 + Self.questionLine * (question.twoLines ? 2 : 1) + 4
+            style.line(until, x: x, top: durationY, width: width, height: 20, font: style.font(13), color: style.muted)
         } else if let heading {
             style.line(heading, x: x, top: 0, width: width, height: Self.headingLine, font: Self.headingFont, color: style.foreground)
             if let subheading { style.line(subheading, x: x, top: Self.headingLine, width: width, height: Self.headingLine, font: Self.headingFont, color: style.muted) }
@@ -490,7 +472,7 @@ public final class TaskColumnView: NSView {
         let base = [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows
             + [parkedToggle, emptyAction, newTask, filterButton].filter { !$0.isHidden }
         guard composing != nil else { return base }
-        return base + ([composeCancel, composeMore, composeCommit, composeStepper] + composeDurationPills).filter { !$0.isHidden && $0.isEnabled }
+        return base + ([composeCancel, composeCommit] + composeDurationPills).filter { !$0.isHidden && $0.isEnabled }
     }
     /// The stop `view` belongs to: any task and its buttons stand for the list. A row being edited has its own round.
     public func keyStop(of view: NSView) -> NSView? {
@@ -533,7 +515,7 @@ public final class TaskColumnView: NSView {
     public override func accessibilityChildren() -> [Any]? {
         let title = question.map { $0.text + " " + $0.hour } ?? [heading, subheading].compactMap { $0 }.joined(separator: " ")
         let text = title.isEmpty ? [] : [NSAccessibilityElement.element(withRole: .staticText, frame: NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight), label: title, parent: self)]
-        let controls: [NSView] = [composeStepper] + composeDurationPills + [scroll, newTask, filterButton, composeCancel, composeMore, composeCommit]
+        let controls: [NSView] = composeDurationPills + [scroll, newTask, filterButton, composeCancel, composeCommit]
         return text + controls.filter { !$0.isHidden }
     }
 

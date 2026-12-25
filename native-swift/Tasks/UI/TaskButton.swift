@@ -9,7 +9,7 @@ final class TaskButton: SpokenButton {
     /// block composition controls.
     enum Kind: Equatable {
         case checkbox(done: Bool, small: Bool), pick(Bool), play, switchTask, more, date, text, start(switching: Bool)
-        case link, icon(ThemeIcon), open, add, menu, duration(Bool), confirm, cancelCompose, moreOptions
+        case link, icon(ThemeIcon), open, add, menu, duration(Bool), confirm, cancelCompose
     }
     var kind: Kind { didSet { if kind != oldValue { changed() } } }
     /// Replaces the kind's own colour (a date's urgency, the ink over a coloured row).
@@ -105,23 +105,22 @@ final class TaskButton: SpokenButton {
             }
         case .menu: quiet(.large); symbol("chevron.down", 10, .bold); imagePosition = .imageTrailing; font = .systemFont(ofSize: 15); setAccessibilityRole(.popUpButton)
         case let .duration(selected):
-            setButtonType(.pushOnPushOff); isBordered = true; bezelStyle = .push; controlSize = .small
-            state = selected ? .on : .off
-            font = .systemFont(ofSize: 12, weight: selected ? .semibold : .medium)
-            imagePosition = .noImage; showsBorderOnlyWhileMouseInside = false
-            bezelColor = selected ? tint : nil
-            contentTintColor = nil
+            if selected {
+                setButtonType(.pushOnPushOff); isBordered = true; bezelStyle = .push; controlSize = .small; state = .on
+                font = .systemFont(ofSize: 12, weight: .semibold); imagePosition = .noImage; showsBorderOnlyWhileMouseInside = false
+                bezelColor = tint; contentTintColor = nil
+            } else {
+                quiet(.small); font = .systemFont(ofSize: 12, weight: .medium); imagePosition = .noImage
+                bezelColor = nil; contentTintColor = style.muted
+            }
             setAccessibilityRole(.radioButton); setAccessibilityValue(selected ? 1 : 0)
         case .confirm:
             push(.regular); bezelColor = Theme.text; tintProminence = .primary; imagePosition = .noImage
             keyEquivalent = "\r"; keyEquivalentModifierMask = .command
             font = .systemFont(ofSize: 13, weight: .semibold)
         case .cancelCompose:
-            push(.regular); imagePosition = .noImage; bezelColor = nil; tintProminence = .secondary
-            font = .systemFont(ofSize: 13, weight: .medium)
-        case .moreOptions:
-            push(.regular); bezelColor = nil; tintProminence = .secondary
-            symbol("pencil", 13, .medium, colors: [style.foreground])
+            quiet(.regular); imagePosition = .noImage; bezelColor = nil
+            font = .systemFont(ofSize: 13, weight: .medium); contentTintColor = style.muted
         }
         if answers { setAccessibilityRole(.button); setAccessibilityValue(nil) }
     }

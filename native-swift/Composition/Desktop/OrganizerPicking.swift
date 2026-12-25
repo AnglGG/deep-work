@@ -33,7 +33,6 @@ extension DesktopOrganizer {
         column.onCancelFilling = { [weak self] in self?.cancelComposing() }
         column.onComposeDuration = { [weak self] minutes in self?.setComposeDuration(minutes: minutes) }
         column.onComposeCommit = { [weak self] in self?.commitComposing() }
-        column.onComposeMore = { [weak self] in self?.openComposeInEditor() }
     }
 
     /// Automatic name shared with iPhone (`BlockName.automatic`): single task title, shared project, or «Bloque de trabajo».

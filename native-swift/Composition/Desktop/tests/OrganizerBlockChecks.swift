@@ -102,7 +102,7 @@ import TasksDomain
     let taskA = fixture.taskID("t1"), taskB = fixture.taskID("t2")
     planner.onCreateBlock(fixture.at(16), fixture.at(17), "Sesión combinada", true)
     let multiEditor = organizer.screen.blockEditor!
-    multiEditor.durationPills[3].performClick(nil) // 2 h
+    multiEditor.setDuration(minutes: 120) // 2 h
     if let first = multiEditor.taskChoices.first(where: { $0.id == taskA }), let second = multiEditor.taskChoices.first(where: { $0.id == taskB }) {
         multiEditor.toggleTask(first); multiEditor.toggleTask(second)
     }

@@ -121,12 +121,24 @@ final class OrganizerScreen: NSView {
     }
     private var editorSheet: NSWindow?
     static func sheet(_ size: NSSize) -> NSWindow {
-        let sheet = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
+        let sheet = EditorSheetWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: true)
         sheet.isReleasedWhenClosed = false; sheet.titleVisibility = .hidden; sheet.titlebarAppearsTransparent = true
         sheet.appearance = NSAppearance(named: .darkAqua); sheet.title = "Bloque"
         // ⌘Q goes on with it open: what he has written is on disk (`editor.json`) and opens again with the app.
         sheet.preventsApplicationTerminationWhenModal = false
         return sheet
+    }
+    /// Captures ⌥↑/⌥↓ before AppKit's text system turns ⌥↑ into two commands in `doCommandBy`.
+    private final class EditorSheetWindow: NSWindow {
+        override func sendEvent(_ event: NSEvent) {
+            if event.type == .keyDown,
+               event.modifierFlags.intersection([.command, .option, .control, .shift]) == .option,
+               event.keyCode == 125 || event.keyCode == 126,
+               (contentView as? PlannerBlockEditor)?.handleKey(event) == true {
+                return
+            }
+            super.sendEvent(event)
+        }
     }
     /// Offscreen renders draw the window buttons the real title bar shows in this band.
     var drawsWindowButtons = false { didSet { needsDisplay = true } }

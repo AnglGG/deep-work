@@ -8,11 +8,10 @@ Un campo que casi no se usa pasa a «Más» o desaparece.
 
 | Bloque | Decisión |
 |---|---|
-| Título, horario | Visible. El horario va en cifras grandes |
-| Descripción | Visible |
-| Deep work, color, calendario, tarea enlazada, todo el día | Chip visible (el color por defecto es el del calendario) |
-| Aviso | **Entra** como chip |
-| Ubicación, repetición, invitados, Meet | En «Más» |
+| Título, horario y duración | Visible en una línea discreta (menú de duración a la derecha; campos exactos al pulsar la hora) |
+| Tareas del bloque | Lista limpia con logo y «×» al pasar el puntero; «＋ Añadir tarea» abre un popover buscable |
+| Repetición, aviso, calendario no habitual, sin Deep work, Meet, descripción, destino no Google | Solo se ven cuando tienen valor (o se salen de lo habitual); lo demás vive en «Más opciones ⌄» (`⌘E`) |
+| Ubicación, invitados | Conservados del evento, no se editan aquí |
 
 | Tarea | Decisión |
 |---|---|
@@ -34,10 +33,6 @@ Un campo que casi no se usa pasa a «Más» o desaparece.
 
 ## La variante elegida
 
-**Pastillas, texto natural y «Más»** en los dos editores: el destino va en pastillas arriba; la fecha, la hora, la prioridad y el proyecto se escriben en
-el título («vie 10:00 p2 #proyecto») y se ven interpretados debajo; lo raro va en «+ Más» (⌘.).
-
-Se comparó con menús, selectores y «/» en el título. La elegida es más rápida y no necesita el ratón. A cambio hay que aprender la
-sintaxis: la línea de debajo la enseña mientras se escribe, y los chips siguen ahí para quien prefiera el ratón.
+En el editor de tareas, pastillas, texto natural y «Más» (⌘.). En el **editor de bloques** (simplificado el 25/12/2026), la regla es enseñar solo lo que el bloque tiene, sin cajas ni filas de chips: el único botón relleno es Guardar, y las opciones secundarias viven en el menú «Más opciones ⌄» (`⌘E`). El horario se sigue entendiendo en el título («mañana 17-18») mientras se escribe.
 
 Con «Reducir movimiento» queda solo un fundido de 120 ms, sin desenfoque del fondo ni animación de altura.

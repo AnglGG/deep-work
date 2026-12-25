@@ -41,17 +41,26 @@ extension PlannerGrid: NSTextFieldDelegate {
             draftField.placeholderString = comp.placeholder
             if draftField.stringValue != comp.title { draftField.stringValue = comp.title }
             draftField.setAccessibilityLabel("Título del bloque nuevo")
-            draftHint.inline = false; draftHint.isHidden = false; draftHint.text = PlannerDraftHint.compose
+            draftHint.inline = true; draftHint.text = PlannerDraftHint.compose
             let field = min(PlannerText.titleLine + 2, rect.height - 2)
             draftField.font = field < PlannerText.titleLine ? PlannerText.narrowFont : PlannerText.titleFont
             let end: Date = { if case let .resizeCompose(_, e, _)? = gesture { return e }; return comp.end }()
             if Self.shortDraft(rect) {
                 let hours = PlannerText.width(draftHours((comp.start, end)), PlannerText.subFont) + 9 + 8
                 draftField.frame = NSRect(x: rect.minX + 14, y: rect.midY - field / 2, width: max(1, rect.width - 28 - hours), height: field)
+                draftHint.isHidden = true
             } else {
-                draftField.frame = NSRect(x: rect.minX + 14, y: rect.minY + 7, width: rect.width - 28, height: field)
+                let hintW = ceil(PlannerText.width(PlannerDraftHint.compose, PlannerText.labelFont))
+                let fitsHint = rect.width - 28 - hintW - 12 >= 140
+                draftHint.isHidden = !fitsHint
+                if fitsHint {
+                    draftField.frame = NSRect(x: rect.minX + 14, y: rect.minY + 7, width: rect.width - 28 - hintW - 12, height: field)
+                    draftHint.frame = NSRect(x: rect.maxX - 14 - hintW, y: rect.minY + 7, width: hintW, height: field)
+                } else {
+                    draftField.frame = NSRect(x: rect.minX + 14, y: rect.minY + 7, width: rect.width - 28, height: field)
+                }
             }
-            positionDraftHint(for: rect, day: day)
+            draftHint.needsDisplay = true
             return
         }
         guard let draft, let day = geometry.dayIndex(draft.start) else { draftField.isHidden = true; draftHint.isHidden = true; return }
@@ -284,7 +293,7 @@ extension PlannerGrid: NSTextFieldDelegate {
 /// inline, as plain text at the right of its row (`inline`).
 final class PlannerDraftHint: NSView {
     static let create = "↵ crear · ⌘↵ más opciones · esc cancelar", note = "↵ apuntar · esc cancelar", task = "↵ añadir tarea · esc cancelar"
-    static let compose = "↵ poner · ⌥↓ más largo · ⌘E más opciones · esc cancelar"
+    static let compose = "⌥↓ más largo · ⌘E más opciones"
     static let inlineWidth = ceil(PlannerText.width(task, PlannerText.labelFont))
     var text = PlannerDraftHint.create
     var inline = false { didSet { if inline != oldValue { needsDisplay = true } } }

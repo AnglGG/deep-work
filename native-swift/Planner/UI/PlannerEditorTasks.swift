@@ -1,13 +1,18 @@
 import AppKit
+import MotionSystem
 
-/// Always-visible multi-task checklist inside `PlannerBlockEditor`: search bar + counter on top, 28 pt single-line
-/// rows below, initial selections grouped above a thin divider when opened, never reordered on click.
+/// Popover task picker opened from «＋ Añadir tarea» inside `PlannerBlockEditor`: search bar on top and 28 pt
+/// checkable rows below, with no outer box or counter (the popover itself is the container). Toggling applies
+/// immediately to the card; there is no «Añadir» button.
 final class PlannerEditorTasks: NSView {
-    static let pad: CGFloat = 8, searchHeight: CGFloat = 28, headerGap: CGFloat = 6, rowHeight: CGFloat = 28
+    static let width: CGFloat = 320
+    static let pad: CGFloat = 10, searchHeight: CGFloat = 28, headerGap: CGFloat = 6, rowHeight: CGFloat = 28
     static let separatorHeight: CGFloat = 9, announceDelay: TimeInterval = 0.45
 
+    /// Not in a system popover (hidden test windows): draws its own popover background.
+    var floats = true { didSet { needsDisplay = true } }
+
     private(set) var choices: [PlannerBlockDetail.Task] = []
-    /// Task IDs that were selected when the section was first populated (keeps initial grouping stable).
     private var initialSelected: Set<String> = []
     private(set) var selectedIDs: [String] = []
     private(set) var shown: [PlannerBlockDetail.Task] = []
@@ -17,7 +22,7 @@ final class PlannerEditorTasks: NSView {
     private var controls: [String: EditorTaskRow] = [:]
 
     var onToggle: (PlannerBlockDetail.Task) -> Void = { _ in }
-    var onExitTab: ((Bool) -> Void)?
+    var onClose: () -> Void = {}
     let search = PickerSearch()
     let scroll = NSScrollView(), list = EditorTasksList()
     let status = PickerStatus()
@@ -28,18 +33,22 @@ final class PlannerEditorTasks: NSView {
     var hasSearchText: Bool { !search.stringValue.trimmingCharacters(in: .whitespaces).isEmpty }
 
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 520, height: 120))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 220))
         search.controlSize = .regular
         search.onChange = { [weak self] text in self?.filter(text) }
         search.onEnter = { [weak self] in self?.toggleFirstMatch() }
         search.onDown = { [weak self] in self?.focusRow(0) }
-        search.onEscape = { [weak self] in self?.clearSearchIfNeeded() ?? false }
+        search.onEscape = { [weak self] in
+            guard let self else { return false }
+            if clearSearchIfNeeded() { return true }
+            onClose(); return true
+        }
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder
         scroll.documentView = list; list.section = self
         list.addSubview(status)
         list.setAccessibilityElement(true); list.setAccessibilityRole(.list)
         addSubview(search); addSubview(scroll)
-        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Tareas del bloque")
+        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Añadir tareas")
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -63,7 +72,7 @@ final class PlannerEditorTasks: NSView {
         let set = Set(selectedIDs)
         for row in rows { row.setChecked(set.contains(row.task.id)) }
         updateAccessibility()
-        needsDisplay = true
+        list.needsDisplay = true
     }
 
     func clearSearchIfNeeded() -> Bool {
@@ -105,11 +114,11 @@ final class PlannerEditorTasks: NSView {
         if rows.indices.contains(next) { focusRow(next) }
     }
 
-    func preferredHeight(maxRows: Int) -> CGFloat {
-        let cap = max(3, min(7, maxRows))
-        let count = max(1, min(cap, max(1, choices.count)))
+    func preferredSize() -> NSSize {
+        let count = max(1, min(8, max(1, choices.count)))
         let sep: CGFloat = separatorTop != nil ? Self.separatorHeight : 0
-        return Self.pad + Self.searchHeight + Self.headerGap + CGFloat(count) * Self.rowHeight + sep + Self.pad
+        let height = Self.pad + Self.searchHeight + Self.headerGap + CGFloat(count) * Self.rowHeight + sep + Self.pad
+        return NSSize(width: Self.width, height: height)
     }
 
     private func rebuildRows(showSeparator: Bool) {
@@ -134,13 +143,16 @@ final class PlannerEditorTasks: NSView {
         status.isHidden = !shown.isEmpty
         status.text = choices.isEmpty ? "No hay tareas abiertas" : "Ninguna tarea coincide"
         updateAccessibility()
-        needsLayout = true; list.needsDisplay = true; needsDisplay = true
+        needsLayout = true; list.needsDisplay = true
     }
 
     private func makeRow(_ task: PlannerBlockDetail.Task) -> EditorTaskRow {
         let row = EditorTaskRow(task: task) { [weak self] in self?.onToggle(task) }
         row.onArrow = { [weak self, weak row] step in if let self, let row { moveFromRow(row, step: step) } }
-        row.onTab = { [weak self] back in self?.onExitTab?(back) }
+        row.onEscape = { [weak self] in
+            guard let self else { return }
+            if !clearSearchIfNeeded() { onClose() }
+        }
         row.check.onFocusChange = { [weak self] _ in self?.list.needsDisplay = true }
         controls[task.id] = row
         return row
@@ -176,20 +188,14 @@ final class PlannerEditorTasks: NSView {
         super.viewWillMove(toWindow: newWindow)
     }
 
-    private var counterText: String? {
-        guard !selectedIDs.isEmpty else { return nil }
-        return selectedIDs.count == 1 ? "1 elegida" : "\(selectedIDs.count) elegidas"
-    }
-
     override func layout() {
         super.layout()
         let innerW = bounds.width - 2 * Self.pad
-        let counterW: CGFloat = counterText.map { PlannerText.width($0, NSFont.systemFont(ofSize: 12)) + 12 } ?? 0
-        search.frame = NSRect(x: Self.pad, y: Self.pad, width: max(80, innerW - counterW), height: Self.searchHeight)
+        search.frame = NSRect(x: Self.pad, y: Self.pad, width: max(80, innerW), height: Self.searchHeight)
         let scrollTop = Self.pad + Self.searchHeight + Self.headerGap
         let scrollH = max(Self.rowHeight, bounds.height - scrollTop - Self.pad)
         scroll.frame = NSRect(x: Self.pad, y: scrollTop, width: innerW, height: scrollH)
-        let contentH = max(scrollH, (rowTops.last ?? 0) + (rowTops.isEmpty ? Self.rowHeight : Self.rowHeight))
+        let contentH = max(scrollH, (rowTops.last ?? 0) + Self.rowHeight)
         list.frame = NSRect(x: 0, y: 0, width: max(1, scroll.contentSize.width), height: contentH)
         for (index, row) in rows.enumerated() {
             let y = rowTops[index]
@@ -199,13 +205,7 @@ final class PlannerEditorTasks: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let searchFocused = window?.firstResponder.map { ($0 as? NSView)?.isDescendant(of: search) == true } ?? false
-        EditorTokens.drawField(bounds, focused: searchFocused)
-        if let counter = counterText {
-            let font = NSFont.systemFont(ofSize: 12)
-            let w = PlannerText.width(counter, font)
-            BlockText.draw(counter, at: NSPoint(x: bounds.width - Self.pad - w - 2, y: Self.pad + 6), font: font, color: EditorTokens.muted)
-        }
+        if floats { Theme.drawPopover(NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 16)) }
     }
 }
 
@@ -213,7 +213,7 @@ final class EditorTaskRow {
     let task: PlannerBlockDetail.Task
     let check: BlockButton
     var onArrow: (Int) -> Void = { _ in }
-    var onTab: (Bool) -> Void = { _ in }
+    var onEscape: () -> Void = {}
     init(task: PlannerBlockDetail.Task, toggle: @escaping () -> Void) {
         self.task = task
         let detail = PlannerTaskPicker.subtitle(task)
@@ -224,7 +224,7 @@ final class EditorTaskRow {
             guard let self else { return false }
             if event.keyCode == 125 { onArrow(1); return true }
             if event.keyCode == 126 { onArrow(-1); return true }
-            if event.keyCode == 48 { onTab(event.modifierFlags.contains(.shift)); return true }
+            if event.keyCode == 53 { onEscape(); return true }
             return false
         }
     }
@@ -255,7 +255,7 @@ final class EditorTasksList: NSView {
             let detail = PlannerTaskPicker.subtitle(task)
             let detailW = detail.isEmpty ? 0 : min(maxDetailW, PlannerText.width(detail, detailFont))
             let titleX: CGFloat = 28
-            let titleMaxW = max(20, bounds.width - titleX - (detailW > 0 ? detailW + 12 : 6))
+            let titleMaxW = max(20, bounds.width - titleX - (detailW > 0 ? detailW + 10 : 6))
             let title = PlannerText.ellipsized(task.title, width: titleMaxW, font: titleFont)
             BlockText.draw(title, at: NSPoint(x: titleX, y: y + 6), font: titleFont, color: EditorTokens.ink)
             if !detail.isEmpty {
@@ -268,5 +268,181 @@ final class EditorTasksList: NSView {
             let rect = NSRect(x: 2, y: section.rowTops[index] + 1, width: bounds.width - 4, height: PlannerEditorTasks.rowHeight - 2)
             KeyboardFocus.outline(rect, radius: PlannerBlockCard.focusRadius)
         }
+    }
+}
+
+/// Clean inline list of the block's selected tasks inside `PlannerBlockEditor`: project logo (or subtle dot) +
+/// single-line title + hover/focus «×». No checkboxes on the card; scrolls past 6 tasks; one Tab stop with ↑/↓ and ⌫.
+final class EditorBlockTasks: NSView {
+    static let rowHeight: CGFloat = 28, maxVisibleRows = 6
+    private(set) var tasks: [PlannerBlockDetail.Task] = []
+    private(set) var rows: [EditorBlockTaskRow] = []
+    private var rowByID: [String: EditorBlockTaskRow] = [:]
+
+    var onRemove: (String) -> Void = { _ in }
+    var onExitTab: ((Bool) -> Void)?
+
+    let scroll = NSScrollView(), document = FlippedClipDocument()
+    override var isFlipped: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder
+        scroll.documentView = document
+        addSubview(scroll)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    var preferredHeight: CGFloat {
+        CGFloat(min(Self.maxVisibleRows, tasks.count)) * Self.rowHeight
+    }
+
+    var firstFocus: NSView? { rows.first }
+
+    func update(_ next: [PlannerBlockDetail.Task]) {
+        tasks = next
+        var ordered: [EditorBlockTaskRow] = []
+        let kept = Set(next.map(\.id))
+        for (id, row) in rowByID where !kept.contains(id) {
+            row.removeFromSuperview()
+            rowByID.removeValue(forKey: id)
+        }
+        for task in next {
+            let row = rowByID[task.id] ?? makeRow(task)
+            row.task = task
+            if row.superview !== document { document.addSubview(row) }
+            ordered.append(row)
+        }
+        rows = ordered
+        needsLayout = true
+    }
+
+    func focusRow(at index: Int) -> Bool {
+        guard rows.indices.contains(index) else { return false }
+        let row = rows[index]
+        let ok = window?.makeFirstResponder(row) == true
+        row.scrollToVisible(row.bounds)
+        return ok
+    }
+
+    private func makeRow(_ task: PlannerBlockDetail.Task) -> EditorBlockTaskRow {
+        let row = EditorBlockTaskRow(task: task)
+        row.onRemove = { [weak self] in self?.onRemove(task.id) }
+        row.onArrow = { [weak self, weak row] step in
+            guard let self, let row, let idx = rows.firstIndex(where: { $0 === row }) else { return }
+            let next = idx + step
+            if rows.indices.contains(next) { _ = focusRow(at: next) }
+        }
+        row.onTab = { [weak self] back in self?.onExitTab?(back) }
+        rowByID[task.id] = row
+        return row
+    }
+
+    override func layout() {
+        super.layout()
+        scroll.frame = bounds
+        scroll.hasVerticalScroller = tasks.count > Self.maxVisibleRows
+        let contentW = max(1, scroll.contentSize.width)
+        let contentH = max(bounds.height, CGFloat(tasks.count) * Self.rowHeight)
+        document.frame = NSRect(x: 0, y: 0, width: contentW, height: contentH)
+        for (index, row) in rows.enumerated() {
+            row.frame = NSRect(x: 0, y: CGFloat(index) * Self.rowHeight, width: contentW, height: Self.rowHeight)
+        }
+    }
+}
+
+final class FlippedClipDocument: NSView {
+    override var isFlipped: Bool { true }
+}
+
+final class EditorBlockTaskRow: NSView {
+    var task: PlannerBlockDetail.Task { didSet { refreshMeta(); needsDisplay = true } }
+    var onRemove: () -> Void = {}
+    var onArrow: (Int) -> Void = { _ in }
+    var onTab: (Bool) -> Void = { _ in }
+
+    lazy var remove = BlockButton("", style: .icon(.x), label: "Quitar «\(task.title)»") { [weak self] in self?.onRemove() }
+    private var hovered = false { didSet { if hovered != oldValue { updateRemove(); needsDisplay = true } } }
+    private var focused = false { didSet { if focused != oldValue { updateRemove(); needsDisplay = true } } }
+    private var tracking: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var canBecomeKeyView: Bool { true }
+
+    init(task: PlannerBlockDetail.Task) {
+        self.task = task
+        super.init(frame: .zero)
+        addSubview(remove)
+        remove.isHidden = true
+        setAccessibilityElement(true); setAccessibilityRole(.group)
+        refreshMeta()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func refreshMeta() {
+        let detail = PlannerTaskPicker.subtitle(task)
+        toolTip = detail.isEmpty ? task.title : "\(task.title)\n\(detail)"
+        setAccessibilityLabel(detail.isEmpty ? task.title : "\(task.title), \(detail)")
+        remove.setAccessibilityLabel("Quitar «\(task.title)»")
+        let action = NSAccessibilityCustomAction(name: "Quitar del bloque") { [weak self] in self?.onRemove(); return true }
+        setAccessibilityCustomActions([action])
+    }
+
+    private func updateRemove() { remove.isHidden = !(hovered || focused) }
+
+    override func updateTrackingAreas() {
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area); tracking = area
+        super.updateTrackingAreas()
+    }
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { focused = true; scrollToVisible(bounds) }
+        return ok
+    }
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { focused = false }
+        return ok
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 51 || event.keyCode == 117 { onRemove(); return }
+        if event.keyCode == 125 { onArrow(1); return }
+        if event.keyCode == 126 { onArrow(-1); return }
+        if event.keyCode == 48 { onTab(event.modifierFlags.contains(.shift)); return }
+        super.keyDown(with: event)
+    }
+
+    override func layout() {
+        super.layout()
+        remove.frame = NSRect(x: bounds.width - 24, y: 2, width: 24, height: 24)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if focused {
+            KeyboardFocus.outline(bounds.insetBy(dx: 0.5, dy: 0.5), radius: 7)
+        }
+        // Icon slot: x = 0..16 (aligns with x = 20 on the sheet).
+        let iconRect = NSRect(x: 0, y: 6, width: 16, height: 16)
+        if let logo = task.logo {
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: iconRect, xRadius: 4, yRadius: 4).addClip()
+            logo.draw(in: iconRect)
+            NSGraphicsContext.restoreGraphicsState()
+        } else {
+            EditorTokens.muted.setFill()
+            NSBezierPath(ovalIn: NSRect(x: iconRect.midX - 3, y: iconRect.midY - 3, width: 6, height: 6)).fill()
+        }
+        // Title starts at x = 24 (aligns with x = 44 on the sheet).
+        let titleFont = NSFont.systemFont(ofSize: 13)
+        let titleX: CGFloat = 24
+        let trailingRoom: CGFloat = remove.isHidden ? 4 : 28
+        let title = PlannerText.ellipsized(task.title, width: max(20, bounds.width - titleX - trailingRoom), font: titleFont)
+        BlockText.draw(title, at: NSPoint(x: titleX, y: 6), font: titleFont, color: EditorTokens.ink)
     }
 }

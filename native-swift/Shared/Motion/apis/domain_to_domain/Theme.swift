@@ -154,7 +154,7 @@ public enum Theme {
 public enum ThemeIcon: String {
     case layers = "square.3.layers.3d", chevronDown = "chevron.down", x = "xmark", pencil, copy = "plus.square.on.square", trash
     case video, place = "mappin.and.ellipse", users = "person.2", alignLeft = "text.alignleft", link, calendar, fingerprint = "touchid", calendarDays = "calendar.badge.clock"
-    case server = "server.rack", check = "checkmark"
+    case server = "server.rack", check = "checkmark", plus = "plus", repeats = "repeat", bell = "bell"
 
     private struct Drawn: Hashable { var name: String, size: CGFloat, weight: CGFloat }
     /// The logos are drawn on another thread at launch while the window asks for its own icons.

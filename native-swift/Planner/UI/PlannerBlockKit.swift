@@ -7,7 +7,7 @@ final class BlockButton: SpokenButton {
     enum Style {
         /// The one action of a panel (on ↵, or ⌘↵ in the editor, where ↵ belongs to the text), and any other.
         case primary, accent, bordered
-        case icon(ThemeIcon), link, check(Bool), radio(Bool)
+        case icon(ThemeIcon), link, quiet(NSColor), check(Bool), radio(Bool)
         /// On or off (a week day, «Todo el día»); with `chevron`, a menu.
         case day(Bool), chip(Bool), destination(NSColor, Bool)
     }
@@ -115,6 +115,9 @@ final class BlockButton: SpokenButton {
             image = icon.image(size: 14, weight: .medium); imagePosition = .imageOnly; contentTintColor = .secondaryLabelColor
         case .link:
             setButtonType(.momentaryPushIn); push(.small); bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true; contentTintColor = .secondaryLabelColor
+        case let .quiet(color):
+            setButtonType(.momentaryPushIn); push(.regular); bezelStyle = .accessoryBarAction; showsBorderOnlyWhileMouseInside = true
+            font = .systemFont(ofSize: 13); contentTintColor = color
         case let .check(on): setButtonType(.switch); controlSize = .regular; font = .systemFont(ofSize: NSFont.systemFontSize); state = on ? .on : .off
         case let .radio(on): setButtonType(.radio); controlSize = .regular; font = .systemFont(ofSize: NSFont.systemFontSize); state = on ? .on : .off
         case let .day(on): toggle(on); borderShape = .circle
@@ -123,6 +126,7 @@ final class BlockButton: SpokenButton {
         }
         if let leading { image = leading.icon.image(size: 13).withSymbolConfiguration(.init(paletteColors: [leading.color])); imagePosition = .imageLeading }
         if let dot, case .chip = style { image = Self.disc(dot); imagePosition = .imageLeading }
+        if let dot, case .quiet = style { image = Self.disc(dot); imagePosition = .imageLeading }
         if chevron, image == nil { image = ThemeIcon.chevronDown.image(size: 10, weight: .semibold); imagePosition = .imageTrailing }
         // A menu opens on the press, as the system's.
         sendAction(on: chevron ? .leftMouseDown : .leftMouseUp)

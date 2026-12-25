@@ -27,41 +27,43 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     let task=PlannerBlockDetail.Task(id:"notion:arte",title:"Presentación de Arte",subtitle:"Universidad · Notion · 2 h",logo:nil)
     let base=PlannerBlockDraft(id:"ev1",title:"Tutoría de Arte",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:biweekly!.rules,calendarID:"personal",
         calendars:calendars,task:task,notes:"Llevar el índice y las dudas del capítulo 3.")
-    let editor=PlannerBlockEditor(base,calendar:utc);editor.frame=NSRect(x:0,y:0,width:1440,height:848)
+    let editor=PlannerBlockEditor(base,calendar:utc);editor.usualCalendarID="personal";editor.frame=NSRect(x:0,y:0,width:1440,height:848)
     var saved:[PlannerBlockDraft]=[],cancelled=0
     editor.onSave={saved.append($0)};editor.onCancel={cancelled+=1}
     let editorWindow=host(editor)
-    try checks.check("editor shows the event's values",editor.title.stringValue=="Tutoría de Arte" && editor.start.dateValue==saturday && editor.end.dateValue==saturday.addingTimeInterval(3600) &&
-        editor.repeats.title=="Cada 2 semanas el domingo · 6 veces" && editor.calendarButton.title=="Personal")
+    func invokeMenu(_ menu:NSMenu,_ title:String){ (menu.items.first{$0.title==title} as? PlannerMenuItem)?.invoke() }
+    try checks.check("editor shows only the event's populated values and hides defaults",editor.title.stringValue=="Tutoría de Arte" && editor.start.dateValue==saturday && editor.end.dateValue==saturday.addingTimeInterval(3600)
+        && !editor.repeatDetail.isHidden && editor.repeatDetail.title=="Cada 2 semanas el domingo · 6 veces"
+        && !editor.taskList.isHidden && editor.taskList.rows.count==1 && !editor.notesScroll.isHidden
+        && editor.calendarDetail.isHidden && editor.deepDetail.isHidden && editor.reminderDetail.isHidden && editor.meetDetail.isHidden)
     editor.start.dateValue=saturday.addingTimeInterval(6*3600);editor.end.dateValue=saturday.addingTimeInterval(7.5*3600);editor.title.stringValue="Tutoría Zoo";editor.notes.string="Índice"
-    editor.meet.performClick(nil)
+    invokeMenu(editor.moreMenu(),"Añadir Google Meet")
     try checks.check("the block editor's «Guardar» is white too",editor.save.bezelColor == Theme.text && editor.save.tintProminence == .primary)
     editor.save.performClick(nil)
     let out=saved.last
-    try checks.check("Guardar hands back times, title, Meet, rule, task and notes",saved.count==1 && out?.start==saturday.addingTimeInterval(6*3600) &&
+    try checks.check("Guardar hands back times, title, Meet, rule, task, notes and hidden defaults (deep, calendar)",saved.count==1 && out?.start==saturday.addingTimeInterval(6*3600) &&
         out?.end==saturday.addingTimeInterval(7.5*3600) && out?.title=="Tutoría Zoo" && out?.addMeet==true &&
-        out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:arte")
+        out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:arte" && out?.deep==true && out?.calendarID=="personal")
     editor.end.dateValue=saturday.addingTimeInterval(5*3600);editor.readWhen()
     try checks.check("an end before the start is the next day's",editor.draft.end==saturday.addingTimeInterval(29*3600))
     editor.end.dateValue=saturday.addingTimeInterval(7.5*3600);editor.readWhen()
-    editor.allDay.performClick(nil)
-    try checks.check("Todo el día hides the times and spans the day",editor.draft.allDay && editor.start.isHidden && editor.draft.end.timeIntervalSince(editor.draft.start)==86400)
-    editor.allDay.performClick(nil)
-    try checks.check("A block is deep work unless unchecked; «Deep work» off makes it a normal block; it leads the line of chips",
-        editor.draft.deep && { editor.deepWork.performClick(nil); return !editor.draft.deep }()
-        && editor.deepWork.frame.minY==editor.calendarButton.frame.minY && editor.deepWork.frame.maxX<editor.calendarButton.frame.minX)
-    editor.deepWork.performClick(nil)
+    invokeMenu(editor.moreMenu(),"Todo el día")
+    try checks.check("Todo el día hides the times and duration and spans the day",editor.draft.allDay && editor.start.isHidden && editor.durationButton.isHidden && editor.draft.end.timeIntervalSince(editor.draft.start)==86400)
+    invokeMenu(editor.moreMenu(),"Todo el día")
+    try checks.check("A block is deep work unless unchecked; turning it off reveals «Sin Deep work»",
+        editor.draft.deep && editor.deepDetail.isHidden && { invokeMenu(editor.moreMenu(),"Deep work"); return !editor.draft.deep && !editor.deepDetail.isHidden }())
+    invokeMenu(editor.moreMenu(),"Deep work")
     let repeatMenu=editor.repeatMenu()
     try checks.check("Repetición: its menu has the custom row ticked",repeatMenu.items.last?.state == .on && repeatMenu.items.filter{$0.state == .on}.count==1)
     (repeatMenu.items[2] as! PlannerMenuItem).invoke()
-    try checks.check("a preset sets the rule",editor.draft.recurrence==["RRULE:FREQ=WEEKLY;BYDAY=SU"] && editor.repeats.title=="Cada semana el domingo")
+    try checks.check("a preset sets the rule",editor.draft.recurrence==["RRULE:FREQ=WEEKLY;BYDAY=SU"] && editor.repeatDetail.title=="Cada semana el domingo")
     editor.showCustomRepeat()
     let panel=editor.panel!
     panel.interval.text="3";panel.interval.onChange("3");panel.days[0].performClick(nil);panel.afterCount.performClick(nil);panel.count.text="4";panel.count.onChange("4")
     panel.done.performClick(nil)
     try checks.check("custom repetition: every 3 weeks Monday and Sunday, 4 times",editor.draft.recurrence==["RRULE:FREQ=WEEKLY;INTERVAL=3;BYDAY=MO,SU;COUNT=4"] && editor.panel==nil)
     (editor.repeatMenu().items[0] as! PlannerMenuItem).invoke()
-    try checks.check("No se repite clears the rule",editor.draft.recurrence.isEmpty)
+    try checks.check("No se repite clears the rule and hides the detail row",editor.draft.recurrence.isEmpty && editor.repeatDetail.isHidden)
     try checks.check("esc closes the editor",editor.handleKey(key(53,window:editorWindow)) && cancelled==1)
     try checks.check("⌘↵ saves",editor.handleKey(key(36,flags:.command,window:editorWindow)) && saved.count==2)
     // «Todo el día» off restarts at the current hour; the interval is set whole so the check holds at any time of day.
@@ -75,11 +77,11 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     let longWindow=host(long)
     long.title.stringValue="Congreso anual";long.save.performClick(nil)
     try checks.check("a timed event over two days keeps its end when only the title changes",kept.last?.end==congress.end && kept.last?.start==saturday && !long.endDate.isHidden
-        && long.end.frame.minY>long.start.frame.minY && long.deepWork.frame.minY>long.end.frame.maxY)
+        && long.end.frame.minY>long.start.frame.minY && long.addTask.frame.minY>long.end.frame.maxY)
     long.endDate.dateValue=saturday.addingTimeInterval(2*86400);long.end.dateValue=saturday.addingTimeInterval(-3600);long.save.performClick(nil)
     try checks.check("…and its end date is edited apart from the start",kept.count==2 && kept.last?.start==saturday && kept.last?.end==saturday.addingTimeInterval(47*3600))
     try snapshot(long,root.appendingPathComponent("light-block-editor-days.png"));_ = longWindow
-    // Editores relajados · variant A: the time in the title, chips, destinations and what a destination loses.
+    // Minimalist block editor: time in title, duration menu, task popover + ⌫ removal, «Más opciones ⌄», Esc order.
     try checks.check("Time words at the end of a title: range, day + bare hour, «a las», explicit time; a number alone stays title",
         PlannerWhen.parse("Estudiar Danza mañana 17-18",today:saturday,calendar:utc) == PlannerWhen.Parsed(title:"Estudiar Danza",day:utc.startOfDay(for:saturday.addingTimeInterval(86400)),start:17*60,end:18*60)
         && PlannerWhen.parse("Gym vie a las 9",today:saturday,calendar:utc)?.start==9*60 && PlannerWhen.parse("Gym vie a las 9",today:saturday,calendar:utc)?.title=="Gym"
@@ -87,51 +89,68 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
         && PlannerWhen.parse("Examen lun 10:45-12",today:saturday,calendar:utc)?.end==12*60
         && PlannerWhen.parse("Práctica 3",today:saturday,calendar:utc)==nil && PlannerWhen.parse("Repaso mañana",today:saturday,calendar:utc)?.start==nil)
     let fresh=PlannerBlockEditor(PlannerBlockDraft(title:"",start:saturday,end:saturday.addingTimeInterval(3600),calendarID:"personal",calendars:calendars),calendar:utc)
-    fresh.frame=NSRect(x:0,y:0,width:1440,height:848);fresh.today=saturday
-    var freshSaved:[PlannerBlockDraft]=[];fresh.onSave={freshSaved.append($0)}
+    fresh.usualCalendarID="personal";fresh.frame=NSRect(x:0,y:0,width:1440,height:848);fresh.today=saturday
+    var freshSaved:[PlannerBlockDraft]=[],freshCancelled=0;fresh.onSave={freshSaved.append($0)};fresh.onCancel={freshCancelled+=1}
     let freshWindow=host(fresh)
+    try checks.check("A new empty block shows only title, time/duration, Añadir tarea and footer (all details hidden)",
+        [fresh.destinationDetail,fresh.repeatDetail,fresh.reminderDetail,fresh.calendarDetail,fresh.deepDetail,fresh.meetDetail].allSatisfy(\.isHidden)
+        && fresh.notesScroll.isHidden && fresh.taskList.isHidden && !fresh.addTask.isHidden && !fresh.durationButton.isHidden && !fresh.moreButton.isHidden)
     fresh.title.stringValue="Estudiar Danza mañana 17-18"
     fresh.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:fresh.title))
     try checks.check("Typing «mañana 17-18» moves the new block there at once (the exact fields follow)",
         fresh.draft.start==utc.startOfDay(for:saturday).addingTimeInterval(86400+17*3600) && fresh.draft.end==utc.startOfDay(for:saturday).addingTimeInterval(86400+18*3600)
         && fresh.start.dateValue==fresh.draft.start && fresh.end.dateValue==fresh.draft.end && fresh.start.isHidden)
-    try checks.check("Every field is in sight, one press away: nothing to unfold",[fresh.calendarButton,fresh.reminderButton,fresh.allDay,fresh.repeats,fresh.meet].allSatisfy{!$0.isHidden && fresh.keyLoop.contains($0)} && !fresh.tasksSection.isHidden && fresh.keyLoop.contains(fresh.tasksSection.search.field))
-    try checks.check("Quick duration pills and stepper are visible and change the block's end",fresh.durationPills.count==5 && fresh.durationPills.allSatisfy{!$0.isHidden} && !fresh.durationStepper.isHidden)
     let freshStart=fresh.draft.start
-    fresh.durationPills[2].performClick(nil)
-    try checks.check("Pressing «1 h 30» sets a 90-minute duration",fresh.draft.end==freshStart.addingTimeInterval(90*60))
-    fresh.durationPills[1].performClick(nil)
-    try checks.check("Pressing «1 h» restores 60 minutes",fresh.draft.end==freshStart.addingTimeInterval(60*60))
+    invokeMenu(fresh.durationMenu(),"1 h 30")
+    try checks.check("Choosing «1 h 30» from duration menu sets a 90-minute duration",fresh.draft.end==freshStart.addingTimeInterval(90*60) && fresh.durationButton.title=="1 h 30")
+    try checks.check("⌥↓ adds 15 min and custom duration appears first in durationMenu",
+        fresh.handleKey(key(125,flags:.option,window:freshWindow)) && fresh.draft.end==freshStart.addingTimeInterval(105*60)
+        && fresh.durationMenu().items.first?.title=="1 h 45" && fresh.durationMenu().items.first?.state == .on)
+    invokeMenu(fresh.durationMenu(),"1 h")
+    try checks.check("Choosing «1 h» restores 60 minutes",fresh.draft.end==freshStart.addingTimeInterval(60*60))
     let secondTask=PlannerBlockDetail.Task(id:"todo:2",title:"Revisar notas",subtitle:"Personal · Todoist",logo:nil)
     fresh.taskChoices=[task,secondTask]
-    fresh.tasksSection.rows[0].check.performClick(nil)
-    let oneSelected=fresh.tasksSection.selectedIDs
-    fresh.tasksSection.rows[1].check.performClick(nil)
-    let twoTasksIDs=fresh.draft.tasks.map(\.id)
-    fresh.tasksSection.rows[0].check.performClick(nil);fresh.tasksSection.rows[1].check.performClick(nil)
-    try checks.check("Inline task checklist supports multi-select without reordering and clearing",
-        oneSelected==["notion:arte"] && twoTasksIDs==["notion:arte","todo:2"]
-        && fresh.draft.tasks.isEmpty && fresh.tasksSection.selectedIDs.isEmpty)
+    fresh.addTask.performClick(nil)
+    let picker=fresh.taskPicker!
+    picker.rows[0].check.performClick(nil);picker.rows[1].check.performClick(nil)
+    try checks.check("Task popover applies toggles live to the card list without reordering",
+        fresh.draft.tasks.map(\.id)==["notion:arte","todo:2"] && fresh.taskList.rows.count==2)
+    // Esc order: clear search -> close popover -> cancel editor.
+    picker.search.stringValue="Arte";picker.filter("Arte",announce:false)
+    let esc1=fresh.handleKey(key(53,window:freshWindow))
+    let afterEsc1=(!picker.hasSearchText && fresh.taskPicker != nil && freshCancelled==0)
+    let esc2=fresh.handleKey(key(53,window:freshWindow))
+    let afterEsc2=(fresh.taskPicker == nil && freshCancelled==0)
+    try checks.check("Esc clears search first, then closes the task popover without cancelling the editor",esc1 && afterEsc1 && esc2 && afterEsc2)
+    // ⌫ on a focused task row removes only that task and keeps the remaining one.
+    freshWindow.makeFirstResponder(fresh.taskList.rows[0])
+    fresh.taskList.rows[0].keyDown(with:key(51,chars:"\u{7f}",window:freshWindow))
+    try checks.check("⌫ removes only the focused task and advances focus to the next row",
+        fresh.draft.tasks.map(\.id)==["todo:2"] && fresh.taskList.rows.count==1 && freshWindow.firstResponder === fresh.taskList.rows[0])
+    fresh.taskList.rows[0].keyDown(with:key(51,chars:"\u{7f}",window:freshWindow))
+    try checks.check("⌫ on the last task empties the list and focuses Añadir tarea",fresh.draft.tasks.isEmpty && freshWindow.firstResponder === fresh.addTask)
     (fresh.repeatMenu().items[1] as? PlannerMenuItem)?.invoke();(fresh.reminderMenu().items[3] as? PlannerMenuItem)?.invoke()
     fresh.save.performClick(nil)
     try checks.check("Guardar drops the time words from the title and hands back the repetition and the reminder",
         freshSaved.last?.title=="Estudiar Danza" && freshSaved.last?.recurrence==["RRULE:FREQ=DAILY"] && freshSaved.last?.reminderMinutes==60
         && freshSaved.last?.destination=="google")
     fresh.destinations=["google","todoist","notion"]
-    try checks.check("A new block offers its destinations as pills, Google chosen; «Guardar» names it",fresh.destinationPills.count==3
-        && fresh.save.title=="Guardar en Google" && fresh.lossText==nil)
-    fresh.destinationPills[2].performClick(nil)
-    try checks.check("Choosing Notion with a repetition and a reminder says what is lost, never silently",
-        fresh.draft.destination=="notion" && fresh.save.title=="Guardar en Notion"
-        && fresh.lossText?.hasPrefix("Notion no guarda aviso y repetición. Se perderá al guardar aquí.")==true && !fresh.reminderButton.isHidden && !fresh.repeats.isHidden)
-    fresh.destinationPills[0].performClick(nil)
-    try checks.check("Back to Google, nothing is lost",fresh.lossText==nil && fresh.draft.destination=="google")
-    try checks.check("An existing block has no destination to choose, and no row for it",editor.destinationPills.isEmpty && editor.rows.title==PlannerBlockEditor.pad)
+    let destMenu=fresh.moreMenu().items.first{$0.title=="Guardar en"}?.submenu
+    try checks.check("A new block without tasks offers destinations inside «Más opciones ⌄», Google chosen",destMenu?.items.map(\.title)==["Google","Todoist","Notion"]
+        && fresh.save.title=="Guardar" && fresh.destinationDetail.isHidden && fresh.lossText==nil)
+    (destMenu?.items[2] as? PlannerMenuItem)?.invoke()
+    try checks.check("Choosing Notion shows its detail row, names «Guardar en Notion» and says what is lost",
+        fresh.draft.destination=="notion" && !fresh.destinationDetail.isHidden && fresh.destinationDetail.title=="Se guarda en Notion"
+        && fresh.save.title=="Guardar en Notion"
+        && fresh.lossText?.hasPrefix("Notion no guarda aviso y repetición. Se perderá al guardar aquí.")==true && !fresh.reminderDetail.isHidden && !fresh.repeatDetail.isHidden)
+    (fresh.destinationMenu().items[0] as? PlannerMenuItem)?.invoke()
+    try checks.check("Back to Google, nothing is lost and destination row hides again",fresh.lossText==nil && fresh.draft.destination=="google" && fresh.destinationDetail.isHidden)
+    try checks.check("An existing block has no «Guardar en» submenu in «Más opciones ⌄»",editor.moreMenu().items.first{$0.title=="Guardar en"}==nil && editor.rows.title==PlannerBlockEditor.pad)
     let loop=fresh.keyLoop
-    try checks.check("⇥ cycles inside the card: from «Guardar» back to the first pill, every stop inside the sheet",
-        fresh.save.nextKeyView===loop.first && loop.allSatisfy{$0.isDescendant(of:fresh.sheet)} && loop.contains{$0===fresh.title} && loop.contains{$0===fresh.notes})
+    try checks.check("⇥ cycles inside the card: from «Guardar» back to title, every stop inside the sheet",
+        fresh.save.nextKeyView===loop.first && loop.allSatisfy{$0.isDescendant(of:fresh.sheet)} && loop.contains{$0===fresh.title} && loop.contains{$0===fresh.moreButton})
     try snapshot(fresh,root.appendingPathComponent("light-block-editor-a.png"));_ = freshWindow
-    try checks.check("editor controls named for VoiceOver",[editor.title,editor.repeats,editor.calendarButton,editor.meet,editor.save,editor.cancel].allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty})
+    try checks.check("editor controls named for VoiceOver",[editor.title,editor.durationButton,editor.addTask,editor.moreButton,editor.save,editor.cancel].allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty})
 
     // Grid shortcuts and the context menu on a selected block.
     let view=PlannerView(state:state(.day));view.frame=NSRect(x:0,y:0,width:900,height:640)
@@ -313,18 +332,34 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
                 && progressView.card?.listTasks.map(\.active)==[false,true,false])
         progressWindow.close()
 
-        // BloqueEditor with the repeat menu and «Repetición personalizada».
+        // BloqueEditor renders: empty new block, 3-task block, and Tutoría de Arte with repeat + notes.
         let saturday=Date(timeIntervalSince1970:1794736800)
         let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColor("7")!)]
+        func renderEditor(_ name:String,_ draft:PlannerBlockDraft,prepare:(PlannerBlockEditor)->Void={_ in})throws->(NSView,PlannerBlockEditor,NSWindow){
+            let container=NSView(frame:NSRect(x:0,y:0,width:1440,height:848))
+            let behind=PlannerView(state:PlannerState(mode:.threeDays,anchor:saturday,now:saturday,items:[],calendar:utc));behind.frame=NSRect(x:318,y:0,width:1122,height:848)
+            let editor=PlannerBlockEditor(draft,calendar:utc);editor.usualCalendarID="personal";editor.frame=container.bounds
+            container.addSubview(behind);container.addSubview(editor)
+            let w=host(container,dark:dark)
+            prepare(editor);editor.layoutSubtreeIfNeeded()
+            try snapshot(container,root.appendingPathComponent("\(theme)-\(name).png"))
+            return (container,editor,w)
+        }
+        let emptyDraft=PlannerBlockDraft(title:"",start:saturday,end:saturday.addingTimeInterval(3600),calendarID:"personal",calendars:calendars)
+        let (_,_,emptyWindow)=try renderEditor("block-editor-empty",emptyDraft)
+        emptyWindow.close()
+        let threeTasks=[
+            PlannerBlockDetail.Task(id:"t1",title:"Práctica 4 · Obra de teatro",subtitle:"Universidad · Todoist",logo:nil),
+            PlannerBlockDetail.Task(id:"t2",title:"Revisar PR de pasarela-pago",subtitle:"Tienda · Todoist",logo:nil),
+            PlannerBlockDetail.Task(id:"t3",title:"Llamar al banco",subtitle:"Personal · Todoist",logo:nil),
+        ]
+        let multiDraft=PlannerBlockDraft(id:"ev-multi",title:"Bloque de mañana",start:saturday,end:saturday.addingTimeInterval(5400),calendarID:"personal",calendars:calendars,task:threeTasks.first,tasks:threeTasks)
+        let (_,_,multiWindow)=try renderEditor("block-editor-tasks",multiDraft)
+        multiWindow.close()
         let draft=PlannerBlockDraft(id:"ev1",title:"Tutoría de Arte",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;COUNT=6"],
             calendarID:"personal",calendars:calendars,
             task:.init(id:"notion:arte",title:"Presentación de Arte",subtitle:"Universidad · Notion · 2 h",logo:nil),notes:"Llevar el índice y las dudas del capítulo 3.")
-        let container=NSView(frame:NSRect(x:0,y:0,width:1440,height:848))
-        let behind=PlannerView(state:PlannerState(mode:.threeDays,anchor:saturday,now:saturday,items:[],calendar:utc));behind.frame=NSRect(x:318,y:0,width:1122,height:848)
-        let editor=PlannerBlockEditor(draft,calendar:utc);editor.frame=container.bounds
-        container.addSubview(behind);container.addSubview(editor)
-        let editorWindow=host(container,dark:dark)
-        try snapshot(container,root.appendingPathComponent("\(theme)-block-editor.png"))
+        let (container,editor,editorWindow)=try renderEditor("block-editor",draft)
         editor.showCustomRepeat();editor.layoutSubtreeIfNeeded()
         try snapshot(container,root.appendingPathComponent("\(theme)-block-editor-repeat.png"))
         try checks.check("\(theme) editor sheet and menus stay on screen",editor.sheet.frame.maxY<=container.bounds.height && (editor.panel?.frame.maxY ?? 0)<=container.bounds.height &&
