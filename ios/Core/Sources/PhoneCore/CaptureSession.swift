@@ -1,6 +1,7 @@
 import CaptureDomain
 import DayDomain
 import Foundation
+import TasksDomain
 
 /// One line, one thing. A sentence with several is several only when each says what to do by itself («llamar a Marta, comprar pan y pagar la
 /// luz»): one too many together is better than one badly cut.
@@ -53,6 +54,8 @@ public struct CaptureSession: Codable, Equatable, Sendable {
     public struct Made: Codable, Equatable, Sendable, Identifiable { public var id: String, line: String, title: String, place: String }
     public var text: String
     public private(set) var made: [Made] = []
+    /// The line as it was, while one that was finished is being changed.
+    public private(set) var changing: String?
     public init(_ text: String = "") { self.text = text }
     public var isEmpty: Bool { made.isEmpty && text.allSatisfy(\.isWhitespace) }
 
@@ -70,11 +73,13 @@ public struct CaptureSession: Codable, Equatable, Sendable {
             if i == open { if !left.isEmpty { next.append(left.removeFirst()) }; continue }
             // What this line was before being changed. Its task goes on being the same one.
             let old = left.isEmpty ? nil : left.removeFirst()
-            // Of another project it is another task: nothing changes the project of one that the Mac has already.
-            if let old, case .list(let due) = what.target, agenda.task(old.id)?.done == false, reader.whole(old.line, now: now, calendar: calendar, projects: agenda.projects).project == what.project {
-                agenda.rename(old.id, what.title); agenda.setDue(old.id, due)
+            // How often is said only when it is made: said another way, it is made again. One that he made repeat somewhere else stays, on its own day.
+            // Of another project it is another task too: nothing changes the project of one that the Mac has already.
+            if let old, case .list(let due) = what.target, let task = agenda.task(old.id), !task.done, what.repeats == task.rule, task.rule == nil || task.repeats == true,
+               task.rule == nil && task.repeats == true || reader.whole(old.line, now: now, calendar: calendar, projects: agenda.projects).project == what.project {
+                agenda.rename(old.id, what.title); if task.repeats != true { agenda.setDue(old.id, due) }
                 agenda.note(unclear: line, old.id, now: now, calendar, with: reader)
-                let card = CapturePreview(list: due, now: now, calendar)
+                let card = CapturePreview(list: due, repeats: task.rule.flatMap(TaskRule.init), now: now, calendar)
                 next.append(Made(id: old.id, line: line, title: what.title, place: card.saved)); cards.append(card); continue
             }
             if let old { agenda.drop(old.id) }
@@ -104,7 +109,7 @@ public struct CaptureSession: Codable, Equatable, Sendable {
     /// False: there was nothing to finish.
     @discardableResult public mutating func finishLine() -> Bool {
         guard current.contains(where: { !$0.isWhitespace }) else { return false }
-        text += "\n"; return true
+        text += "\n"; changing = nil; return true
     }
     /// A line that was finished, again under the cursor. nil: the last one, as when rubbing out from an empty line.
     public mutating func reopen(_ one: Made? = nil) {
@@ -112,7 +117,11 @@ public struct CaptureSession: Codable, Equatable, Sendable {
         var lines = finished.map(\.line)
         guard let line = one?.line ?? lines.last else { return }
         if let at = lines.lastIndex(of: line) { lines.remove(at: at) } else if let one { made.append(one) }
-        text = lines.map { $0 + "\n" }.joined() + line
+        text = lines.map { $0 + "\n" }.joined() + line; changing = line
+    }
+    /// Out without the line under the cursor. One that was there already stays as it was. False: there was nothing before it.
+    @discardableResult public mutating func leaveLine() -> Bool {
+        current = changing ?? ""; defer { changing = nil }; return changing != nil
     }
     public mutating func remove(_ one: Made) {
         let now = current; var lines = finished.map(\.line)
@@ -163,14 +172,15 @@ extension Agenda {
             let short = (2...6).contains(left) ? String(Spanish.weekday(day, calendar).prefix(3)).capitalizedFirst : when(day)
             return Jotted(id: id, title: block.title, place: short + ", " + clock, said: when(day) + " a las " + clock, project: block.project, hour: DayColor.hour(of: block.start, calendar: calendar))
         }
-        if let task = task(id) { return Jotted(id: id, title: task.title, place: task.due.map(when) ?? "", said: task.due.map { "Para " + Spanish.when($0, today: today, calendar) } ?? "A la lista", project: task.project) }
+        if let task = task(id) { return Jotted(id: id, title: task.title, place: task.due.map(when) ?? "", said: (task.repeats == true ? task.rule.flatMap(TaskRule.init) : nil)?.spanish.capitalizedFirst ?? task.due.map { "Para " + Spanish.when($0, today: today, calendar) } ?? "A la lista", project: task.project) }
         return reminders.first { $0.id == id }.map { Jotted(id: id, title: $0.title, place: when($0.day), said: "Te aviso " + Spanish.when($0.day, today: today, calendar), project: "") }
     }
 }
 /// What takes back what was written that time, also from another process: what it made goes, and who made room for it returns if nobody has moved it since.
 public struct JottedUndo: Codable, Equatable, Sendable {
     public struct Move: Codable, Equatable, Sendable { var id: String, from: Date, to: Date }
-    var made: [String], moved: [Move]
+    public private(set) var made: [String]
+    var moved: [Move]
     public init(_ made: [String], before: Agenda?, after: Agenda) {
         self.made = made
         moved = (before?.blocks ?? []).compactMap { old in after.block(old.id).flatMap { $0.start != old.start ? Move(id: old.id, from: old.start, to: $0.start) : nil } }

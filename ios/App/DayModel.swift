@@ -60,7 +60,7 @@ import WidgetKit
     /// What each save of this time did, and only that: the Mac may change other things while one writes.
     private var steps: [JottedUndo] = []
     private var without: Agenda { JottedUndo.without(session.made.map(\.id), steps, in: saved) }
-    private var began: Agenda?, left: Date?, forgets: Task<Void, Never>?
+    private var began: Agenda?, left: Date?, forgets: Task<Void, Never>?, goodbye: Task<Void, Never>?
     /// The system's undo: shaking the phone, or three fingers to the left.
     weak var system: UndoManager?
     /// The block being made or edited, while its panel is open.
@@ -79,7 +79,16 @@ import WidgetKit
     @Shown private(set) var target: Target?
     struct Target: Equatable { var id = UUID(); var day: Day; var hour: Double; var animated = true }
 
-    var agenda: Agenda { draft ?? saved }
+    var agenda: Agenda { var agenda = draft ?? saved; agenda.people = people; return agenda }
+    /// The birthdays of his contacts, in memory only. `offersPeople`: he has not been asked yet.
+    @Shown private var people: [Reminder] = []
+    @Shown private(set) var offersPeople = ContactDates.offered
+    func answerPeople(_ yes: Bool) {
+        if !yes { ContactDates.wanted = false; offersPeople = false; return }
+        Task { await ContactDates.allow(); offersPeople = false; await readPeople(); guard ContactDates.allowed else { return }; await Notices.shared.needed()
+            if await Notices.shared.silent { say("Los avisos están apagados: enciéndelos en Ajustes", undo: nil) } }
+    }
+    private func readPeople() async { if let read = await ContactDates.read(), read != people { people = read }; await Notices.shared.schedule() }
     /// Completed and kept, but still drawn in its place with its tick for a moment, so one sees which it was.
     @Shown private(set) var leaving: Set<String> = []
     /// What the lists draw: as it is, with those still where they were.
@@ -128,8 +137,9 @@ import WidgetKit
     func wake() {
         let before = today; now = Place.now
         if day == before { day = today }
+        connection?.looked()
         reload(); tick()
-        Task { await Notices.shared.schedule() }
+        Task { await readPeople() }
         sync()
     }
     private func sync() {
@@ -175,8 +185,6 @@ import WidgetKit
         if let fresh = try? store.opened(now: Place.now, calendar), fresh != saved, fresh.lost != true || saved.lost == true {
             together { now = Place.now; saved = fresh }
         }
-        // Taken back from the lock screen: it is not written here any more.
-        if Place.shared?.bool(forKey: UndoJottedIntent.undone) == true { Place.shared?.removeObject(forKey: UndoJottedIntent.undone); session = CaptureSession(); began = nil; steps = []; keepDraft() }
         if sheet != .capture { recover() }
         if Place.shared?.bool(forKey: "apuntar") == true { Place.shared?.removeObject(forKey: "apuntar"); openCapture() }
         let agenda = saved; Task { await BlockActivity.sync(agenda) }
@@ -501,17 +509,14 @@ import WidgetKit
 
     // MARK: Capture
 
-    /// How many times he has written something down here.
-    var timesWritten: Int { UserDefaults.standard.integer(forKey: "vecesApuntar") }
     /// Always blank: what was being written before is in its place already.
     func openCapture() { finishCapture(); sheet = .capture }
-    private static let journal = "apuntando"
     /// A letter more. It is on this phone at once; it goes to the list, and out to the Mac, when the line is finished, the sheet is closed or the app is left: never «Llam».
     func typed(_ finished: Bool) {
         keepDraft()
         if finished { write(finished: false) }
     }
-    private func keepDraft() { Place.shared?.set(session.isEmpty ? nil : try? JSONEncoder().encode(session), forKey: Self.journal) }
+    private func keepDraft() { Place.shelf.keep(session, .typing) }
     @discardableResult private func write(finished: Bool) -> Bool {
         var next = session, before = saved
         // Read first: most of the times nothing is new, and nothing has to be written.
@@ -528,15 +533,17 @@ import WidgetKit
     /// The app goes to the back, or may: whatever is written is finished. The sheet stays, for who only went to look something up.
     func leaving(_ phase: ScenePhase) {
         if phase != .active {
+            goodbye?.cancel(); goodbye = nil
             guard sheet == .capture else { return }
             left = left ?? .now; write(finished: true)
             if phase == .inactive, !session.made.isEmpty {
-                Place.shared?.set(try? JSONEncoder().encode(JottedUndo(session.made.map(\.id), before: began == nil ? nil : without, after: saved)), forKey: UndoJottedIntent.key)
+                Place.shelf.says(JottedUndo(session.made.map(\.id), before: began == nil ? nil : without, after: saved))
                 JottedActivity.show(session.made.compactMap { saved.jotted($0.id, now: now, calendar) })
             }
             if phase == .background { let time = Moment(); Task { await JottedActivity.leave(after: 60); time.over() } }
         } else if let left {
-            Task { await JottedActivity.leave(after: 0) }
+            // Locking may say «active» for an instant between two «inactive»: the card would go just when it is about to be seen.
+            goodbye = Task { try? await Task.sleep(for: .milliseconds(300)); if !Task.isCancelled { await JottedActivity.leave(after: 0) } }
             self.left = nil; if sheet == .capture, left.timeIntervalSinceNow < -60 { close() } }
     }
     /// The app died with something half written: it is put where it goes, and nothing has to be done again.
@@ -544,8 +551,10 @@ import WidgetKit
         // Left by the version before this one, which kept it apart until it was saved.
         if session.isEmpty, let old = Place.shared?.string(forKey: "borrador") { Place.shared?.removeObject(forKey: "borrador"); session = CaptureSession(old); finishCapture() }
         // Being said right now, it is not something left behind.
-        guard !Dictation.shared.listening, session.isEmpty, let data = Place.shared?.data(forKey: Self.journal), let kept = try? JSONDecoder().decode(CaptureSession.self, from: data) else { return }
-        session = kept; finishCapture()
+        for place in JottedShelf.Place.allCases {
+            guard !Dictation.shared.listening, session.isEmpty, let kept = Place.shelf.take(place) else { continue }
+            session = kept; finishCapture()
+        }
     }
     func finishCapture() {
         let lost = dropped; dropped = nil
@@ -554,7 +563,6 @@ import WidgetKit
         let made = session.made, said = session.said, before = began == nil ? nil : without
         session = CaptureSession(); began = nil; steps = []; keepDraft()
         guard !made.isEmpty else { return }
-        if before != nil { UserDefaults.standard.set(timesWritten + 1, forKey: "vecesApuntar") }
         recents = made; forgets?.cancel(); forgets = Task { [weak self] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { self?.recents = [] } }
         if let lost { say("Sin apuntar lo último", undo: lost) } else { say(said, undo: before.map { AgendaUndo(before: $0, after: saved) }) }
         Haptic.settle()
@@ -562,6 +570,16 @@ import WidgetKit
         // One thing with its hour: there it is. With several, one stays where one was.
         if made.count == 1, let block = blocks.first { together(nil) { day = Day(block.start, calendar); target = Target(day: day, hour: block.start.hour) } }
         if !blocks.isEmpty || made.contains(where: { one in saved.task(one.id)?.due != nil || saved.reminders.contains { $0.id == one.id } }) { askForNotices() }
+    }
+    /// From the lock screen, to what it said was written down, and to take it back. Still being written, it is in the sheet with its own «Deshacer».
+    func showJotted() {
+        reload()
+        guard sheet != .capture, let kept = Place.shelf.undo else { return }
+        let there = kept.made.filter { saved.jotted($0, now: now, calendar) != nil }; var before = saved; kept.apply(to: &before)
+        guard !there.isEmpty else { return }
+        sheet = nil
+        if there.count == 1, let block = saved.block(there[0]) { tab = .day; day = Day(block.start, calendar); target = Target(day: day, hour: block.start.hour) } else { tab = .tasks }
+        say(there.count == 1 ? saved.jotted(there[0], now: now, calendar)!.said : "\(there.count) cosas apuntadas", undo: AgendaUndo(before: before, after: saved))
     }
     // MARK: What was not clear
 
@@ -579,9 +597,10 @@ import WidgetKit
     }
     /// Out without the line being written. What was finished stays; and the line comes back with «Deshacer», for a finger that slipped.
     func leaveCapture() {
+        if session.changing != nil { session.leaveLine(); return close() }
         guard session.current.contains(where: { !$0.isWhitespace }) else { return close() }
         var whole = session, with = saved; whole.write(to: &with, finished: true, with: Capturing.reader, now: now, calendar)
-        session.current = ""; typed(true)
+        session.leaveLine(); typed(true)
         dropped = AgendaUndo(before: with, after: saved); close()
     }
     private func askForNotices() { Task { await Notices.shared.needed() } }

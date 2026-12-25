@@ -68,6 +68,12 @@ final class CaptureSessionTests: XCTestCase {
         XCTAssertEqual(agenda.blocks.map(\.id), [id], "looking changes nothing"); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(agenda.blocks.map { calendar.component(.hour, from: $0.start) }, [11])
         session.finishLine(); session.remove(session.finished.first!); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(titles, ["De antes"]); XCTAssertEqual(session.made.count, 1)
     }
+    /// Changing one that was there and going out with the X: it is as it was. One that was not there is not written.
+    func testGoingOutWithoutTheLine() {
+        type("Llamar a Marta\nPan\n"); let before = agenda; session.reopen(session.finished.first); session.current = "Llamar a Mar"; XCTAssertTrue(session.leaveLine())
+        session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(Set(titles), Set(before.tasks.map(\.title))); XCTAssertEqual(agenda.ids, before.ids, "the same ones")
+        session.finishLine(); session.current = "Otra"; XCTAssertFalse(session.leaveLine()); XCTAssertEqual(session.current, ""); session.write(to: &agenda, finished: true, with: reader, now: now, calendar); XCTAssertEqual(agenda.ids, before.ids)
+    }
     /// While one writes, a task is done on the Mac, another comes, and a block is moved there: «Deshacer» takes back what was written and nothing else.
     func testTakenBackWithoutUndoingTheMac() {
         func block(_ id: String, _ from: Double) -> Block { Block(id: id, title: id, start: now.addingTimeInterval(from), end: now.addingTimeInterval(from + 1800)) }

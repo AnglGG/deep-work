@@ -565,9 +565,18 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try again.undo(kept.id); pass()
     try check("sync: a birthday is a yearly reminder, apart from the list, and can be taken back", shown && !listed && yearly == TaskRepeat.yearly && memos.items.isEmpty && again.notices.isEmpty)
 
+    // One that comes back: asked of its list where it can; elsewhere made once, with how often in its name.
+    for back in [true, false] {
+        source.comesBack = back; let id = "basura-\(back)"
+        let made = try again.perform([.createTask(id: id, title: "Sacar la basura", due: SyncDue(day: OrganizerFixture.day(hour(9), 2)), detail: SyncTaskDetail(repeats: "FREQ=WEEKLY;BYDAY=MO"))]); pass()
+        let asked = source.writes.compactMap { write -> String? in if case let .create(title, _, _, _, _, _, repeats) = write.change, title.hasPrefix("Sacar") { title + " " + (repeats ?? "una vez") } else { nil } }.last
+        try check("sync: one that comes back, \(back ? "where it can" : "where it cannot") (\(asked ?? "-"))", asked == (back ? "Sacar la basura FREQ=WEEKLY;BYDAY=MO" : "Sacar la basura (cada lunes) una vez") && organizer.tasks.item(id: id) != nil && again.notices.isEmpty)
+        try again.undo(made.id); pass(); try check("sync: …and «Deshacer» takes it back, whatever its name says", organizer.tasks.item(id: id) == nil && again.notices.isEmpty)
+    }; source.comesBack = false
     // What he answers to those is kept here for a phone that begins again.
     try again.perform([.note(key: "reyes", value: "si")]); pass(); try again.perform([.note(key: "reyes", value: "nunca")]); pass()
     try check("sync: an answer is kept, the last one", again.picture.answers == ["reyes": "nunca"] && again.notices.isEmpty)
+    try check("sync: the phone is told that this Mac makes the ones that come back", again.picture.repeats == true)
 
     // Weeks before they are shown, for the notices that come in time; from what is kept here, and no further.
     // By days, not hours: this one is the eve of the clocks going back.

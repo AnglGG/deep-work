@@ -32,7 +32,7 @@ public enum AheadPlan {
             case .yes, nil: break
             }
             while one.office, ideal.weekday(calendar) > 5 { ideal = ideal.adding(-1, calendar) }
-            return given[key] == nil && !agenda.has(one) ? (ideal, key, last) : nil
+            return given[key] == nil && (last || one.also.allSatisfy { given[$0] == nil }) && !agenda.has(one, calendar) ? (ideal, key, last) : nil
         }
         let waiting = agenda.ahead(from: today, calendar).compactMap { one in wanted(one).map { (one: one, ideal: $0.ideal, key: $0.key, last: $0.last) } }
         for (one, ideal, key, last) in waiting.sorted(by: { ($0.one.rank, $0.ideal, $0.key) < ($1.one.rank, $1.ideal, $1.key) }) {
@@ -67,7 +67,7 @@ public enum AheadPlan {
 }
 
 extension Ahead.Kind {
-    static var examples: [Ahead.Kind] { [.birthday(""), .valentine, .father, .kings, .papers(""), .insurance, .renewal, .expiry, .trip] }
+    static var examples: [Ahead.Kind] { [.birthday(""), .valentine, .father, .kings, .papers(""), .insurance, .renewal, .expiry, .trip, .exam] }
     var button: (id: String, title: String) {
         switch self {
         case .birthday, .anniversary, .father, .mother: ("regalo", "Apuntar el regalo")
@@ -78,6 +78,7 @@ extension Ahead.Kind {
         case .renewal: ("baja", "Apuntar darla de baja")
         case .expiry: ("resolver", "Apuntar resolverlo")
         case .trip: ("viaje", "Apuntar qué falta")
+        case .exam: ("repaso", "Apuntar el repaso")
         }
     }
 }
@@ -92,7 +93,7 @@ extension Ahead {
         let left = day.days(since: today, calendar), date = Spanish.date(day, from: today, calendar)
         switch kind {
         case let .birthday(who): return "\(who.capitalizedFirst) cumple \(date)"
-        case .anniversary: return "\(words) \(date)"
+        case .anniversary, .exam: return "\(words) \(date)"
         case .valentine: return "San Valentín es \(date)"
         case .father, .mother: return "El \(title) es \(date)"
         case .kings: return "Los Reyes son \(Spanish.span(left))"
@@ -109,6 +110,7 @@ extension Ahead {
             let weekend = (1..<max(left, 1)).contains { today.adding($0, calendar).weekday(calendar) == 6 }
             return weekend ? "Te queda el fin de semana para el regalo." : days + " para el regalo."
         case .anniversary: return days + " para un detalle."
+        case .exam: return days + " para repasar."
         case .valentine, .father, .mother: return days + "." + (asks ? " ¿Te aviso cada año?" : "")
         case .kings, .christmas: return (left > 13 ? "Lo que pidas ahora llega con margen." : days + " para los regalos.") + (asks ? " ¿Te aviso cada año?" : "")
         // Real Decreto 255/2025: in the last 180 days. Of the others nothing is said that has not been looked up.
@@ -142,8 +144,9 @@ extension Ahead {
         case .renewal: ("Dar de baja\(whose)", before(2))
         case .expiry: ("Resolver\(whose)", today)
         case .trip: ("Preparar: \(words)", before(7))
+        case .exam: ("Repasar para el \(words.prefix(1).lowercased() + words.dropFirst())", before(7))
         }
-        let ends: String? = if case .trip = kind { nil } else { task }
+        let ends: String? = if kind == .trip || kind == .exam { nil } else { task }
         return AheadOffer(key: key, known: known, write: TaskEntry(id: "apuntado-" + key, title: what.0, due: what.1), ends: ends)
     }
 }
@@ -178,7 +181,7 @@ extension Agenda {
         return ahead(from: today.adding(1, calendar), calendar).filter { one in
             if let name = one.known, answers?[name] != .yes { return false }
             if case .done = answers?[one.key] { return false }
-            return one.day.days(since: today, calendar) <= one.lead && !has(one)
+            return one.day.days(since: today, calendar) <= one.lead && !has(one, calendar)
         }.sorted { ($0.day, $0.key) < ($1.day, $1.key) }.map { AheadRow(title: $0.says(on: today, calendar), detail: $0.why(on: today, asks: false, calendar), button: $0.button.title, day: $0.day, offer: $0.offer(on: today, calendar), kind: $0.kind) }
     }
     /// What he pressed. The date may have gone by, or been answered since: nothing that he had already settled is asked again.
@@ -186,7 +189,9 @@ extension Agenda {
         let today = Day(now, calendar); var all = answers ?? [:]
         switch button {
         case .write:
-            if task(offer.write.id) == nil { var task = offer.write; task.due = task.due.map { max($0, today) }; tasks.insert(task, at: 0) }
+            // Of a contact, the mark does not go out with the task: pressed twice, what it says is that it is done.
+            let contact = offer.key.hasPrefix(Person.prefix)
+            if contact ? all[offer.key] != .done : task(offer.write.id) == nil { var task = offer.write; if contact { task.id = UUID().uuidString }; task.due = task.due.map { max($0, today) }; tasks.insert(task, at: 0) }
             all[offer.key] = .done; if let known = offer.known { all[known] = .yes }
         case .done: all[offer.key] = .done; if let ends = offer.ends { complete(ends, true) }
         case .later: all[offer.key] = .later(today)

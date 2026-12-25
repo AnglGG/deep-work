@@ -70,6 +70,8 @@ struct OrganizerState: Codable, Equatable {
     /// notch, its sync with Google and the bandeja use it whatever day is on screen.
     private(set) var todayReading = OrganizerReading()
     var pendingUndos: [String: () -> Void] = [:]
+    /// The undone deletes whose missing subtasks have been told, or were there when the app opened (`tellMissing`).
+    var toldMissing: Set<String> = []
     /// While a «Deshacer» runs that he agreed would write to its guests.
     private(set) var undoTells = false
     /// The «Deshacer» whose question is on screen.
@@ -208,6 +210,7 @@ struct OrganizerState: Codable, Equatable {
         if let saved = services.savedProjects?() { (catalog, projectsFile) = saved }
         if services.configure != nil { tasks.hold() }
         tasks.loadSaved()
+        toldMissing = Set(tasks.units.filter { $0.writes.contains { $0.missing > 0 } }.map(\.id))
         applyDestinationChoice()
     }
     private func savedState() -> OrganizerState {
@@ -512,7 +515,7 @@ struct OrganizerState: Codable, Equatable {
         followOvertime()
         followMeetings()
         notices?.follow()
-        settleFollows(); takeUpDraft(); tellCut(); tellRefusals()
+        settleFollows(); takeUpDraft(); tellCut(); tellMissing(); tellRefusals()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read.
@@ -851,7 +854,7 @@ struct OrganizerState: Codable, Equatable {
                 unit = tasks.units.first { $0.id == unitID } ?? unit
             }
             switch unit.status {
-            case .undone: restore(); tellMissing(unit)
+            case .undone: restore()
             // Still on its way: the local marks wait for the engine's answer, however late (`settlePendingUndos`).
             case .undoing: pendingUndos[unitID] = restore; shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
             // Refused in the meantime: there is nothing of it.
@@ -869,15 +872,21 @@ struct OrganizerState: Codable, Equatable {
             guard let unit = tasks.units.first(where: { $0.id == unitID }) else { pendingUndos[unitID] = nil; continue }
             switch unit.status {
             case .undoing: continue
-            case .undone: pendingUndos[unitID] = nil; restore(); tellMissing(unit)
+            case .undone: pendingUndos[unitID] = nil; restore()
             default: pendingUndos[unitID] = nil; shell?.forgetUndo(); shell?.notify(Self.undoRefusal(unit))
             }
         }
     }
-    /// A deleted task that is back without all it had under it.
-    func tellMissing(_ unit: TaskWriteUnit) {
-        let missing = unit.writes.map(\.missing).reduce(0, +)
-        if missing > 0 { shell?.notify("«\(unit.title)» ha vuelto sin \(missing == 1 ? "una de sus subtareas" : "\(missing) de sus subtareas"): su lista no la\(missing == 1 ? "" : "s") ha aceptado.") }
+    /// Deleted tasks that are back without all they had under them, whoever asked (⌘Z, the notch, the iPhone) and however late: said once he is
+    /// here, and not over a button of something else.
+    func tellMissing() {
+        let short = tasks.units.filter { unit in unit.writes.contains { $0.missing > 0 } && !toldMissing.contains(unit.id) }
+        guard !short.isEmpty, let shell, shell.windowVisible, shell.applicationActive, !shell.offers else { return }
+        toldMissing.formUnion(short.map(\.id))
+        shell.notify(short.map { unit in
+            let missing = unit.writes.map(\.missing).reduce(0, +)
+            return "«\(unit.title)» ha vuelto sin \(missing == 1 ? "una de sus subtareas" : "\(missing) de sus subtareas"): su lista no la\(missing == 1 ? "" : "s") ha aceptado."
+        }.joined(separator: " "))
     }
     static func undoRefusal(_ unit: TaskWriteUnit) -> String {
         unit.writes.contains { $0.undo == .failed("repeats") } ? "No se pudo deshacer: se repite y ya ha pasado a su siguiente fecha." : undoRefusal(unit.status)

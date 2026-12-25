@@ -21,9 +21,29 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     let grid=view.grid
     func texts(_ id:String)->[String]{grid.itemViews[id]!.lines.map(\.text)}
     try snapshot(view,folder.appendingPathComponent("semana.png"))
-    // Half an hour with a name that leaves no room: the start of a title is worth more than its hour.
-    let hour=#"^\d+(:\d\d)?$"#
-    for (id,said) in [("j1","8:00"),("j3","11:00"),("s1","10"),("x2","12:30")]{try checks.check("week: it says when it begins, also with a long name: \(texts(id))",texts(id).contains{$0.hasPrefix(said)})}
+    // The hour is always in the same place: under the name; in one line, before it, and always written whole.
+    func misplaced(_ box:PlannerItemView)->Bool{
+        let lines=box.lines,hours=lines.indices.filter{lines[$0].role == .sub && lines[$0].text != "Tienda"},rows=Set(lines.map(\.top)).count
+        return hours.contains{i in rows==1 ? i != 0 || lines[i].text.range(of:#"^\d+:\d\d$"#,options:.regularExpression)==nil:lines.indices.contains{$0 != i && lines[$0].top==lines[i].top} || i>0 && lines[i-1].role != .title}
+    }
+    try checks.check("week: the hour is in its place in every block: \(grid.itemViews.values.filter(misplaced).map{$0.lines.map(\.text)})",!grid.itemViews.values.contains(where:misplaced) && texts("j1")==["8:00","Correos"])
+    try checks.check("week: whose it is, where there is a line to spare: \(texts("v2"))",texts("v2").joined(separator:" · ")=="Conectar pagos · 9:00 – 12:00 · Tienda")
+    // Under way, or ended before its time, at any minute: the colour cuts no line for having one more.
+    var cutLines:[String]=[]
+    for length in [80,90,105]{for ended in [false,true]{for minute in 5..<length{
+        var one=block("n","Conectar pagos",9,9+Double(length)/60,2);one.session=span(9,9+Double(minute)/60,day:2);if ended{one.finished=true;one.realMinutes=minute}else{one.active=true;one.countdown = .running(until:one.end)}
+        var state=week;state.now=at(ended ? 20:9+Double(minute)/60,day:2);state.items=[one];view.update(state);let box=grid.itemViews["n"]!
+        for edge in box.edges{for line in box.lines where line.top+0.6<edge.lowerBound && line.top+line.height-0.6>edge.upperBound{cutLines.append("\(length) \(ended) \(minute) \(line.text)")}}
+    }}}
+    // And the hours do not come and go while it runs: there from the first minute to the last, or never.
+    for length in [60,80,120]{var seen=Set<Bool>()
+        for minute in 5..<(length-3){
+            var one=block("n","Correos",9,9+Double(length)/60,2);one.session=span(9,9+Double(minute)/60,day:2);one.active=true;one.countdown = .running(until:one.end)
+            var state=week;state.now=at(9+Double(minute)/60,day:2);state.items=[one];view.update(state);seen.insert(texts("n").contains{$0.contains("9:00")})
+        }
+        try checks.check("week: \(length) min, the hours stay as they are: \(seen)",seen==[length>60])
+    }
+    view.update(week);try checks.check("week: the colour cuts no line, one more or not: \(cutLines.count) \(cutLines.prefix(4))",cutLines.isEmpty)
     let coming=grid.itemViews["x3"]!,over=grid.itemViews["l3"]!
     try checks.check("week: what others have to come is read before what is over",coming.titleColor==coming.palette.foreground && over.titleColor==over.palette.muted)
     try checks.check("week: thin outlines, but the one that runs",grid.itemViews["v2"]!.border==1 && grid.itemViews["x0"]!.border==2)
@@ -53,7 +73,10 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     for box in grid.itemViews.values{try whole(box,box.item.id)}
     try snapshot(view,folder.appendingPathComponent("dificil.png"))
     for id in ["h0","h1","h2","h3","cuarto","mueve"]{try checks.check("week: it says when it is: \(id) \(texts(id))",texts(id).contains{$0.range(of:#"\d:\d\d"#,options:.regularExpression) != nil})}
-    grid.itemViews["mueve"]!.changing=false;view.update(week)
+    try checks.check("week: a block with tasks says when it is, under its name: \(texts("tareas"))",texts("tareas").contains{$0.hasPrefix("14:00 – 17:00") || $0.hasPrefix("14:00–17:00")})
+    var going=full;going.active=true;going.session=span(14,14.5,day:5);state.now=at(14.5,day:5);state.items=[going,{var h=full;h.id="hora";h.start=at(9,day:3);h.end=at(10,day:3);return h}()];view.update(state)
+    try checks.check("week: also while it runs, whole; and an hour with tasks says it before them: \(texts("tareas")) \(texts("hora"))",texts("tareas").contains{$0.hasPrefix("14:00") && $0.contains("17:00") && !$0.hasSuffix("…")} && texts("hora").contains{$0.contains("9:00")})
+    state=week;state.items=hard;view.update(state);grid.itemViews["mueve"]!.changing=false;view.update(week)
     let g=grid.geometry
     try checks.check("week: a line between each two days, clear of the blocks",grid.dayLines.count==6 && grid.dayLines.allSatisfy{line in grid.placements.allSatisfy{!$0.frame.intersects(line)}})
     try checks.check("week: today's column stands out, only it",grid.todayColumn.map{$0.minX<=g.columnX(2) && $0.minX>=g.columnX(2)-g.gap && $0.maxX>=g.columnX(3)-g.gap && $0.maxX<=g.columnX(3)}==true)
@@ -64,8 +87,9 @@ func weekLookChecks(_ root:URL,_ checks:Checks)throws{
     let tight=PlannerView(state:week);tight.frame=NSRect(x:0,y:0,width:820,height:560);let small=host(tight);defer{small.close()}
     var few=week;few.items=[block("a","Check email",8,8.5,3),event("b","Final project meeting",9.75,10.75,3),block("c","Pick up Samuel from school",10,11,5),block("d","Preparar pedidos",11,12,4),block("e","Family picnic",11,12,1)]
     tight.update(few)
-    for id in ["a","b","c","d","e"]{let box=tight.grid.itemViews[id]!,said=box.lines.map(\.text)
-        try checks.check("week: at 820 it says its hour: \(said)",said.contains{$0.range(of:hour,options:.regularExpression) != nil || $0.contains("11:00")});try whole(box,"820 "+id)}
+    for id in ["a","b","c","d","e"]{let box=tight.grid.itemViews[id]!
+        try checks.check("week: at 820 its hour is in its place, or not at all: \(box.lines.map(\.text))",!misplaced(box) && (id=="c" || !box.lines.contains{$0.text.hasSuffix("…")}));try whole(box,"820 "+id)}
+    try checks.check("week: at 820 what has room says it",tight.grid.itemViews["e"]!.lines.contains{$0.text=="11:00–12:00"})
     try snapshot(tight,folder.appendingPathComponent("estrecha.png"))
     // Done until any minute, or with a mark before its name: the hour goes with the last word, whatever crosses them.
     var apart:[Int]=[]

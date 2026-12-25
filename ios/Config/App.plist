@@ -16,6 +16,7 @@
 <key>UIBackgroundModes</key><array><string>remote-notification</string><string>audio</string></array>
 <key>NSMicrophoneUsageDescription</key><string>Para apuntar lo que dices. Se pasa a texto en este iPhone y no se guarda ningún audio.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Para pasar a texto lo que dices, en este iPhone.</string>
+<key>NSContactsUsageDescription</key><string>Para avisarte de los cumpleaños de tus contactos. Se leen en este iPhone. Solo sale un nombre si apuntas su regalo.</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>NSSupportsLiveActivities</key><true/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>

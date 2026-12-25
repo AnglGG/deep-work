@@ -62,7 +62,7 @@ public final class TaskStore {
         } else {
             // Made here and first read back now (its answer was lost): the id and the link it was made with.
             let made = units.lazy.flatMap(\.writes).last { write in
-                guard case let .create(_, _, origin, _, _, _) = write.change else { return false }
+                guard case let .create(_, _, origin, _, _, _, _) = write.change else { return false }
                 return origin == incoming.origin && write.originID == incoming.originID
             }
             item.id = newID ?? made?.taskID ?? (incoming.id.isEmpty ? UUID().uuidString : incoming.id)
@@ -77,8 +77,8 @@ public final class TaskStore {
         for unit in units.indices {
             for index in units[unit].writes.indices {
                 if units[unit].writes[index].taskID == old { units[unit].writes[index].taskID = new }
-                if case let .create(title, due, origin, parent?, place, link) = units[unit].writes[index].change, parent == old {
-                    units[unit].writes[index].change = .create(title: title, due: due, origin: origin, parent: new, place: place, link: link)
+                if case let .create(title, due, origin, parent?, place, link, repeats) = units[unit].writes[index].change, parent == old {
+                    units[unit].writes[index].change = .create(title: title, due: due, origin: origin, parent: new, place: place, link: link, repeats: repeats)
                 }
             }
         }

@@ -16,7 +16,7 @@ struct TasksScreen: View {
             List {
                 if !unclear.isEmpty { ClearUp(list: unclear) }
                 ForEach(Array(front.enumerated()), id: \.element.id) { i, row in
-                    FrontCell(row: row).padding(.horizontal, 14).listRowInsets(.vertical, 10)
+                    FrontCell(row: row).padding(.horizontal, 8).listRowInsets(.vertical, 6)
                         .listRowBackground(UnevenRoundedRectangle(topLeadingRadius: i == 0 ? 16 : 0, bottomLeadingRadius: i == front.count - 1 ? 16 : 0, bottomTrailingRadius: i == front.count - 1 ? 16 : 0, topTrailingRadius: i == 0 ? 16 : 0, style: .continuous).fill(Color.surface).padding(.horizontal, 12))
                         .listRowSeparator(.hidden)
                 }
@@ -26,8 +26,9 @@ struct TasksScreen: View {
                 }
                 if !rest.isEmpty { if !dated.isEmpty || !front.isEmpty { heading("Sin fecha", quiet: true) }; ForEach(rest) { TaskRow(task: $0) } }
                 if !later.isEmpty { heading("Más adelante", first: tasks.isEmpty && front.isEmpty, quiet: true); ForEach(later) { if case let .date(r, day) = $0 { reminder(r, day) } } }
+                if model.offersPeople, !tasks.isEmpty || !front.isEmpty || !later.isEmpty { PeopleOffer() }
             }
-            .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black)
+            .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black).modifier(FadesUnderBar())
             .overlay { if tasks.isEmpty && front.isEmpty && later.isEmpty {
                 if model.agenda.alone == true { ContentUnavailableView("Aún no ha llegado nada del Mac", systemImage: "icloud", description: Text("Abre Deep Work en el Mac para ver aquí tus tareas.")) }
                 else { ContentUnavailableView("Nada pendiente", systemImage: "checkmark.circle", description: Text("Lo que apuntes con + sale aquí.")) }
@@ -49,6 +50,24 @@ struct TasksScreen: View {
         }
             .listRowBackground(Color.black).listRowSeparator(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
             .swipeActions { if !r.isEvent { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) } }
+    }
+}
+
+/// At the end of the list, once: with either answer it goes for good.
+private struct PeopleOffer: View {
+    @Environment(DayModel.self) private var model
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("¿Te aviso de los cumpleaños de tus contactos?").accessibilityIdentifier("contactos-pregunta")
+                Text("Se leen en este iPhone. Solo sale un nombre si apuntas su regalo.").font(.subheadline).foregroundStyle(Color.second)
+            }.accessibilityElement(children: .combine)
+            HStack(spacing: 20) {
+                Button("Avisarme") { withAnimation(Move.smooth) { model.answerPeople(true) } }.small().tint(.orange).accessibilityIdentifier("contactos-si")
+                Button("No, nunca") { withAnimation(Move.smooth) { model.answerPeople(false) } }.small().tint(.secondary).accessibilityIdentifier("contactos-no")
+            }
+        }
+        .padding(.top, 24).padding(.bottom, 12).listRowBackground(Color.black).listRowSeparator(.hidden)
     }
 }
 
@@ -96,40 +115,59 @@ private struct ClearUp: View {
 private struct ReminderWhen: View {
     @Environment(DayModel.self) private var model
     var reminder: Reminder, day: Day
-    var body: some View {
+    @MainActor static func said(_ reminder: Reminder, _ day: Day, _ model: DayModel) -> String {
         let left = day.days(since: model.today, model.calendar), hour = reminder.minutes.map { ", " + Spanish.clock(minutes: $0) } ?? ""
-        let when = left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)
-        Text(when + hour).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary)
+        return (left < 0 ? Spanish.due(day, today: model.today, model.calendar) : left <= 3 ? Spanish.inDays(left) : Spanish.when(day, today: model.today, model.calendar)) + hour
+    }
+    var body: some View {
+        let left = day.days(since: model.today, model.calendar)
+        Text(Self.said(reminder, day, model)).font(.subheadline).foregroundStyle(left < 0 ? .red : left <= 3 ? .orange : .secondary)
     }
 }
-/// Something that is today, or that can be dealt with now: what it is, and its button.
+/// Under the bar of tabs nothing is read, as in the day: through its glass the words were seen bent.
+private struct FadesUnderBar: ViewModifier {
+    @State private var foot: CGFloat = 0
+    func body(content: Content) -> some View {
+        content.contentMargins(.bottom, 18, for: .scrollContent).onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { foot = $0 }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 36); Color.black.frame(height: max(0, foot - 18)) }
+                    .ignoresSafeArea(.container, edges: .bottom).allowsHitTesting(false).accessibilityHidden(true)
+            }
+    }
+}
+/// Something that is today, or that can be dealt with now, in one line: what it is, and at its end when, or its button.
 private struct FrontCell: View {
     @Environment(DayModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var type
     var row: FrontRow
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Check(on: false).font(.body).imageScale(.large).hidden().overlay { Image(systemName: symbol).foregroundStyle(.orange) }.accessibilityHidden(true)
-            switch row {
-            case let .date(r, day):
-                // With large text the button goes under it: beside, it left no room for a word.
-                (type > .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))) {
-                    VStack(alignment: .leading, spacing: 2) { Text(r.title); ReminderWhen(reminder: r, day: day) }
-                        .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine).accessibilityIdentifier("recordatorio-\(r.id)")
-                    if !r.yearly { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
-                }
-            case let .asks(one):
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(one.title).accessibilityLabel(one.title + ". " + one.detail).accessibilityIdentifier("pide-\(one.id)")
-                    button(one.button) { model.answer(one, .write) }.accessibilityIdentifier("apuntar-\(one.id)")
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) { said.lineLimit(1).fixedSize(); Spacer(minLength: 6); HStack(spacing: 8) { offer }.lineLimit(1).fixedSize() }
+                // A long name, or large text: what does not fit goes under it.
+                VStack(alignment: .leading, spacing: 6) { said; ViewThatFits(in: .horizontal) { HStack(spacing: 10) { offer }.lineLimit(1).fixedSize(); VStack(alignment: .leading, spacing: 6) { offer } } }.frame(maxWidth: .infinity, alignment: .leading)
+            }.font(.callout).frame(minHeight: 32)
         }
         .swipeActions {
             switch row {
-            case let .date(r, _): Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green)
+            case let .date(r, _): if !r.isEvent { Button(r.yearly ? "Quitar" : "Hecho", systemImage: r.yearly ? "trash" : "checkmark", role: r.yearly ? .destructive : nil) { model.remove(r) }.tint(r.yearly ? .red : .green) }
             case let .asks(one): Button("Ya está", systemImage: "checkmark") { model.answer(one, .done) }.tint(.green)
             }
+        }
+    }
+    @ViewBuilder private var said: some View {
+        switch row {
+        case let .date(r, day): Text(r.title).accessibilityLabel(r.title + ", " + ReminderWhen.said(r, day, model)).accessibilityIdentifier("recordatorio-\(r.id)")
+        case let .asks(one): Text(one.title).accessibilityLabel(one.title + ". " + one.detail).accessibilityIdentifier("pide-\(one.id)")
+        }
+    }
+    @ViewBuilder private var offer: some View {
+        switch row {
+        case let .date(r, day):
+            // Today, its hour is enough; VoiceOver says both.
+            Group { if day == model.today, let minutes = r.minutes { Text(Spanish.clock(minutes: minutes)).font(.subheadline).foregroundStyle(.orange) } else { ReminderWhen(reminder: r, day: day) } }.accessibilityHidden(true)
+            if !r.yearly, !r.isEvent { button("Hecho") { model.remove(r) }.accessibilityLabel("Hecho, \(r.title)") }
+        case let .asks(one): button(one.button) { model.answer(one, .write) }.accessibilityIdentifier("apuntar-\(one.id)")
         }
     }
     private var symbol: String {
@@ -140,15 +178,18 @@ private struct FrontCell: View {
             case .birthday, .anniversary, .christmas, .kings, .father, .mother: "gift"
             case .valentine: "heart"
             case .trip: "suitcase"
+            case .exam: "graduationcap"
             case .papers: "person.text.rectangle"
             case .inspection, .insurance: "checkmark.shield"
             case .renewal, .expiry: "calendar.badge.exclamationmark"
             }
         }
     }
-    private func button(_ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action).font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.orange).contentShape(.rect.inset(by: -6))
-    }
+    private func button(_ title: String, _ action: @escaping () -> Void) -> some View { Button(title, action: action).small().tint(.orange) }
+}
+private extension Button {
+    /// The ones that go in a line of the list.
+    func small() -> some View { font(.footnote.weight(.semibold)).multilineTextAlignment(.leading).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).contentShape(.rect.inset(by: -9)) }
 }
 
 /// A task to do, the same in the list and where it is searched.
@@ -158,6 +199,8 @@ struct TaskRow: View {
     var task: TaskEntry
     /// Listed under «Hoy», which already says it.
     var underToday = false
+    /// What the screen has to let go of before its sheet opens over it.
+    var before: () -> Void = {}
     /// When it is due goes at the other end, in a column of its own, only where there is something to say. With large text, under the title.
     private var aside: Bool { task.due != nil && !underToday && type <= .xLarge }
     private var first: Bool { task.priority == 1 }
@@ -167,7 +210,7 @@ struct TaskRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button { model.finish(task) } label: { Check(on: gone, ring: first ? .orange : .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
                 .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
-            Button { model.openTask(task.id) } label: {
+            Button { before(); model.openTask(task.id) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         if let p = task.priority { Text(String(repeating: "!", count: max(1, 4 - p))).foregroundStyle(.orange) }
@@ -179,25 +222,26 @@ struct TaskRow: View {
             }.buttonStyle(.plain).accessibilityLabel(spoken).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
             if aside, let due = task.due { DueText(due: due).font(.subheadline).fixedSize().accessibilityHidden(true) }
             if let link = task.link, let name = task.linkName {
-                Link(destination: link) { Image(systemName: "safari").font(.title3) }.buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .accessibilityLabel("Abrir el enlace de \(task.title), \(name)").accessibilityIdentifier("abrir-\(task.id)")
+                Link(destination: link) { Image(systemName: "link").font(.body.weight(.medium)) }.buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .accessibilityLabel("Abrir \(name), \(task.title)").accessibilityIdentifier("abrir-\(task.id)")
             }
         }
         .frame(minHeight: 30).opacity(gone ? 0.4 : 1).animation(.default, value: gone).listRowInsets(.vertical, 7).listRowBackground(Color.black).listRowSeparator(.hidden)
         .swipeActions(edge: .leading) { Button("Poner hora", systemImage: "calendar.badge.clock") { model.place(task) }.tint(.orange) }
         .swipeActions(edge: .trailing) {
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }.tint(.red)
-            Button("Mañana", systemImage: "sunrise") { model.setDue(task, model.today.adding(1, model.calendar)) }.tint(.indigo)
+            // Todoist refuses another day for one that repeats: it would go and come back.
+            if task.repeats != true { Button("Mañana", systemImage: "sunrise") { model.setDue(task, model.today.adding(1, model.calendar)) }.tint(.indigo) }
         }
         .contextMenu {
             Button("Poner hora…", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }
-            Section { DueButtons(task: task) }
+            if task.repeats != true { Section { DueButtons(task: task) } }
             Picker("Prioridad", systemImage: "exclamationmark", selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() }.pickerStyle(.menu)
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }
         }
     }
     private var spoken: String {
-        [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+        [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? "", task.repeats == true ? "se repite" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
@@ -211,7 +255,9 @@ struct DueLine: View {
         let due = underToday ? nil : task.due.map { DueText.text($0, model) }
         let project = Text(task.project)
         Group {
-            if let due { if task.project.isEmpty { due } else { Text("\(project) · \(due)") } } else if !task.project.isEmpty { project }
+            // How often is in its origin; here, that it comes back.
+            let back = task.repeats == true ? Text(" \(Image(systemName: "repeat"))") : Text(verbatim: "")
+            if let due { if task.project.isEmpty { Text("\(due)\(back)") } else { Text("\(project) · \(due)\(back)") } } else if !task.project.isEmpty { Text("\(project)\(back)") } else if task.repeats == true { back }
         }.font(.subheadline).foregroundStyle(.secondary)
     }
 }

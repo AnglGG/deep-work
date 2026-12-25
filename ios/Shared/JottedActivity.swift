@@ -5,10 +5,12 @@ import OSLog
 import PhoneCore
 import UserNotifications
 
-/// What has just been written down, on the lock screen for a moment: to see that it is there, and to take it back.
+/// What has just been written down, on the lock screen for a moment: to see that it is there. Touched, the app opens there, with «Deshacer».
 struct JottedActivity: ActivityAttributes {
+    /// What opens the app there.
+    static let link = URL(string: "deepwork://apuntado")!
     struct ContentState: Codable, Hashable {
-        var items: [Jotted], count: Int, undone = false
+        var items: [Jotted], count: Int
         /// While it is being said: what has its line already, what is being said, and how loud.
         var hearing: Hearing?
         /// Something that went wrong, in its place.
@@ -16,9 +18,9 @@ struct JottedActivity: ActivityAttributes {
     }
     struct Hearing: Codable, Hashable { var done: [String], now: String; var tone: Jotted?; var level: [Double] }
 
-    @MainActor static func listen(done: [String], now: String, tone: Jotted?, level: [Double]) { put(ContentState(items: [], count: 0, hearing: Hearing(done: Array(done.suffix(3)), now: now, tone: tone, level: level))) }
+    @MainActor static func listen(done: [String], now: String, tone: Jotted?, level: [Double]) { Place.shelf.says(nil); put(ContentState(items: [], count: 0, hearing: Hearing(done: Array(done.suffix(3)), now: now, tone: tone, level: level))) }
     @MainActor static func said(_ items: [Jotted]) async { put(ContentState(items: Array(items.prefix(4)), count: items.count)); await aloud(items.count == 1 ? "\(items[0].title). \(items[0].said)" : "\(items.count) cosas apuntadas"); await leave(after: 12) }
-    @MainActor static func tell(_ word: String) async { put(ContentState(items: [], count: 0, word: word)); await aloud(word); await leave(after: 5) }
+    @MainActor static func tell(_ word: String) async { Place.shelf.says(nil); put(ContentState(items: [], count: 0, word: word)); await aloud(word); await leave(after: 5) }
     /// With the live activities off there is nowhere to see it: then a notice says it.
     @MainActor private static func aloud(_ word: String) async {
         guard !ActivityAuthorizationInfo().areActivitiesEnabled else { return }
@@ -42,22 +44,5 @@ struct JottedActivity: ActivityAttributes {
     /// It goes by itself: a minute, or at once if one is back in the app.
     static func leave(after seconds: TimeInterval) async {
         for card in Activity<JottedActivity>.activities { await card.end(card.content, dismissalPolicy: seconds > 0 ? .after(.now.addingTimeInterval(seconds)) : .immediate) }
-    }
-}
-/// «Deshacer» without opening anything: only what was written that time.
-struct UndoJottedIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Quitar lo recién apuntado"
-    static let isDiscoverable = false
-    static let key = "apuntado-ahora", undone = "apuntado-deshecho"
-    func perform() async throws -> some IntentResult {
-        guard let kept = Place.shared?.data(forKey: Self.key).flatMap({ try? JSONDecoder().decode(JottedUndo.self, from: $0) }) else { return .result() }
-        let agenda = try Place.store.update { kept.apply(to: &$0) }
-        Place.shared?.removeObject(forKey: Self.key); Place.shared?.set(true, forKey: Self.undone)
-        for card in Activity<JottedActivity>.activities {
-            var state = card.content.state; state.undone = true
-            await card.end(ActivityContent(state: state, staleDate: nil, relevanceScore: 100), dismissalPolicy: .after(.now.addingTimeInterval(4)))
-        }
-        await BlockActivity.sync(agenda); Place.changed(); await Place.deliver(); await Place.notices()
-        return .result()
     }
 }

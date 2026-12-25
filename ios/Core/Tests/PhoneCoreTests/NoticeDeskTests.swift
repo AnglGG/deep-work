@@ -31,14 +31,52 @@ import XCTest
     override func tearDown() async throws { UserDefaults().removePersistentDomain(forName: suite) }
     private func at(_ h: Double) -> Date { today.start(calendar).addingTimeInterval((h * 3600).rounded()) }
     private func block(_ id: String, _ from: Double, _ to: Double) -> Block { Block(id: id, title: id, start: at(from), end: at(to)) }
-    private func place(_ a: Agenda, _ h: Double, counts: Bool = true) async { centre.pass(at(h)); await desk.place(a, now: at(h), calendar, counts: counts) }
+    /// Without the dates that everybody knows, that have their own tests.
+    private func plain(_ a: Agenda) -> Agenda { a.plain }
+    private func place(_ a: Agenda, _ h: Double, counts: Bool = true) async { centre.pass(at(h)); await desk.place(plain(a), now: at(h), calendar, counts: counts) }
 
+    /// «Compartir» does not see the contacts, the evening before one of them: it is said the next morning, and only once.
+    func testSharedTheEveningBeforeAContact() async {
+        func look(_ h: Double, _ seen: Bool) async { var a = plain(Agenda()); a.people = seen ? Person.reminders([Person(id: "A1B2", name: "Marta Ruiz", month: 1, day: 1)], now: at(h), calendar) : nil; centre.pass(at(h)); await desk.place(a, now: at(h), calendar, counts: true) }
+        await look(10, true); XCTAssertEqual(centre.pending.compactMap(\.next).min(), NoticePlan.nine(today.adding(1, calendar), calendar)); await look(20, false); await look(24 + 9.5, true); await look(24 + 20, true); await look(48 + 10, true); await look(72 + 10, true)
+        XCTAssertEqual(centre.sounded, ["Marta Ruiz cumple el viernes 1 de enero"])
+    }
+    /// Said as a contact, and then the calendar brings it: «Compartir», that does not see the contacts, does not take it for a new one.
+    func testSharedAfterTheCalendarBringsAContact() async {
+        func look(_ h: Double, _ seen: Bool, _ told: Bool) async {
+            var a = plain(Agenda()); a.further = told ? [Reminder(id: "m", title: "Cumpleaños de Marta", day: Day(year: 1990, month: 12, day: 30), yearly: true)] : []
+            a.people = seen ? Person.reminders([Person(id: "A1B2", name: "Marta Ruiz", month: 12, day: 30)], now: at(h), calendar) : nil; centre.pass(at(h)); await desk.place(a, now: at(h), calendar, counts: true)
+        }
+        await look(8, true, false); await look(10, true, false); await look(12, true, true); await look(20, false, true); await look(24 + 10, false, true); await look(48 + 10, true, true)
+        XCTAssertEqual(centre.sounded, ["Marta Ruiz cumple el miércoles 30"])
+    }
+    /// The birthdays of his contacts: said ten days before and that day, taken away when he takes the permission away, and left as they are when they cannot be read. In all
+    /// that is kept, of each one there is a mark and nothing else.
+    func testContactsAreSaidAndNeverKept() async throws {
+        let list = [Person(id: "A1B2", name: "Marta Ruiz", month: 12, day: 28), Person(id: "C3D4", name: "Luis", month: 12, day: 22), Person(id: "E5F6", name: "Eva", month: 7, day: 1)]
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite); defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("agenda.json"), store = FileAgendaStore(url: url)
+        _ = try store.update { $0 = Agenda(tasks: [TaskEntry(id: "luz", title: "Luz", due: self.today.adding(1, self.calendar))]); $0.answers = ["navidad": .never, "reyes": .never, "san-valentin": .never, "dia-del-padre": .never, "dia-de-la-madre": .never] }
+        func look(_ h: Double, _ people: [Person]?) async { centre.pass(at(h)); await desk.place(store, people: people.map { Person.reminders($0, now: self.at(h), self.calendar) }, now: at(h), calendar, counts: true) }
+        await look(8, list); XCTAssertEqual(Set(centre.pending.map(\.title)), ["Marta Ruiz cumple el lunes 28", "Hoy: 2 cosas", "Hoy cumple Marta Ruiz", "Hoy cumple Luis"], "Eva is in summer; Luis, next year too"); XCTAssertEqual(centre.pending.first { $0.title == "Hoy: 2 cosas" }?.body, "Cumpleaños de Luis\nLuz")
+        await look(9.1, list); XCTAssertEqual(centre.sounded, ["Marta Ruiz cumple el lunes 28"]); let there = centre.pending, given = centre.list
+        // «Compartir», or a phone just turned on: they cannot be read, and nothing of theirs moves.
+        await look(9.2, nil); XCTAssertEqual(centre.pending, there); XCTAssertEqual(centre.list, given)
+        // The button, with the app closed.
+        var agenda = try store.read(); agenda.people = Person.reminders(list, now: at(9.3), calendar); let row = try XCTUnwrap(agenda.asking(now: at(9.3), calendar).first { $0.title.hasPrefix("Marta") })
+        _ = try store.update { $0.answer(row.offer, .done, now: self.at(9.3), self.calendar) }; await look(9.3, list); XCTAssertEqual(centre.list, []); XCTAssertEqual(centre.sounded.count, 1)
+        // The permission taken away in Ajustes.
+        await look(9.4, []); XCTAssertEqual(centre.pending.map(\.title), ["Luz"])
+        await look(9.5, list); agenda.tasks[0].title = "Luz y gas"; _ = try store.update { $0 = agenda }
+        let kept = try String(contentsOf: url, encoding: .utf8) + "\(UserDefaults().persistentDomain(forName: suite) ?? [:])"; XCTAssertTrue(kept.contains("Luz y gas")); XCTAssertTrue(kept.contains("contacto-"))
+        for word in ["Marta", "Ruiz", "Luis", "Eva", "A1B2", "C3D4", "12-28", "Cumple", "people"] { XCTAssertFalse(kept.contains(word), word) }
+    }
     func testLookingAgainAsksForNothing() async {
         let a = Agenda(tasks: [TaskEntry(id: "t", title: "Luz", due: today.adding(1, calendar))], blocks: [block("a", 10, 11), block("b", 11, 12)])
         await place(a, 8); XCTAssertEqual(centre.asked, 3); await place(a, 8.1); await place(a, 9.9); await place(a, 10.2); await place(a, 10.3)
         XCTAssertEqual(centre.asked, 3); XCTAssertEqual(centre.sounded, ["a"]); XCTAssertEqual(centre.list.map(\.title), ["a"])
         // Coming out at this very moment: it would sound twice.
-        for i in centre.pending.indices { centre.pending[i].next = nil }; await desk.place(a, now: at(11), calendar, counts: true); XCTAssertEqual(centre.asked, 3)
+        for i in centre.pending.indices { centre.pending[i].next = nil }; await desk.place(plain(a), now: at(11), calendar, counts: true); XCTAssertEqual(centre.asked, 3)
     }
     func testBegunMovedAndDeletedAreTakenAway() async {
         var a = Agenda(blocks: [block("a", 10, 11), block("b", 12, 13), block("c", 14, 15)]); await place(a, 8); await place(a, 10.1); XCTAssertEqual(centre.list.map(\.title), ["a"])
@@ -134,7 +172,7 @@ import XCTest
         var a = Agenda(blocks: [block("a", 10, 12)]); let first = BlockNotice(a.blocks[0])
         if let old { centre.pending = [NoticeRecord(id: first.key, title: "a", body: "10:00 – 12:00", buttons: "bloque", block: first, next: at(old))] }
         if owed { memory.owe([first.key]) }
-        change(&a); centre.refuses = { _ in refuses }; await desk.place(a, now: at(now), calendar, counts: true)
+        change(&a); centre.refuses = { _ in refuses }; await desk.place(plain(a), now: at(now), calendar, counts: true)
         XCTAssertEqual(centre.pending.map(\.next), stays == nil ? [] : [stays], what, line: line); XCTAssertEqual(desk.refusals, fails ? 1 : 0, what, line: line)
         XCTAssertEqual(memory.owed, owes.map { [BlockNotice(block("a", $0, $0 + 2)).key] } ?? [], what, line: line)
     }
@@ -191,7 +229,7 @@ import XCTest
     func testThoseOfTheOlderVersionGiveWay() async {
         let a = Agenda(tasks: [TaskEntry(id: "luz", title: "Luz", due: today), TaskEntry(id: "gas", title: "Gas", due: today)], reminders: [Reminder(id: "m", title: "Cumpleaños de Marta", day: Day(year: 1990, month: 12, day: 21), yearly: true)])
         centre.pending = [("vence-luz", "Luz"), ("vence-gas", "Gas"), ("m-2026-12-21", "Hoy cumple Marta")].map { NoticeRecord(id: $0.0, title: $0.1, body: "Es para hoy", buttons: "", next: at(9)) }
-        await desk.place(a, now: at(8), calendar, counts: true); XCTAssertEqual(centre.pending.filter { $0.next == NoticePlan.nine(today, calendar) }.map(\.id), ["hoy-2026-12-21"]); await place(a, 9.1); XCTAssertEqual(centre.sounded, ["Hoy: 3 cosas"])
+        await desk.place(plain(a), now: at(8), calendar, counts: true); XCTAssertEqual(centre.pending.filter { $0.next == NoticePlan.nine(today, calendar) }.map(\.id), ["hoy-2026-12-21"]); await place(a, 9.1); XCTAssertEqual(centre.sounded, ["Hoy: 3 cosas"])
     }
     /// The new one is there before the old one goes, without ever asking for more than iOS keeps.
     func testNeverMoreThanIOSKeeps() async {

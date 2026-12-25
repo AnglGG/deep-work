@@ -77,11 +77,13 @@ public final class TodoistSource: TaskSource {
             if add { labels.append(label) }
             args["labels"] = labels
         case .setStatus: throw TaskSourceError.rejected(status: 0, message: "status is a Notion property")
-        case let .create(title, due, _, _, place, link):
+        case let .create(title, due, _, _, place, link, repeats):
             type = "item_add"
             args["content"] = title
             if let link { args["description"] = link }
             if let due { args["due"] = Self.due(due) }
+            // Only the words: with its date apart they would be kept as they are, with where they began.
+            if let rule = repeats.flatMap { TaskRule($0) } { args["due"] = ["string": rule.todoist + (due.map { " starting " + Self.spoken($0.date) } ?? ""), "lang": "en"] }
             if let parent = write.parentOriginID { args["parent_id"] = parent }
             else if let place = place?.split(separator: "/").map(String.init), let project = place.first {
                 args["project_id"] = project
@@ -112,6 +114,7 @@ public final class TodoistSource: TaskSource {
         return temp.flatMap { mapping[$0] } ?? write.originID
     }
 
+    public func repeats(_ origin: TaskOrigin) -> Bool { true }
     public func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws {
         _ = try await command("item_delete", ["id": originID], uuid: operationID, tempID: nil)
     }
@@ -147,6 +150,11 @@ public final class TodoistSource: TaskSource {
         return value.addingPercentEncoding(withAllowedCharacters: allowed)!
     }
 
+    /// «28 Dec 2026».
+    static func spoken(_ day: String) -> String {
+        let parts = day.split(separator: "-").compactMap { Int($0) }, months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        return parts.count == 3 && (1...12).contains(parts[1]) ? "\(parts[2]) \(months[parts[1] - 1]) \(parts[0])" : day
+    }
     static func due(_ due: TaskDue?) -> Any {
         guard let due else { return NSNull() }
         return ["date": due.time.map { "\(due.date)T\($0):00" } ?? due.date]

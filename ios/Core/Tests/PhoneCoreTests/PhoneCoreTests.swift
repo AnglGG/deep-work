@@ -24,6 +24,13 @@ final class PhoneCoreTests: XCTestCase {
         XCTAssertEqual(edge(440, [(6.5, 7), (7.25, 8)]), 444, "Not four points of the one before")
     }
 
+    /// Left undone, what a block had is for today; one that repeats keeps its day, that Todoist would refuse to change.
+    func testWhatRepeatsKeepsItsDayWhenItsBlockEnds() {
+        let later = today.adding(3, calendar); var a = Agenda(tasks: [TaskEntry(id: "basura", title: "Sacar la basura", due: later, repeats: true), TaskEntry(id: "pan", title: "Comprar pan", due: later)], blocks: [Block(id: "casa", title: "Casa", start: at(11), end: at(13), tasks: ["basura", "pan"])])
+        func days(_ a: Agenda) -> [Day?] { ["basura", "pan"].map { a.task($0)?.due } }
+        var back = a; back.sendToList("casa", due: today); XCTAssertEqual(days(back), [later, today])
+        a.start("casa", now: now, calendar); a.finish(now: at(12.5), calendar); XCTAssertEqual(days(a), [later, today])
+    }
     func testShortBlocksMakeTheHoursTaller() {
         XCTAssertEqual(HourScale.points(for: []), 62); XCTAssertEqual(HourScale.points(for: [3600, 7200]), 62, "An hour is read as it is")
         XCTAssertEqual(HourScale.points(for: [2700]), 56 / 0.75, accuracy: 0.01); XCTAssertEqual(HourScale.points(for: [3600, 1800]), 108); XCTAssertEqual(HourScale.points(for: [900]), 108); XCTAssertEqual(HourScale.points(for: [60, 3600]), 62, "A minute is an accident")
@@ -375,6 +382,14 @@ final class PhoneCoreTests: XCTestCase {
     }
 
     // MARK: Drawing
+
+    /// A quarter of an hour is touched further than it is drawn, but not over the block beside it: its lower edge is still the one that is stretched.
+    func testALowBlockTakesNoTouchFromAnother() {
+        let quarter: ClosedRange<CGFloat> = 100...124
+        var room = TouchRoom.free(quarter, among: []); XCTAssertEqual(room.up, .infinity); XCTAssertEqual(room.down, .infinity)
+        room = TouchRoom.free(quarter, among: [40...97, 127...151, 200...300]); XCTAssertEqual(room.up, 3); XCTAssertEqual(room.down, 3)
+        room = TouchRoom.free(quarter, among: [20...60, 90...110]); XCTAssertEqual(room.up, 0, "over it already"); XCTAssertEqual(room.down, .infinity)
+    }
 
     /// Colour never says more than what was worked: the place of the name fills once the time gone by takes all of it, not before.
     func testColourIsTimeGoneBy() {

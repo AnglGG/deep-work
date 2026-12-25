@@ -98,8 +98,10 @@ public struct SyncTaskDetail: Codable, Hashable, Sendable {
     public var minutes: Int?
     /// The page or message it is about, as `TaskLink.clean` leaves it (the Mac cleans it again). Saved in the task's notes.
     public var link: String?
-    public init(project: String? = nil, priority: Int? = nil, minutes: Int? = nil, link: String? = nil) {
-        self.project = project; self.priority = priority; self.minutes = minutes; self.link = link
+    /// How often it comes back (`TaskRule`), from its date on. A Mac that does not know of it makes it once.
+    public var repeats: String?
+    public init(project: String? = nil, priority: Int? = nil, minutes: Int? = nil, link: String? = nil, repeats: String? = nil) {
+        self.project = project; self.priority = priority; self.minutes = minutes; self.link = link; self.repeats = repeats
     }
 }
 

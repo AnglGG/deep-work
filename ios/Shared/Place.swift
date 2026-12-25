@@ -8,6 +8,7 @@ enum Place {
     /// The iCloud container this app is signed for; nil in the simulator (`ios/device.sh` sets it).
     static let cloud = (Bundle.main.object(forInfoDictionaryKey: "DeepWorkCloudContainer") as? String).flatMap { $0.isEmpty ? nil : $0 }
     static let shared = UserDefaults(suiteName: group)
+    static let shelf = JottedShelf(shared)
     static let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.locale = Locale(identifier: "es_ES"); c.timeZone = .autoupdatingCurrent; return c }()
     private static let file = (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         ?? URL.applicationSupportDirectory.appendingPathComponent("Deep Work", isDirectory: true)).appendingPathComponent("agenda.json")
@@ -39,7 +40,7 @@ enum Place {
         let arguments = UserDefaults.standard
         let format = DateFormatter(); format.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"; format.locale = Locale(identifier: "en_US_POSIX")
         own = arguments.string(forKey: "ahora").flatMap(format.date)?.timeIntervalSinceNow ?? 0; shared?.set(own!, forKey: "offset")
-        if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "ficha"); shared?.removeObject(forKey: "borrador"); shared?.removeObject(forKey: "apuntando"); arguments.removeObject(forKey: "vecesApuntar"); shared?.removeObject(forKey: "borrador-compartido"); shared?.set(arguments.bool(forKey: "control"), forKey: "apuntar"); chmod(file.path, 0o600); shared?.removeObject(forKey: "preguntado"); shared?.set(arguments.bool(forKey: "avisar"), forKey: "avisar") }
+        if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "cumplesDeContactos"); shared?.removeObject(forKey: "ficha"); shared?.removeObject(forKey: "borrador"); shared?.removeObject(forKey: "apuntando"); shared?.removeObject(forKey: "dictando"); shared?.removeObject(forKey: "borrador-compartido"); shared?.set(arguments.bool(forKey: "control"), forKey: "apuntar"); chmod(file.path, 0o600); shared?.removeObject(forKey: "preguntado"); shared?.set(arguments.bool(forKey: "avisar"), forKey: "avisar") }
         // Without iCloud what is written waits to go out, for good: each opening read and wrote again the orders of every test before it.
         if ["ejemplo", "vacio", "nuevo"].contains(arguments.string(forKey: "datos")) { try? FileManager.default.removeItem(at: .applicationSupportDirectory.appendingPathComponent("Sync")) }
         switch arguments.string(forKey: "datos") {

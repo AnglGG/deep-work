@@ -139,13 +139,15 @@ public struct SyncPicture: Codable, Equatable, Sendable {
     public var further: [SyncReminder]?
     /// What he answered to them, kept for the phone. nil: a Mac that would not know what to do with an answer.
     public var answers: [String: String]?
+    /// This Mac makes a task that comes back. nil: one from before, that would make it once and say nothing.
+    public var repeats: Bool?
     /// Done today, in the order it was done. `completeTask(done: false)` reopens one.
     public var doneToday: [SyncDone]
     /// nil: none, or a Mac that does not know of them.
     public var alerts: [SyncAlert]?
     public init(days: SyncSpan, tasks: [SyncTask] = [], blocks: [SyncBlock] = [], work: SyncWork? = nil, reminders: [SyncReminder] = [],
-                doneToday: [SyncDone] = [], alerts: [SyncAlert]? = nil, further: [SyncReminder]? = nil, answers: [String: String]? = nil) {
-        self.further = further; self.answers = answers; self.doneToday = doneToday; self.alerts = alerts
+                doneToday: [SyncDone] = [], alerts: [SyncAlert]? = nil, further: [SyncReminder]? = nil, answers: [String: String]? = nil, repeats: Bool? = nil) {
+        self.repeats = repeats; self.further = further; self.answers = answers; self.doneToday = doneToday; self.alerts = alerts
         self.days = days; self.tasks = tasks; self.blocks = blocks; self.work = work; self.reminders = reminders
     }
 

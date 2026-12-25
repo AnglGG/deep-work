@@ -8,6 +8,8 @@ import XCTest
     var picture: SyncPicture, number = 0, refuse = false, refuses: (SyncOrder) -> Bool = { _ in false }
     /// A list that does not answer: its orders stay, with why.
     var holds: (SyncOrder) -> String? = { _ in nil }
+    /// It publishes only its days, as the real one: of a block beyond them the phone hears nothing, and its tasks are `later`.
+    var short = false
     init(_ picture: SyncPicture) { self.picture = picture }
     func work(_ now: Date) async throws {
         var answers: [SyncAnswer] = [], waiting: [String: String] = [:]
@@ -19,6 +21,12 @@ import XCTest
             answers.append(SyncAnswer(order: order.id, device: order.device, outcome: refuse ? .refused("Google no contesta") : .done))
         }
         number += 1
+        var picture = picture
+        if short {
+            let end = picture.days.end, near = Set(picture.blocks.filter { $0.span.start < end }.flatMap(\.tasks).map(\.id)), far = Set(picture.blocks.filter { $0.span.start >= end }.flatMap(\.tasks).map(\.id)).subtracting(near)
+            picture.blocks.removeAll { $0.span.start >= end }
+            for i in picture.tasks.indices where far.contains(picture.tasks[i].id) { picture.tasks[i].later = true }
+        }
         try await transport.publish(SyncCoding.encode(SyncPhoto(log: 1, number: number, takenAt: now, picture: picture, answers: answers, waiting: waiting)))
     }
 }
@@ -71,6 +79,67 @@ import XCTest
         XCTAssertEqual(start(), far); XCTAssertEqual(phone.failures.count, 1); mac.refuse = false
         store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync(); try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
         XCTAssertEqual(start(), later); XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later)
+    }
+    /// The date of a task goes with its block: refused, both come back, also where the picture does not reach.
+    func testARefusedFarBlockGivesItsTaskTheDateBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar), next = today.adding(21, calendar); mac.short = true
+        store.update { a in a.setDue("luz", far); _ = a.save(BlockPlan(start: far.at(minutes: 600, calendar), length: 3600, tasks: ["luz"]), now: clock, calendar) }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        let id = try XCTUnwrap(store.read().blocks.first { $0.tasks == ["luz"] }).id; XCTAssertEqual(store.read().task("luz")?.due, far)
+        store.update { _ = $0.move(id, to: next.at(minutes: 600, calendar), now: clock, calendar) }; await phone.sync()
+        XCTAssertEqual(store.read().task("luz")?.due, next, "while it is on its way it is where he left it")
+        mac.refuse = true; try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(phone.failures.count, 1); XCTAssertEqual(store.read().block(id)?.start, far.at(minutes: 600, calendar))
+        XCTAssertEqual(store.read().task("luz")?.due, far); XCTAssertEqual(store.read().task("luz")?.time, "10:00")
+    }
+    /// Made and moved before the Mac answered, and refused one after the other: the first refusal waits for the second, and then it goes.
+    func testAFarBlockRefusedInTwoGoesDoesNotStay() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar); mac.short = true; mac.refuse = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock)
+        store.update { _ = $0.move(id, to: far.addingTimeInterval(7200), now: clock, calendar) }; await phone.sync()
+        XCTAssertEqual(phone.failures.count, 1); XCTAssertNotNil(store.read().block(id), "its move is still on its way")
+        try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(phone.failures.count, 2); XCTAssertNil(store.read().block(id))
+    }
+    /// Moved and refused, with the way back already gone out, and moved again and taken: that old refusal, seen late, does not put it back.
+    func testARefusalThatWaitedDoesNotMoveABlockBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar), later = far.addingTimeInterval(7200); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        mac.refuse = true; try await mac.work(clock); mac.refuse = false
+        store.update { _ = $0.move(id, to: far, now: clock, calendar) }; await phone.sync(); XCTAssertEqual(phone.failures.count, 1)
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later); XCTAssertEqual(store.read().block(id)?.start, later)
+    }
+    /// Taken away here and refused, it is still on the Mac, and here, with its task. Asked for again and taken, it goes for good.
+    func testAFarBlockWhoseRemovalIsRefusedComesBack() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600, tasks: ["luz"]), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync(); let before = try XCTUnwrap(store.read().block(id))
+        store.update { $0.removeBlock(id) }; await phone.sync(); XCTAssertNil(store.read().block(id))
+        mac.refuse = true; try await mac.work(clock); await phone.sync(); mac.refuse = false
+        XCTAssertEqual(store.read().block(id), before); XCTAssertEqual(store.read().task("luz")?.done, false)
+        await phone.sync(); XCTAssertTrue(mac.transport.parcels.isEmpty, "and it is no change of here")
+        phone.answer(try XCTUnwrap(phone.failures.first), retry: true); await phone.sync(); XCTAssertNil(store.read().block(id))
+        try await mac.work(clock); for _ in 0..<3 { await phone.sync() }
+        XCTAssertFalse(mac.picture.blocks.contains { $0.id == id }); XCTAssertNil(store.read().block(id)); XCTAssertTrue(phone.failures.isEmpty)
+    }
+    /// A move refused and asked for again: taken, it is there also where the picture does not reach.
+    func testAFarMoveAskedForAgainIsSeen() async throws {
+        let (mac, store, phone) = try await pair(), far = today.adding(20, calendar).at(minutes: 600, calendar), later = far.addingTimeInterval(7200); mac.short = true
+        var id = ""
+        store.update { id = $0.save(BlockPlan(title: "Revisión anual", start: far, length: 3600), now: clock, calendar)?.id ?? "" }
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        store.update { _ = $0.move(id, to: later, now: clock, calendar) }; await phone.sync()
+        mac.refuse = true; try await mac.work(clock); await phone.sync(); mac.refuse = false; XCTAssertEqual(store.read().block(id)?.start, far)
+        phone.answer(try XCTUnwrap(phone.failures.first), retry: true); await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.blocks.first { $0.id == id }?.span.start, later); XCTAssertEqual(store.read().block(id)?.start, later)
     }
     /// What is written goes out when its line is finished, and its project with it, also when it is said later: one task on each side, never two nor none.
     func testTheProjectOfWhatIsWrittenReachesTheMac() async throws {
@@ -482,7 +551,6 @@ import XCTest
         XCTAssertEqual(Connection.ops(from: old, to: new, seen: empty, now: clock).count, 3)
         AgendaUndo(before: old, after: new).apply(to: &new); XCTAssertEqual(Connection.ops(from: old, to: new, seen: empty, now: clock), [])
     }
-    /// An unreadable or missing file is an empty agenda, never the order to delete everything in Todoist and Google.
     /// «Deshacer» of an answer lasts: the Mac forgets it too, and it asks again.
     func testAnAnswerTakenBackDoesNotComeBack() async throws {
         let (mac, store, phone) = try await pair(); mac.picture.answers = ["reyes": "nunca"]; try await mac.work(clock); await phone.sync(); let before = store.read(); XCTAssertEqual(before.answers, ["reyes": .never])
@@ -491,6 +559,43 @@ import XCTest
         for _ in 0..<2 { await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never], "also while the Mac does not answer"); try await mac.work(clock) }
         await phone.sync(); XCTAssertEqual(store.read().answers, ["reyes": .never]); XCTAssertNil(store.read().task("regalo")); XCTAssertEqual(mac.picture.answers?["cumple-marta"], "")
     }
+    /// Its block is of a day the Mac's picture does not reach: how often it comes back is still known here, and «Apuntar» does not make another.
+    func testHowOftenIsKeptBeyondThePicture() {
+        var task = TaskEntry(id: "basura", title: "Sacar la basura", due: today.adding(20, calendar), repeats: true); task.rule = "FREQ=WEEKLY;BYDAY=MO"
+        let far = today.adding(20, calendar).at(minutes: 600, calendar), mine = Agenda(tasks: [task], blocks: [Block(id: "casa", title: "Casa", start: far, end: far.addingTimeInterval(3600), tasks: ["basura"])])
+        let there = SyncTask(id: "basura", title: "Sacar la basura", due: SyncDue(day: "\(today.adding(20, calendar))"), later: true, repeats: true), picture = SyncPicture(days: SyncSpan(start: at(0), end: today.adding(14, calendar).start(calendar)), tasks: [there])
+        XCTAssertEqual(Connection.agenda(picture, over: mine, now: clock, calendar).task("basura")?.rule, "FREQ=WEEKLY;BYDAY=MO")
+    }
+    /// What he answers to a contact's birthday stays here; the present he writes down goes, as any task he writes.
+    func testAContactNeverReachesTheMac() async throws {
+        let (mac, store, phone) = try await pair(); mac.picture.answers = [:]; try await mac.work(clock); await phone.sync(); let people = Person.reminders([Person(id: "A1B2", name: "Marta Ruiz", month: 12, day: 28), Person(id: "C3D4", name: "Luis", month: 12, day: 29)], now: clock, calendar)
+        func said() -> String { mac.transport.parcels.values.map { String(decoding: $0.parcel.data, as: UTF8.self) }.joined() }
+        var seen = store.read(); seen.people = people; let rows = seen.asking(now: clock, calendar).filter { $0.id.hasPrefix(Person.prefix) }; XCTAssertEqual(rows.count, 2); let before = store.read()
+        store.update { $0 = seen; $0.answer(rows[0].offer, .done, now: self.clock, self.calendar) }; await phone.sync(); XCTAssertEqual(said(), "", "nothing leaves"); let after = store.read()
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0, now: self.clock) }; await phone.sync(); XCTAssertEqual(said(), "")
+        store.update { $0.answer(rows[1].offer, .write, now: self.clock, self.calendar) }; await phone.sync(); XCTAssertTrue(said().contains("Comprar el regalo de Luis")); store.update { $0.answer(rows[1].offer, .write, now: self.clock, self.calendar) }; XCTAssertEqual(store.read().tasks.count { $0.title.hasSuffix("Luis") }, 1, "pressed twice"); for word in ["Marta", "C3D4", "12-29", "nota", "note", "contacto"] { XCTAssertFalse(said().contains(word), word) }
+        let kept = try FileManager.default.subpathsOfDirectory(atPath: folder.path).compactMap { try? String(contentsOf: self.folder.appendingPathComponent($0), encoding: .utf8) }.joined(); XCTAssertFalse(kept.contains("Marta")); XCTAssertFalse(kept.isEmpty)
+    }
+    /// «Cada lunes sacar la basura»: written here, how often goes with it, and the day it begins. «Deshacer» knows it as its own after going and coming back.
+    func testWhatRepeatsSaysHowOften() async throws {
+        let (mac, store, phone) = try await pair(), what = CaptureParserReader().read("Cada lunes y jueves sacar la basura", now: clock, calendar: calendar, projects: []); var card: CapturePreview?
+        func sent() throws -> [SyncOp] { try mac.transport.parcels.values.flatMap { try SyncCoding.decode(SyncOrder.self, $0.parcel.data).ops } }
+        mac.picture.answers = [:]; mac.picture.repeats = true; try await mac.work(clock); await phone.sync(); let before = store.read()
+        store.update { card = $0.capture(what, now: self.clock, self.calendar) }; let after = store.read(); await phone.sync()
+        XCTAssertEqual(card?.title, "A la lista, cada lunes y jueves"); let made = try XCTUnwrap(store.read().tasks.first { $0.title == "Sacar la basura" }); XCTAssertEqual(made.repeats, true, "also while the Mac does not answer")
+        XCTAssertEqual(try sent(), [.createTask(id: made.id, title: "Sacar la basura", due: SyncDue(day: "2026-12-21"), detail: SyncTaskDetail(repeats: "FREQ=WEEKLY;BYDAY=MO,TH"))])
+        try await mac.work(clock); await phone.sync(); store.update { AgendaUndo(before: before, after: after).apply(to: &$0, now: self.clock) }; XCTAssertNil(store.read().task(made.id)); await phone.sync(); try await mac.work(clock); XCTAssertFalse(mac.picture.tasks.contains { $0.id == made.id })
+        // The Mac of the version before, that keeps his answers and would make it once: he sees it in its name.
+        mac.picture.repeats = nil; try await mac.work(clock); await phone.sync(); store.update { $0.capture(what, now: self.clock, self.calendar) }; await phone.sync()
+        XCTAssertEqual(try sent().compactMap { if case let .createTask(_, title, _, detail) = $0 { "\(title) \(detail?.repeats ?? "una vez")" } else { nil } }, ["Sacar la basura (cada lunes y jueves) una vez"])
+        // Made once, it is one like any other, and «Deshacer» still knows it.
+        let once = try XCTUnwrap(store.read().tasks.first { $0.title.hasPrefix("Sacar") }), was = store.read(); var gone = was; gone.tasks.removeAll { $0.id == once.id }
+        try await mac.work(clock); await phone.sync(); let now = try XCTUnwrap(store.read().task(once.id)); XCTAssertNil(now.repeats); XCTAssertEqual(now.title, "Sacar la basura (cada lunes y jueves)")
+        // Deleted and brought back, its name says it once.
+        let named = store.read(); var out = named; out.removeTask(once.id); XCTAssertEqual(Connection.ops(from: out, to: named, seen: mac.picture, now: clock).compactMap { if case let .createTask(_, title, _, _) = $0 { title } else { nil } }, ["Sacar la basura (cada lunes y jueves)"])
+        store.update { AgendaUndo(before: gone, after: was).apply(to: &$0, now: self.clock) }; XCTAssertNil(store.read().task(once.id))
+    }
+    /// An unreadable or missing file is an empty agenda, never the order to delete everything in Todoist and Google.
     func testALostFileDeletesNothingOnTheMac() async throws {
         let (mac, _, _) = try await pair(), url = folder.appendingPathComponent("agenda.json"), file = FileAgendaStore(url: url), own = folder.appendingPathComponent("own")
         let phone = try Connection(store: file, transport: mac.transport, folder: own, calendar: calendar) { [unowned self] in clock }
@@ -503,6 +608,18 @@ import XCTest
             XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertNotNil(try file.read().task("pan")); XCTAssertNotNil(phone.trouble)
             XCTAssertEqual(try file.read().answers, ["reyes": .never, "navidad": .yes], "«No, nunca» is for good")
         }
+    }
+    /// The app may have been woken by the Mac and closed again before he sees it: it is said until he has had it before him for a day.
+    func testThatItWasRecoveredIsSaidAfterOpeningAgain() async throws {
+        let (mac, _, _) = try await pair(), url = folder.appendingPathComponent("agenda.json"), file = FileAgendaStore(url: url), own = folder.appendingPathComponent("own")
+        func open() throws -> Connection { try Connection(store: file, transport: mac.transport, folder: own, calendar: calendar) { [unowned self] in clock } }
+        var phone = try open(); await phone.sync(); phone.looked(); XCTAssertNil(phone.trouble)
+        try Data("{".utf8).write(to: url); await phone.sync(); let said = try XCTUnwrap(phone.trouble)
+        clock = clock.addingTimeInterval(30 * 3600); phone = try open(); XCTAssertEqual(phone.trouble, said)
+        try await mac.work(clock); await phone.sync(); XCTAssertEqual(phone.trouble, said, "a new photo does not take it away"); XCTAssertTrue(mac.transport.parcels.isEmpty)
+        phone.looked(); await phone.sync(); clock = clock.addingTimeInterval(3600); phone.looked(); await phone.sync(); XCTAssertEqual(phone.trouble, said)
+        clock = clock.addingTimeInterval(23.5 * 3600); phone.looked(); await phone.sync(); XCTAssertNil(phone.trouble)
+        phone = try open(); XCTAssertNil(phone.trouble); XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertTrue(mac.transport.parcels.isEmpty)
     }
     func testOfflineAndRestartLoseNothing() async throws {
         let (mac, store, phone) = try await pair()
