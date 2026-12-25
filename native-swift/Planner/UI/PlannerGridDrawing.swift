@@ -3,7 +3,7 @@ import AppKit
 /// What the grid paints around and under its boxes, and over them (deadlines, now, the drop).
 extension PlannerGrid {
     /// While something is being placed, every hour shows with its line; at rest, the day is quiet (every other hour).
-    var placing: Bool { began && gesture != nil || draft != nil || dropTime != nil }
+    var placing: Bool { began && gesture != nil || draft != nil || composing != nil || dropTime != nil }
 
     /// Every mark under and over the boxes, each at its own place. What has the same `key` as before keeps its picture.
     func layoutMarks() {
@@ -60,6 +60,8 @@ extension PlannerGrid {
         if let draft, draftBlock == nil, let day = geometry.dayIndex(draft.start) {
             let rect = draftRect(day: day, draft.start, draft.end)
             marks.append(PlannerMark(rect) { [unowned self] in drawTitledDraft(rect) })
+        } else if let rect = composeRect() {
+            marks.append(PlannerMark(rect) { [unowned self] in drawComposingDraft(rect) })
         }
         return marks
     }

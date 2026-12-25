@@ -3,9 +3,14 @@ import MotionSystem
 
 /// The column's buttons, all the system's (`NSButton` with SF Symbols); a kind says which one.
 final class TaskButton: SpokenButton {
-    /// `checkbox`: Reminders' circle. `switchTask`: ▶'s place while a block runs, ⇄, so it never reads as a second start.
-    /// `date`: a row's date, or a small calendar without one. `open`: a row's link. `add` and `menu`: the column's foot.
-    enum Kind: Equatable { case checkbox(done: Bool, small: Bool), play, switchTask, more, date, text, start(switching: Bool), link, icon(ThemeIcon), open, add, menu }
+    /// `checkbox`: Reminders' circle. `pick`: square checkbox while composing a block. `switchTask`: ▶'s place while a
+    /// block runs, ⇄, so it never reads as a second start. `date`: a row's date, or a small calendar without one.
+    /// `open`: a row's link. `add` and `menu`: the column's foot. `duration`, `confirm`, `cancelCompose`, `moreOptions`:
+    /// block composition controls.
+    enum Kind: Equatable {
+        case checkbox(done: Bool, small: Bool), pick(Bool), play, switchTask, more, date, text, start(switching: Bool)
+        case link, icon(ThemeIcon), open, add, menu, duration(Bool), confirm, cancelCompose, moreOptions
+    }
     var kind: Kind { didSet { if kind != oldValue { changed() } } }
     /// Replaces the kind's own colour (a date's urgency, the ink over a coloured row).
     var tint: NSColor? { didSet { if tint != oldValue { changed() } } }
@@ -76,6 +81,10 @@ final class TaskButton: SpokenButton {
             isBordered = false; setButtonType(.momentaryChange)
             symbol(done ? "checkmark.circle.fill" : "circle", small ? 15 : 19, .light, colors: done ? [tint == nil ? style.foreground : style.background, tint ?? style.done] : [tint ?? style.control])
             setAccessibilityRole(.checkBox); setAccessibilityValue(done ? 1 : 0)
+        case let .pick(selected):
+            isBordered = false; setButtonType(.momentaryChange)
+            symbol(selected ? "checkmark.square.fill" : "square", 19, selected ? .medium : .light, colors: selected ? [tint == nil ? style.onForeground : style.background, tint ?? style.foreground] : [tint ?? style.control])
+            setAccessibilityRole(.checkBox); setAccessibilityValue(selected ? 1 : 0)
         case .play: isBordered = false; symbol("play.circle.fill", 19, colors: [style.onForeground, style.foreground])
         case .switchTask: isBordered = false; symbol("arrow.left.arrow.right.circle.fill", 19, colors: [style.foreground, style.soft])
         case .more: isBordered = false; symbol("ellipsis.circle.fill", 19, colors: [style.foreground, style.soft])
@@ -95,6 +104,24 @@ final class TaskButton: SpokenButton {
                 wide.isTemplate = true; image = wide
             }
         case .menu: quiet(.large); symbol("chevron.down", 10, .bold); imagePosition = .imageTrailing; font = .systemFont(ofSize: 15); setAccessibilityRole(.popUpButton)
+        case let .duration(selected):
+            setButtonType(.pushOnPushOff); isBordered = true; bezelStyle = .push; controlSize = .small
+            state = selected ? .on : .off
+            font = .systemFont(ofSize: 12, weight: selected ? .semibold : .medium)
+            imagePosition = .noImage; showsBorderOnlyWhileMouseInside = false
+            bezelColor = selected ? tint : nil
+            contentTintColor = nil
+            setAccessibilityRole(.radioButton); setAccessibilityValue(selected ? 1 : 0)
+        case .confirm:
+            push(.regular); bezelColor = Theme.text; tintProminence = .primary; imagePosition = .noImage
+            keyEquivalent = "\r"; keyEquivalentModifierMask = .command
+            font = .systemFont(ofSize: 13, weight: .semibold)
+        case .cancelCompose:
+            push(.regular); imagePosition = .noImage; bezelColor = nil; tintProminence = .secondary
+            font = .systemFont(ofSize: 13, weight: .medium)
+        case .moreOptions:
+            push(.regular); bezelColor = nil; tintProminence = .secondary
+            symbol("pencil", 13, .medium, colors: [style.foreground])
         }
         if answers { setAccessibilityRole(.button); setAccessibilityValue(nil) }
     }

@@ -289,24 +289,39 @@ import TasksDomain
     try check("pick: free time says how long it is under the pointer", grid.hoveredGap == DateInterval(start: day.at(12), end: day.at(14)))
     try shot("1-raton")
     click(grid, free)
-    try check("pick: pressed, the day lights the hour and the column asks for it", planner.picking == DateInterval(start: day.at(12), end: day.at(13)) && column.filling == day.at(12) && row(one) != nil)
+    try check("pick: pressed at 13:00, composition opens at 13:00 (not gap start 12:00) without writing anything",
+        organizer.composing?.start == day.at(13) && organizer.composing?.end == day.at(14) && column.filling == day.at(13) && row(one) != nil)
     try shot("2-pregunta")
-    choose(one)
-    try check("pick: a click on a task puts it there for an hour, keeps it in the list, and the question moves on", planned(one) == [12, 13] && column.filling == day.at(13) && row(one) != nil && organizer.openSession == nil && grid.hoveredGap == nil)
-    try shot("3-siguiente")
-    choose(two)
-    try check("pick: past the meeting, to the next free time", planned(two) == [13, 14] && column.filling == day.at(15))
-    choose(three)
-    try check("pick: a shorter gap gives what it has", planned(three) == [15, 16] && planner.picking == DateInterval(start: day.at(16), end: day.at(16.5)))
-    try shot("4-hueco-corto")
+    let eventsBefore = day.fixture.service.events.count
+    choose(one); choose(two)
+    try check("pick: clicking tasks only checks them and writes nothing to Google until «Poner»",
+        organizer.composing?.tasks == [one, two] && day.fixture.service.events.count == eventsBefore && organizer.openSession == nil && grid.hoveredGap == nil)
+    try shot("3-marcadas")
+    // Clicking another gap moves the draft while keeping the checked tasks; «Poner» creates ONE block with all of them and ends composition.
+    let afternoon = NSPoint(x: grid.geometry.columnX(0) + 300, y: grid.geometry.y(hour: 15))
+    click(grid, afternoon)
+    try check("pick: clicking another gap moves the draft and keeps its tasks",
+        organizer.composing?.start == day.at(15) && organizer.composing?.tasks == [one, two])
+    organizer.setComposeDuration(minutes: 90)
+    try check("pick: setting 90 min grows the draft to 16:30", organizer.composing?.end == day.at(16.5))
+    try shot("4-hueco-largo")
+    column.composeCommit.performClick(nil)
+    let created = day.fixture.service.events.first { $0.start == CalendarDates.text(day.at(15)) && $0.end == CalendarDates.text(day.at(16.5)) }
+    try check("pick: «Poner» creates one block with all checked tasks, keeps them in the list, and closes composition",
+        created != nil && created.flatMap { organizer.state.blockTasks[$0.eventID]?.map(\.taskID) } == [one, two]
+        && organizer.composing == nil && column.filling == nil && row(one) != nil && row(two) != nil)
     try day.shell.undoAction?()
-    try check("pick: «Deshacer» takes the last one out and the task is in the list again", planned(three) == nil && spin { row(three) != nil })
+    try check("pick: one «Deshacer» removes the whole multi-task block", !day.fixture.service.events.contains { $0.eventID == created?.eventID })
+    // Esc with 2+ checked tasks offers «Bloque descartado.» [Recuperar]; Esc with 0 tasks closes quietly.
+    organizer.startPicking(DateInterval(start: day.at(15), end: day.at(16.5)))
+    choose(one); choose(three)
     let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: day.fixture.window.window.windowNumber, context: nil, characters: "\u{1b}",
                                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
-    try check("pick: Esc ends it on both sides, and the date is back", day.shell.view.keyFirst(esc) && organizer.picking == nil && column.filling == nil && planner.picking == nil && !day.shell.view.keyFirst(esc))
+    try check("pick: Esc with 2+ tasks cancels and offers «Recuperar»",
+        day.shell.view.keyFirst(esc) && organizer.composing == nil && column.filling == nil && day.notice == "Bloque descartado.")
     try shot("5-fin")
     organizer.startPicking(DateInterval(start: day.at(15), end: day.at(16.5))); planner.step(1)
-    try check("pick: another day is another question", organizer.picking == nil && column.filling == nil)
+    try check("pick: changing day with nothing marked closes composition", organizer.composing == nil && column.filling == nil)
 }
 
 @MainActor private func runningGrows(_ state: URL, _ check: (String, Bool) throws -> Void) throws {

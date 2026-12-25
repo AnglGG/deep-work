@@ -144,8 +144,10 @@ struct OrganizerState: Codable, Equatable {
     var overtimePushed: [String: Date] = [:]
     /// The blocks already said to have no room while a session goes past its end.
     var overtimeStuck = Set<String>()
-    /// «¿Qué haces a las 13:00?»: the free slot waiting for a task (`OrganizerPicking`).
-    var picking: DateInterval? { didSet { if picking != oldValue { screen.planner.picking = picking; screen.column.filling = picking?.start; screen.needsLayout = true } } }
+    /// Multi-task work block being composed in the column and previewed live on the day grid (`OrganizerPicking`).
+    var composing: BlockComposition? { didSet { if composing != oldValue { syncComposing() } } }
+    /// Compatibility accessor for the composed block's span (nil when not composing).
+    var picking: DateInterval? { composing.map { DateInterval(start: $0.start, end: $0.end) } }
     var endNoticeShown: String?
     private var syncingRunningBlock = false
     var lastRemoteRunning: [String: (end: String, title: String)] = [:]
@@ -478,6 +480,7 @@ struct OrganizerState: Codable, Equatable {
         renderedMinute = Self.minute(now)
         settlePendingUndos()
         readAgain()
+        pruneComposingTasks()
         // One attribution per render: the planner, the week figures and today's capacity share these items.
         let planned = OrganizerPlan.items(reading, now: now, within: range)
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)), calendar: calendar)
@@ -712,9 +715,8 @@ struct OrganizerState: Codable, Equatable {
         }
         planner.onRangeChange = { [weak self] mode, anchor in
             guard let self else { return }
-            // Another day is another question.
-            stopPicking()
             self.mode = mode; self.anchor = anchor; render()
+            followComposingRangeChange(mode: mode, anchor: anchor)
         }
         planner.onStart = { [weak self] id in self?.coalescingRenders { self?.startBlock(id) } }
         planner.onFinish = { [weak self] id in self?.coalescingRenders { self?.finishBlock(id) } }
@@ -1014,15 +1016,28 @@ struct OrganizerState: Codable, Equatable {
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }), notice: "Guardada tu versión en \(OrganizerText.source(item)).")
     }
 
-    /// ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión): with a block's session open, the task switches in
-    /// (`switchToTask`); its own block under way starts with it; otherwise a one-hour block from now is made and
-    /// started, as dropping it on the hour now. Only without a reachable calendar does a plain one-hour timer start.
+    /// ▶ «Hacer ahora» on a row: with a block's session open, switches into it (`switchToTask`); its own block under
+    /// way starts with it; otherwise opens block composition from now with the task checked («Empezar 1 tarea»,
+    /// `⌘↵` starts at once) so you can add more tasks or adjust duration first. Without a calendar: plain timer.
     func startTask(_ id: String, minutes: Int?) {
         guard let item = tasks.item(id: id), !switchToTask(id) else { return }
         if let own = reading.events.first(where: { OrganizerPlan.taskID(url: $0.url) == id && inProgress($0) }) {
             startBlock(own, focus: id); return
         }
-        if canPlan, openSession == nil { focusDrop(id, now: now()); return }
+        if canPlan, openSession == nil {
+            let from = dropStart(now())
+            let limit = composeLimit(from: from)
+            let wanted = from.addingTimeInterval(TimeInterval((minutes ?? OrganizerDrop.blockMinutes) * 60))
+            let end = max(from.addingTimeInterval(900), min(limit, wanted))
+            if mode == .week {
+                var draft = newDraft(start: from, end: end, title: "")
+                if let linked = linkedTask(id) { draft.tasks = [linked]; draft.task = linked }
+                openEditor(draft); return
+            }
+            if !calendar.isDate(anchor, inSameDayAs: from) { anchor = calendar.startOfDay(for: from); render() }
+            startComposing(start: from, end: end, limit: limit, tasks: [id], starts: true)
+            return
+        }
         let block = reading.events.first { OrganizerPlan.taskID(url: $0.url) == id && CalendarDates.parse($0.end).map { $0 > now() } == true }
         let kind = block.map { runtime.calendar.workKind($0) == "shallow" ? "shallow" : "deep" } ?? "deep"
         let duration = block.flatMap(blockMinutes) ?? minutes ?? OrganizerDrop.blockMinutes
@@ -1230,9 +1245,15 @@ struct OrganizerState: Codable, Equatable {
     }
 
     func createBlock(title: String, start: Date, end: Date, taskID: String?) {
-        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: title, start: CalendarDates.text(start), end: CalendarDates.text(end))
-        fields.url = taskID.map(OrganizerPlan.blockURL) ?? ""
-        createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.")
+        createBlock(title: title, start: start, end: end, tasks: taskID.map { [$0] } ?? [])
+    }
+
+    func createBlock(title: String, start: Date, end: Date, tasks taskIDs: [String]) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalTitle = trimmed.isEmpty ? automaticBlockName(for: taskIDs) : trimmed
+        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: finalTitle, start: CalendarDates.text(start), end: CalendarDates.text(end))
+        fields.url = taskIDs.first.map(OrganizerPlan.blockURL) ?? ""
+        createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.", tasks: taskIDs.count > 1 ? taskIDs : [])
     }
 
     /// Moves or resizes an own block (a repeating one asks «Solo este / Este y los siguientes / Todos» first).

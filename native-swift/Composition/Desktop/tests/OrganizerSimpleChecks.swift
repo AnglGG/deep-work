@@ -45,7 +45,7 @@ import TasksDomain
         spin { fixture.source.items["t5"]?.completed == false && organizer.blockDetail(single)?.blockTasks.first?.outcome == nil })
 
     // 2. «Sacar del bloque» of the task in focus: it stops being the active one; the session goes on.
-    setClock(fixture.at(14)); planner.onDropTask(call, fixture.at(14)); organizer.render()
+    setClock(fixture.at(14)); planner.onDropTask(call, fixture.at(14)); organizer.commitComposing(); organizer.render()
     guard let running = organizer.runningBlock, organizer.activeTask == call else { try check("Round 4: a block runs with its task", false); return }
     organizer.removeFromBlock(running.eventID, call)
     try check("Round 4: taking the active task out of its block leaves no task in focus, the session runs",
@@ -161,6 +161,7 @@ import TasksDomain
     let blocksBefore = fixture.service.events.count, loose = fixture.taskID("t4")
     let hadIt = organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == loose } == true
     organizer.dropTask(loose, inBlock: running.eventID)
+    organizer.commitComposing()
     try check("Round 8: a task dropped on a block finished early makes a block of its own in the freed time",
         !hadIt && spin { fixture.service.events.count == blocksBefore + 1 }
             && organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == loose } != true)
@@ -229,7 +230,7 @@ import TasksDomain
     let notch = OrganizerNotch(notch: surface, organizer: organizer, now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
     defer { notch.stop(); organizer.endWarning?.cancel(); organizer.stop() }
     setClock(fixture.at(14))
-    planner.onDropTask(practice, fixture.at(14))
+    planner.onDropTask(practice, fixture.at(14)); organizer.commitComposing()
     guard let block = organizer.runningBlock else { try check("Continuity: a block runs", false); return }
     planner.onDropTaskInBlock(call, block.eventID)
     organizer.render()
@@ -330,7 +331,7 @@ import TasksDomain
         organizer.currentSlot(fixture.at(14)) && !organizer.currentSlot(fixture.at(14, 45)) && !organizer.currentSlot(fixture.at(14, 15)))
 
     // 8. Completing from the notch offers the window's own «Deshacer» there too: used once, from either place.
-    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14)); organizer.render()
+    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14)); organizer.commitComposing(); organizer.render()
     guard let running = organizer.runningBlock else { try check("Continuity: a second block runs", false); return }
     planner.onDropTaskInBlock(call, running.eventID); organizer.render()
     let before = organizer.tasks.item(id: call)?.completed, marked = surface.view.feed.blockTasks.first { $0.id == call }?.done
@@ -435,7 +436,7 @@ import TasksDomain
 
     // Dropped on the hour now: a one-hour block from this minute, started at once; a second task joins it.
     setClock(fixture.at(14))
-    planner.onDropTask(practice, fixture.at(14))
+    planner.onDropTask(practice, fixture.at(14)); organizer.commitComposing()
     guard let block = organizer.runningBlock, organizer.openSession != nil else { try check("Simple: a block runs", false); return }
     try check("Simple: dropping on the hour now starts a one-hour block at once",
         CalendarDates.parse(block.start) == fixture.at(14) && CalendarDates.parse(block.end) == fixture.at(15) && organizer.activeTask == practice)
@@ -539,7 +540,7 @@ import TasksDomain
     try check("Simple: Google asking to sign in leaves the last copy stale and planning allowed",
         organizer.reading.stale && organizer.calendarQuery.status == "signin" && organizer.canPlan)
     let demo = fixture.taskID("t4")
-    planner.onDropTask(demo, fixture.at(17))
+    planner.onDropTask(demo, fixture.at(17)); organizer.commitComposing()
     func shown() -> Bool { planner.state.items.contains { $0.kind == .block && $0.taskID == demo && $0.start == fixture.at(17) && $0.end == fixture.at(18) } }
     try check("Simple: a block dropped while Google is out is shown at once (one hour), without opening Ajustes or Reconectar",
         shown() && !organizer.screen.reconnectOpen && organizer.googleCache.contains { OrganizerPlan.taskID(url: $0.url) == demo })

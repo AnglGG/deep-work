@@ -225,6 +225,7 @@ final class PlannerTaskPicker: NSView {
 final class PickerSearch: NSSearchField, NSSearchFieldDelegate {
     var field: NSSearchField { self }
     var onChange: (String) -> Void = { _ in }, onEnter: () -> Void = {}
+    var onDown: (() -> Void)?, onEscape: (() -> Bool)?
     var text: String { get { stringValue } set { stringValue = newValue } }
     init() {
         super.init(frame: .zero)
@@ -233,8 +234,10 @@ final class PickerSearch: NSSearchField, NSSearchFieldDelegate {
     required init?(coder: NSCoder) { fatalError() }
     func controlTextDidChange(_ notification: Notification) { onChange(stringValue) }
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
-        onEnter(); return true
+        if selector == #selector(NSResponder.insertNewline(_:)) { onEnter(); return true }
+        if selector == #selector(NSResponder.moveDown(_:)), let onDown { onDown(); return true }
+        if selector == #selector(NSResponder.cancelOperation(_:)), let onEscape, onEscape() { return true }
+        return false
     }
 }
 

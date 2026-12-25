@@ -290,16 +290,12 @@ final class FlowTests: XCTestCase {
     /// What is done every day, in one gesture each.
     func testOneGesture() {
         launch(); bar("Tareas")
-        slide("tarea-b", right: true); title("Hoy a las 13:00, Revisar fotos del otoño"); tap("deshacer"); XCTAssertTrue(find("tarea-b").appears(within: patience))
+        slide("tarea-b", right: true); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected); tap("cancelar")
         slide("tarea-d", right: false); title("Borrada"); tap("deshacer"); XCTAssertTrue(find("tarea-d").appears(within: patience))
         tap("completar-f"); title("Hecha"); tap("deshacer"); XCTAssertTrue(find("tarea-f").appears(within: patience))
-        bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mirar la factura de la luz' AND label CONTAINS 'Lo primero'")).firstMatch
-        XCTAssertTrue(first.appears(within: patience)); picture("hueco-mantener"); first.tap(); title("Hoy a las 13:00, Mirar la factura de la luz")
-        // One that is not among the first: hold and touch it, further down.
-        tap("deshacer"); let gap = find("hueco-13:00"); XCTAssertTrue(gap.appears(within: patience)); gap.press(forDuration: 0.8)
-        let last = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Preparar los pedidos'")).firstMatch
-        for _ in 0..<4 where !(last.exists && last.isHittable) { app.swipeUp(velocity: .slow) }
-        picture("hueco-otra"); last.tap(); title("Hoy a las 13:00, Preparar los pedidos antes del viernes")
+        bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let ninety = app.buttons["1 h 30"].firstMatch
+        XCTAssertTrue(ninety.appears(within: patience)); picture("hueco-mantener"); ninety.tap(); title("¿Qué haces a las 13:00?"); XCTAssertEqual(find("plan-dura").label, "1 h 30")
+        tap("cancelar")
         find("horas").firstMatch.swipeLeft(velocity: .fast); title("Martes 22")
     }
     /// A block made a quarter of an hour long makes the hours of its day taller, and stays where it was; ending one leaves the day as it is.

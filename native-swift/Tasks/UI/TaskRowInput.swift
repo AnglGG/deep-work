@@ -41,9 +41,9 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
     func menu(bar: Bool = false) -> NSMenu? {
         guard editor == nil, !actions.isEmpty else { return nil }
         guard look.filling else { return rowMenu(bar: bar) }
-        // «¿Qué haces a las 13:00?»: every part of the row answers, so that is all there is to do.
+        // While composing a block, the row toggles membership in the block.
         let menu = NSMenu(title: "Tarea"); menu.autoenablesItems = false
-        let choose = TaskMenuAction(title: "Poner en el hueco", keyEquivalent: "\r") { [weak self] in self?.onClick() }
+        let choose = TaskMenuAction(title: look.picked ? "Quitar del bloque" : "Añadir al bloque", keyEquivalent: "\r") { [weak self] in self?.onClick() }
         choose.keyEquivalentModifierMask = []; menu.addItem(choose)
         return menu
     }
@@ -94,7 +94,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         func action(_ name: String, _ run: @escaping (TaskRowView) -> Void) -> NSAccessibilityCustomAction {
             NSAccessibilityCustomAction(name: name) { [weak self] in guard let self else { return false }; run(self); return true }
         }
-        if look.filling { return [action("Poner en el hueco") { $0.onClick() }] }
+        if look.filling { return [action(look.picked ? "Quitar del bloque" : "Añadir al bloque") { $0.onClick() }] }
         var result = [action(item.completed ? "Marcar como pendiente" : "Completar") { $0.toggleComplete() }]
         if !item.completed && !look.active { result.append(action(look.switching ? "Cambiar a esta tarea" : "Empezar") { $0.start() }) }
         if openButton != nil { result.append(action("Abrir enlace") { $0.onOpenLink($0.item.id) }) }
@@ -165,11 +165,11 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         if event.isARepeat, ![48, 125, 126].contains(event.keyCode) { return }
         if look.placeholder, ![125, 126].contains(event.keyCode) { super.keyDown(with: event); return }
         switch event.keyCode {
-        case 36, 76: look.filling ? onAnswer(onClick) : beginEditing()
-        case 49: item.completed ? toggleComplete() : onAnswer(toggleComplete)
+        case 36, 76: look.filling ? onClick() : beginEditing()
+        case 49: look.filling ? onClick() : (item.completed ? toggleComplete() : onAnswer(toggleComplete))
         case 53: if editor != nil { endEditing() } else if !onEscape() { super.keyDown(with: event) }
-        case 125: onMove(1)
-        case 126: onMove(-1)
+        case 125 where !event.modifierFlags.contains(.option): onMove(1)
+        case 126 where !event.modifierFlags.contains(.option): onMove(-1)
         default:
             let plain = event.modifierFlags.intersection([.command, .control, .option]).isEmpty, key = event.charactersIgnoringModifiers ?? ""
             if plain, editor == nil, !actions.isEmpty, key.lowercased() == "k" { showActions() }

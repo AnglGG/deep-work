@@ -58,3 +58,22 @@ public struct TaskBlockOption: Equatable {
     public var label: String
     public init(id: String, label: String) { self.id = id; self.label = label }
 }
+
+/// A work block being composed in the column («¿Qué haces a las 13:00?»): multiple tasks checked, custom duration,
+/// and an explicit «Poner» / «Empezar» button.
+public struct TaskBlockComposition: Equatable {
+    public var start: Date
+    public var end: Date
+    /// Maximum allowed end (next block/meeting or end of day); duration pills exceeding this are disabled.
+    public var limit: Date
+    /// Selected task IDs in selection order.
+    public var tasks: [String]
+    /// True when composing a block starting right now («Empezar» instead of «Poner»).
+    public var starts: Bool
+
+    public init(start: Date, end: Date, limit: Date, tasks: [String] = [], starts: Bool = false) {
+        self.start = start; self.end = end; self.limit = limit; self.tasks = tasks; self.starts = starts
+    }
+    public var minutes: Int { max(15, Int(round(end.timeIntervalSince(start) / 60))) }
+    public var maxMinutes: Int { max(15, Int(round(limit.timeIntervalSince(start) / 60))) }
+}

@@ -18,6 +18,7 @@ extension DesktopOrganizer {
             guard let self else { return }
             if more { openEditor(newDraft(start: start, end: end, title: title)) } else { createTitled(title, start: start, end: end) }
         }
+        planner.onComposeSpan = { [weak self] start, end in self?.composeSpan(start: start, end: end) }
         planner.onQuickCreate = { [weak self] in self?.quickCreateBlock() }
         planner.onEdit = { [weak self] id in self?.editBlock(id) }
         planner.onDuplicate = { [weak self] id in self?.duplicateBlock(id) }
@@ -31,12 +32,7 @@ extension DesktopOrganizer {
             copy(event, start: start, end: end, notice: "Copia creada en Google Calendar.")
         }
         planner.onJoinMeet = { [weak self] url in URL(string: url).map { self?.openURL($0) } }
-        planner.onFirstBlock = { [weak self] in
-            guard let self, screen.blockEditor == nil else { return }
-            guard canPlan else { calendarSetup(); return }
-            let start = suggestedStart(anchor)
-            openEditor(newDraft(start: start, end: start.addingTimeInterval(3600), title: ""))
-        }
+        planner.onFirstBlock = { [weak self] in self?.quickCreateBlock() }
         planner.onOpenTask = { [weak self] id in
             guard let self, let item = tasks.item(id: id) else { return }
             locateTask(item, followDate: false)
@@ -50,6 +46,15 @@ extension DesktopOrganizer {
         shell?.view.keyFirst = { [weak self] event in
             guard let self else { return false }
             if let editor = screen.blockEditor { return editor.handleKey(event) }
+            if composing != nil, event.type == .keyDown {
+                let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                if flags == .command, event.keyCode == 36 || event.keyCode == 76 { commitComposing(); return true }
+                if flags == .command, (event.charactersIgnoringModifiers ?? "").lowercased() == "e" { openComposeInEditor(); return true }
+                if flags == .option || flags == [.option, .shift], event.keyCode == 126 || event.keyCode == 125 {
+                    stepComposeDuration(step: event.keyCode == 125 ? 1 : -1, overlap: flags.contains(.shift)); return true
+                }
+                if event.keyCode == 53, !(screen.window?.firstResponder is NSTextView) { cancelComposing(); return true }
+            }
             if event.type == .keyDown, !event.isARepeat,
                event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
                event.charactersIgnoringModifiers?.lowercased() == "n",
@@ -57,7 +62,6 @@ extension DesktopOrganizer {
                 quickCreateBlock(); return true
             }
             if let move = navigation(for: event) { move(); return true }
-            if event.type == .keyDown, event.keyCode == 53, picking != nil, !(screen.window?.firstResponder is NSTextView) { stopPicking(); return true }
             if screen.planner.handleKey(event) { return true }
             guard event.type == .keyDown, event.keyCode == 53, resultReturn != nil,
                   !(screen.window?.firstResponder is NSTextView), !(screen.window?.firstResponder is TaskRowView) else { return false }
@@ -149,9 +153,11 @@ extension DesktopOrganizer {
     }
     func draft(_ event: CalendarEvent) -> PlannerBlockDraft? {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
-        let blockTaskList = checklist(event).compactMap(linkedTask)
+        let taskIDs = checklist(event)
+        let blockTaskList = taskIDs.compactMap(linkedTask)
         let primary = OrganizerPlan.taskID(url: event.url).flatMap(linkedTask) ?? blockTaskList.first
-        return PlannerBlockDraft(id: event.eventID, title: event.title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
+        let title = event.title == automaticBlockName(for: taskIDs) ? "" : event.title
+        return PlannerBlockDraft(id: event.eventID, title: title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
             calendarID: event.calendarID, calendars: calendarChoices, meetURL: event.meetURL, addMeet: event.addMeet,
             task: primary, tasks: blockTaskList, notes: event.notes,
             deep: runtime.calendar.workKind(event) != "shallow", reminderMinutes: event.reminderMinutes)
@@ -167,7 +173,8 @@ extension DesktopOrganizer {
         // Its place may not be known yet, just opened: it does not change by itself.
         var places = blockDestinations(); if written, !places.contains(draft.destination) { places.append(draft.destination) }
         let editor = PlannerBlockEditor(draft, calendar: calendar, destinations: places)
-        editor.taskChoices = tasks.items.filter { !$0.completed }.prefix(40).compactMap { linkedTask($0.id) }
+        editor.autoTitle = { [weak self] list in self?.automaticBlockName(for: list.map(\.id)) ?? BlockName.fallback }
+        editor.taskChoices = blockTaskChoices(except: seen?.eventID)
         editor.onCancel = { [weak self] in self?.closeEditor() }
         editor.onSave = { [weak self] draft in self?.saveDraft(draft) }
         editor.today = now()
@@ -176,12 +183,31 @@ extension DesktopOrganizer {
         if written { keepDraft(editor.written, of: seen) }
         screen.blockEditor = editor
     }
-    /// Opens an inline block draft on the next real free slot of the visible day (⌘N anywhere or `c` on the calendar).
+    /// Double-click or drag on free time on the grid: opens multi-task composition in day mode (with focus on the
+    /// title field) or the full block editor in week mode.
+    func composeSpan(start: Date, end: Date) {
+        guard screen.blockEditor == nil else { return }
+        guard canPlan else { calendarSetup(); return }
+        if mode == .week { openEditor(newDraft(start: start, end: end, title: "")); return }
+        startComposing(start: start, end: end, limit: composeLimit(from: start), starts: currentSlot(start), focusTitle: true)
+    }
+    /// Opens block composition on the first free gap of the visible day (⌘N, `c`, or «+ Crear un bloque»), or the
+    /// full editor in week view. If today has no free time left, offers «Hoy no queda hueco.» [Ver mañana].
     func quickCreateBlock() {
         guard screen.blockEditor == nil else { return }
         guard canPlan else { calendarSetup(); return }
-        let slot = nextFreeSlot(on: anchor, durationMinutes: 60, shorter: true)
-        screen.planner.beginQuickDraft(start: slot.start, end: slot.end)
+        if mode == .week {
+            let slot = nextFreeSlot(on: anchor, durationMinutes: 60, shorter: true)
+            openEditor(newDraft(start: slot.start, end: slot.end, title: "")); return
+        }
+        let targetDay = calendar.startOfDay(for: max(anchor, calendar.startOfDay(for: now())))
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: targetDay) ?? targetDay.addingTimeInterval(86400)
+        let gaps = screen.planner.state.gaps(from: targetDay, to: dayEnd)
+        guard let gap = gaps.first else {
+            shell?.offer("Hoy no queda hueco.", button: "Ver mañana") { [weak self] in self?.screen.planner.step(1) }
+            return
+        }
+        startComposing(in: gap, focusTitle: true)
     }
     /// The first free time of `day` that holds at least 15 minutes, `durationMinutes` long or up to where it ends (the
     /// same rule as a drop's block), from the next quarter; with none, the usual suggestion.
@@ -257,10 +283,16 @@ extension DesktopOrganizer {
         guard canPlan else { calendarSetup(); return }
         let targetDay = task.due.flatMap { RoutineDays.date($0.date, calendar) } ?? anchor
         let slot = nextFreeSlot(on: targetDay, durationMinutes: OrganizerDrop.blockMinutes)
-        var draft = newDraft(start: slot.start, end: slot.end, title: task.title)
-        draft.task = linkedTask(id)
-        planReturnID = id
-        openEditor(draft)
+        if mode == .week {
+            var draft = newDraft(start: slot.start, end: slot.end, title: "")
+            if let linked = linkedTask(id) { draft.tasks = [linked]; draft.task = linked }
+            planReturnID = id
+            openEditor(draft); return
+        }
+        if !calendar.isDate(anchor, inSameDayAs: slot.start) {
+            anchor = calendar.startOfDay(for: slot.start); render()
+        }
+        startComposing(start: slot.start, end: slot.end, limit: composeLimit(from: slot.start), tasks: [id], starts: currentSlot(slot.start))
     }
     func closeEditor() {
         let id = screen.blockEditor?.draft.id
@@ -316,8 +348,12 @@ extension DesktopOrganizer {
         }
     }
     func saveDraft(_ draft: PlannerBlockDraft) {
-        if draft.id.isEmpty, draft.destination != "google" { saveBlockAsTask(draft); return }
         let taskIDs = (draft.tasks.isEmpty ? (draft.task.map { [$0] } ?? []) : draft.tasks).map(\.id)
+        if draft.id.isEmpty, draft.destination != "google", taskIDs.isEmpty { saveBlockAsTask(draft); return }
+        var draft = draft
+        if draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft.title = automaticBlockName(for: taskIDs)
+        }
         guard !draft.id.isEmpty else {
             // One Google refused goes with what it carried (`unmade`); its guests are written to with his yes only.
             let made = fields(draft, over: editing?.seen), told = made.guestsTold(over: nil)

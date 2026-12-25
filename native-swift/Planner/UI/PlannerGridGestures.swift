@@ -30,6 +30,10 @@ extension PlannerGrid {
         if event.clickCount > 1, vacated { gesture = nil; return }
         vacated = false
         if draft != nil { commitDraft(more: false) }
+        if let comp = composing, onComposeBottomEdge(at: point) {
+            gesture = .resizeCompose(start: comp.start, end: comp.end, limit: comp.limit)
+            return
+        }
         window?.makeFirstResponder(self); showsFocus = false
         guard let slot = geometry.time(at: point) else { return }
         pointerTime = slot.date
@@ -84,7 +88,9 @@ extension PlannerGrid {
         let start = freeStart(day: day, geometry.atNow(geometry.snap(day: day, y: point.y, rule: .down), floor: true))
         let end = min(geometry.dayEnd(day), start.addingTimeInterval(3600))
         let span = shift ? (start: start, end: end) : freeSpan(day: day, from: start, to: end)
-        if span.end.timeIntervalSince(span.start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) { beginDraft(span.start, span.end) }
+        if span.end.timeIntervalSince(span.start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) {
+            if usesComposeSpan() { onComposeSpan(span.start, span.end) } else { beginDraft(span.start, span.end) }
+        }
     }
     func drag(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil); moved = true
@@ -127,6 +133,15 @@ extension PlannerGrid {
             gesture = .resize(id: id, start: newStart, end: newEnd, top: top)
             rearrangement = top ? nil : arrange(id, start: newStart, end: newEnd, resizing: true)
             relayout()
+        case let .resizeCompose(start, end, limit)?:
+            guard let day = geometry.dayIndex(start) else { return }
+            let step = TimeInterval(PlannerGeometry.snapMinutes * 60)
+            let maxEnd = event.modifierFlags.contains(.shift) ? geometry.dayEnd(day) : limit
+            let snapped = geometry.snap(day: day, y: point.y)
+            let newEnd = min(maxEnd, max(start.addingTimeInterval(step), snapped))
+            guard newEnd != end else { return }
+            gesture = .resizeCompose(start: start, end: newEnd, limit: limit)
+            layoutDraft(); redraw()
         case nil: break
         }
     }
@@ -141,13 +156,24 @@ extension PlannerGrid {
             }
             select(id); onOpen(id); return
         }
-        if !moved, case .create? = finished, !wasDismissing, event.clickCount == 1, let gap = gap(at: convert(event.locationInWindow, from: nil)) { onGap(gap); return }
+        if !moved, case .create? = finished, !wasDismissing, event.clickCount == 1 {
+            let pt = convert(event.locationInWindow, from: nil)
+            if let gap = gap(at: pt), let slot = geometry.time(at: pt) {
+                let clicked = geometry.instant(day: slot.day, y: pt.y)
+                if let fn = onGapAt { fn(gap, clicked) } else { onGap(gap) }
+                return
+            }
+        }
         guard moved, let finished else { return }
         switch finished {
         case let .create(day, from, to):
             let span = createSpan(day: day, from: from, to: to)
             guard span.end.timeIntervalSince(span.start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) else { break }
-            if let block = span.block { beginTaskDraft(block, span.start, span.end) } else { beginDraft(span.start, span.end) }
+            if let block = span.block { beginTaskDraft(block, span.start, span.end) }
+            else if usesComposeSpan() { onComposeSpan(span.start, span.end) }
+            else { beginDraft(span.start, span.end) }
+        case let .resizeCompose(_, end, _):
+            onComposeResize(end)
         case let .move(id, _, start, end), let .resize(id, start, end, _):
             // The pointer let go: the grip goes, whether or not the block changed (it stays selected when it did).
             showGrip(nil)
@@ -157,9 +183,10 @@ extension PlannerGrid {
             if copy { onCopyMove(id, start, end) } else { commit(change) }
         }
     }
-    /// esc while dragging puts the block back; otherwise it closes the draft or clears the selection.
+    /// esc while dragging puts the block back; otherwise it closes the draft, composition, or clears the selection.
     func cancel() {
         if gesture != nil { gesture = nil; ghost = nil; rearrangement = nil; moved = false; showGrip(nil); relayout(); return }
+        if composing != nil { onComposeCancel(); return }
         if draft != nil { endDraft(); return }
         select(nil); onDeselect()
     }

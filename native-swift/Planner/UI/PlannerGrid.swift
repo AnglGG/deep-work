@@ -8,9 +8,11 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         case move(id: String, grab: TimeInterval, start: Date, end: Date)
         /// `top`: the start moves (the block grows or shrinks upwards); otherwise the end does.
         case resize(id: String, start: Date, end: Date, top: Bool)
+        /// Dragging the bottom edge of the live composing block draft.
+        case resizeCompose(start: Date, end: Date, limit: Date)
         /// Whether it changes a block (not a new one being drawn).
-        var changesBlock: Bool { if case .create = self { return false }; return true }
-        var id: String? { switch self { case .create: nil; case let .move(id, _, _, _), let .resize(id, _, _, _): id } }
+        var changesBlock: Bool { switch self { case .create, .resizeCompose: return false; case .move, .resize: return true } }
+        var id: String? { switch self { case .create, .resizeCompose: nil; case let .move(id, _, _, _), let .resize(id, _, _, _): id } }
     }
     var state: PlannerState
     let palette = PlannerPalette()
@@ -62,6 +64,15 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var hoveredGap: DateInterval?
     /// «¿Qué haces a las 13:00?»: the slot waiting for a task from the column.
     var picking: DateInterval? { didSet { if picking != oldValue { redraw() } } }
+    /// Live multi-task block draft being composed alongside the column.
+    var composing: PlannerComposition? {
+        didSet {
+            if composing != oldValue {
+                if composing != nil { hoveredGap = nil }
+                layoutDraft(); redraw()
+            }
+        }
+    }
 
     var onStart: (String) -> Void = { _ in }, onFinish: (String) -> Void = { _ in }, onResume: (String) -> Void = { _ in }
     var onExtend: (String) -> Void = { _ in }, onPause: (String) -> Void = { _ in }, onDidIt: (String) -> Void = { _ in }
@@ -84,6 +95,16 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var onDropTaskInBlock: (String, String) -> Void = { _, _ in }, onCreateTaskInBlock: (String, String, Int) -> Void = { _, _, _ in }
     var onLog: (Date, Date, String) -> Void = { _, _, _ in }
     var onGap: (DateInterval) -> Void = { _ in }
+    var onGapAt: ((DateInterval, Date) -> Void)?
+    var onComposeSpan: (Date, Date) -> Void = { _, _ in }
+    var usesComposeSpan: () -> Bool = { false }
+    var onComposeTitle: (String) -> Void = { _ in }
+    var onComposeResize: (Date) -> Void = { _ in }
+    var onComposeStep: (Int, Bool) -> Void = { _, _ in }
+    var onComposeCommit: () -> Void = {}
+    var onComposeMore: () -> Void = {}
+    var onComposeCancel: () -> Void = {}
+    var onDropTaskInCompose: ((String) -> Void)?
     var onOpen: (String) -> Void = { _ in }, onEdit: (String) -> Void = { _ in }, onDuplicate: (String) -> Void = { _ in }
     var onCopy: (String) -> Void = { _ in }, onPaste: (Date) -> Void = { _ in }, onDelete: (String) -> Void = { _ in }
     var onColor: (String, String) -> Void = { _, _ in }, onCopyMove: (String, Date, Date) -> Void = { _, _, _ in }
@@ -228,9 +249,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         (pointerCursor(at: point) ?? .arrow).set()
     }
     override func mouseExited(with event: NSEvent) { hover(at: nil); Pointer.update(event) }
-    /// The edges of an own block resize. The rest keeps the arrow, as in the system's calendar.
+    /// The edges of an own block (or the bottom edge of a composing draft) resize. The rest keeps the arrow.
     func pointerCursor(at point: NSPoint) -> NSCursor? {
-        edge(at: point) != nil ? .resizeUpDown : nil
+        edge(at: point) != nil || onComposeBottomEdge(at: point) ? .resizeUpDown : nil
     }
 
     // MARK: selection

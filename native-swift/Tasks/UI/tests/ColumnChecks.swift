@@ -200,22 +200,34 @@ func fillingChecks(_ checks: Checks) throws {
     try checks.check("The heading asks, and one suggestion goes first with its reason", (column.accessibilityChildren()?.first as? NSAccessibilityElement)?.accessibilityLabel() == "¿Qué haces a las 13:00?"
         && first.item.id == "invoice" && first.metaText == "Lo primero, era para el viernes" && first.look.highlight?.hour == 13 && column.orderedIDs.filter { $0 == "invoice" }.count == 1
         && column.orderedRows.dropFirst().allSatisfy { $0.look.highlight == nil })
-    _ = first.accessibilityCustomActions()?.first { $0.name == "Poner en el hueco" }?.handler?()
+    _ = first.accessibilityCustomActions()?.first { $0.name == "Añadir al bloque" }?.handler?()
     let gift = column.rows["gift"]!
     window.makeFirstResponder(gift); key(gift, 36, "\r")
-    try checks.check("A click or ↵ chooses the task and opens nothing", picked == ["invoice", "gift"] && gift.editor == nil && column.detail == nil && !gift.showsPlay)
+    try checks.check("A click or ↵ toggles the task for the block and opens nothing", picked == ["invoice", "gift"] && gift.editor == nil && column.detail == nil && !gift.showsPlay)
     first.checkbox.performClick(nil)
-    try checks.check("Its circle chooses it too and never marks it done", picked == ["invoice", "gift", "invoice"] && recorder.completed.isEmpty && recorder.edits.isEmpty)
-    // Every part of a row answers: its circle by keyboard and VoiceOver, its date and its subtasks' circles.
+    try checks.check("Its square checkbox toggles it too and never marks it done", picked == ["invoice", "gift", "invoice"] && recorder.completed.isEmpty && recorder.edits.isEmpty)
+    // Every part of a row answers: its checkbox by keyboard and VoiceOver, its date and its subtasks' circles.
     let parent = column.orderedRows.first { !$0.childBoxes.isEmpty }!
     picked = []; key(gift, 49, " "); _ = gift.accessibilityCustomActions()?.first?.handler?(); gift.dateButton.performClick(nil); parent.childBoxes[0].performClick(nil)
-    try checks.check("Space, VoiceOver, the date and a subtask's circle choose the row too, and nothing is done (\(picked))",
+    try checks.check("Space, VoiceOver, the date and a subtask's circle toggle the row too, and nothing is done (\(picked))",
         picked == ["gift", "gift", "gift", parent.item.id] && recorder.completed.isEmpty && recorder.edits.isEmpty && gift.accessibilityCustomActions()?.count == 1)
-    // VoiceOver hears what each one does here, also after the pointer has been over the row (its date is set up again).
+    // VoiceOver hears the checkbox as a checkBox and the rest as toggle buttons, also after hover.
     parent.hovered = true; parent.hovered = false
-    let said: [TaskButton] = [parent.checkbox, parent.dateButton] + parent.childBoxes
-    try checks.check("Every circle and the date say they put the task in the gap, as buttons",
-        said.allSatisfy { $0.accessibilityLabel() == "Poner «\(parent.item.title)» en el hueco" && $0.accessibilityRole() == .button })
+    let restButtons: [TaskButton] = [parent.dateButton] + parent.childBoxes
+    try checks.check("The checkbox is a checkBox with its help, and the date/subtasks say they add to the block",
+        parent.checkbox.accessibilityRole() == .checkBox && parent.checkbox.accessibilityHelp() == "Se añadirá al bloque"
+        && restButtons.allSatisfy { $0.accessibilityLabel() == "Añadir «\(parent.item.title)» al bloque" && $0.accessibilityRole() == .button })
+    // Composing controls: duration pills, stepper, and explicit Poner/Empezar button.
+    var durationAsked = 0, committed = 0, openedMore = 0
+    column.onComposeDuration = { durationAsked = $0 }; column.onComposeCommit = { committed += 1 }; column.onComposeMore = { openedMore += 1 }
+    let start = calendar.date(bySettingHour: 13, minute: 0, second: 0, of: today)!
+    column.composing = TaskBlockComposition(start: start, end: start.addingTimeInterval(3600), limit: start.addingTimeInterval(5400), tasks: ["invoice", "gift"], starts: false)
+    try checks.check("Composing shows duration pills (disabling those that do not fit), stepper and «Poner 2 tareas»",
+        column.composeDurationPills.count == 5 && column.composeDurationPills[2].isEnabled && !column.composeDurationPills[3].isEnabled
+        && column.composeCommit.title == "Poner 2 tareas" && !column.composeStepper.isHidden)
+    column.composeDurationPills[2].performClick(nil); column.composeCommit.performClick(nil); column.composeMore.performClick(nil)
+    try checks.check("Duration pill, «Poner» and pencil invoke their callbacks", durationAsked == 90 && committed == 1 && openedMore == 1)
+    column.composing = TaskBlockComposition(start: start, end: start.addingTimeInterval(3600), limit: start.addingTimeInterval(7200), tasks: [], starts: false)
     column.update(items: dayItems().filter { $0.id != "invoice" }, today: today)
     try checks.check("Then the next one is suggested", column.orderedRows.first?.metaText == "Lo primero, era para ayer")
     column.update(items: dayItems().filter { $0.due == nil }, today: today)
@@ -224,7 +236,7 @@ func fillingChecks(_ checks: Checks) throws {
     window.makeFirstResponder(column.rows["gift"]!); picked = []
     let asking = column.taskMenu().items.filter { !$0.isSeparatorItem }
     (asking.last as? TaskMenuAction)?.runAction()
-    try checks.check("«Tarea» offers only to put it in the gap, and does it", asking.map(\.title) == ["Nueva tarea", "Poner en el hueco"] && picked == ["gift"] && recorder.completed.isEmpty)
+    try checks.check("«Tarea» offers only to add/remove from the block, and does it", asking.map(\.title) == ["Nueva tarea", "Añadir al bloque"] && picked == ["gift"] && recorder.completed.isEmpty)
     column.filling = nil
     try checks.check("Esc leaves the gap and the list is itself again", cancelled == 1 && column.rows["gift"]?.look.filling == false)
     column.update(items: dayItems(), today: today)

@@ -192,6 +192,7 @@ extension DesktopOrganizer {
         let step = shell?.holdUndo()
         let making = createTask(title: task.title, due: task.day.map { TaskDue(date: $0) },
             origin: destination.origin, minutes: nil, place: task.project?.place, priority: task.priority, link: task.link?.url, repeats: task.repeats)
+        if composing != nil { addComposeTask(making.id) }
         Task {
             let (_, steps, id) = await making.value
             render()

@@ -42,8 +42,14 @@ public final class TaskRowView: NSView {
         var placeholder = false
         /// A block's session is open: ▶ becomes ⇄ «Cambiar a esta tarea» (no second session).
         var switching = false
-        /// A gap of the day is being filled: a click puts the task there, and ▶ and «⋯» stay away.
+        /// A block is being composed: square checkbox marks/unmarks the task, ▶ and «⋯» stay away.
         var filling = false
+        /// Checked for the block being composed.
+        var picked = false
+        /// Hour colour of the block being composed (for the checked card border & tint).
+        var pickedHour: Double?
+        /// Suggestion reason kept on the meta line even after the first task is checked (when `highlight` turns off).
+        var reason: String?
         /// The suggestion: filled with the colour of this hour, with its reason instead of the meta line.
         var highlight: Highlight?
     }
@@ -140,7 +146,7 @@ public final class TaskRowView: NSView {
         return lines.count > 2 ? [lines[0], lines.dropFirst().joined(separator: " ")] : lines.isEmpty ? [item.title] : lines
     }
     var metaText: String {
-        if let reason = look.highlight?.reason { return reason }
+        if let reason = look.highlight?.reason ?? look.reason { return reason }
         if !projectLabel.isEmpty { return projectLabel }
         if look.placeholder { return "sin cargar" }
         return TaskText.origin(item.origin)
@@ -171,12 +177,21 @@ public final class TaskRowView: NSView {
     private func rebuild() {
         for view in childBoxes + [keepButton, openButton].compactMap({ $0 }) { view.removeFromSuperview() }
         childBoxes = []; keepButton = nil; openButton = nil
-        let title = item.title, tint = highlightInk, choice = look.filling ? "Poner «\(title)» en el hueco" : nil
+        let title = item.title, tint = highlightInk, pickTint = look.pickedHour.map(style.hour)
         dateWidth = !canDate ? 0 : shownDate.map { style.width($0, dateFont) } ?? 22
-        checkbox.changes { checkbox.answers = look.filling; checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint }
-        checkbox.setAccessibilityLabel(choice ?? (item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»"))
+        if look.filling {
+            checkbox.changes { checkbox.answers = false; checkbox.kind = .pick(look.picked); checkbox.tint = tint ?? (look.picked ? pickTint : nil) }
+            let place = projectLabel.isEmpty ? "" : ", " + projectLabel
+            checkbox.setAccessibilityLabel("\(title)\(place)")
+            checkbox.setAccessibilityHelp(look.picked ? "En el bloque" : "Se añadirá al bloque")
+        } else {
+            checkbox.changes { checkbox.answers = false; checkbox.kind = .checkbox(done: item.completed, small: false); checkbox.tint = tint }
+            checkbox.setAccessibilityLabel(item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»")
+            checkbox.setAccessibilityHelp(nil)
+        }
         checkbox.isHidden = look.placeholder || editor != nil
         if let hoverButtons { name(hoverButtons) }
+        let choice = look.filling ? (look.picked ? "Quitar «\(title)» del bloque" : "Añadir «\(title)» al bloque") : nil
         dateButton.changes { dateButton.answers = look.filling; dateButton.title = shownDate ?? ""; dateButton.tint = dateColor }
         dateButton.setAccessibilityLabel(choice ?? (item.due == nil ? "Poner fecha a «\(title)»" : "Cambiar la fecha de «\(title)», \(dateText ?? "")"))
         for child in look.placeholder ? [] : look.children {
@@ -265,7 +280,13 @@ public final class TaskRowView: NSView {
         let shape = NSBezierPath(continuousRect: bounds, radius: Self.radius)
         if let editor { editor.draw(in: shape); return }
         if let fill = highlightFill { fill.setFill(); shape.fill(); feedback.fill(shape) }
-        else {
+        else if look.picked, let hourColor = look.pickedHour.map(style.hour) {
+            style.card.setFill(); shape.fill()
+            hourColor.withAlphaComponent(0.16).setFill(); shape.fill()
+            if feedback.amount > 0 { style.cardHover.withAlphaComponent(feedback.amount * 0.6).setFill(); shape.fill() }
+            let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Self.radius - 0.5)
+            ring.lineWidth = 1; hourColor.setStroke(); ring.stroke()
+        } else {
             style.card.setFill(); shape.fill()
             if feedback.amount > 0 { style.cardHover.withAlphaComponent(feedback.amount).setFill(); shape.fill() }
             let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Self.radius - 0.5)

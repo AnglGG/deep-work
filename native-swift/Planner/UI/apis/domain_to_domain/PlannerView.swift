@@ -8,6 +8,22 @@ public struct PlannerDropPreview: Equatable {
     }
 }
 
+/// A block being composed on the calendar alongside the task column: live title field, stretchable bottom edge,
+/// and the chosen tasks drawn inside the draft outline.
+public struct PlannerComposition: Equatable {
+    public var start: Date
+    public var end: Date
+    public var limit: Date
+    public var title: String
+    public var placeholder: String
+    public var tasks: [String]
+    public var starts: Bool
+
+    public init(start: Date, end: Date, limit: Date, title: String = "", placeholder: String = "Bloque de trabajo", tasks: [String] = [], starts: Bool = false) {
+        self.start = start; self.end = end; self.limit = limit; self.title = title; self.placeholder = placeholder; self.tasks = tasks; self.starts = starts
+    }
+}
+
 /// The calendar of the organizer window: Día / 3 días / Semana. Inputs are plain values (`update`); every user intent
 /// leaves through a callback. It never writes anywhere by itself. The hours are `PlannerGrid`; the card and
 /// picker over them, `PlannerViewCard`.
@@ -32,6 +48,17 @@ public final class PlannerView: NSView {
     public var onRetryMove: (String) -> Void = { _ in }
     /// Free time pressed («1 h libre»), and esc while a slot waits for its task (`picking`).
     public var onGap: (DateInterval) -> Void = { _ in }, onPickCancel: () -> Void = {}
+    /// Free time pressed at a specific clicked instant (used by block composition to start at the clicked half-hour).
+    public var onGapAt: ((DateInterval, Date) -> Void)?
+    /// Double-click or drag on free time in day mode: opens multi-task composition instead of a single-title draft.
+    public var onComposeSpan: ((Date, Date) -> Void)?
+    public var onComposeTitle: (String) -> Void = { _ in }
+    public var onComposeResize: (Date) -> Void = { _ in }
+    public var onComposeStep: (Int, Bool) -> Void = { _, _ in }
+    public var onComposeCommit: () -> Void = {}
+    public var onComposeMore: () -> Void = {}
+    /// A task dragged from the column directly onto the composing draft.
+    public var onDropTaskInCompose: ((String) -> Void)?
     /// A new block titled in place (BloqueGestos 3): start, end, title and whether ⌘↵ asked for the full editor.
     public var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }
     /// `c` pressed with focus on the calendar: caller opens quick inline draft on the next free slot.
@@ -80,6 +107,12 @@ public final class PlannerView: NSView {
     public var offersGaps: Bool { get { grid.offersGaps } set { grid.offersGaps = newValue } }
     /// «¿Qué haces a las 13:00?»: the slot lit while a task is chosen for it.
     public var picking: DateInterval? { get { grid.picking } set { grid.picking = newValue } }
+    /// Live multi-task block draft being composed on the calendar.
+    public var composing: PlannerComposition? { get { grid.composing } set { grid.composing = newValue } }
+    /// Focuses the title field inside the composing draft on the grid.
+    public func focusComposeTitle() { grid.focusComposeTitle() }
+    /// The composing title field, for Tab order when composing.
+    public var composeTitleField: NSView? { grid.composing != nil && !grid.draftField.isHidden ? grid.draftField : nil }
 
     // MARK: its parts
 
@@ -120,7 +153,18 @@ public final class PlannerView: NSView {
         // A new drag folds the caller's notice of the last one.
         grid.onGestureBegan = { [weak self] in self?.onGestureBegan() }
         grid.onQuickCreate = { [weak self] in self?.onQuickCreate() }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
-        grid.onLog = { [weak self] in self?.onLog($0, $1, $2) }; grid.onGap = { [weak self] in self?.onGap($0) }
+        grid.onLog = { [weak self] in self?.onLog($0, $1, $2) }
+        grid.onGap = { [weak self] in self?.onGap($0) }
+        grid.onGapAt = { [weak self] gap, at in if let fn = self?.onGapAt { fn(gap, at) } else { self?.onGap(gap) } }
+        grid.onComposeSpan = { [weak self] start, end in self?.onComposeSpan?(start, end) }
+        grid.usesComposeSpan = { [weak self] in self?.onComposeSpan != nil }
+        grid.onComposeTitle = { [weak self] in self?.onComposeTitle($0) }
+        grid.onComposeResize = { [weak self] in self?.onComposeResize($0) }
+        grid.onComposeStep = { [weak self] in self?.onComposeStep($0, $1) }
+        grid.onComposeCommit = { [weak self] in self?.onComposeCommit() }
+        grid.onComposeMore = { [weak self] in self?.onComposeMore() }
+        grid.onComposeCancel = { [weak self] in self?.onPickCancel() }
+        grid.onDropTaskInCompose = { [weak self] in self?.onDropTaskInCompose?($0) }
         grid.onOpen = { [weak self] in self?.showDetail($0) }
         grid.onOpenFocused = { [weak self] in self?.showDetail($0, focusing: true) }
         grid.fieldsEditable = { [weak self] id in self?.detail(id)?.editable ?? true }

@@ -101,11 +101,21 @@ extension DesktopOrganizer {
     /// blocking the main thread on Google.
     func focusDrop(_ id: String, now start: Date) {
         guard let item = tasks.item(id: id), canPlan else { return }
+        let from = dropStart(start), end = dropEnd(from)
+        focusDrop(tasks: [id], title: item.title, start: from, end: end)
+    }
+
+    /// Creates a block from `start` to `end` with all chosen tasks and starts its session at once without blocking
+    /// the main thread on Google.
+    func focusDrop(tasks ids: [String], title: String, start: Date, end: Date) {
+        guard canPlan else { return }
         let from = dropStart(start)
-        let end = dropEnd(from)
-        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: item.title,
-                                   start: CalendarDates.text(from), end: CalendarDates.text(end))
-        fields.url = OrganizerPlan.blockURL(taskID: id)
+        let blockEnd = max(from.addingTimeInterval(900), end)
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalTitle = trimmed.isEmpty ? automaticBlockName(for: ids) : trimmed
+        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: finalTitle,
+                                   start: CalendarDates.text(from), end: CalendarDates.text(blockEnd))
+        fields.url = ids.first.map(OrganizerPlan.blockURL) ?? ""
         do {
             var created: CalendarEvent?
             let token = UUID()
@@ -113,7 +123,17 @@ extension DesktopOrganizer {
             if let shown = try runtime.calendar.createInBackground(fields, kind: "deep", done: { [weak self] error in
                 guard let self else { return }
                 if let shownID {
-                    if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } } else { settleWrite(shownID, token: token, error: nil) }
+                    if error != nil {
+                        blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID }
+                        if state.blockTasks.removeValue(forKey: shownID) != nil { state.blockDays.removeValue(forKey: shownID); saveState() }
+                    } else {
+                        let realID = runtime.calendar.currentID(shownID)
+                        if realID != shownID, let carried = state.blockTasks.removeValue(forKey: shownID) {
+                            state.blockTasks[realID] = carried
+                            state.blockDays.removeValue(forKey: shownID); noteBlockDay(realID, start: from); saveState()
+                        }
+                        settleWrite(shownID, token: token, error: nil)
+                    }
                 }
                 render()
                 if let error { shell?.dropUndo(step); shell?.notify(error.localizedDescription) }
@@ -124,14 +144,17 @@ extension DesktopOrganizer {
                 render()
             } else {
                 try coalescingRenders {
-                    created = try runtime.calendar.create(title: item.title, start: fields.start, end: fields.end, kind: "deep", url: fields.url)
+                    created = try runtime.calendar.create(title: finalTitle, start: fields.start, end: fields.end, kind: "deep", url: fields.url)
                     render()
                 }
             }
             guard let event = created else { return }
             step = shell?.blockUndo("Un bloque ya empezado se borra desde el calendario.")
-            state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: 0)]; noteBlockDay(event.eventID, start: from); saveState()
-            startBlock(event, focus: id)
+            if !ids.isEmpty {
+                state.blockTasks[event.eventID] = ids.map { BlockTask(taskID: $0, minutes: 0) }
+                noteBlockDay(event.eventID, start: from); saveState()
+            }
+            startBlock(event, focus: ids.first)
         } catch { shell?.notify(error.localizedDescription) }
     }
 

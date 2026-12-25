@@ -103,6 +103,10 @@ extension DesktopOrganizer {
 
     func dropPreview(_ id: String, at date: Date, block: String?) -> PlannerDropPreview? {
         guard tasks.item(id: id) != nil else { return nil }
+        if block == "__composing__", let comp = composing {
+            let action = comp.tasks.contains(id) ? "Ya está en el bloque" : "Añadir al bloque"
+            return PlannerDropPreview(start: comp.start, end: comp.end, action: action)
+        }
         // A block finished early takes nothing more: the drop makes a block of its own from now (as `dropTask` does).
         if let block, endedBlocks().contains(block), let event = event(block), let end = CalendarDates.parse(event.end), end > now() {
             return newBlockPreview(at: now())
@@ -114,12 +118,12 @@ extension DesktopOrganizer {
         return newBlockPreview(at: date)
     }
 
-    /// The block a drop on free time makes: from the drop's quarter (or now), one hour, shortened to end where the next
-    /// busy stretch begins (never under 15 minutes); «Se solapa» only when even that cannot avoid it.
+    /// The block a drop on free time starts composing: from the drop's quarter (or now), one hour, shortened to end
+    /// where the next busy stretch begins (never under 15 minutes); «Se solapa» only when even that cannot avoid it.
     func newBlockPreview(at date: Date) -> PlannerDropPreview {
         let start = dropStart(date), end = dropEnd(start)
         let overlaps = screen.planner.state.items.contains { $0.kind != .session && $0.start < end && Self.busyEnd($0) > start }
-        let action = currentSlot(date) ? "Empezar ahora" : "Planificar"
+        let action = "Montar bloque"
         return PlannerDropPreview(start: start, end: end, action: action + (overlaps ? " · Se solapa" : ""))
     }
 
@@ -135,14 +139,18 @@ extension DesktopOrganizer {
     /// Where an item stops taking time: its end, or — a block finished early — the end of what was worked.
     static func busyEnd(_ item: PlannerItem) -> Date { item.occupiedEnd } // the planner's own rule, shared
 
-    /// A task dropped on a free slot (manipulación directa, sin diálogo): its block lasts one hour and its bottom edge
-    /// adjusts it afterwards; «Deshacer» removes it. Read-only (stale) calendars refuse.
+    /// A task dropped on a free slot opens block composition there with the task checked (or the full editor in week
+    /// view). On the hour now, the button reads «Empezar 1 tarea» so ⌘↵ starts immediately after checking any others.
     func dropTask(_ id: String, at start: Date) {
-        guard let item = tasks.item(id: id) else { return }
+        guard tasks.item(id: id) != nil else { return }
         guard canPlan else { calendarSetup(); return }
-        // On the hour now: the block starts at once, no question.
-        if currentSlot(start) { focusDrop(id, now: start); return }
-        createBlock(title: item.title, start: start, end: dropEnd(start), taskID: id)
+        let from = dropStart(start), end = dropEnd(from), limit = composeLimit(from: from)
+        if mode == .week {
+            var draft = newDraft(start: from, end: end, title: "")
+            if let linked = linkedTask(id) { draft.tasks = [linked]; draft.task = linked }
+            openEditor(draft); return
+        }
+        startComposing(start: from, end: end, limit: limit, tasks: [id], starts: currentSlot(start))
     }
 
     /// A task dropped on an own block: it joins the block's checklist (sin diálogo); «Deshacer» takes it out again.

@@ -61,11 +61,9 @@ extension DesktopOrganizer {
         do { try runtime.calendar.update(event, to: fields, scope: .this); render() } catch { shell?.notify(error.localizedDescription) }
     }
 
-    /// Open tasks not yet in the block, by day (overdue and today first), those without a day last.
-    func chooseDoneTasks(_ id: String) {
-        guard let event = event(id) ?? knownEvents.first(where: { $0.eventID == id }), event.ownedEditable else { return }
-        let present = Set(Self.doneTasks(event.notes).map(\.id) + checklist(event))
-        // Exactly the bandeja's order for the tasks it shows; the rest (in other blocks, folded away) after, by priority.
+    /// All open tasks in the column's exact order (rest by priority), with «En «bloque» · Hoy 16:00» for tasks already in
+    /// other blocks. Shared by both the block card's «+ Añadir tarea» picker and the block editor's inline task section.
+    func blockTaskChoices(except blockID: String?, excluding present: Set<String> = []) -> [PlannerBlockDetail.Task] {
         var rank: [String: Int] = [:]
         for (index, id) in screen.column.orderedIDs.enumerated() where rank[id] == nil { rank[id] = index }
         func level(_ item: TaskItem) -> Int { (1...3).contains(item.priority) ? item.priority : 4 }
@@ -74,13 +72,19 @@ extension DesktopOrganizer {
         }
         let open = tasks.items.filter { !$0.completed && $0.repeats != TaskRepeat.yearly && !present.contains($0.id) && !OrganizerDeadlines.isDeadline($0) }
             .sorted { key($0) < key($1) }
-        // Tasks already in another block come last, found by searching, saying where they are («En «Finanzas» · Hoy 16:00»).
-        let elsewhere = plannedElsewhere(except: id)
-        let choices = open.compactMap { item -> PlannerBlockDetail.Task? in
+        let elsewhere = plannedElsewhere(except: blockID ?? "")
+        return open.compactMap { item -> PlannerBlockDetail.Task? in
             guard var choice = linkedTask(item.id) else { return nil }
             choice.elsewhere = elsewhere[item.id]
             return choice
         }
+    }
+
+    /// Open tasks not yet in the block, by day (overdue and today first), those without a day last.
+    func chooseDoneTasks(_ id: String) {
+        guard let event = event(id) ?? knownEvents.first(where: { $0.eventID == id }), event.ownedEditable else { return }
+        let present = Set(Self.doneTasks(event.notes).map(\.id) + checklist(event))
+        let choices = blockTaskChoices(except: id, excluding: present)
         // «Hecha» only for a block already started (or past): planning ahead, the only choice is which tasks go in.
         let started = CalendarDates.parse(event.start).map { $0 <= now() } ?? false
         screen.planner.showTaskPicker(id, choices: choices, allowDone: started) { [weak self] picks in self?.addDoneTasks(id, picks) }

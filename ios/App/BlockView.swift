@@ -196,7 +196,11 @@ struct BlockView: View {
         if narrow, phase == .running { return [Self.clock(block.remaining(at: now)), "hasta " + block.end.clock].joined(separator: " · ") }
         return phase == .done ? when + " · " + Spanish.duration(block.workedTime(at: now)) : phase == .paused ? "En pausa" + (small ? "" : " · " + when) : when
     }
-    private var whose: String? { block.isEvent || block.project.isEmpty || large ? nil : " · " + block.project }
+    private var whose: String? {
+        guard !block.isEvent, !large else { return nil }
+        if (phase == .planned || phase == .due), block.tasks.count > 1 { return " · \(block.tasks.count) tareas" }
+        return block.project.isEmpty ? nil : " · " + block.project
+    }
     private var when: String { "\(block.start.clock) – \((live ? block.end : end).clock)" }
 
     // MARK: Buttons

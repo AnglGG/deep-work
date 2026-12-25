@@ -30,8 +30,8 @@ import TasksDomain
     let organizer = fixture.organizer, planner = organizer.screen.planner
     let practice = fixture.taskID("t1"), demo = fixture.taskID("t4")
 
-    // The current hour without a block: a one-hour block from now, started at once.
-    planner.onDropTask(practice, fixture.at(14))
+    // The current hour without a block: opens composition starting now; confirming starts it at once.
+    planner.onDropTask(practice, fixture.at(14)); organizer.commitComposing()
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
     try check("Dropping on the hour now makes a one-hour block from this minute without asking",
         created.map { CalendarDates.parse($0.start) == fixture.at(14) && CalendarDates.parse($0.end) == fixture.at(15) } == true)
@@ -51,8 +51,8 @@ import TasksDomain
         organizer.openSession?.phase == "running" && organizer.activeTask == budget
             && organizer.taskTimes(in: DateInterval(start: fixture.today, duration: 86400)).tasks[budget]?.seconds == 600)
 
-    // Later hours and blocks: as before, planning only.
-    planner.onDropTask(demo, fixture.at(18))
+    // Later hours and blocks: planning only.
+    planner.onDropTask(demo, fixture.at(18)); organizer.commitComposing()
     try check("A later hour plans a block without asking and leaves the running task alone", fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == demo } && organizer.activeTask == budget)
     organizer.createBlock(title: "Tarde", start: fixture.at(19), end: fixture.at(20), taskID: nil)
     let later = fixture.service.events.first { $0.title == "Tarde" }!.eventID
@@ -201,7 +201,7 @@ import TasksDomain
     let bare = try OrganizerFixture(root.appendingPathComponent("bare"))
     _ = try bare.start()
     bare.organizer.logDelay = 0.01
-    bare.organizer.screen.planner.onDropTask(bare.taskID("t3"), bare.at(14))
+    bare.organizer.screen.planner.onDropTask(bare.taskID("t3"), bare.at(14)); bare.organizer.commitComposing()
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
     let anyLog = FileManager.default.enumerator(atPath: root.appendingPathComponent("bare").path)?.contains { ($0 as? String)?.contains("registro") == true } ?? false
     try check("Without the plan folder no log is written", bare.organizer.activeTask != nil && bare.organizer.logWrites == 0 && !anyLog)

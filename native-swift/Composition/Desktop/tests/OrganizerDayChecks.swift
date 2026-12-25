@@ -137,14 +137,14 @@ import RoutinesDomain
     let beforePlan = fixture.service.events
     try check("An empty day offers a first block before any history", screen.planner.emptyAction == "+ Crear un bloque")
     screen.planner.onFirstBlock()
-    try check("A first block is a one-hour draft", screen.blockEditor?.draft.title == ""
-        && screen.blockEditor.map { $0.draft.end.timeIntervalSince($0.draft.start) } == 3600)
-    screen.blockEditor?.onCancel()
+    try check("A first block opens a one-hour composition draft", organizer.composing?.title == ""
+        && organizer.composing.map { $0.end.timeIntervalSince($0.start) } == 3600)
+    organizer.cancelComposing(offerRecovery: false)
     screen.column.onPlan?(t4)
-    try check("Plan offers the same linked task in the editor", screen.blockEditor?.draft.task?.id == t4
-        && screen.blockEditor.map { calendar.isDate($0.draft.start, inSameDayAs: organizer.anchor) } == true)
-    screen.blockEditor?.onCancel()
-    try check("Cancel is inert, then Escape restores the previous context", screen.blockEditor == nil && fixture.service.events == beforePlan
+    try check("Plan opens composition with the task checked on its day", organizer.composing?.tasks == [t4]
+        && organizer.composing.map { calendar.isDate($0.start, inSameDayAs: organizer.anchor) } == true)
+    organizer.cancelComposing(offerRecovery: false)
+    try check("Cancel is inert, then Escape restores the previous context", organizer.composing == nil && screen.blockEditor == nil && fixture.service.events == beforePlan
         && screen.column.onReturnFromResult() && organizer.mode == previousMode && organizer.anchor == previousDate)
     organizer.anchor = fixture.today; organizer.render()
 
@@ -152,6 +152,7 @@ import RoutinesDomain
     // to mark the task done.
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60)
+    organizer.commitComposing()
     try check("A task's block shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Danza"
         && shell.presentation.planned == "1 h"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
@@ -258,6 +259,7 @@ import RoutinesDomain
     if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     organizer.sessionChanged(); organizer.render()
     organizer.startTask(t1, minutes: 30)
+    organizer.commitComposing()
     let first = fixture.runtime.sessions.snapshot().active?.id
     organizer.startTask(t4, minutes: 20)
     try check("▶ on another task while a block runs switches it in: same session, no «Terminar y cambiar»",

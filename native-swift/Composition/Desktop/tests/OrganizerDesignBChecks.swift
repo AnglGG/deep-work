@@ -73,9 +73,9 @@ import MotionSystem
     try check("No task is listed twice in the Bandeja", all.count == Set(all).count)
     try render("bandeja-unica.png")
 
-    // 3. Dropping on the hour now starts the block, with the day still on screen; a second task joins it.
+    // 3. Dropping on the hour now opens composition starting now; confirming starts the block, with the day still on screen.
     let practice = fixture.taskID("t1"), budget = fixture.taskID("t2")
-    planner.onDropTask(practice, fixture.at(14))
+    planner.onDropTask(practice, fixture.at(14)); organizer.commitComposing()
     organizer.render()
     guard let block = organizer.openSession.flatMap({ organizer.sessionBlock($0) }) else { try check("B: a block is running", false); return }
     try check("Dropping on the current hour starts its block with its task active, and the day stays on screen",

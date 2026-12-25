@@ -42,6 +42,8 @@ final class BlockButton: SpokenButton {
     var onOpenKey: (() -> Void)?
     /// S while this control has the focus: «Cambiar a esta tarea» on a row of the running block; nil leaves the key.
     var onSwitchKey: (() -> Void)?
+    /// Optional custom key handler (e.g. arrow/tab navigation inside `PlannerEditorTasks`).
+    var onKey: ((NSEvent) -> Bool)?
     /// `check` only: a press that starts on the title (right of the box, `titleX`) runs this instead of the check's
     /// action (the running block's row switches to its task there; the box still completes it). nil: the title does
     /// nothing when `boxOnly`, or the whole control is the check otherwise.
@@ -63,6 +65,7 @@ final class BlockButton: SpokenButton {
         return event.keyCode == 36 || event.keyCode == 76 || event.charactersIgnoringModifiers?.lowercased() == "o"
     }
     override func keyDown(with event: NSEvent) {
+        if let onKey, onKey(event) { return }
         if let onDeleteKey, event.keyCode == 51 || event.keyCode == 117 { onDeleteKey(); return }
         if let onOpenKey, Self.isOpenKey(event) { onOpenKey(); return }
         if let onSwitchKey, Self.isSwitchKey(event) { onSwitchKey(); return }

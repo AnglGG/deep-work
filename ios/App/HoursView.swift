@@ -152,12 +152,11 @@ struct HoursView: View {
     }
     private func gaps(_ first: Int) -> some View {
         let all = model.agenda.alone == true ? [] : model.gaps(day)
-        let offers = all.isEmpty ? [] : model.offers
         return ForEach(all, id: \.end) { gap in
             let height = max(10, gap.duration / 3600 * hour - 3)
             let hour_ = hour
-            GapMenu(gap: gap, offers: offers, words: gap == all.first ? "\(Spanish.duration(gap.duration)) libre" : nil, height: height, scale: scale,
-                    place: { [model] in model.place($0, in: gap) }, open: { [model] in model.openPlan(at: gap.start) }).equatable()
+            GapMenu(gap: gap, words: gap == all.first ? "\(Spanish.duration(gap.duration)) libre" : nil, height: height, scale: scale,
+                    open: { [model] length in model.openPlan(at: gap.start, length: length) }).equatable()
                 .frame(height: min(height, max(44, 2 * hour_)), alignment: .top).offset(y: y(gap.start.hour, first) + 1.5)
                 .accessibilityLabel("Hueco de \(gap.start.clock) a \(gap.end.clock)").accessibilityValue("\(Spanish.spokenDuration(gap.duration)) \(gap.duration == 3600 ? "libre" : "libres")").accessibilityHint("Crea un bloque ahí").accessibilityIdentifier("hueco-\(gap.start.clock)")
                 .transition(.opacity)
@@ -198,18 +197,26 @@ struct HoursView: View {
         }
     }
 }
-/// A tap asks what; holding offers the tasks, and letting go on one puts it there: one gesture, or two if it is further down. SwiftUI makes the whole
-/// menu again each time this is drawn, open or not: only when what it says changes.
+/// A tap opens the multi-task block sheet at the gap; holding offers quick durations that open the sheet with that length.
 private struct GapMenu: View, Equatable {
-    var gap: DateInterval, offers: [DayModel.Choice]
+    private static let presets: [(minutes: Int, label: String)] = [(30, "30 min"), (60, "1 h"), (90, "1 h 30"), (120, "2 h"), (180, "3 h")]
+    var gap: DateInterval
     var words: String?
     var height: CGFloat, scale: CGFloat
-    var place: (TaskEntry) -> Void, open: () -> Void
-    nonisolated static func == (a: GapMenu, b: GapMenu) -> Bool { a.gap == b.gap && a.offers == b.offers && a.words == b.words && a.height == b.height && a.scale == b.scale }
+    var open: (TimeInterval?) -> Void
+    nonisolated static func == (a: GapMenu, b: GapMenu) -> Bool { a.gap == b.gap && a.words == b.words && a.height == b.height && a.scale == b.scale }
+    private var fitting: [(minutes: Int, label: String)] { Self.presets.filter { TimeInterval($0.minutes * 60) <= gap.duration + 1 } }
+    private var wholeExtra: Bool { !fitting.contains { abs(TimeInterval($0.minutes * 60) - gap.duration) < 60 } && gap.duration >= 900 }
     var body: some View {
         Menu {
-            Section("A las \(gap.start.clock)") { ForEach(offers.prefix(6), content: put) }
-            if offers.count > 6 { Section { ForEach(offers.dropFirst(6), content: put) } }
+            Section("A las \(gap.start.clock)") {
+                ForEach(fitting, id: \.minutes) { preset in
+                    Button(preset.label) { open(TimeInterval(preset.minutes * 60)) }
+                }
+                if wholeExtra {
+                    Button("Todo el hueco · \(Spanish.duration(gap.duration))") { open(gap.duration) }
+                }
+            }
         } label: {
             // The first one says what a gap is; the rest are the same black, and answer to the same touch.
             // A long gap says it where it starts, or it would be off screen.
@@ -217,11 +224,8 @@ private struct GapMenu: View, Equatable {
                 if let words { Text(words).contentTransition(.identity).font(.system(size: 15 * scale)).foregroundStyle(.secondary).fixedSize().padding(.horizontal, 14).padding(.top, gap.duration > 7200 ? 16 * scale : 0).transition(.opacity) }
             }
                 .contentShape(.rect.inset(by: -max(0, (44 - height) / 2)))
-        } primaryAction: { open() }
+        } primaryAction: { open(nil) }
             .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain)
-    }
-    private func put(_ offer: DayModel.Choice) -> some View {
-        Button { place(offer.task) } label: { Text(offer.task.title); if let detail = offer.detail { Text(detail) } }
     }
 }
 /// A task falling into its hour.

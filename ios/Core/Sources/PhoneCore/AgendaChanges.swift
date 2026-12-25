@@ -160,9 +160,7 @@ extension Agenda {
     public mutating func removeReminder(_ id: String) { note(removed: id); reminders.removeAll { $0.id == id } }
     /// What a block is called when nobody names it: its only task, or the project they share.
     public func name(for tasks: [TaskEntry]) -> String {
-        if tasks.count == 1 { return tasks[0].title }
-        let projects = Set(tasks.map(\.project))
-        return projects.count == 1 && projects.first != "" ? projects.first! : Self.unnamed
+        BlockName.automatic(tasks.map { ($0.title, $0.project) })
     }
     public func plan(for block: Block) -> BlockPlan {
         let own = block.tasks.compactMap(task)

@@ -26,7 +26,7 @@ import TasksDomain
 
     // A block of a task started by dropping it on the hour (the session runs with the task active), worked 20 min.
     let practice = fixture.taskID("t1")
-    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14))
+    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14)); organizer.commitComposing()
     setClock(fixture.at(14, 20)); organizer.render(); shell.refresh()
     guard let running = fixture.runtime.sessions.snapshot().active else { try check("A task block session runs", false); return }
     try check("While it runs the task's time and the focus count it",

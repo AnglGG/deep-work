@@ -111,7 +111,7 @@ import CalendarDomain
     let double = NSEvent.mouseEvent(with: .leftMouseDown, location: grid.convert(free, to: nil), modifierFlags: [], timestamp: 0,
         windowNumber: grid.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1)!
     grid.mouseDown(with: double)
-    try check("A double click on the quarter of now drafts a block from this minute", grid.draft?.start == fixture.at(20, 10))
+    try check("A double click on the quarter of now drafts a block from this minute", grid.composing?.start == fixture.at(20, 10))
     grid.cancel()
     // Grabbed by its middle (a quarter in) and dropped with its start where the grid reads 20:15 (it is 20:10).
     let grabbed = NSPoint(x: frame.midX, y: grid.geometry.y(fixture.at(21, 15), day: day))

@@ -35,8 +35,8 @@ import TasksDomain
 
     let draft = planner.previewDrop?(fixture.taskID("t1"), fixture.at(16), nil)
     let fallback = planner.previewDrop?(t6, fixture.at(16), nil)
-    try check("The drop previews one hour whatever the task, «Planificar» on a later hour",
-        draft?.end == fixture.at(17) && fallback?.end == fixture.at(17) && draft?.action == "Planificar")
+    try check("The drop previews one hour whatever the task, «Montar bloque» on a free hour",
+        draft?.end == fixture.at(17) && fallback?.end == fixture.at(17) && draft?.action == "Montar bloque")
     try check("Deadlines are not tasks of the column nor of the day's capacity",
         !organizer.workTasks.contains { $0.id == d1 || $0.id == d2 } && organizer.workTasks.count == 5)
     let marks = organizer.deadlineMarks(DateInterval(start: fixture.today, duration: 5 * 86400))
@@ -52,14 +52,16 @@ import TasksDomain
         organizer.mode == .day && organizer.anchor == noon && fixture.app.shell.view.keyFirst(esc)
             && organizer.anchor == origin && organizer.mode == originalMode && !fixture.app.shell.view.keyFirst(esc))
 
-    // Diseño B: dropping a task makes its one-hour block at once, no dialog; its edge adjusts it and «Deshacer» takes it back.
+    // Dropping a task opens block composition without writing yet; «Poner» creates the block and «Deshacer» takes it back.
     let practice = fixture.taskID("t1")
     planner.onDropTask(practice, fixture.at(19))
-    try check("Dropping makes a one-hour block at once, without asking", fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice && CalendarDates.parse($0.end) == fixture.at(20) })
+    try check("Dropping opens composition without writing to Google yet", organizer.composing?.tasks == [practice] && !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice })
+    organizer.commitComposing()
+    try check("Confirming the drop creates the block", fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice && CalendarDates.parse($0.end) == fixture.at(20) })
     let dropped = root.appendingPathComponent("soltar-sin-dialogo.png")
     try snapshot(fixture.app.shell.view, dropped)
-    planner.onDropTask(practice, fixture.at(9).addingTimeInterval(86400))
-    try check("A second drop makes a second block", fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 2)
+    planner.onDropTask(practice, fixture.at(9).addingTimeInterval(86400)); organizer.commitComposing()
+    try check("A second drop + confirm makes a second block", fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 2)
     fixture.app.shell.undoNotice()
     try check("«Deshacer» removes the block just made",
         spin { fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 1 })

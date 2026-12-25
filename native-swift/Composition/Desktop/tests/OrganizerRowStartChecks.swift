@@ -22,8 +22,8 @@ import TasksDomain
     try check("With no session ▶ is «Hacer ahora» (its block from now)", !column.context.switching
         && column.rows[call].map { if case .play = $0.playButton.kind { $0.playButton.toolTip?.hasPrefix("Hacer ahora") == true } else { false } } == true)
 
-    // A block of a task, started by dropping it on the hour: its session runs with that task active.
-    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14))
+    // A block of a task, started by dropping it on the hour and confirming: its session runs with that task active.
+    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14)); organizer.commitComposing()
     setClock(fixture.at(14, 10)); organizer.render()
     guard let session = organizer.openSession, let block = organizer.runningBlock else { try check("A block session runs", false); return }
     let records = fixture.runtime.sessions.records().count
@@ -81,7 +81,10 @@ import TasksDomain
         column.rows[call] != nil && !column.context.planned.contains(call))
     let ideas = fixture.taskID("t5")
     column.rows[ideas]!.start()
-    try check("With no session ▶ starts a session for the task (unchanged)",
+    try check("With no session ▶ opens composition from now with the task checked",
+        organizer.composing?.starts == true && organizer.composing?.tasks == [ideas])
+    organizer.commitComposing()
+    try check("Confirming ▶ starts a session for the task",
         fixture.runtime.sessions.snapshot().active?.objective == "Ideas para el blog" && organizer.activeTask == ideas)
     try check("Row start fixture stays hidden", !fixture.window.window.isVisible)
 }

@@ -16,6 +16,14 @@ extension PlannerGrid {
     func handleKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if composing != nil {
+            if flags == .command, event.keyCode == 36 || event.keyCode == 76 { onComposeCommit(); return true }
+            if flags == .command, (event.charactersIgnoringModifiers ?? "").lowercased() == "e" { onComposeMore(); return true }
+            if flags == .option || flags == [.option, .shift], event.keyCode == 126 || event.keyCode == 125 {
+                onComposeStep(event.keyCode == 125 ? 1 : -1, flags.contains(.shift)); return true
+            }
+            if event.keyCode == 53 { onComposeCancel(); return true }
+        }
         if draft != nil, flags == .command, event.keyCode == 36 || event.keyCode == 76 { commitDraft(more: true); return true }
         // ⌥↑ ⌥↓ resize the draft; ⇧⌥↓ lets it run over the next busy item on purpose (as ⇧ while dragging).
         if draft != nil, flags == .option || flags == [.option, .shift], event.keyCode == 126 || event.keyCode == 125 {
@@ -45,7 +53,10 @@ extension PlannerGrid {
             return true
         }
         // ↵ with nothing selected: «¿Qué haces a las 13:00?» for the first free time in view.
-        if flags == [], event.keyCode == 36 || event.keyCode == 76, selectedID == nil, let gap = gaps.first { onGap(gap); return true }
+        if flags == [], event.keyCode == 36 || event.keyCode == 76, selectedID == nil, let gap = gaps.first {
+            if let fn = onGapAt { fn(gap, gap.start) } else { onGap(gap) }
+            return true
+        }
         guard let item = selectedItem else { return false }
         // The event's own fields change by key only where the menu offers them (`fieldsEditable`, the card's
         // `editable`): a worked or running block, a stale or foreign event take no ⌫, ⌘E, ⌘D or ⌥↑/⌥↓.

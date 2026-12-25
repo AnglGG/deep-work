@@ -97,7 +97,7 @@ import CalendarDomain
     try check("120 move events draw within 150 ms with a large week (took \(Int(move.frames * 1000)) ms)", inTime(move.frames, under: 0.15))
     let column = grid.geometry.columnX(grid.geometry.dayIndex(base)!) + 20
     let create = drag(from: NSPoint(x: column, y: grid.geometry.y(hour: 5.1)), dy: hour * 1.5)
-    try check("Drawing a new block opens its title draft", grid.draft != nil)
+    try check("Drawing a new block opens composition (day) or the block editor (week)", grid.composing != nil || organizer.screen.blockEditor != nil)
     try check("120 create events draw within 150 ms with a large week (took \(Int(create.frames * 1000)) ms)", inTime(create.frames, under: 0.15))
-    grid.cancel()
+    organizer.closeEditor(); grid.cancel()
 }

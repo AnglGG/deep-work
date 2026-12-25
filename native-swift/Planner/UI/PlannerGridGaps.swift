@@ -19,9 +19,9 @@ extension PlannerGrid {
     }
     static func question(_ slot: DateInterval, _ calendar: Calendar) -> String { "¿Qué haces a " + (calendar.component(.hour, from: slot.start) == 1 ? "la " : "las ") + PlannerText.clock(slot.start, calendar) + "?" }
     /// Where `drawGaps` paints, if anywhere.
-    var gapMark: NSRect? { (picking.flatMap(gapRect)) ?? hoveredGap.flatMap(gapRect) }
+    var gapMark: NSRect? { (composing == nil ? picking.flatMap(gapRect) : nil) ?? hoveredGap.flatMap(gapRect) }
     func drawGaps() {
-        if let slot = picking, let rect = gapRect(slot) {
+        if composing == nil, let slot = picking, let rect = gapRect(slot) {
             drawSky(rect, from: slot.start)
             let font = rect.height < 30 ? PlannerText.narrowFont : PlannerText.titleFont, text = PlannerText.ellipsized(Self.question(slot, state.calendar), width: rect.width - 32, font: font)
             PlannerText.draw(text, x: rect.minX + 16, top: rect.height < 36 ? rect.minY : rect.minY + 8, height: rect.height < 36 ? rect.height : PlannerText.titleLine,
@@ -37,7 +37,8 @@ extension PlannerGrid {
     func nameGaps() {
         setAccessibilityCustomActions(gaps.map { gap in
             NSAccessibilityCustomAction(name: Self.question(gap, state.calendar) + " " + PlannerText.duration(PlannerText.minutes(gap.start, gap.end)) + " libre") { [weak self] in
-                self?.onGap(gap); return true
+                if let fn = self?.onGapAt { fn(gap, gap.start) } else { self?.onGap(gap) }
+                return true
             }
         })
     }

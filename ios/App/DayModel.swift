@@ -432,43 +432,31 @@ import WidgetKit
         }
         return plan.fresh.reversed().map(plain) + own.map(plain) + (first.map { f in own.contains { $0.id == f.task.id } ? [] : [Choice(task: f.task, detail: f.why)] } ?? []) + rest.map(plain)
     }
-    /// At that hour, up to an hour long: less if something comes before.
-    func openPlan(at start: Date, tasks: [String] = []) {
+    /// At that hour, with the chosen length (or up to an hour): less if something comes before.
+    func openPlan(at start: Date, length: TimeInterval? = nil, tasks: [String] = []) {
         if busy() { return }
-        let next = saved.blocks(on: day, calendar).map(\.start).filter { $0 > start }.min() ?? day.end(calendar)
-        show(BlockPlan(start: start, length: max(900, min(3600, next.timeIntervalSince(start))), tasks: tasks))
+        let targetDay = Day(start, calendar)
+        let next = saved.blocks(on: targetDay, calendar).map(\.start).filter { $0 > start }.min() ?? targetDay.end(calendar)
+        let limit = max(900, next.timeIntervalSince(start))
+        let duration = max(900, min(length ?? 3600, limit))
+        show(BlockPlan(start: start, length: duration, tasks: tasks))
         Haptic.pick(light: true); scroll(to: start)
     }
-    /// In the first gap from the day on screen.
+    /// In the first gap from the day on screen, opening the multi-task sheet with `task` checked.
     func openPlan(for task: TaskEntry) {
-        if day < today { day = today }
-        for _ in 0..<14 { if let gap = gaps.first { return openPlan(at: gap.start, tasks: [task.id]) }; day = day.adding(1, calendar) }
-    }
-    /// What a held gap offers: «lo primero» and the list, in its order. All of it: with only the next five, any other took three steps.
-    var offers: [Choice] {
-        let first = saved.first(now: now, calendar)
-        return (first.map { [Choice(task: $0.task, detail: $0.why)] } ?? []) + pending.filter { $0.id != first?.task.id }.map { Choice(task: $0, detail: $0.project.isEmpty ? nil : $0.project) }
+        let startDay = max(day, today)
+        for offset in 0..<14 {
+            let candidate = startDay.adding(offset, calendar)
+            if let gap = gaps(candidate).first {
+                day = candidate
+                return openPlan(at: gap.start, tasks: [task.id])
+            }
+        }
+        say("No hay hueco en dos semanas.", undo: nil)
     }
     /// «Hoy a las 15:00».
     private func when(_ block: Block) -> String {
         let text = Spanish.when(Day(block.start, calendar), today: today, calendar); return text.capitalizedFirst + " a las \(block.start.clock)"
-    }
-    func place(_ task: TaskEntry, in gap: DateInterval) {
-        change(saved.blocks.last { $0.tasks == [task.id] }.map { "\(when($0)), \($0.title)" }, animation: Move.entry) { _ = $0.save(BlockPlan(start: gap.start, length: min(3600, gap.duration), tasks: [task.id]), now: now, calendar) }
-        Haptic.settle()
-        askForNotices(for: saved.blocks.last { $0.tasks == [task.id] }?.id)
-    }
-    /// Straight into the first gap from today, an hour or what fits: one swipe.
-    func place(_ task: TaskEntry) {
-        for n in 0..<14 {
-            guard let gap = agenda.gaps(on: today.adding(n, calendar), now: now, calendar).first else { continue }
-            var made: String?
-            change(made.flatMap { saved.block($0) }.map { "\(when($0)), \($0.title)" }) {
-                made = $0.save(BlockPlan(start: gap.start, length: min(3600, gap.duration), tasks: [task.id]), now: now, calendar)?.id
-            }
-            askForNotices(for: made)
-            return Haptic.settle()
-        }
     }
     func edit(_ block: Block) { if busy() { return }; show(saved.plan(for: block)); if block.work == nil { scroll(to: block.start) } }
     func pick(_ id: String) {

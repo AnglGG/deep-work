@@ -200,15 +200,22 @@ import TasksDomain
         characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
     try check("esc in the shell closes the open editor", shell.view.keyFirst(esc) && organizer.screen.blockEditor == nil)
 
-    // Global ⌘N opens inline quick-create draft on the next real free slot (skipping occupied hours).
+    // Global ⌘N opens multi-task composition on the first real free slot without opening the modal editor.
     let cmdN = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
         windowNumber: organizer.screen.window?.windowNumber ?? 0, context: nil,
         characters: "n", charactersIgnoringModifiers: "n", isARepeat: false, keyCode: 45)!
-    try check("⌘N opens an inline draft on a free slot without opening the modal editor",
-        shell.view.keyFirst(cmdN) && planner.grid.draft != nil && organizer.screen.blockEditor == nil)
-    planner.grid.draftTitle = "Desde ⌘N"
-    planner.grid.commitDraft(more: false)
-    try check("Confirming the ⌘N inline draft creates the block immediately", find("Desde ⌘N") != nil)
+    try check("⌘N opens multi-task composition on a free slot without opening the modal editor",
+        shell.view.keyFirst(cmdN) && organizer.composing != nil && planner.composing != nil && organizer.screen.blockEditor == nil)
+    organizer.setComposeTitle("Desde ⌘N")
+    organizer.commitComposing()
+    try check("Confirming the ⌘N composition creates the block immediately", find("Desde ⌘N") != nil)
+
+    // Automatic block name matches shared BlockName rule (single task, shared project, or fallback).
+    try check("BlockName matches single task, shared project and mixed fallback",
+        BlockName.automatic([("Práctica 4", "Universidad")]) == "Práctica 4"
+        && BlockName.automatic([("Práctica 4", "Universidad"), ("Test", "Universidad")]) == "Universidad"
+        && BlockName.automatic([("Práctica 4", "Universidad"), ("Llamar", "Personal")]) == "Bloque de trabajo"
+        && BlockName.automatic([]) == "Bloque de trabajo")
 
     // ⌘K «bloque ...» creates a Google Calendar block directly.
     organizer.capture.text = "Demo rápida 18:00-18:45"

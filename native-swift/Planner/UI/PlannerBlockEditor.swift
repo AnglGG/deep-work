@@ -59,8 +59,17 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     public var written: PlannerBlockDraft { var now = draft; now.title = typedTitle?.title ?? title.stringValue; now.notes = notes.string; return now }
     public var onSave: (PlannerBlockDraft) -> Void = { _ in }
     public var onCancel: () -> Void = {}
-    /// Tasks offered by «Tarea enlazada» (today's open tasks), already worded.
-    public var taskChoices: [PlannerBlockDetail.Task] = []
+    /// Tasks offered by the inline task section (all open tasks in column order).
+    public var taskChoices: [PlannerBlockDetail.Task] = [] {
+        didSet {
+            tasksSection.configure(choices: taskChoices, selected: selectedTasks)
+            relayout()
+        }
+    }
+    /// Automatic title rule (injected by composition using `BlockName.automatic`).
+    public var autoTitle: ([PlannerBlockDetail.Task]) -> String = { tasks in
+        tasks.count == 1 ? tasks[0].title : "Bloque de trabajo"
+    }
     /// Where a new block can be saved, as `PlannerBlockDraft.destination` values (`google`, `todoist`, `notion`).
     /// An existing block shows only where it is.
     public var destinations: [String] = ["google"] { didSet { rebuildDestinations() } }
@@ -86,13 +95,13 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
     var destinationPills: [BlockButton] = []
     static let durationChoices: [(String, Int)] = [("30 min", 30), ("1 h", 60), ("1 h 30", 90), ("2 h", 120), ("3 h", 180)]
     var durationPills: [BlockButton] = []
+    let durationStepper = NSStepper()
+    let tasksSection = PlannerEditorTasks()
     lazy var whenButton = BlockButton("", style: .link, label: "Cambiar fecha y hora") { [weak self] in self?.toggleWhen() }
     lazy var deepWork = BlockButton("Deep work", style: .chip(true)) { [weak self] in self?.draft.deep.toggle(); self?.relayout() }
     lazy var calendarButton = BlockButton("", style: .chip(false), label: "Calendario") { [weak self] in self?.chooseCalendar() }
     lazy var reminderButton = BlockButton("Aviso", style: .chip(false), label: "Aviso") { [weak self] in self?.chooseReminder() }
     lazy var allDay = BlockButton("Todo el día", style: .chip(false)) { [weak self] in self?.toggleAllDay() }
-    lazy var changeTask = BlockButton("Tareas", style: .chip(false), label: "Tareas del bloque") { [weak self] in self?.chooseTask() }
-    lazy var removeTask = BlockButton("Quitar", style: .link, label: "Quitar la tarea enlazada") { [weak self] in self?.draft.task = nil; self?.relayout() }
     lazy var repeats = BlockButton("", style: .chip(false), label: "Repetición") { [weak self] in self?.chooseRepeat() }
     lazy var meet = BlockButton("Google Meet", style: .chip(false)) { [weak self] in self?.toggleMeet() }
     let notesScroll = NSScrollView(), notes = NSTextView()
@@ -114,7 +123,7 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         title.font = NSFont.systemFont(ofSize: 19, weight: .semibold); title.textColor = EditorTokens.ink
         title.cell?.isScrollable = true; title.cell?.wraps = false; title.setAccessibilityLabel("Título")
         title.delegate = self
-        for view in [title, whenButton, date, start, end, endDate, deepWork, calendarButton, reminderButton, allDay, repeats, changeTask, removeTask,
+        for view in [title, whenButton, date, start, end, endDate, durationStepper, tasksSection, deepWork, calendarButton, reminderButton, allDay, repeats,
                      meet, notesScroll, cancel, save] as [NSView] {
             sheet.addSubview(view)
         }
@@ -122,11 +131,23 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
             let pill = BlockButton(label, style: .chip(false), label: "Duración \(label)") { [weak self] in self?.setDuration(minutes: minutes) }
             sheet.addSubview(pill); return pill
         }
+        durationStepper.minValue = 15; durationStepper.maxValue = 1440; durationStepper.increment = 15; durationStepper.valueWraps = false
+        durationStepper.controlSize = .small; durationStepper.target = self; durationStepper.action = #selector(durationStepperChanged)
+        durationStepper.setAccessibilityLabel("Duración del bloque en minutos")
+        tasksSection.onToggle = { [weak self] task in self?.toggleTask(task) }
+        tasksSection.onExitTab = { [weak self] back in
+            guard let self else { return }
+            let loop = keyLoop
+            guard let idx = loop.firstIndex(where: { $0 === self.tasksSection.search.field }) else { return }
+            let next = loop[(idx + (back ? loop.count - 1 : 1)) % loop.count]
+            window?.makeFirstResponder(next)
+        }
+        tasksSection.configure(choices: [], selected: selectedTasks)
         spansDays = !draft.allDay && calendar.startOfDay(for: draft.end.addingTimeInterval(-1)) != calendar.startOfDay(for: draft.start)
         showWhen()
         for field in [date, start, end, endDate] { field.onChange = { [weak self] in self?.readWhen(); self?.sheet.needsDisplay = true } }
         title.target = self; title.action = #selector(confirmTitle)
-        calendarButton.chevron = true; reminderButton.chevron = true; changeTask.chevron = true; repeats.chevron = true
+        calendarButton.chevron = true; reminderButton.chevron = true; repeats.chevron = true
         meet.leading = (.video, Theme.meet)
         notesScroll.drawsBackground = false; notesScroll.hasVerticalScroller = false; notesScroll.borderType = .noBorder
         notes.string = draft.notes; notes.font = NSFont.systemFont(ofSize: 13); notes.textColor = EditorTokens.ink; notes.drawsBackground = false
@@ -158,11 +179,11 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
 
     var isNew: Bool { draft.id.isEmpty }
     static func destination(_ id: String) -> EditorDestination { EditorDestination(rawValue: id == "google" ? "google" : id) ?? .google }
-    var shownDestinations: [String] { isNew ? (destinations.isEmpty ? ["google"] : destinations) : ["google"] }
+    var shownDestinations: [String] { isNew && selectedTasks.isEmpty ? (destinations.isEmpty ? ["google"] : destinations) : ["google"] }
     func rebuildDestinations() {
         destinationPills.forEach { $0.removeFromSuperview() }
         if !shownDestinations.contains(draft.destination) { draft.destination = shownDestinations[0] }
-        // With nothing to choose (a block already made, or one place) there is no row: the card says where it is.
+        // With nothing to choose (a block already made, tasks attached, or one place) there is no row: Google only.
         destinationPills = !isNew || shownDestinations.count < 2 ? [] : shownDestinations.map { id in
             let target = Self.destination(id)
             let pill = BlockButton(target.name, style: .destination(target.color, id == draft.destination), label: "Guardar en \(target.name)") { [weak self] in
@@ -172,6 +193,10 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
             sheet.addSubview(pill); return pill
         }
         relayout()
+    }
+    @objc private func durationStepperChanged() {
+        let minutes = max(15, Int(round(durationStepper.doubleValue / 15)) * 15)
+        setDuration(minutes: minutes)
     }
     func chooseDestination(_ id: String) {
         guard id != draft.destination, isNew else { return }
@@ -193,10 +218,12 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         relayout()
     }
     func toggleTask(_ task: PlannerBlockDetail.Task) {
+        let hadTasks = !selectedTasks.isEmpty
         var list = selectedTasks
         if let index = list.firstIndex(where: { $0.id == task.id }) { list.remove(at: index) } else { list.append(task) }
         draft.tasks = list; draft.task = list.first
-        relayout()
+        tasksSection.updateSelected(list)
+        if hadTasks != !list.isEmpty { rebuildDestinations() } else { relayout() }
     }
     /// The fields this block fills, for the loss notice.
     var filledFields: Set<EditorDestination.Field> {
@@ -305,21 +332,6 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         guard let minutes else { return "Aviso" }
         return reminderChoices.first { $0.1 == minutes }?.0 ?? (minutes % 60 == 0 ? "\(minutes / 60) h antes" : "\(minutes) min antes")
     }
-    func chooseTask() {
-        let menu = NSMenu(), chosen = Set(selectedTasks.map(\.id))
-        for task in taskChoices {
-            let item = PlannerMenuItem(task.title, key: "", modifiers: []) { [weak self] in self?.toggleTask(task) }
-            item.state = chosen.contains(task.id) ? .on : .off; menu.addItem(item)
-        }
-        if menu.items.isEmpty { menu.addItem(NSMenuItem(title: "No hay tareas abiertas", action: nil, keyEquivalent: "")) }
-        if !chosen.isEmpty {
-            menu.addItem(.separator())
-            menu.addItem(PlannerMenuItem(chosen.count == 1 ? "Quitar la tarea" : "Quitar todas las tareas", key: "", modifiers: []) { [weak self] in
-                self?.draft.tasks = []; self?.draft.task = nil; self?.relayout()
-            })
-        }
-        popUp(menu, under: changeTask)
-    }
 
     // MARK: Saving
 
@@ -331,9 +343,14 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         draft.notes = notes.string
         onSave(draft)
     }
-    /// esc closes the open menu, then the editor; ⌘↵ saves.
+    /// esc clears task search if non-empty, closes the open menu, then the editor; ⌘↵ saves.
     public func handleKey(_ event: NSEvent) -> Bool {
-        if event.keyCode == 53 { if panel != nil { closeMenus() } else { onCancel() }; return true }
+        if event.keyCode == 53 {
+            if panel != nil { closeMenus() }
+            else if tasksSection.clearSearchIfNeeded() { return true }
+            else { onCancel() }
+            return true
+        }
         if event.keyCode == 36 || event.keyCode == 76, event.modifierFlags.contains(.command) { commit(); return true }
         return false
     }
@@ -380,10 +397,11 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
 
     /// Where each part of the card sits (computed top to bottom; the card grows with what is shown).
     struct Rows {
-        var pills: CGFloat = 0, title: CGFloat = 0, when: CGFloat = 0, durations: CGFloat = 0, fields: CGFloat = 0, chips: [CGRect] = [], notes: CGFloat = 0
+        var pills: CGFloat = 0, title: CGFloat = 0, when: CGFloat = 0, durations: CGFloat = 0, fields: CGFloat = 0
+        var tasks: CGFloat = 0, tasksHeight: CGFloat = 0, chips: [CGRect] = [], notes: CGFloat = 0
         var loss: CGFloat = 0, lossHeight: CGFloat = 0, footer: CGFloat = 0, height: CGFloat = 0
     }
-    var chipViews: [BlockButton] { [deepWork, calendarButton, reminderButton, allDay, repeats, changeTask, meet].filter { !$0.isHidden } }
+    var chipViews: [BlockButton] { [deepWork, calendarButton, reminderButton, allDay, repeats, meet].filter { !$0.isHidden } }
     static let lossFont = NSFont.systemFont(ofSize: 12.5)
     var rows: Rows {
         let pad = Self.pad, width = Self.sheetWidth - 2 * pad, gap = EditorTokens.gap
@@ -395,7 +413,21 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         if whenOpen || spansDays {
             r.fields = y; y += 30 + (spansDays && !draft.allDay ? 38 : 0) + gap
         }
-        y += 4
+        // Compute remaining card height outside the task box to clamp visible rows between 3 and 7.
+        var chipX: CGFloat = 0, chipRows = 1
+        for chip in chipViews {
+            let w = chip.fittingWidth
+            if chipX > 0, chipX + w > width { chipX = 0; chipRows += 1 }
+            chipX += w + EditorTokens.chipGap
+        }
+        let chipsH = CGFloat(chipRows) * 30 + CGFloat(max(0, chipRows - 1)) * EditorTokens.chipGap
+        let lossH: CGFloat = lossText.map { CGFloat(max(1, BlockText.lines($0, width: width - 34, font: Self.lossFont).count)) * 17 + 20 + gap } ?? 0
+        let restH = y + gap + chipsH + gap + 60 + gap + lossH + EditorTokens.footerGap - gap + 30 + pad + 50
+        let availH = max(0, (window?.contentView?.bounds.height ?? bounds.height) - 40 - restH)
+        let maxTaskRows = Int(floor(availH / PlannerEditorTasks.rowHeight))
+        r.tasks = y
+        r.tasksHeight = tasksSection.isHidden ? 0 : tasksSection.preferredHeight(maxRows: maxTaskRows)
+        if !tasksSection.isHidden { y += r.tasksHeight + gap } else { y += 4 }
         var x: CGFloat = 0, lineTop = y
         for chip in chipViews {
             let w = chip.fittingWidth
@@ -424,10 +456,10 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         deepWork.style = .chip(draft.deep)
         deepWork.toolTip = draft.deep ? "Bloque de foco: cuenta las distracciones" : "Bloque normal: sin foco ni distracciones"
         let chosen = selectedTasks
-        changeTask.title = chosen.isEmpty ? "Tareas" : chosen.count == 1 ? chosen[0].title : "\(chosen.count) tareas"
-        changeTask.style = .chip(!chosen.isEmpty)
-        removeTask.isHidden = true
-        let currentMinutes = draft.allDay ? 0 : Int(round(draft.end.timeIntervalSince(draft.start) / 60))
+        title.placeholderString = chosen.isEmpty ? "Título · «mañana 17-18»" : autoTitle(chosen)
+        let currentMinutes = draft.allDay ? 0 : max(15, Int(round(draft.end.timeIntervalSince(draft.start) / 60)))
+        durationStepper.isHidden = draft.allDay
+        durationStepper.doubleValue = Double(min(1440, currentMinutes))
         for (pill, (_, minutes)) in zip(durationPills, Self.durationChoices) {
             pill.isHidden = draft.allDay
             pill.style = .chip(currentMinutes == minutes)
@@ -438,7 +470,7 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         // What the destination keeps: a field without equivalent and empty is hidden; one with a value stays and is named.
         let keeps = { (field: EditorDestination.Field) in target.support(field) != .none || self.filledFields.contains(field) }
         calendarButton.isHidden = !keeps(.calendar); reminderButton.isHidden = !keeps(.reminder)
-        deepWork.isHidden = !keeps(.deep); changeTask.isHidden = !keeps(.task)
+        deepWork.isHidden = !keeps(.deep); tasksSection.isHidden = !keeps(.task)
         repeats.isHidden = !keeps(.repetition); meet.isHidden = !keeps(.meet)
         for field in [date, start, end, endDate] { field.isHidden = !(whenOpen || spansDays) }
         for field in [start, end] where draft.allDay { field.isHidden = true }
@@ -449,11 +481,12 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
         needsLayout = true; sheet.needsLayout = true; sheet.needsDisplay = true
     }
     /// ⇥ runs through the card only, top to bottom and back to the first control (⇧⇥ the other way): a modal never lets
-    /// the focus wander into the column or the grid behind it.
+    /// the focus wander into the column or the grid behind it. The task box is a single Tab stop.
     var keyLoop: [NSView] {
-        let durations: [NSView] = draft.allDay ? [] : durationPills
+        let durations: [NSView] = draft.allDay ? [] : durationPills + [durationStepper]
         let fields: [NSView] = (whenOpen || spansDays) ? [date] + (draft.allDay ? [] : [start]) + (spansDays && !draft.allDay ? [endDate] : []) + (draft.allDay ? [] : [end]) : []
-        return destinationPills + [title, whenButton] + durations + fields + chipViews + [notes, cancel, save]
+        let tasks: [NSView] = tasksSection.isHidden ? [] : [tasksSection.search.field]
+        return destinationPills + [title, whenButton] + durations + fields + tasks + chipViews + [notes, cancel, save]
     }
     func linkKeyLoop() {
         let loop = keyLoop
@@ -485,6 +518,9 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
                 let w = pill.fittingWidth
                 pill.frame = NSRect(x: dx, y: r.durations, width: w, height: 28); dx += w + EditorTokens.chipGap
             }
+            durationStepper.sizeToFit()
+            let st = durationStepper.frame.size
+            durationStepper.frame = NSRect(x: right - st.width, y: r.durations + ((28 - st.height) / 2).rounded(), width: st.width, height: st.height)
         }
         if whenOpen || spansDays {
             let dateWidth = date.fittingWidth, hour = start.fittingWidth
@@ -495,6 +531,9 @@ public final class PlannerBlockEditor: NSView, NSTextFieldDelegate, NSTextViewDe
                 endDate.frame = NSRect(x: pad, y: r.fields + 38, width: dateWidth, height: 30)
                 end.frame = NSRect(x: endDate.frame.maxX + 10, y: r.fields + 38, width: hour, height: 30)
             }
+        }
+        if !tasksSection.isHidden {
+            tasksSection.frame = NSRect(x: pad, y: r.tasks, width: right - pad, height: r.tasksHeight)
         }
         for (chip, frame) in zip(chipViews, r.chips) { chip.frame = frame }
         notesScroll.frame = NSRect(x: pad + 1, y: r.notes + 1, width: right - pad - 2, height: 58)

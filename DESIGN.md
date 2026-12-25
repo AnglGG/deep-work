@@ -19,14 +19,14 @@ paneles, etiquetas ni IA dentro.
    ese día las horas son más altas (`HourScale`).
 4. **Mover o estirar empuja** a los siguientes (`DayPush`). Reuniones y lo trabajado no se mueven; lo que no cabe vuelve a la
    lista con fecha de hoy. Un solo «Deshacer» lo devuelve todo.
-5. **Huecos** (`DayGaps`): desde 30 min dicen «1 h libre» (en el iPhone solo el primero; los demás, el mismo gesto sin texto); al tocarlos se elige una tarea y se pregunta por el siguiente.
+5. **Huecos** (`DayGaps`): desde 30 min dicen «1 h libre» (en el iPhone solo el primero; los demás, el mismo gesto sin texto); al tocarlos se monta un bloque: se marcan varias tareas, se elige cuánto dura (pastillas de 30 min–3 h, stepper, `⌥↑/⌥↓` o borde inferior) y se pone. Un clic en una tarea solo la marca; solo «Poner» (o «Empezar» desde ahora) crea el bloque.
 6. **Un campo** para apuntar: sin fecha, a la lista; con día, a la lista con fecha; con hora, al calendario. Antes de guardar se
    ilumina lo entendido y se dice dónde irá.
 7. **Los controles son los del sistema** (Ángel, 22/12/2026): botones, menús, casillas, interruptores, campos, fechas, popovers,
    hojas, alertas, símbolos SF, cristal y flecha del ratón. Propio solo lo que macOS no tiene: la rejilla del día y sus bloques,
    el notch y las filas de tareas. Los botones del notch los dibuja uno solo, `NotchControl`,
    con las formas del sistema: su ventana no toma el teclado y macOS pinta apagados los suyos. Lo que no se ve no se crea: un botón con borde pesa decenas de KB.
-8. **Lista:** «P1», «P2», «P3» y «Sin prioridad», cada grupo con su palabra gris (si solo hay «Sin prioridad» y nada en marcha, sin título); a igual prioridad, por fecha (atrasado primero, sin fecha al final). Meter una tarea en un bloque nunca la quita de la lista hasta que se marca hecha; los bloques admiten duración rápida (30 min–3 h) y varias tareas. Cada tarea va en su tarjeta `#1C1C1E`: arriba casilla y título a todo ancho; abajo, proyecto con su icono a la izquierda y fecha + logo del origen (Todoist, Notion o Recordatorios) a la derecha. Sin títulos al elegir tarea para un hueco.
+8. **Lista:** «P1», «P2», «P3» y «Sin prioridad», cada grupo con su palabra gris (si solo hay «Sin prioridad» y nada en marcha, sin título); a igual prioridad, por fecha (atrasado primero, sin fecha al final). Meter una tarea en un bloque nunca la quita de la lista hasta que se marca hecha; los bloques admiten duración rápida (30 min–3 h) y varias tareas. Cada tarea va en su tarjeta `#1C1C1E`: arriba casilla (redonda para hecha; cuadrada al montar un bloque, con contorno del color de la hora y 16 % detrás al marcarla) y título a todo ancho; abajo, proyecto con su icono a la izquierda y fecha + logo del origen (Todoist, Notion o Recordatorios) a la derecha. Sin títulos al montar un bloque.
 9. **Movimiento** solo con los muelles de `Motion`; «Reducir movimiento» lo quita. Contraste ≥ 4,5:1. Todo con teclado y VoiceOver.
 
 Antes de crear un control, color o animación, usa los de `Shared/Motion` (`SystemControls`, `EditorKit`, `Theme`, `Motion`).

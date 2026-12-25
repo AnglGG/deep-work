@@ -16,10 +16,12 @@ import TasksDomain
     let column = organizer.screen.column, planner = organizer.screen.planner
     let practice = fixture.taskID("t1"), budget = fixture.taskID("t2"), call = fixture.taskID("t3")
 
-    // Drop a task on the calendar → a one-hour Google block linked to the task at once, with undo.
+    // Drop a task on the calendar → opens block composition with the task checked; «Poner» creates the Google block with undo.
     planner.onDropTask(practice, fixture.at(15))
+    try check("Dropping opens composition without writing yet", organizer.composing?.tasks == [practice] && !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice })
+    organizer.commitComposing()
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
-    try check("Dropping creates a one-hour Google block linked to it", created.map {
+    try check("Confirming the drop creates a Google block linked to it", created.map {
         $0.title == "Práctica 4 de Danza" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
     } ?? false)
     try check("The dropped block shows as the task's block in the planner",
@@ -28,7 +30,7 @@ import TasksDomain
     try check("Undo removes the block it created", !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice })
 
     // Move a task block to another day → the block moves and the task's day follows in its origin.
-    planner.onDropTask(practice, fixture.at(9))
+    planner.onDropTask(practice, fixture.at(9)); organizer.commitComposing()
     let block = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }!
     let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: fixture.at(10))!
     planner.onChangeBlock(block.eventID, tomorrow, tomorrow.addingTimeInterval(5400))
@@ -41,11 +43,12 @@ import TasksDomain
         $0.eventID == block.eventID && CalendarDates.parse($0.start) == tomorrow.addingTimeInterval(1800)
     } && fixture.source.writes.filter { if case .setDue = $0.change { true } else { false } }.count == 1)
 
-    // ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión) → a one-hour block from now, started
-    // with the task active: the same path as dropping it on the hour now.
+    // ▶ «Hacer ahora» on a row → opens composition from now («Empezar 1 tarea»); ⌘↵ / commit starts the block.
     column.onStart(call)
+    try check("▶ on a task opens composition from now with the task checked", organizer.composing?.starts == true && organizer.composing?.tasks == [call])
+    organizer.commitComposing()
     let started = fixture.runtime.sessions.snapshot().active
-    try check("▶ on a task makes its one-hour block from now and starts it", started.map {
+    try check("Confirming ▶ makes its one-hour block from now and starts it", started.map {
         $0.objective == "Llamar al gestor" && $0.targetMs == 60 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
     } ?? false && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == call })
     try check("The started block has the task as its active one", organizer.activeTask == call
