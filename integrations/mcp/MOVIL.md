@@ -8,7 +8,7 @@ Claude (móvil, voz o texto) ──HTTPS + clave──▶ puerta.py (HP, cola en
 
 - **`fuera/puerta.py`**, en el HP: servidor MCP por HTTP. Guarda en disco lo que se apunta, cambia o completa **antes** de contestar.
 - **`fuera/puente.py`**, en el Mac: sale a preguntar; nadie entra al Mac. Lo arranca launchd cuando se abre Deep Work y acaba con ella.
-- **`fuera/encender.py`**: lo pone todo, y `--quitar` lo quita.
+- **`fuera/encender.py`**: lo pone todo, y `--quitar` lo quita. También deja que Deep Work se abra sola, oculta, al iniciar sesión en el Mac: cerrada, lo apuntado esperaría. Si Ángel la cierra, cerrada se queda.
 
 ## Qué pasa en cada caso
 

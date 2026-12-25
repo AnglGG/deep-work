@@ -1,9 +1,9 @@
-"""Puts the phone's door in place, or takes it away. Only when Ángel asks for it: it opens one address to the internet and leaves two things installed.
+"""Puts the phone's door in place, or takes it away. Only when Ángel asks for it: it opens one address to the internet and leaves three things installed.
 
     python3 integrations/mcp/fuera/encender.py [--quitar | --ver]
 
 On the server: the code, its keys, a user service and two addresses (/mcp public, the bridge's only inside the private network). On the Mac: the bridge's
-settings and a launchd agent that starts with Deep Work. Run again, it updates the code and keeps the keys and the queue. Taking it away keeps the queue.
+settings, a launchd agent that starts with Deep Work, and another that opens Deep Work at login: closed, what the phone notes would wait. Run again, it updates the code and keeps the keys and the queue. Taking it away keeps the queue.
 """
 import io
 import json
@@ -20,7 +20,10 @@ HOST = os.environ.get("DEEP_WORK_HOST", "hp-servidor")
 MAC = Path.home() / "Library/Application Support/Deep Work Puerta"
 LABEL = "local.angel.deepwork.puente"
 PLIST = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
-APP = Path.home() / "Applications/Deep Work.app/Contents/Resources/mcp/fuera/puente.py"
+DEEP_WORK = Path.home() / "Applications/Deep Work.app"
+APP = DEEP_WORK / "Contents/Resources/mcp/fuera/puente.py"
+LOGIN = "local.angel.deepwork.al-iniciar"
+LOGIN_PLIST = PLIST.with_name(LOGIN + ".plist")
 FILES = ["mcp/server.py", "mcp/tools.py", "mcp/fuera/puerta.py", "t3/dwt3/__init__.py", "t3/dwt3/control.py"]
 UNIT = """[Unit]
 Description=Deep Work: la puerta de Claude en el movil
@@ -74,6 +77,11 @@ def launchd(*words):
     return subprocess.run(["launchctl", *words], capture_output=True).returncode
 
 
+def at_login():
+    """Hidden and in the background, once per login: if Ángel quits it, it stays closed. Already open (macOS reopens apps), it is left alone."""
+    return {"Label": LOGIN, "RunAtLoad": True, "ProgramArguments": ["/bin/sh", "-c", 'pgrep -xq DeepWork || exec open -gj "$0"', str(DEEP_WORK)]}
+
+
 def bundle():
     packed = io.BytesIO()
     keys = {"claude": secrets.token_urlsafe(32), "puente": secrets.token_urlsafe(32)}
@@ -89,10 +97,14 @@ def main():
     domain = "gui/%d" % os.getuid()
     if "--ver" in sys.argv:
         print(far(SEE).decode())
-        return print("Mac:", "puesto" if launchd("print", domain + "/" + LABEL) == 0 else "sin poner")
+        for what, label in (("puente", LABEL), ("abrir al iniciar sesión", LOGIN)):
+            print("Mac, %s: %s" % (what, "puesto" if launchd("print", domain + "/" + label) == 0 else "sin poner"))
+        return
     launchd("bootout", domain + "/" + LABEL)
+    launchd("bootout", domain + "/" + LOGIN)
     if "--quitar" in sys.argv:
         PLIST.unlink(missing_ok=True)
+        LOGIN_PLIST.unlink(missing_ok=True)
         far(OFF)
         return print("Quitado. La cola y las claves siguen en el servidor, en ~/.local/share/deep-work-puerta.")
     if not APP.exists():
@@ -107,8 +119,9 @@ def main():
         "Label": LABEL, "ProgramArguments": ["/usr/bin/python3", "-B", "-E", "-S", str(APP)], "RunAtLoad": True, "ProcessType": "Background",
         "WatchPaths": [str(Path.home() / "Library/Application Support/Deep Work Control/endpoint.json")], "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 10,
         "StandardErrorPath": str(MAC / "puente.log")}))
-    if launchd("bootstrap", domain, str(PLIST)):
-        sys.exit("launchd no ha aceptado el puente")
+    LOGIN_PLIST.write_bytes(plistlib.dumps(at_login()))
+    if launchd("bootstrap", domain, str(PLIST)) or launchd("bootstrap", domain, str(LOGIN_PLIST)):
+        sys.exit("launchd no ha aceptado el puente o la apertura al iniciar sesión")
     print("Encendida. Dirección para Claude: https://%s/mcp\nSu clave está en el servidor, en ~/.local/share/deep-work-puerta/claves.json («claude»)." % name)
 
 
