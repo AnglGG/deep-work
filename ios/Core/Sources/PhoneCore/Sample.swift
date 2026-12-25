@@ -30,11 +30,11 @@ extension Agenda {
         event(4, "v1", "Navidad en familia", 13, 18)
         own(5, "s1", "Ideas para el blog", "Personal", 11, 13)
         own(6, "g1", "Plan de la semana", "Personal", 19, 20)
-        func task(_ id: String, _ title: String, _ project: String, _ due: Int? = nil, _ link: String? = nil) { tasks.append(TaskEntry(id: id, title: title, project: project, due: due.map { today.adding($0, calendar) }, link: link.flatMap(URL.init))) }
-        task("a", "Entregar la práctica de Historia de la Moda", "Universidad", 1); task("b", "Revisar fotos del otoño", "Tienda", 0, "https://example.com/pr/214")
-        task("c", "Preparar la presentación de Estudio", "Estudio", 3); task("d", "Pagar la cuota del gimnasio", "Personal", 4)
-        task("f", "Mirar la factura de la luz", "Personal", -3); task("i", "Corregir la memoria de Danza", "Universidad", 14)
-        task("g", "Fotos y textos de la web", "Estudio"); task("h", "Preparar los pedidos antes del viernes", "Tienda"); task("e", "Ideas para el blog", "Personal")
+        func task(_ id: String, _ title: String, _ project: String, _ due: Int? = nil, _ link: String? = nil, _ origin: String? = "todoist") { tasks.append(TaskEntry(id: id, title: title, project: project, due: due.map { today.adding($0, calendar) }, link: link.flatMap(URL.init), origin: origin)) }
+        task("a", "Entregar la práctica de Historia de la Moda", "Universidad", 1); task("b", "Revisar fotos del otoño", "Tienda", 0, "https://example.com/pr/214", "notion")
+        task("c", "Preparar la presentación de Estudio", "Estudio", 3, nil, "notion"); task("d", "Pagar la cuota del gimnasio", "Personal", 4)
+        task("f", "Mirar la factura de la luz", "Personal", -3, nil, "reminders"); task("i", "Corregir la memoria de Danza", "Universidad", 14)
+        task("g", "Fotos y textos de la web", "Estudio", nil, nil, "notion"); task("h", "Preparar los pedidos antes del viernes", "Tienda"); task("e", "Ideas para el blog", "Personal")
         return Agenda(tasks: tasks, blocks: blocks, reminders: [
             Reminder(id: "marta", title: "Cumpleaños de Marta", day: today.adding(3, calendar), yearly: true),
             Reminder(id: "practica", title: "Entrega de la Práctica 3", day: today, minutes: 23 * 60 + 59),

@@ -219,11 +219,19 @@ extension DesktopOrganizer {
     private func project(_ item: TaskItem) -> String { organizer.catalog.project(item) ?? item.project }
     private static func due(_ due: TaskDue?) -> SyncDue? { due.map { SyncDue(day: $0.date, time: $0.time) } }
     private static func due(_ due: SyncDue?) -> TaskDue? { due.map { TaskDue(date: $0.day, time: $0.time) } }
+    private static func origin(_ origin: TaskOrigin) -> String {
+        switch origin {
+        case .todoist: "todoist"
+        case .notion: "notion"
+        case .reminders: "reminders"
+        }
+    }
     private func task(_ item: TaskItem, later: Bool = false) -> SyncTask {
         SyncTask(id: item.id, title: item.title, project: project(item), due: Self.due(item.due), priority: item.priority, done: item.completed, later: later,
                  // A file is of this Mac: on the phone it opens nothing.
                  link: item.link.flatMap(TaskLink.clean).flatMap { $0.lowercased().hasPrefix("file:") ? nil : $0 },
-                 repeats: item.repeats != nil && item.origin == .todoist ? true : nil)
+                 repeats: item.repeats != nil && item.origin == .todoist ? true : nil,
+                 origin: Self.origin(item.origin))
     }
 
     private func drawn(_ full: OrganizerReading, now: Date) -> (blocks: [SyncBlock], withGuests: Set<String>) {
