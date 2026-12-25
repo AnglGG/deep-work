@@ -84,7 +84,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
 | `…/Deep Work/Organizer/descartada.json`: la última sesión descartada, para deshacerlo | `OrganizerDiscard` |
 | `…/Deep Work/Calendar/`: caché de Google y de los calendarios del Mac, y cola de escrituras pendientes | `Calendar/Adapter` |
-| `~/Developer/t3-workspaces/organizador/omb/registro/`: registro diario; lo lee el informe semanal | `OrganizerFocus` |
+| `…/Deep Work/Organizer/registro/`: registro diario; lo lee el informe semanal | `OrganizerFocus` |
 | `~/.config/deep-work/organizer.json`: Notion, destinos y proyectos | `OrganizerConfiguration`, `ProjectSettings` |
 
 - Lo que no se reconoce se conserva: las claves de funciones retiradas (música, meta, rutinas) siguen en los archivos.

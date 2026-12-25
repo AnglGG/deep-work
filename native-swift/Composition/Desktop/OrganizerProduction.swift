@@ -39,7 +39,7 @@ import PowerAdapter
         }
         // Ajustes › «Conectar Notion»: reads a database schema (and adds «Deep Work id») only on Ángel's press.
         services.notionTransport = URLSessionTaskTransport()
-        services.planFolder = home.appendingPathComponent("Developer/t3-workspaces/organizador/omb", isDirectory: true)
+        services.planFolder = folder  // The day log goes with the rest of his data; `integrations/t3/dwt3/report.py` reads it there.
         services.remindersStatus = {
             if RemindersSource.authorized { return nil }
             return RemindersSource.undetermined ? "Deep Work aún no tiene acceso: macOS lo preguntará al abrirla."
