@@ -1,70 +1,42 @@
 # Deep Work desde el móvil y por voz con Claude
 
-Investigado el 21/12/2026. **No hay nada montado.** Este servidor MCP es local: la app de Claude del móvil no lo ve.
+«Oye Claude, apúntame…» desde el iPhone, también con el Mac dormido o con Deep Work cerrada. Escrito el 24/12/2026; sustituye al estudio del 21/12, que está en Git.
 
-## En corto
+```
+Claude (móvil, voz o texto) ──HTTPS + clave──▶ puerta.py (HP, cola en disco) ◀──red privada── puente.py (Mac) ──▶ Deep Work
+```
 
-1. **Hoy, sin montar nada:** los conectores oficiales de Google Calendar y Todoist en Claude. Los datos de Deep Work viven ahí, así que lo que Claude cambie por voz aparece
-   en la app en la siguiente lectura. Se pierde lo propio de Deep Work: huecos, empujar, plan entero o nada y el bloque en marcha.
-2. **Con el Mac encendido, sin abrir nada a internet:** registrar este servidor y usar Claude Code con [Remote Control](https://code.claude.com/docs/en/remote-control) desde la app del
-   móvil: los servidores MCP locales siguen disponibles. No he encontrado que documente el modo de voz ahí.
-3. **Un conector propio para el modo de voz:** posible, pero **no lo montaría todavía**. La documentación dice que la voz usa los conectores; hay fallos abiertos, de hace menos de un
-   mes, justo con los conectores propios en iOS. Antes, una prueba de diez minutos con datos inventados (abajo).
+- **`fuera/puerta.py`**, en el HP: servidor MCP por HTTP. Guarda en disco lo que se apunta, cambia o completa **antes** de contestar.
+- **`fuera/puente.py`**, en el Mac: sale a preguntar; nadie entra al Mac. Lo arranca launchd cuando se abre Deep Work y acaba con ella.
+- **`fuera/encender.py`**: lo pone todo, y `--quitar` lo quita. También deja que Deep Work se abra sola, oculta, al iniciar sesión en el Mac: cerrada, lo apuntado esperaría. Si Ángel la cierra, cerrada se queda.
 
-## ¿Usa conectores el modo de voz?
+## Qué pasa en cada caso
 
-- **Documentación oficial: sí.** «Connected tools work the same way in voice mode as they do in text chat», en iOS, Android, escritorio y web
-  ([Use voice mode](https://support.claude.com/en/articles/11101966-use-voice-mode)). Pone de ejemplo Gmail, Google Calendar, Docs y Slack; **no menciona los conectores propios**.
-- **En la práctica, según usuarios** (sin respuesta de Anthropic que haya visto):
-  - [#1368](https://github.com/anthropics/claude-ai-mcp/issues/1368), abierto, 26/11/2026: en iOS la voz no carga un conector propio; sí Gmail y Calendar. Funcionaba un mes antes.
-  - [#1370](https://github.com/anthropics/claude-ai-mcp/issues/1370), abierto, 27/11/2026: la voz carga 12 de las 49 herramientas de un conector propio. Aquí son 8.
-  - [#1310](https://github.com/anthropics/claude-ai-mcp/issues/1310), abierto, 14/11/2026: a la voz le faltan nueve herramientas del conector de Notion.
+| Si… | Pasa esto |
+| --- | --- |
+| El Mac está despierto con Deep Work abierta | Todo funciona al momento, como la puerta de T3 |
+| Está dormido o con la app cerrada | Apuntar, cambiar y completar se guardan en el HP y entran al volver. `ver_dia` da la última copia y dice de cuándo es. Organizar y el bloque en marcha dicen que ahora no se puede |
+| Se corrige algo que aún no ha salido | Se cambia la misma nota: entra una sola, ya corregida |
+| La hora o el día pasaron mientras esperaba | Entra igual, sin hora o para hoy, y Claude lo cuenta la próxima vez (`de_antes`) |
+| Se pierde una respuesta por el camino | El puente recuerda en disco lo que ya hizo, y ante la duda busca el título antes de repetir |
 
-## Qué exige un conector propio
+Hasta que el Mac no la recoge, una nota no sale en la app del iPhone.
 
-- Claude se conecta **desde la nube de Anthropic**, también desde el móvil: hace falta una dirección pública, HTTPS y puerto 443. Detrás de una VPN o un cortafuegos no funciona
-  ([conectores propios](https://support.claude.com/en/articles/11175166)). Por eso Tailscale normal no basta.
-- El transporte es Streamable HTTP, no stdio; límites de unos 150.000 caracteres por respuesta y 240 s por llamada ([guía](https://claude.com/docs/connectors/building)).
-- Acceso: OAuth, o una clave fija en una cabecera, que se admite en conectores propios de todos los planes ([autenticación](https://claude.com/docs/connectors/building/authentication)).
-- Las direcciones de Anthropic (`160.79.104.0/21` y `153.61.216.0/21` para conectores) las comparten todos sus clientes: valen como segunda barrera, **nunca como única**
-  ([direcciones](https://platform.claude.com/docs/en/api/ip-addresses)).
-- El túnel MCP de Anthropic, que evita abrir nada, es solo para planes Enterprise (mismo artículo de conectores propios).
+## Por qué así
 
-## Opciones
+- **Solo la versión 2026-07-28 del protocolo.** Si el servidor ofrece también las anteriores, la voz pierde herramientas ([#1370](https://github.com/anthropics/claude-ai-mcp/issues/1370)). Por eso mismo los nombres llevan `deepwork_`.
+- **En voz, Claude puede pedir un toque** para lo que escribe aunque esté en «Permitir siempre» ([#1245](https://github.com/anthropics/claude-ai-mcp/issues/1245), abierto el 23/12). No depende de nosotros.
+- **En el HP y no en el Mac:** el Mac duerme con la tapa. En la nube habría otro proveedor más con sus datos.
 
-| | Quién ve los datos | Con el Mac apagado o dormido | Coste y mantenimiento | Veredicto |
-|---|---|---|---|---|
-| **A. Conectores oficiales** (Calendar, Todoist) | Anthropic, además de Google y Todoist, que ya los tienen | Funciona | Ninguno | **Empezar aquí** |
-| **B. Remote Control** con este servidor | Anthropic | No funciona | Dejar `claude` abierto en el Mac | Para organizar de verdad desde fuera |
-| **C. Túnel directo al Mac** | Anthropic y, según el túnel, su proveedor | No funciona | Un servicio siempre en marcha en el Mac | Expone el Mac; no |
-| **D. HP + Cloudflare Tunnel + Access** | Anthropic y Cloudflare (el tráfico se descifra en su red) | Lee la última copia y deja órdenes en cola | Dominio propio; dos servicios en el HP | **La mejor si se quiere voz** |
-| **E. HP + Tailscale Funnel** | Anthropic (Tailscale no descifra) | Igual que D | La puerta la cierra nuestro código; Funnel sigue en beta | Alternativa a D |
-| **F. Servidor en la nube** | Anthropic y otro proveedor, con copia guardada | Igual que D | Cuota, copias y parches | Sin ventaja sobre D para una persona |
+## Seguridad
 
-- **D.** Con [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/), Access hace de servidor OAuth: nadie llega al HP sin
-  entrar como Ángel, y no hay que escribir un inicio de sesión. El servidor debe comprobar además el JWT de Access. No he probado Managed OAuth con Claude.
-- **E.** [Funnel](https://tailscale.com/kb/1223/funnel) publica una dirección `ts.net` y cifra de extremo a extremo, pero no pide identidad. Necesitaría clave fija larga en `Authorization`,
-  comparación en tiempo constante, límite de intentos y filtro de direcciones.
+- Clave de 256 bits que se comprueba antes de leer nada, y otra distinta para el puente. El puente escucha en otro puerto, solo en la red privada: desde internet no se llega.
+- No se puede borrar tareas ni tocar reuniones. Las notas de `buscar` no salen. Los registros no llevan títulos ni claves.
+- En el HP quedan la cola y la copia de hoy y mañana, solo legibles por su usuario; lo hecho se borra a los 30 días.
+- Lo que Claude lee va a Anthropic, como en cualquier conversación.
+- Un título ajeno puede intentar dar órdenes: el límite es lo que las herramientas no permiten.
 
-## Mac apagado
+## Pruebas
 
-Solo el Mac escribe en Google, Todoist y Notion. Para D, E o F, el HP sería un cliente más de la sincronización ([SYNC.md](../../docs/design-research/2026-12-21-cielo/SYNC.md)): guarda la
-última **foto** y una cola de **órdenes**.
-
-- Leer: siempre, diciendo de cuándo es la foto.
-- Escribir: queda en cola y se aplica al volver el Mac. Claude debe decir «apuntado, pendiente del Mac». Un plan sobre un día que cambió se rechaza entero al llegar, y nadie lo verá hasta abrir algo.
-- Falta un transporte Mac–HP por la red privada (Tailscale). iCloud no sirve para esto: la clave de servidor de CloudKit solo da acceso a la base
-  [pública](https://developer.apple.com/library/archive/documentation/DataManagement/Conceptual/CloudKitWebServicesReference/SettingUpWebServices.html).
-
-## Qué saldría
-
-- **Hacia Anthropic**, solo al usar una herramienta: títulos, horas, proyectos, lo hecho y, en `buscar`, hasta 300 caracteres de notas. Queda en la conversación. En voz, por defecto se
-  borra el audio y se guarda la transcripción (artículo del modo de voz).
-- **En el HP:** la foto (sin notas, invitados ni enlaces) y las órdenes pendientes. Si solo se quiere el día, `buscar` puede quedarse fuera del conector remoto.
-- **Riesgo nuevo:** un título ajeno que intente dar órdenes, con otros conectores activos en la misma conversación. Conviene pedir confirmación en Claude para `aplicar_plan`, `completar` y `deshacer`.
-
-## Si Ángel quiere seguir
-
-1. Probar una semana la opción A por voz.
-2. Si se queda corta, prueba con **datos inventados**: un conector propio con dos herramientas falsas, y mirar si el modo de voz del iPhone las ve. Si no las ve, parar: D no serviría.
-3. Solo entonces D. Necesita su permiso para el dominio, el túnel y los servicios residentes del HP, y revisar antes la seguridad.
+`tests/test_fuera.py` (HTTP real, cola real y una app falsa) y, con un Claude de verdad y datos inventados, `tests/rehearse_fuera.py BINARIO dormido "apúntame…" "mañana y urgente"`.
+La voz en el iPhone solo se puede probar allí.

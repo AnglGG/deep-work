@@ -13,6 +13,7 @@ Habla por stdin/stdout con la IA y, por cada herramienta, deja una petición en 
 | --- | --- | --- |
 | `ver_dia` | Hoy u otro día: en marcha, bloques, eventos, huecos, tareas en orden, avisos y lo hecho. Da la `revision`. Hoy, también los bloques sin medir del último día que los tuvo (tres días atrás como mucho), para preguntarlo al organizar | No |
 | `apuntar` | Lenguaje natural o campos. Con hora → calendario; con día → lista con fecha; cumpleaños → Recordatorios, cada año; sin nada → lista | Sí |
+| `cambiar` | Título, día, hora o prioridad de una tarea que ya existe, solo lo que se diga y en un solo cambio. Con hora le hace su bloque | Sí |
 | `organizar` | Vista previa de un plan (crear, colocar, mover, estirar, quitar, fecha): cambios, choques y cómo queda | No |
 | `aplicar_plan` | Aplica ese plan, entero o nada | Sí |
 | `completar` | Marca hechas una o varias tareas, o las reabre | Sí |
@@ -89,4 +90,4 @@ Fuera de T3, el mismo `command`: `claude mcp add --scope user deep-work -- "RUTA
 Pruebas: `python3 -m unittest discover -s integrations/mcp -t integrations/mcp` (grupo `unit`) y `OrganizerAssistantChecks.swift` (grupo `swift-desktop`).
 Ensayo con un cliente real contra la app de pruebas y sus dobles: `python3 integrations/mcp/tests/rehearse.py BINARIO "organízame la tarde"`.
 
-El móvil y la voz: [MOVIL.md](MOVIL.md).
+El móvil y la voz: [MOVIL.md](MOVIL.md) y la carpeta `fuera/`.

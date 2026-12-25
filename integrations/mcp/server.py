@@ -6,6 +6,7 @@ request) and the ones with `initialize` before it, because clients still open wi
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 HERE = Path(os.path.realpath(__file__)).parent
@@ -55,6 +56,8 @@ def problem(schema, value, path=""):
         return "«%s» va de %d a %d." % (path, schema["minimum"], schema["maximum"])
     if kind == "string" and len(value) > schema.get("maxLength", len(value)):
         return "«%s» no puede pasar de %d caracteres." % (path, schema["maxLength"])
+    if kind == "string" and not re.search(schema.get("pattern", ""), value):
+        return "«%s» no tiene la forma que pide: %s" % (path, schema.get("description", schema["pattern"]))
     if kind == "array":
         if not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value)):
             return "«%s» lleva de %d a %d elementos." % (path, schema.get("minItems", 0), schema["maxItems"])
