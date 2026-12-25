@@ -191,41 +191,48 @@ private extension Button {
     func small() -> some View { font(.footnote.weight(.semibold)).multilineTextAlignment(.leading).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.mini).contentShape(.rect.inset(by: -9)) }
 }
 
-/// A task to do, the same in the list and where it is searched.
+/// A task to do, the same in the list and where it is searched: rounded card with title on top and project + date + origin badge below.
 struct TaskRow: View {
     @Environment(DayModel.self) private var model
     @Environment(\.dynamicTypeSize) private var type
     var task: TaskEntry
-    /// Listed under «Hoy», which already says it.
-    var underToday = false
     /// What the screen has to let go of before its sheet opens over it.
     var before: () -> Void = {}
-    /// When it is due goes at the other end, in a column of its own, only where there is something to say. With large text, under the title.
-    private var aside: Bool { task.due != nil && !underToday && type <= .xLarge }
     private var first: Bool { task.priority == 1 }
     private var gone: Bool { model.leaving.contains(task.id) }
+    private var large: Bool { type > .xLarge }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button { model.finish(task) } label: { Check(on: gone, ring: first ? .orange : .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
-                .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
-            Button { before(); model.openTask(task.id) } label: {
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 11) {
+                Button { model.finish(task) } label: { Check(on: gone, ring: first ? .orange : .quiet.opacity(0.7)).font(.body).imageScale(.large).contentShape(.rect.inset(by: -11)) }.buttonStyle(.borderless)
+                    .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier("completar-\(task.id)")
+                Button { before(); model.openTask(task.id) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         if let p = task.priority { Text(String(repeating: "!", count: max(1, 4 - p))).foregroundStyle(.orange) }
-                        Text(task.title).fontWeight(first ? .semibold : .regular).foregroundStyle(task.due == nil && !first ? Color.ink.opacity(0.72) : .ink).multilineTextAlignment(.leading)
-                    }
-                    DueLine(task: task, underToday: underToday || aside)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 11).contentShape(.rect).padding(.vertical, -11) // A row of one line is touched across its whole height.
-            }.buttonStyle(.plain).accessibilityLabel(spoken).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
-            if aside, let due = task.due { DueText(due: due).font(.subheadline).fixedSize().accessibilityHidden(true) }
-            if let link = task.link, let name = task.linkName {
-                Link(destination: link) { Image(systemName: "link").font(.body.weight(.medium)) }.buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .accessibilityLabel("Abrir \(name), \(task.title)").accessibilityIdentifier("abrir-\(task.id)")
+                        Text(task.title).fontWeight(first ? .semibold : .medium).foregroundStyle(task.due == nil && !first ? Color.ink.opacity(0.84) : .ink).multilineTextAlignment(.leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(.plain).accessibilityLabel(spoken).accessibilityHint("Abre para cambiarla").accessibilityIdentifier("tarea-\(task.id)")
+            }
+            if large {
+                VStack(alignment: .leading, spacing: 4) {
+                    footerLeft
+                    HStack(spacing: 6) { footerRight; Spacer(minLength: 0) }
+                }.padding(.leading, 30)
+            } else {
+                HStack(alignment: .center, spacing: 11) {
+                    projectIcon.frame(width: 22, alignment: .center).accessibilityHidden(true)
+                    footerLeft
+                    Spacer(minLength: 8)
+                    footerRight
+                }
             }
         }
-        .frame(minHeight: 30).opacity(gone ? 0.4 : 1).animation(.default, value: gone).listRowInsets(.vertical, 7).listRowBackground(Color.black).listRowSeparator(.hidden)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.surface)
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5)))
+        .opacity(gone ? 0.4 : 1).animation(.default, value: gone)
+        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)).listRowBackground(Color.black).listRowSeparator(.hidden)
         .swipeActions(edge: .leading) { Button("Poner hora", systemImage: "calendar.badge.clock") { model.place(task) }.tint(.orange) }
         .swipeActions(edge: .trailing) {
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }.tint(.red)
@@ -239,8 +246,83 @@ struct TaskRow: View {
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }
         }
     }
+
+    private var projectSymbol: String {
+        let name = task.project.lowercased()
+        if name.contains("universidad") || name.contains("estudio") { return "graduationcap" }
+        if name.contains("personal") { return "person" }
+        if name.contains("servidor") { return "server.rack" }
+        if name.contains("casa") { return "house" }
+        if name.contains("tienda") || name.contains("negocio") { return "bag" }
+        if name.contains("deep work") { return "laptopcomputer" }
+        return "folder"
+    }
+    @ViewBuilder private var projectIcon: some View {
+        if !task.project.isEmpty {
+            Image(systemName: projectSymbol).font(.caption).foregroundStyle(Color.second)
+        }
+    }
+    private var footerLeft: some View {
+        HStack(spacing: 6) {
+            if !task.project.isEmpty {
+                Text(task.project).font(.subheadline).foregroundStyle(Color.second).lineLimit(1)
+            }
+            if task.repeats == true {
+                Image(systemName: "repeat").font(.caption).foregroundStyle(Color.second).accessibilityHidden(true)
+            }
+            if let link = task.link, let name = task.linkName {
+                Link(destination: link) { Image(systemName: "link").font(.subheadline.weight(.medium)) }.buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .accessibilityLabel("Abrir \(name), \(task.title)").accessibilityIdentifier("abrir-\(task.id)")
+            }
+        }
+    }
+    private var footerRight: some View {
+        HStack(spacing: 7) {
+            if let due = task.due { DueText(due: due).font(.subheadline).fixedSize().accessibilityHidden(true) }
+            OriginBadge(origin: task.origin).accessibilityHidden(true)
+        }
+    }
     private var spoken: String {
-        [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? "", task.repeats == true ? "se repite" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
+        let originName = switch task.origin { case "todoist": "Todoist"; case "notion": "Notion"; case "reminders": "Recordatorios"; default: "" }
+        return [task.title, task.priority.map { "prioridad " + ["alta", "media", "baja"][max(0, min(2, $0 - 1))] } ?? "", task.project, originName, task.due.map { Spanish.due($0, today: model.today, model.calendar) } ?? "", task.repeats == true ? "se repite" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// Small vector badge for Todoist, Notion, Reminders or Deep Work (fallback when origin is not known yet).
+private struct OriginBadge: View {
+    var origin: String?
+    var body: some View {
+        ZStack {
+            switch origin {
+            case "todoist":
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color(red: 0.90, green: 0.40, blue: 0.36))
+                Path { p in
+                    for row in 0..<3 {
+                        let dy = CGFloat(row) * 3.4
+                        p.move(to: CGPoint(x: 2.6, y: 4.5 + dy))
+                        p.addLine(to: CGPoint(x: 5.6, y: 6.4 + dy))
+                        p.addLine(to: CGPoint(x: 12.6, y: 2.7 + dy))
+                    }
+                }.stroke(Color.white, style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+            case "notion":
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.white.opacity(0.10))
+                    .overlay(RoundedRectangle(cornerRadius: 3.5, style: .continuous).stroke(Color.white.opacity(0.45), lineWidth: 1))
+                Text("N").font(.system(size: 10, weight: .bold, design: .serif)).foregroundStyle(Color.ink)
+            case "reminders":
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.orange)
+                VStack(spacing: 2.1) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        HStack(spacing: 1.8) {
+                            Circle().fill(Color.white).frame(width: 2, height: 2)
+                            RoundedRectangle(cornerRadius: 0.6).fill(Color.white).frame(width: 6.5, height: 1.3)
+                        }
+                    }
+                }
+            default:
+                RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(Color.white.opacity(0.12))
+                Circle().fill(Color(red: 0.78, green: 0.95, blue: 0.35)).frame(width: 6, height: 6)
+            }
+        }.frame(width: 16, height: 16)
     }
 }
 

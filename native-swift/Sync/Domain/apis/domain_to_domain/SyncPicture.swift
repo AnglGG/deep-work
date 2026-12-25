@@ -36,8 +36,10 @@ public struct SyncTask: Codable, Hashable, Sendable, Identifiable {
     public var link: String?
     /// Its origin repeats it and refuses another day: a block taken elsewhere leaves it where it is.
     public var repeats: Bool?
-    public init(id: String, title: String, project: String = "", due: SyncDue? = nil, priority: Int = 4, done: Bool = false, later: Bool = false, link: String? = nil, repeats: Bool? = nil) {
-        self.link = link; self.repeats = repeats
+    /// Where the task lives: «todoist», «notion» or «reminders». Optional for older photos.
+    public var origin: String?
+    public init(id: String, title: String, project: String = "", due: SyncDue? = nil, priority: Int = 4, done: Bool = false, later: Bool = false, link: String? = nil, repeats: Bool? = nil, origin: String? = nil) {
+        self.link = link; self.repeats = repeats; self.origin = origin
         self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done; self.later = later
     }
 }

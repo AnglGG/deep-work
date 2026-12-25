@@ -99,12 +99,13 @@ public final class TaskRowView: NSView {
 
     // MARK: Layout
 
-    static let leading: CGFloat = 12, trailing: CGFloat = 8, padding: CGFloat = 6, radius: CGFloat = 12
-    static let circle: CGFloat = 22, textX: CGFloat = 12 + 22 + 13
+    static let leading: CGFloat = 12, trailing: CGFloat = 12, padding: CGFloat = 9, radius: CGFloat = 12
+    static let circle: CGFloat = 22, textX: CGFloat = 12 + 22 + 12
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .medium), titleLine: CGFloat = 20
     /// Where the title's first line stands, from the top of its line box.
     static let titleBaseline = (titleLine - titleFont.ascender + titleFont.descender - titleFont.leading) / 2 + NSLayoutManager().defaultBaselineOffset(for: titleFont)
-    static let metaFont = NSFont.systemFont(ofSize: 13), metaLine: CGFloat = 17
+    static let metaGap: CGFloat = 6, metaFont = NSFont.systemFont(ofSize: 13), metaLine: CGFloat = 18
+    static let projectIconSize: CGFloat = 14, originSize: CGFloat = 15
     static let childHeight: CGFloat = 26, stateHeight: CGFloat = 20
 
     /// «hoy», «del viernes»; «ahora» for the task being worked on; nil without a date.
@@ -127,17 +128,26 @@ public final class TaskRowView: NSView {
     /// The room of the date; a task without one keeps the calendar's place, shown on hover.
     private(set) var dateWidth: CGFloat = 0
     private var canDate: Bool { !item.completed && !look.placeholder && look.highlight == nil }
-    var textWidth: CGFloat { max(20, wholeWidth - (dateWidth > 0 ? dateWidth + 10 : 0)) }
-    /// Only the title's first line shares its room with the date.
+    private var showsOriginBadge: Bool { !look.placeholder && look.highlight == nil }
+    private var originRoom: CGFloat { showsOriginBadge ? Self.originSize + 6 : 0 }
+    private var projectLabel: String { look.project?.name ?? item.project }
+    /// The title gets the card's full width; the date lives on the footer line beside the origin logo.
+    var textWidth: CGFloat { wholeWidth }
     private var wholeWidth: CGFloat { max(20, bounds.width - Self.textX - Self.trailing) }
     /// The title in two lines at most; the second ends in «…».
     var titleLines: [String] {
         let lines = TaskText.wrap(item.title, width: textWidth, rest: wholeWidth, font: Self.titleFont)
         return lines.count > 2 ? [lines[0], lines.dropFirst().joined(separator: " ")] : lines.isEmpty ? [item.title] : lines
     }
-    var metaText: String { look.highlight?.reason ?? look.meta.joined(separator: " · ") }
+    var metaText: String {
+        if let reason = look.highlight?.reason { return reason }
+        if !projectLabel.isEmpty { return projectLabel }
+        if look.placeholder { return "sin cargar" }
+        return TaskText.origin(item.origin)
+    }
     var titleHeight: CGFloat { CGFloat(titleLines.count) * Self.titleLine }
-    var topHeight: CGFloat { titleHeight + (metaText.isEmpty ? 0 : Self.metaLine) }
+    private var metaTop: CGFloat { Self.padding + titleHeight + Self.metaGap }
+    var topHeight: CGFloat { titleHeight + Self.metaGap + Self.metaLine }
     var childrenHeight: CGFloat { look.children.isEmpty ? 0 : 4 + CGFloat(look.children.count) * Self.childHeight }
     /// The state line; a conflict's «Quedarme con esta» goes below it.
     var stateBlockHeight: CGFloat { look.state == nil ? 0 : Self.stateHeight + (look.state == .conflict ? 28 : 0) }
@@ -148,10 +158,14 @@ public final class TaskRowView: NSView {
     var showsPlay: Bool { showsMore && !item.completed && !look.active }
 
     static let openWidth: CGFloat = 50
-    /// The second line ends in «…» before «Abrir», ▶ and «⋯», never under them.
+    /// The footer's left text ends in «…» before «Abrir», the date and the origin logo (and never under ▶ / «⋯»).
     var metaWidth: CGFloat {
-        let room = bounds.width - Self.trailing - Self.textX - (showsPlay ? 58 : showsMore ? 30 : 0)
-        return openButton == nil ? room : min(style.width(metaText, Self.metaFont) + 1, room - Self.openWidth - 5)
+        let right = bounds.width - Self.trailing
+        let dateTaken: CGFloat = canDate && (shownDate != nil || showsMore) ? dateWidth + 10 : 0
+        let footerLimit = right - originRoom - dateTaken
+        let hoverLimit = showsPlay ? right - 56 : showsMore ? right - 28 : right
+        let room = max(0, min(footerLimit, hoverLimit) - Self.textX)
+        return openButton == nil ? room : max(0, min(style.width(metaText, Self.metaFont) + 1, room - Self.openWidth - 5))
     }
 
     private func rebuild() {
@@ -228,18 +242,16 @@ public final class TaskRowView: NSView {
         super.layout()
         let right = bounds.width - Self.trailing
         checkbox.frame = NSRect(x: Self.leading - 4, y: Self.padding - 4, width: Self.circle + 8, height: Self.circle + 8)
-        // Its words stand where the title's do, and in the same place with the bezel (which insets them 6 pt) and without it: the pointer
-        // moves nothing. With no date yet, its symbol keeps clear of ▶.
-        let baseline = dateButton.firstBaselineOffsetFromTop + (24 - dateButton.intrinsicContentSize.height) / 2  // Without its bezel it is shorter, in the middle.
-        let stand = shownDate == nil ? -5 : ((Self.titleBaseline - baseline) * 2).rounded() / 2
-        dateButton.frame = NSRect(x: right - dateWidth - (showsMore ? 6 : 12), y: Self.padding + stand, width: dateWidth + 12, height: 24)
-        let lower = Self.padding + titleHeight + Self.metaLine / 2 + 2.5
-        hoverButtons?.play.frame = NSRect(x: right - 24, y: lower - 12, width: 24, height: 24)
-        hoverButtons?.more.frame = NSRect(x: right - (showsPlay ? 52 : 24), y: lower - 12, width: 24, height: 24)
+        let upper = Self.padding + Self.titleLine / 2
+        hoverButtons?.play.frame = NSRect(x: right - 24, y: (upper - 12).rounded(), width: 24, height: 24)
+        hoverButtons?.more.frame = NSRect(x: right - (showsPlay ? 52 : 24), y: (upper - 12).rounded(), width: 24, height: 24)
+        // Date sits on the footer line right beside the origin logo; its words stay put with or without the hover bezel.
+        let dateRight = right - originRoom
+        dateButton.frame = NSRect(x: dateRight - dateWidth - (showsMore ? 6 : 12), y: (metaTop + (Self.metaLine - 24) / 2).rounded(), width: dateWidth + 12, height: 24)
         for (index, box) in childBoxes.enumerated() {
             box.frame = NSRect(x: Self.textX - 4, y: Self.padding + topHeight + 4 + CGFloat(index) * Self.childHeight, width: 26, height: Self.childHeight)
         }
-        openButton?.frame = NSRect(x: Self.textX + metaWidth + 5, y: Self.padding + titleHeight - 3, width: Self.openWidth, height: Self.metaLine + 6)
+        openButton?.frame = NSRect(x: Self.textX + metaWidth + 5, y: metaTop - 3, width: Self.openWidth, height: Self.metaLine + 6)
         keepButton?.frame = NSRect(x: Self.textX - 2, y: Self.padding + topHeight + childrenHeight + Self.stateHeight, width: keepButton.map { style.width($0.title, style.font(12, .medium)) + 24 } ?? 0, height: 24)
         editor?.layout(in: bounds.width)
     }
@@ -253,13 +265,32 @@ public final class TaskRowView: NSView {
         let shape = NSBezierPath(continuousRect: bounds, radius: Self.radius)
         if let editor { editor.draw(in: shape); return }
         if let fill = highlightFill { fill.setFill(); shape.fill(); feedback.fill(shape) }
-        else { style.hover.withAlphaComponent(feedback.amount).setFill(); shape.fill() }
+        else {
+            style.card.setFill(); shape.fill()
+            if feedback.amount > 0 { style.cardHover.withAlphaComponent(feedback.amount).setFill(); shape.fill() }
+            let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Self.radius - 0.5)
+            ring.lineWidth = 1; style.cardBorder.withAlphaComponent(0.6).setStroke(); ring.stroke()
+        }
         let right = bounds.width - Self.trailing, dim = item.completed || look.placeholder
         let ink = highlightInk ?? (dim ? style.muted : style.foreground), quiet = highlightInk ?? style.muted
+        let line0Width = showsMore ? max(20, wholeWidth - (showsPlay ? 60 : 32)) : wholeWidth
         for (index, line) in titleLines.enumerated() {
-            style.line(line, x: Self.textX, top: Self.padding + CGFloat(index) * Self.titleLine, width: index == 0 ? textWidth : wholeWidth, height: Self.titleLine, font: Self.titleFont, color: ink)
+            style.line(line, x: Self.textX, top: Self.padding + CGFloat(index) * Self.titleLine, width: index == 0 ? line0Width : wholeWidth, height: Self.titleLine, font: Self.titleFont, color: ink)
         }
-        style.line(metaText, x: Self.textX, top: Self.padding + titleHeight, width: metaWidth, height: Self.metaLine, font: Self.metaFont, color: quiet)
+        if showsMore {
+            let pillWidth: CGFloat = showsPlay ? 58 : 30
+            let pill = NSBezierPath(continuousRect: NSRect(x: right - pillWidth + 3, y: (Self.padding + Self.titleLine / 2 - 13).rounded(), width: pillWidth, height: 26), radius: 8)
+            style.cardHover.withAlphaComponent(0.95).setFill(); pill.fill()
+        }
+        if look.highlight == nil, !projectLabel.isEmpty {
+            let iconRect = NSRect(x: Self.leading + (Self.circle - Self.projectIconSize) / 2, y: metaTop + (Self.metaLine - Self.projectIconSize) / 2, width: Self.projectIconSize, height: Self.projectIconSize)
+            drawProjectIcon(in: iconRect, quiet: quiet)
+        }
+        style.line(metaText, x: Self.textX, top: metaTop, width: metaWidth, height: Self.metaLine, font: Self.metaFont, color: quiet)
+        if showsOriginBadge {
+            let badgeRect = NSRect(x: right - Self.originSize, y: metaTop + (Self.metaLine - Self.originSize) / 2, width: Self.originSize, height: Self.originSize)
+            drawOriginBadge(in: badgeRect)
+        }
         for (index, child) in look.children.enumerated() {
             let x = Self.textX + 27
             style.line(child.title, x: x, top: Self.padding + topHeight + 4 + CGFloat(index) * Self.childHeight, width: right - x, height: Self.childHeight,
@@ -270,5 +301,50 @@ public final class TaskRowView: NSView {
                        height: 16, font: style.font(12), color: highlightInk ?? (state == .pending ? style.muted : style.danger))
         }
         if focused { KeyboardFocus.outline(bounds, radius: Self.radius) }
+    }
+
+    private func drawProjectIcon(in rect: NSRect, quiet: NSColor) {
+        if let project = look.project {
+            project.draw(in: rect, radius: 3.5)
+            return
+        }
+        let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular).applying(.init(paletteColors: [quiet]))
+        if let icon = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+            let size = icon.size
+            icon.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+        }
+    }
+
+    private func drawOriginBadge(in rect: NSRect) {
+        let shape = NSBezierPath(continuousRect: rect, radius: 3.5)
+        switch item.origin {
+        case .todoist:
+            style.origin(.todoist).setFill(); shape.fill()
+            let checks = NSBezierPath(); checks.lineWidth = 1.3; checks.lineCapStyle = .round; checks.lineJoinStyle = .round
+            for row in 0..<3 {
+                let dy = CGFloat(row) * rect.height * 0.22
+                checks.move(to: NSPoint(x: rect.minX + rect.width * 0.16, y: rect.minY + rect.height * 0.29 + dy))
+                checks.line(to: NSPoint(x: rect.minX + rect.width * 0.36, y: rect.minY + rect.height * 0.41 + dy))
+                checks.line(to: NSPoint(x: rect.minX + rect.width * 0.80, y: rect.minY + rect.height * 0.17 + dy))
+            }
+            style.badgeInk.setStroke(); checks.stroke()
+        case .notion:
+            style.cardHover.setFill(); shape.fill()
+            let ring = NSBezierPath(continuousRect: rect.insetBy(dx: 0.5, dy: 0.5), radius: 3)
+            ring.lineWidth = 1; style.origin(item.origin).setStroke(); ring.stroke()
+            let font = NSFont(name: "Georgia-Bold", size: 10) ?? style.font(10, .bold)
+            style.line("N", x: rect.minX, top: rect.minY, width: rect.width, height: rect.height, font: font, color: style.foreground, alignment: .center)
+        case .reminders:
+            style.origin(.reminders).setFill(); shape.fill()
+            style.badgeInk.setFill(); style.badgeInk.setStroke()
+            let lines = NSBezierPath(); lines.lineWidth = 1.3; lines.lineCapStyle = .round
+            for row in 0..<3 {
+                let y = rect.minY + rect.height * (0.27 + CGFloat(row) * 0.23)
+                NSBezierPath(ovalIn: NSRect(x: rect.minX + rect.width * 0.18, y: y - 1, width: 2, height: 2)).fill()
+                lines.move(to: NSPoint(x: rect.minX + rect.width * 0.38, y: y))
+                lines.line(to: NSPoint(x: rect.minX + rect.width * 0.80, y: y))
+            }
+            lines.stroke()
+        }
     }
 }

@@ -324,7 +324,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         let window = host(column); window.appearance = NSAppearance(named: .darkAqua)
         prepare(column)
         try snapshot(column, root.appendingPathComponent("tasks-\(name).png"))
-        try checks.check("\(name): titles take two lines at most and end before the date", column.rows.values.allSatisfy { $0.titleLines.count <= 2 && $0.textX(before: $0.dateButton) })
+        try checks.check("\(name): titles take two lines at most and footer ends before the date", column.rows.values.allSatisfy { $0.titleLines.count <= 2 && $0.metaBefore($0.dateButton) })
     }
     try render("dark"); try render("dark-280", width: 280)
     try render("dark-end") { $0.position = 9999 }
@@ -343,5 +343,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
 }
 
 private extension TaskRowView {
-    func textX(before button: NSView) -> Bool { button.isHidden || Self.textX + textWidth <= button.frame.minX + 6 }
+    func metaBefore(_ button: NSView) -> Bool {
+        Self.textX + textWidth <= bounds.width - Self.trailing + 0.5 && (button.isHidden || Self.textX + metaWidth <= button.frame.minX + 6)
+    }
 }

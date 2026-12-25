@@ -53,8 +53,10 @@ public struct TaskEntry: Codable, Hashable, Identifiable, Sendable {
     public var rule: String?
     /// The hour of its date, «09:00». Not drawn: it goes back to its origin with the day.
     public var time: String?
-    public init(id: String = UUID().uuidString, title: String, project: String = "", due: Day? = nil, priority: Int? = nil, done: Bool = false, link: URL? = nil, repeats: Bool? = nil, time: String? = nil) {
-        self.link = link; self.repeats = repeats; self.time = time; self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done
+    /// Where it lives («todoist», «notion», «reminders»); nil on tasks made locally before the Mac confirms.
+    public var origin: String?
+    public init(id: String = UUID().uuidString, title: String, project: String = "", due: Day? = nil, priority: Int? = nil, done: Bool = false, link: URL? = nil, repeats: Bool? = nil, time: String? = nil, origin: String? = nil) {
+        self.link = link; self.repeats = repeats; self.time = time; self.origin = origin; self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done
     }
 }
 

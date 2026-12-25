@@ -430,7 +430,7 @@ import TasksDomain
     /// yesterday's moved to today is nowhere until the Mac answers.
     static func agenda(_ picture: SyncPicture, over mine: Agenda, waiting: Set<String> = [], now: Date, _ calendar: Calendar) -> Agenda {
         func entry(_ task: SyncTask) -> TaskEntry {
-            TaskEntry(id: task.id, title: task.title, project: task.project, due: task.due.flatMap { Day($0.day) }, priority: task.priority < 4 ? task.priority : nil, done: task.done, link: task.link.flatMap(URL.init), repeats: task.repeats, time: task.due?.time)
+            TaskEntry(id: task.id, title: task.title, project: task.project, due: task.due.flatMap { Day($0.day) }, priority: task.priority < 4 ? task.priority : nil, done: task.done, link: task.link.flatMap(URL.init), repeats: task.repeats, time: task.due?.time, origin: task.origin)
         }
         var tasks = picture.tasks.filter { !$0.later }.map(entry)
         let blocks = picture.blocks.map { b -> Block in

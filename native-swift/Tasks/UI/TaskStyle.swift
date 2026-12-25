@@ -12,7 +12,11 @@ final class TaskStyle {
     var onForeground: NSColor { Theme.onPrimary }
     var muted: NSColor { Theme.text2 }
     var line: NSColor { Theme.line }
-    /// A row under the pointer.
+    /// A row's card surface, subtle border and elevated hover fill.
+    var card: NSColor { Theme.soft }
+    var cardHover: NSColor { soft }
+    var cardBorder: NSColor { Theme.line }
+    var badgeInk: NSColor { Theme.white }
     var hover: NSColor { Theme.soft }
     /// The soft fill behind «⋯» and ⇄, seen over a row under the pointer.
     let soft = Theme.night(0x2C2C2E, high: 0x48484A)
