@@ -8,9 +8,9 @@ struct TasksScreen: View {
     var body: some View {
         // What his life asks for goes before what he has to do.
         let all = model.agenda.front(now: model.now, model.calendar), front = all.rows, later = all.later
-        let tasks = model.listed.filter { !all.tasks.contains($0.id) }, dated = tasks.filter { $0.due != nil }, rest = tasks.filter { $0.due == nil }
-        // As on the Mac: what is late, today's and what comes. «Hoy» is always named, or each of its rows had to say it.
-        let groups = [("Atrasado", dated.filter { $0.due! < model.today }), ("Hoy", dated.filter { $0.due! == model.today }), ("Próximos días", dated.filter { $0.due! > model.today })].filter { !$0.1.isEmpty }
+        let tasks = model.listed.filter { !all.tasks.contains($0.id) }
+        // As on the Mac: by priority («P1»…«P3», then «Sin prioridad»); within each, by day.
+        let groups = [(1, "P1"), (2, "P2"), (3, "P3"), (4, "Sin prioridad")].map { level, name in (level, name, tasks.filter { ($0.priority ?? 4) == level }) }.filter { !$0.2.isEmpty }
         let unclear = model.unclear
         NavigationStack {
             List {
@@ -20,11 +20,10 @@ struct TasksScreen: View {
                         .listRowBackground(UnevenRoundedRectangle(topLeadingRadius: i == 0 ? 16 : 0, bottomLeadingRadius: i == front.count - 1 ? 16 : 0, bottomTrailingRadius: i == front.count - 1 ? 16 : 0, topTrailingRadius: i == 0 ? 16 : 0, style: .continuous).fill(Color.surface).padding(.horizontal, 12))
                         .listRowSeparator(.hidden)
                 }
-                ForEach(groups, id: \.0) { name, tasks in
-                    if groups.count > 1 || name == "Hoy" { heading(name, first: name == groups[0].0 && front.isEmpty) }
-                    ForEach(tasks) { TaskRow(task: $0, underToday: name == "Hoy") }
+                ForEach(groups, id: \.0) { level, name, tasks in
+                    if groups.count > 1 || !front.isEmpty || level != 4 { heading(name, first: level == groups[0].0 && front.isEmpty, quiet: level == 4) }
+                    ForEach(tasks) { TaskRow(task: $0) }
                 }
-                if !rest.isEmpty { if !dated.isEmpty || !front.isEmpty { heading("Sin fecha", quiet: true) }; ForEach(rest) { TaskRow(task: $0) } }
                 if !later.isEmpty { heading("Más adelante", first: tasks.isEmpty && front.isEmpty, quiet: true); ForEach(later) { if case let .date(r, day) = $0 { reminder(r, day) } } }
                 if model.offersPeople, !tasks.isEmpty || !front.isEmpty || !later.isEmpty { PeopleOffer() }
             }

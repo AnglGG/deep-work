@@ -13,6 +13,8 @@ func orderChecks(_ checks: Checks) throws {
                  task("todayP2", "2026-11-08", priority: 2), task("none"), task("today8", "2026-11-08", "08:00")]
     try checks.check("By day, overdue first and undated last; same day by priority, then hour",
         TaskOrder.byDay(mixed).map(\.id) == ["late", "todayP2", "today8", "today9", "next", "none1", "none"])
+    try checks.check("By priority, P1…P3 then without priority; same priority by day, then hour",
+        TaskOrder.byPriority(mixed).map(\.id) == ["none1", "todayP2", "late", "today8", "today9", "next", "none"])
 
     func suggestion(_ items: [TaskItem], _ out: Set<String> = []) -> String? {
         TaskSuggestion.first(in: items, today: day, calendar: calendar, excluding: out).map { $0.id + ": " + $0.reason }

@@ -61,17 +61,17 @@ func columnChecks(_ checks: Checks) throws {
     try checks.check("A row's buttons are drawn, not built of views (\(built.reduce(0, +)) in \(built.count) buttons)", !built.isEmpty && built.allSatisfy { $0 == 0 })
 
     let bare = column.rows["gestor"]!, soon = column.rows["later"]!
-    try checks.check("Under «Hoy» a row says only its hour, and nothing without one; VoiceOver still hears the day",
-        essay.shownDate == "9:30" && bare.shownDate == nil && bare.dateText == "hoy" && bare.dateButton.isHidden && bare.dateButton.accessibilityLabel()?.contains("hoy") == true && soon.shownDate == soon.dateText)
+    try checks.check("Grouped by priority, every dated row shows its day (including today)",
+        essay.shownDate == "hoy 9:30" && bare.shownDate == "hoy" && bare.dateText == "hoy" && !bare.dateButton.isHidden && bare.dateButton.accessibilityLabel()?.contains("hoy") == true && soon.shownDate == soon.dateText)
     window.makeFirstResponder(bare)
     column.update(items: dayItems(), today: calendar.date(byAdding: .day, value: 1, to: today)!, states: dayStates, context: context)
-    try checks.check("Midnight: the task with the keyboard goes to «Atrasado» and keeps it", window.firstResponder === bare && column.rows["gestor"] === bare
-        && column.listing.sections.contains { $0.title == "Atrasado" && ids($0).contains("gestor") } && bare.shownDate == "de ayer"
+    try checks.check("Midnight: the task with the keyboard updates its day and keeps focus", window.firstResponder === bare && column.rows["gestor"] === bare
+        && column.listing.sections.contains { $0.title == "Sin prioridad" && ids($0).contains("gestor") } && bare.shownDate == "de ayer"
         && column.rows["practice"]?.dateButton.title == "del domingo")
     window.makeFirstResponder(nil); column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
     let headings = read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }, titles = column.listing.sections.filter { $0.kind != .parked }.compactMap(\.title)
-    try checks.check("The groups' names are headings, in their place (\(headings) for \(titles))", titles.contains("Hoy") && Array(headings.prefix(titles.count)) == titles)
+    try checks.check("The groups' names are headings, in their place (\(headings) for \(titles))", titles.contains("P1") && Array(headings.prefix(titles.count)) == titles)
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Bazar", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }
@@ -126,7 +126,7 @@ func columnChecks(_ checks: Checks) throws {
 
     // Keyboard.
     window.makeFirstResponder(essay); key(essay, 49, " "); key(essay, 125, "")
-    try checks.check("Space completes; ↓ goes to the next row", recorder.completed.last == "essay" && window.firstResponder === column.rows["roadmap"])
+    try checks.check("Space completes; ↓ goes to the next row", recorder.completed.last == "essay" && window.firstResponder === column.rows["invoice"])
     recorder.edits = []; window.makeFirstResponder(gift)
     key(gift, 0, "a"); key(gift, 51, "\u{7f}")
     try checks.check("A sends it to «Algún día», ⌫ deletes it", recorder.edits.map(\.1) == [[.setLabel(TaskLabels.someday, add: true)], [.delete]])
@@ -219,7 +219,7 @@ func fillingChecks(_ checks: Checks) throws {
     column.update(items: dayItems().filter { $0.id != "invoice" }, today: today)
     try checks.check("Then the next one is suggested", column.orderedRows.first?.metaText == "Lo primero, era para ayer")
     column.update(items: dayItems().filter { $0.due == nil }, today: today)
-    try checks.check("With no near date there is no suggestion", column.listing.sections.first?.title == "Sin fecha")
+    try checks.check("With no near date there is no suggestion", column.listing.sections.first?.kind == .pending && column.listing.sections.first?.title == nil)
     key(column.rows["gift"]!, 53, "\u{1b}")
     window.makeFirstResponder(column.rows["gift"]!); picked = []
     let asking = column.taskMenu().items.filter { !$0.isSeparatorItem }

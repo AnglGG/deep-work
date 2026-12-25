@@ -65,10 +65,10 @@ import MotionSystem
     }())
     fixture.window.window.makeFirstResponder(nil)
 
-    // 2. One list by date, the undated last.
+    // 2. One list by priority, within each by date.
     organizer.render()
-    try check("One list: by date (overdue, today, coming), then «Sin fecha»", column.listing.sections.map(\.title) == ["Atrasado", "Hoy", "Próximos días", "Sin fecha"]
-        && column.listing.sections.map { $0.items.map(\.originID) } == [["t2"], ["t3", "t1"], ["t4"], ["t5"]])
+    try check("One list: by priority («P1»…«P3», «Sin prioridad»), within each by date", column.listing.sections.map(\.title) == ["P2", "Sin prioridad"]
+        && column.listing.sections.map { $0.items.map(\.originID) } == [["t2"], ["t3", "t1", "t4", "t5"]])
     let all = column.listing.sections.flatMap(\.items).map(\.id)
     try check("No task is listed twice in the Bandeja", all.count == Set(all).count)
     try render("bandeja-unica.png")

@@ -10,34 +10,34 @@ func listingChecks(_ checks: Checks) throws {
                  first: (TaskItem) -> Bool = { _ in false }) -> [TaskSection] {
         TaskListing(items: items, today: today, calendar: calendar, context: context, parkedOpen: open, filling: filling, suggestion: suggestion, first: first).sections
     }
-    let dated = ["invoice", "practice", "essay", "roadmap", "meeting", "gestor", "slides", "gym", "later"], plain = listing(items)
-    try checks.check("By date: «Atrasado», «Hoy», «Próximos días», «Sin fecha», «Más adelante» folded and today's done ones, in the order they had",
-        plain.map(\.title) == ["Atrasado", "Hoy", "Próximos días", "Sin fecha", "Más adelante · 2 ▸", "Hecho · 1"] && plain.flatMap(ids) == dated + ["gift", "article", "mail"]
-        && plain.map(\.items.count) == [2, 4, 3, 2, 0, 1] && plain.filter { $0.kind == .today }.map(\.title) == ["Hoy"])
-    let late = listing(items.filter { $0.id == "invoice" || $0.id == "practice" })
-    try checks.check("One group alone needs no name; under «En curso» it has it", late.map(\.title) == [nil]
-        && listing(items.filter { ["meeting", "invoice"].contains($0.id) }, TaskColumnContext(activeID: "meeting")).map(\.title) == ["En curso", "Atrasado"])
-    try checks.check("Today's alone is named: its rows do not have to say «hoy» each", listing(items.filter { $0.id == "essay" }).map(\.title) == ["Hoy"])
+    let ordered = ["essay", "invoice", "slides", "roadmap", "practice", "meeting", "gestor", "gym", "later", "gift", "article"], plain = listing(items)
+    try checks.check("By priority: «P1», «P2», «P3», «Sin prioridad», «Más adelante» folded and today's done ones; within each, by day",
+        plain.map(\.title) == ["P1", "P2", "P3", "Sin prioridad", "Más adelante · 2 ▸", "Hecho · 1"] && plain.flatMap(ids) == ordered + ["mail"]
+        && plain.map(\.items.count) == [1, 2, 1, 7, 0, 1])
+    let unprioritized = listing(items.filter { $0.id == "practice" || $0.id == "gift" })
+    try checks.check("Unprioritized alone needs no heading; under «En curso» or with a priority it has it", unprioritized.map(\.title) == [nil]
+        && listing(items.filter { ["meeting", "practice"].contains($0.id) }, TaskColumnContext(activeID: "meeting")).map(\.title) == ["En curso", "Sin prioridad"]
+        && listing(items.filter { $0.id == "essay" }).map(\.title) == ["P1"])
     try checks.check("Subtasks go inside their parent", TaskListing(items: items, today: today, calendar: calendar, context: TaskColumnContext(), parkedOpen: false, first: { _ in false })
         .children["essay"]?.map(\.id) == ["outline", "sources", "draft"] && !plain.flatMap(\.items).contains { $0.parentID != nil })
-    try checks.check("On the same day and priority the projects listed first go first", listing(items, first: { $0.id == "article" }).first { $0.title == "Sin fecha" }.map(ids) == ["article", "gift"])
+    try checks.check("On the same priority and day the projects listed first go first", listing(items, first: { $0.id == "article" }).first { $0.title == "Sin prioridad" }.map(ids)?.suffix(2) == ["article", "gift"])
     var busy = TaskColumnContext(activeID: "meeting"); busy.running = ["meeting", "gestor"]; busy.planned = ["roadmap", "gym"]; busy.runningLabel = "bloque de 10:00 a 11:00"
     let working = listing(items, busy, open: true)
     try checks.check("«En curso» on top, once; tasks waiting in a block leave the list; «Más adelante» unfolds",
-        working.map(\.title) == ["En curso · bloque de 10:00 a 11:00", "Atrasado", "Hoy", "Próximos días", "Sin fecha", "Más adelante · 2 ▾", "Hecho · 1"]
-        && working.map(ids) == [["meeting", "gestor"], ["invoice", "practice"], ["essay"], ["slides", "later"], ["gift", "article"], ["quote", "rust"], ["mail"]])
+        working.map(\.title) == ["En curso · bloque de 10:00 a 11:00", "P1", "P2", "Sin prioridad", "Más adelante · 2 ▾", "Hecho · 1"]
+        && working.map(ids) == [["meeting", "gestor"], ["essay"], ["invoice", "slides"], ["practice", "later", "gift", "article"], ["quote", "rust"], ["mail"]])
     try checks.check("The notch's agenda is the same order without later days nor the parked ones",
-        busy.agenda(items, today: today, calendar: calendar, first: { _ in false }).map(\.id) == ["meeting", "gestor", "invoice", "practice", "essay", "gift", "article", "mail"])
+        busy.agenda(items, today: today, calendar: calendar, first: { _ in false }).map(\.id) == ["meeting", "gestor", "essay", "invoice", "practice", "gift", "article", "mail"])
     let ghost = task("gestor:g1", "Propuesta sin cargar")
     try checks.check("Gestor's list brings its parked tasks back, and those not loaded yet",
-        listing(items, TaskColumnContext(today: TaskToday(order: ["quote", ghost.id], missing: [ghost]))).first { $0.title == "Sin fecha" }.map(ids) == ["gift", "article", "quote", ghost.id])
+        listing(items, TaskColumnContext(today: TaskToday(order: ["quote", ghost.id], missing: [ghost]))).first { $0.title == "Sin prioridad" }.map(ids)?.suffix(4) == ["gift", "article", "quote", ghost.id])
     var birthday = task("cumple", "Cumpleaños de Marta", .reminders, due: "2026-11-12"); birthday.repeats = TaskRepeat.yearly
     try checks.check("A yearly reminder is a memo, never a task of the list", !listing(items + [birthday]).flatMap(\.items).contains { $0.id == "cumple" })
     let filling = listing(items, busy, filling: true, suggestion: "practice")
     try checks.check("Filling a gap: the suggestion first and once, then what can still be done",
         filling.first == TaskSection(kind: .suggestion, title: nil, items: items.filter { $0.id == "practice" })
         && filling.flatMap(ids).filter { $0 == "practice" }.count == 1 && !filling.flatMap(ids).contains("meeting") && !filling.contains { $0.kind == .done }
-        && filling.map(\.title) == [nil, nil, "Sin fecha", "Más adelante · 2 ▸"])
+        && filling.map(\.title) == [nil, nil, "Más adelante · 2 ▸"])
 
     // The days around today are kept: asked for another today or another zone, they are the others.
     var kept = Calendar(identifier: .gregorian); kept.timeZone = TimeZone(identifier: "Europe/Madrid")!; kept.locale = Locale(identifier: "es_ES")

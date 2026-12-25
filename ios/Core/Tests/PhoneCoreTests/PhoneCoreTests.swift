@@ -55,6 +55,8 @@ final class PhoneCoreTests: XCTestCase {
     func testListOrderAndFirstThing() {
         XCTAssertEqual(sample.pending(at: now).map(\.id), ["f", "b", "a", "c", "d", "i", "g", "h", "e"])
         var a = sample
+        a.setPriority("e", 1)
+        XCTAssertEqual(a.pending(at: now).first?.id, "e", "higher priority comes first even without a date")
         XCTAssertEqual(a.first(now: now, calendar)?.why, "Lo primero, era para el viernes")
         a.place("f", in: DateInterval(start: at(13), end: at(14)))
         XCTAssertEqual(a.first(now: now, calendar)?.task.id, "b", "never one that is already in a block")
