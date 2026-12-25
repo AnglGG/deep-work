@@ -26,7 +26,7 @@ paneles, etiquetas ni IA dentro.
    hojas, alertas, símbolos SF, cristal y flecha del ratón. Propio solo lo que macOS no tiene: la rejilla del día y sus bloques,
    el notch y las filas de tareas. Los botones del notch los dibuja uno solo, `NotchControl`,
    con las formas del sistema: su ventana no toma el teclado y macOS pinta apagados los suyos. Lo que no se ve no se crea: un botón con borde pesa decenas de KB.
-8. **Lista:** «P1», «P2», «P3» y «Sin prioridad», cada grupo con su palabra gris (si solo hay «Sin prioridad» y nada en marcha, sin título); a igual prioridad, por fecha (atrasado primero, sin fecha al final). Cada tarea va en su tarjeta `#1C1C1E`: arriba casilla y título a todo ancho; abajo, proyecto con su icono a la izquierda y fecha + logo del origen (Todoist, Notion o Recordatorios) a la derecha. Sin títulos al elegir tarea para un hueco.
+8. **Lista:** «P1», «P2», «P3» y «Sin prioridad», cada grupo con su palabra gris (si solo hay «Sin prioridad» y nada en marcha, sin título); a igual prioridad, por fecha (atrasado primero, sin fecha al final). Meter una tarea en un bloque nunca la quita de la lista hasta que se marca hecha; los bloques admiten duración rápida (30 min–3 h) y varias tareas. Cada tarea va en su tarjeta `#1C1C1E`: arriba casilla y título a todo ancho; abajo, proyecto con su icono a la izquierda y fecha + logo del origen (Todoist, Notion o Recordatorios) a la derecha. Sin títulos al elegir tarea para un hueco.
 9. **Movimiento** solo con los muelles de `Motion`; «Reducir movimiento» lo quita. Contraste ≥ 4,5:1. Todo con teclado y VoiceOver.
 
 Antes de crear un control, color o animación, usa los de `Shared/Motion` (`SystemControls`, `EditorKit`, `Theme`, `Motion`).

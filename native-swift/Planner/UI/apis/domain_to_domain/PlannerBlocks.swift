@@ -251,6 +251,8 @@ public struct PlannerBlockDraft: Equatable {
     public var calendars: [CalendarChoice]
     public var meetURL: String, addMeet: Bool
     public var task: PlannerBlockDetail.Task?
+    /// Multiple tasks associated with this work block (kept in local state, never removes them from the task list).
+    public var tasks: [PlannerBlockDetail.Task]
     public var notes: String
     /// Deep work (focus: distraction is watched and told on the block) or a normal block (no focus, no distraction).
     public var deep: Bool
@@ -261,11 +263,13 @@ public struct PlannerBlockDraft: Equatable {
     public var destination: String
     public init(id: String = "", title: String, start: Date, end: Date, allDay: Bool = false, recurrence: [String] = [], calendarID: String,
                 calendars: [CalendarChoice], meetURL: String = "", addMeet: Bool = false,
-                task: PlannerBlockDetail.Task? = nil, notes: String = "", deep: Bool = true,
+                task: PlannerBlockDetail.Task? = nil, tasks: [PlannerBlockDetail.Task]? = nil, notes: String = "", deep: Bool = true,
                 reminderMinutes: Int? = nil, destination: String = "google") {
         self.id = id; self.title = title; self.start = start; self.end = end; self.allDay = allDay; self.recurrence = recurrence
         self.calendarID = calendarID; self.calendars = calendars; self.meetURL = meetURL; self.addMeet = addMeet
-        self.task = task; self.notes = notes; self.deep = deep
+        self.tasks = tasks ?? (task.map { [$0] } ?? [])
+        self.task = task ?? self.tasks.first
+        self.notes = notes; self.deep = deep
         self.reminderMinutes = reminderMinutes; self.destination = destination
     }
     public var calendar: CalendarChoice? { calendars.first { $0.id == calendarID } }

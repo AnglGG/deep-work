@@ -14,16 +14,15 @@ extension Agenda {
     public func task(_ id: String) -> TaskEntry? { tasks.first { $0.id == id } }
     public func block(_ id: String) -> Block? { blocks.first { $0.id == id } }
     public func running(at now: Date) -> Block? { blocks.first { [.running, .paused].contains($0.phase(at: now)) } }
-    /// Not done and not waiting inside a block: if the block ends without doing it, the task is back here by itself.
-    /// In the order of the Mac's list.
+    /// Every open task, in the order of the Mac's list: putting a task in a block never removes it from the list until done.
     public func pending(at now: Date) -> [TaskEntry] {
-        let held = Set(blocks.filter { [.planned, .due, .running, .paused].contains($0.phase(at: now)) }.flatMap(\.tasks))
-        let open = tasks.filter { !$0.done && !held.contains($0.id) }, byID = Dictionary(open.map { ($0.id, $0) }) { a, _ in a }
+        let open = tasks.filter { !$0.done }, byID = Dictionary(open.map { ($0.id, $0) }) { a, _ in a }
         return TaskOrder.byPriority(open.map(\.item)).compactMap { byID[$0.id] }
     }
-    /// «Lo primero», and why: the Mac's rule.
+    /// «Lo primero», and why: the Mac's rule (skips tasks already placed in a block).
     public func first(now: Date, _ calendar: Calendar) -> (task: TaskEntry, why: String)? {
-        guard let first = TaskSuggestion.first(in: pending(at: now).map(\.item), today: now, calendar: calendar), let task = task(first.id) else { return nil }
+        let held = Set(blocks.filter { [.planned, .due, .running, .paused].contains($0.phase(at: now)) }.flatMap(\.tasks))
+        guard let first = TaskSuggestion.first(in: pending(at: now).map(\.item), today: now, calendar: calendar, excluding: held), let task = task(first.id) else { return nil }
         return (task, first.reason)
     }
     /// The card above the hours: what has a date that day, plus birthdays up to three days ahead when it is today.

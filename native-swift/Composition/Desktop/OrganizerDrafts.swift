@@ -6,14 +6,16 @@ import PlannerUI
 struct EditorDraft: Codable, Equatable {
     struct Task: Codable, Equatable { var id: String, title: String, subtitle: String }
     var id: String, title: String, start: Date, end: Date, allDay: Bool, recurrence: [String], calendarID: String, meetURL: String, addMeet: Bool
-    var task: Task?, notes: String, deep: Bool, reminderMinutes: Int?, destination: String
+    var task: Task?, tasks: [Task]?, notes: String, deep: Bool, reminderMinutes: Int?, destination: String
     /// The event as it was when he began to change it; of a new one Google refused, what it carried and the editor does not show (`unmade`).
     var seen: CalendarEvent?
 
     init(_ draft: PlannerBlockDraft, of seen: CalendarEvent?) {
         id = draft.id; title = draft.title; start = draft.start; end = draft.end; allDay = draft.allDay; recurrence = draft.recurrence
         calendarID = draft.calendarID; meetURL = draft.meetURL; addMeet = draft.addMeet; notes = draft.notes; deep = draft.deep
-        task = draft.task.map { Task(id: $0.id, title: $0.title, subtitle: $0.subtitle) }
+        let list = draft.tasks.isEmpty ? (draft.task.map { [$0] } ?? []) : draft.tasks
+        task = list.first.map { Task(id: $0.id, title: $0.title, subtitle: $0.subtitle) }
+        tasks = list.isEmpty ? nil : list.map { Task(id: $0.id, title: $0.title, subtitle: $0.subtitle) }
         reminderMinutes = draft.reminderMinutes; destination = draft.destination; self.seen = seen
     }
 }
@@ -50,9 +52,11 @@ extension DesktopOrganizer {
         }
         // Saved in the very instant the app died: it is there already.
         if kept.id.isEmpty, kept.destination == "google", made(kept.title, kept.notes, start: kept.start, end: kept.end) { forgetDraft(); return }
-        let task = kept.task.map { linkedTask($0.id) ?? PlannerBlockDetail.Task(id: $0.id, title: $0.title, subtitle: $0.subtitle, logo: nil) }
+        let taskList = (kept.tasks ?? (kept.task.map { [$0] } ?? [])).map {
+            linkedTask($0.id) ?? PlannerBlockDetail.Task(id: $0.id, title: $0.title, subtitle: $0.subtitle, logo: nil)
+        }
         openEditor(PlannerBlockDraft(id: kept.id, title: kept.title, start: kept.start, end: kept.end, allDay: kept.allDay, recurrence: kept.recurrence, calendarID: kept.calendarID,
-            calendars: calendarChoices, meetURL: kept.meetURL, addMeet: kept.addMeet, task: task, notes: kept.notes, deep: kept.deep, reminderMinutes: kept.reminderMinutes,
+            calendars: calendarChoices, meetURL: kept.meetURL, addMeet: kept.addMeet, task: taskList.first, tasks: taskList, notes: kept.notes, deep: kept.deep, reminderMinutes: kept.reminderMinutes,
             destination: kept.destination), of: kept.seen, written: true)
         shell.notify("La app se cerró sin guardar este bloque: aquí está lo que habías escrito.", expiresAfter: 10)
     }

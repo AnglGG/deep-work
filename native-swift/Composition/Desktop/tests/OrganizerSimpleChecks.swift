@@ -280,9 +280,9 @@ import TasksDomain
         options.contains { $0.id == later && $0.label == "Mañana 10:00 · Revisión" } && !options.contains { $0.id == block.eventID && $0.label.hasPrefix("Mañana") })
     organizer.screen.column.onAddToBlock?(budget, later)
     organizer.render()
-    try check("Continuity: choosing it puts the task in that block and out of the bandeja",
+    try check("Continuity: choosing it puts the task in that block while keeping it in the bandeja",
         organizer.state.blockTasks[later]?.contains { $0.taskID == budget } == true && organizer.screen.column.context.planned.contains(budget)
-            && !listed(organizer).contains(budget))
+            && listed(organizer).contains(budget))
 
     // 5. Deleting that block gives its task back at once; «Deshacer» puts it in the block again.
     organizer.anchor = tomorrow(10); organizer.render()
@@ -295,9 +295,9 @@ import TasksDomain
     do { try shell.undoAction?() } catch { undoError = String(describing: error) }
     organizer.anchor = tomorrow(10); organizer.render(); organizer.anchor = fixture.at(14); organizer.render()
     let again = fixture.service.events.first { $0.title == "Revisión" }?.eventID ?? ""
-    try check("Continuity: «Deshacer» brings the block back with its task in it (out of the bandeja again) (\(undoError))",
+    try check("Continuity: «Deshacer» brings the block back with its task in it (still in the bandeja) (\(undoError))",
         organizer.state.blockTasks[again]?.contains { $0.taskID == budget } == true && organizer.screen.column.context.planned.contains(budget)
-            && !listed(organizer).contains(budget))
+            && listed(organizer).contains(budget))
 
     // 6. Reopening from the row's checkbox is the same operation: the block forgets it was done.
     organizer.complete(call, inBlock: block.eventID)
@@ -378,9 +378,9 @@ import TasksDomain
     try check("Continuity: «Sacar del bloque» sends the task back to the bandeja and unlinks the block (url \(afterURL), listed \(listed(organizer).contains(ideas)), planned \(organizer.screen.column.context.planned.contains(ideas)), list \(organizer.state.blockTasks[renamed.eventID]?.map(\.taskID) ?? []))",
         listed(organizer).contains(ideas) && OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "") == nil)
     shell.undoNotice(); organizer.render()
-    try check("Continuity: «Deshacer» links it again and it leaves the bandeja",
+    try check("Continuity: «Deshacer» links it again while keeping it in the bandeja",
         spin { OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "") == ideas }
-            && !listed(organizer).contains(ideas))
+            && listed(organizer).contains(ideas))
 
     // 11. «Las tareas nuevas van a»: a choice among the destinations, kept.
     organizer.services.destinations = [OrganizerDestination(origin: .todoist, label: "Todoist"), DesktopOrganizer.remindersDestination]
@@ -409,14 +409,14 @@ import TasksDomain
     try check("Simple: before the drop the task is in the bandeja", listed(organizer).contains(call) && !organizer.screen.column.context.planned.contains(call))
     planner.onDropTaskInBlock(call, block)
     organizer.render()
-    try check("Simple: dropped in a later block, the task leaves the bandeja (it is in the calendar)",
+    try check("Simple: dropped in a later block, the task stays in the bandeja while also planned in the calendar",
         organizer.state.blockTasks[block]?.map(\.taskID) == [call] && organizer.screen.column.context.planned.contains(call)
-            && !listed(organizer).contains(call))
+            && listed(organizer).contains(call))
     try snapshot(fixture.app.shell.view, root.appendingPathComponent("planned-block.png"))
     setClock(fixture.at(16, 30)); organizer.render()
-    try check("Simple: while its block runs its hours the task stays out", !listed(organizer).contains(call))
+    try check("Simple: while its block runs its hours the task stays in the bandeja", listed(organizer).contains(call))
     setClock(fixture.at(17, 1)); organizer.render()
-    try check("Simple: once the block has ended with the task undone, it is back in the bandeja",
+    try check("Simple: once the block has ended with the task undone, it is no longer planned and stays in the bandeja",
         !organizer.screen.column.context.planned.contains(call) && listed(organizer).contains(call))
     organizer.stop()
 }

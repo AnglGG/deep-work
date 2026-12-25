@@ -23,11 +23,11 @@ func listingChecks(_ checks: Checks) throws {
     try checks.check("On the same priority and day the projects listed first go first", listing(items, first: { $0.id == "article" }).first { $0.title == "Sin prioridad" }.map(ids)?.suffix(2) == ["article", "gift"])
     var busy = TaskColumnContext(activeID: "meeting"); busy.running = ["meeting", "gestor"]; busy.planned = ["roadmap", "gym"]; busy.runningLabel = "bloque de 10:00 a 11:00"
     let working = listing(items, busy, open: true)
-    try checks.check("«En curso» on top, once; tasks waiting in a block leave the list; «Más adelante» unfolds",
-        working.map(\.title) == ["En curso · bloque de 10:00 a 11:00", "P1", "P2", "Sin prioridad", "Más adelante · 2 ▾", "Hecho · 1"]
-        && working.map(ids) == [["meeting", "gestor"], ["essay"], ["invoice", "slides"], ["practice", "later", "gift", "article"], ["quote", "rust"], ["mail"]])
+    try checks.check("«En curso» on top, once; tasks waiting in a block stay in the list; «Más adelante» unfolds",
+        working.map(\.title) == ["En curso · bloque de 10:00 a 11:00", "P1", "P2", "P3", "Sin prioridad", "Más adelante · 2 ▾", "Hecho · 1"]
+        && working.map(ids) == [["meeting", "gestor"], ["essay"], ["invoice", "slides"], ["roadmap"], ["practice", "gym", "later", "gift", "article"], ["quote", "rust"], ["mail"]])
     try checks.check("The notch's agenda is the same order without later days nor the parked ones",
-        busy.agenda(items, today: today, calendar: calendar, first: { _ in false }).map(\.id) == ["meeting", "gestor", "essay", "invoice", "practice", "gift", "article", "mail"])
+        busy.agenda(items, today: today, calendar: calendar, first: { _ in false }).map(\.id) == ["meeting", "gestor", "essay", "invoice", "roadmap", "practice", "gift", "article", "mail"])
     let ghost = task("gestor:g1", "Propuesta sin cargar")
     try checks.check("Gestor's list brings its parked tasks back, and those not loaded yet",
         listing(items, TaskColumnContext(today: TaskToday(order: ["quote", ghost.id], missing: [ghost]))).first { $0.title == "Sin prioridad" }.map(ids)?.suffix(4) == ["gift", "article", "quote", ghost.id])

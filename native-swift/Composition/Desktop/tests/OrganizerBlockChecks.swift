@@ -3,6 +3,7 @@ import AppKit
 import NativeApp
 import CalendarDomain
 import TasksDomain
+@testable import TasksUI
 @testable import CaptureUI
 @testable import PlannerUI
 @testable import AppShell
@@ -96,6 +97,24 @@ import TasksDomain
     edit.title = "Repasar danza (tema 4)"
     organizer.screen.blockEditor!.onSave(edit)
     try check("Saving an edit updates the same Google event", service.events.contains { $0.eventID == own.eventID && $0.title == "Repasar danza (tema 4)" })
+
+    // Creating and editing a multi-task block with custom duration keeps all tasks in the block and in the list.
+    let taskA = fixture.taskID("t1"), taskB = fixture.taskID("t2")
+    planner.onCreateBlock(fixture.at(16), fixture.at(17), "Sesión combinada", true)
+    let multiEditor = organizer.screen.blockEditor!
+    multiEditor.durationPills[3].performClick(nil) // 2 h
+    if let first = multiEditor.taskChoices.first(where: { $0.id == taskA }), let second = multiEditor.taskChoices.first(where: { $0.id == taskB }) {
+        multiEditor.toggleTask(first); multiEditor.toggleTask(second)
+    }
+    multiEditor.save.performClick(nil)
+    let combo = find("Sesión combinada")
+    organizer.render()
+    let listedIDs = organizer.screen.column.listing.sections.flatMap(\.items).map(\.id)
+    try check("Multi-task block saves custom 2 h duration, both tasks in blockTasks, and keeps both tasks visible in the list",
+        combo.map { CalendarDates.parse($0.start) == fixture.at(16) && CalendarDates.parse($0.end) == fixture.at(18) } == true
+            && combo.flatMap { organizer.state.blockTasks[$0.eventID]?.map(\.taskID) } == [taskA, taskB]
+            && combo.flatMap { organizer.blockDetail($0.eventID)?.blockTasks.map(\.id) } == [taskA, taskB]
+            && listedIDs.contains(taskA) && listedIDs.contains(taskB))
 
     // Guests, place and colour put from Google: nothing here edits them and every write carries them as they were.
     var dressed = fixture.event("Comida con Ana", fixture.at(13), fixture.at(14))

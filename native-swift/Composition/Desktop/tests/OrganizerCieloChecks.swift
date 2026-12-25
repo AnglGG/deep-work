@@ -292,7 +292,7 @@ import TasksDomain
     try check("pick: pressed, the day lights the hour and the column asks for it", planner.picking == DateInterval(start: day.at(12), end: day.at(13)) && column.filling == day.at(12) && row(one) != nil)
     try shot("2-pregunta")
     choose(one)
-    try check("pick: a click on a task puts it there for an hour, and the question moves on", planned(one) == [12, 13] && column.filling == day.at(13) && row(one) == nil && organizer.openSession == nil && grid.hoveredGap == nil)
+    try check("pick: a click on a task puts it there for an hour, keeps it in the list, and the question moves on", planned(one) == [12, 13] && column.filling == day.at(13) && row(one) != nil && organizer.openSession == nil && grid.hoveredGap == nil)
     try shot("3-siguiente")
     choose(two)
     try check("pick: past the meeting, to the next free time", planned(two) == [13, 14] && column.filling == day.at(15))
