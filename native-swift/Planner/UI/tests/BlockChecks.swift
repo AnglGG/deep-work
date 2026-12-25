@@ -96,6 +96,22 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
         fresh.draft.start==utc.startOfDay(for:saturday).addingTimeInterval(86400+17*3600) && fresh.draft.end==utc.startOfDay(for:saturday).addingTimeInterval(86400+18*3600)
         && fresh.start.dateValue==fresh.draft.start && fresh.end.dateValue==fresh.draft.end && fresh.start.isHidden)
     try checks.check("Every field is in sight, one press away: nothing to unfold",[fresh.calendarButton,fresh.reminderButton,fresh.allDay,fresh.repeats,fresh.changeTask,fresh.meet].allSatisfy{!$0.isHidden && fresh.keyLoop.contains($0)})
+    try checks.check("Quick duration pills are visible and change the block's end",fresh.durationPills.count==5 && fresh.durationPills.allSatisfy{!$0.isHidden})
+    let freshStart=fresh.draft.start
+    fresh.durationPills[2].performClick(nil)
+    try checks.check("Pressing «1 h 30» sets a 90-minute duration",fresh.draft.end==freshStart.addingTimeInterval(90*60))
+    fresh.durationPills[1].performClick(nil)
+    try checks.check("Pressing «1 h» restores 60 minutes",fresh.draft.end==freshStart.addingTimeInterval(60*60))
+    let secondTask=PlannerBlockDetail.Task(id:"todo:2",title:"Revisar notas",subtitle:"Personal · Todoist",logo:nil)
+    fresh.taskChoices=[task,secondTask]
+    fresh.toggleTask(task)
+    let oneTaskTitle=fresh.changeTask.title
+    fresh.toggleTask(secondTask)
+    let twoTasksTitle=fresh.changeTask.title,twoTasksIDs=fresh.draft.tasks.map(\.id)
+    fresh.toggleTask(task);fresh.toggleTask(secondTask)
+    try checks.check("Multi-task toggle supports selecting multiple tasks and clearing them",
+        oneTaskTitle=="Presentación de Arte" && twoTasksTitle=="2 tareas" && twoTasksIDs==["notion:arte","todo:2"]
+        && fresh.draft.tasks.isEmpty && fresh.changeTask.title=="Tareas")
     (fresh.repeatMenu().items[1] as? PlannerMenuItem)?.invoke();(fresh.reminderMenu().items[3] as? PlannerMenuItem)?.invoke()
     fresh.save.performClick(nil)
     try checks.check("Guardar drops the time words from the title and hands back the repetition and the reminder",

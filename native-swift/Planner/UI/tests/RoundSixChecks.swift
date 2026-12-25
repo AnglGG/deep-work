@@ -66,10 +66,10 @@ private func announceChecks(_ checks:Checks)throws{
     picker.filter("pr");picker.filter("");picker.refresh();picker.filter("")
     try checks.check("r6 announce: searching and refreshing announce nothing [\(counts())]",counts().allSatisfy{$0==0})
     picker.rows[1].check.performClick(nil)
-    try checks.check("r6 announce: a pick announces on its own row only [\(counts())]",counts()==[0,0, 1,0, 0,0, 0,0])
+    try checks.check("r6 announce: a pick announces on its own row only [\(counts())]",counts()==[0,0, 1,0, 0,0, 0,0, 0,0, 0,0])
     picker.rows[1].done.performClick(nil)
     picker.filter("bases");picker.filter("")
-    try checks.check("r6 announce: «Hecha» announces on itself only, and a search after it says nothing [\(counts())]",counts()==[0,0, 1,1, 0,0, 0,0])
+    try checks.check("r6 announce: «Hecha» announces on itself only, and a search after it says nothing [\(counts())]",counts()==[0,0, 1,1, 0,0, 0,0, 0,0, 0,0])
     window.close()
 }
 
@@ -133,15 +133,16 @@ private func closeFocusChecks(_ checks:Checks)throws{
     window.close()
 }
 
-/// Tasks in another block are left out until the search has text; then the matches follow the others under «En otros
-/// bloques», each with where it is planned as its subtitle and in its name.
+/// Tasks in another block also show right away under «En otros bloques», each with where it is planned as its subtitle
+/// and in its name; searching filters both groups.
 private func elsewhereChecks(_ folder:URL,_ checks:Checks)throws{
     for (name,dark) in [("dark",true)]{
         let (view,window)=scenePlanner(dark:dark)
         view.showTaskPicker("focus",choices:free+planned){_ in}
         let picker=view.taskPicker!
-        try checks.check(name+" r6 elsewhere: without a search only the tasks in no other block show",picker.shown.map(\.id)==["a","b","c","d"]
-            && picker.sectionTop==nil && picker.rows.count==4 && picker.list.subviews.filter{$0 is BlockButton}.count==8 && picker.status.isHidden)
+        try checks.check(name+" r6 elsewhere: without a search both free tasks and those in other blocks show under «En otros bloques»",
+            picker.shown.map(\.id)==["a","b","c","d","e","f"]
+            && picker.sectionTop==4*PlannerTaskPicker.rowHeight && picker.rows.count==6 && picker.list.subviews.filter{$0 is BlockButton}.count==12 && picker.status.isHidden)
         picker.search.field.stringValue="prepar";picker.filter("prepar");picker.layoutSubtreeIfNeeded()
         let ids=picker.shown.map(\.id),section=picker.sectionTop ?? -1
         try checks.check(name+" r6 elsewhere: a search shows the others' matches after the free ones, under «En otros bloques» [\(ids)]",
@@ -158,14 +159,15 @@ private func elsewhereChecks(_ folder:URL,_ checks:Checks)throws{
         window.makeFirstResponder(picker.search.field)
         try snapshot(picker,folder.appendingPathComponent("r6-picker-busqueda-en-otros-bloques-\(name).png"))
         picker.search.field.stringValue="";picker.filter("")
-        try checks.check(name+" r6 elsewhere: clearing the search hides them again",picker.shown.map(\.id)==["a","b","c","d"] && picker.sectionTop==nil)
+        try checks.check(name+" r6 elsewhere: clearing the search restores all tasks including those in other blocks",
+            picker.shown.map(\.id)==["a","b","c","d","e","f"] && picker.sectionTop==4*PlannerTaskPicker.rowHeight)
         window.close()
     }
-    // Every choice planned elsewhere: the list says how to find them.
+    // Every choice planned elsewhere: still shown right away under «En otros bloques».
     let (view,window)=scenePlanner()
     view.showTaskPicker("focus",choices:planned){_ in}
-    try checks.check("r6 elsewhere: only tasks in other blocks, the list is empty until a search",view.taskPicker!.shown.isEmpty
-        && view.taskPicker!.listHeight>=3*PlannerTaskPicker.rowHeight)
+    try checks.check("r6 elsewhere: only tasks in other blocks still show under «En otros bloques»",
+        view.taskPicker!.shown.map(\.id)==["e","f"] && view.taskPicker!.sectionTop==0)
     window.close()
 }
 

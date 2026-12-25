@@ -149,9 +149,11 @@ extension DesktopOrganizer {
     }
     func draft(_ event: CalendarEvent) -> PlannerBlockDraft? {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
+        let blockTaskList = checklist(event).compactMap(linkedTask)
+        let primary = OrganizerPlan.taskID(url: event.url).flatMap(linkedTask) ?? blockTaskList.first
         return PlannerBlockDraft(id: event.eventID, title: event.title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
             calendarID: event.calendarID, calendars: calendarChoices, meetURL: event.meetURL, addMeet: event.addMeet,
-            task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes,
+            task: primary, tasks: blockTaskList, notes: event.notes,
             deep: runtime.calendar.workKind(event) != "shallow", reminderMinutes: event.reminderMinutes)
     }
     func editBlock(_ id: String) {
@@ -315,10 +317,11 @@ extension DesktopOrganizer {
     }
     func saveDraft(_ draft: PlannerBlockDraft) {
         if draft.id.isEmpty, draft.destination != "google" { saveBlockAsTask(draft); return }
+        let taskIDs = (draft.tasks.isEmpty ? (draft.task.map { [$0] } ?? []) : draft.tasks).map(\.id)
         guard !draft.id.isEmpty else {
             // One Google refused goes with what it carried (`unmade`); its guests are written to with his yes only.
             let made = fields(draft, over: editing?.seen), told = made.guestsTold(over: nil)
-            func make(_ made: CalendarEvent) { if createNow(made, kind: draft.deep ? "deep" : "shallow", notice: "Bloque creado en Google Calendar.") { closeEditor() } }
+            func make(_ made: CalendarEvent) { if createNow(made, kind: draft.deep ? "deep" : "shallow", notice: "Bloque creado en Google Calendar.", tasks: taskIDs) { closeEditor() } }
             guard told > 0 else { make(made); return }
             screen.planner.askScope(verb: "Guardar", title: made.title, repeats: false, note: Self.told(told, made.guestsListed), button: "Guardar y avisar", writes: [.this]) { yes in
                 guard yes != nil else { return }
@@ -384,12 +387,14 @@ extension DesktopOrganizer {
                     } else { blockSeries(place) }
                     replanned = replanSessions(from: event, to: changed)
                     try saveKind(draft, of: event)
+                    saveBlockTasks(taskIDs, for: event.eventID)
                     closeEditor(); render(); return
                 }
                 try runtime.calendar.update(event, to: changed, scope: scope)
                 retryMoves[event.eventID] = nil; blockWrites[event.eventID] = nil
                 replanned = replanSessions(from: event, to: changed)
                 try saveKind(draft, of: event)
+                saveBlockTasks(taskIDs, for: event.eventID)
                 closeEditor(); render()
                 let done = runtime.calendar.undoTicket
                 if scope == .this, done.isUseful { offerUndo("Guardado en Google Calendar.", place: place, telling: telling(done)) { [weak self] in try self?.undoCalendar(done); replanned?(); self?.render() } }
@@ -458,9 +463,17 @@ extension DesktopOrganizer {
         let fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: title, start: CalendarDates.text(start), end: CalendarDates.text(end))
         createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.")
     }
+    func saveBlockTasks(_ ids: [String], for blockID: String) {
+        let existing = Dictionary((state.blockTasks[blockID] ?? []).map { ($0.taskID, $0) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set<String>()
+        let list = ids.filter { seen.insert($0).inserted }.map { existing[$0] ?? BlockTask(taskID: $0, minutes: 0) }
+        state.blockTasks[blockID] = list.isEmpty ? nil : list
+        if list.isEmpty { state.blockDays.removeValue(forKey: blockID) } else { noteBlockDay(blockID) }
+        saveState()
+    }
     /// Every new block: on screen at once with its «Deshacer» while Google is written in the background (a refusal takes
     /// it away and says why); a store that writes only synchronously waits as before. False: nothing was created.
-    @discardableResult func createNow(_ fields: CalendarEvent, kind: String, notice: String) -> Bool {
+    @discardableResult func createNow(_ fields: CalendarEvent, kind: String, notice: String, tasks: [String] = []) -> Bool {
         do {
             let token = UUID()
             var shownID: String?, undoToken: UUID?, ticket: CalendarUndoTicket?
@@ -469,14 +482,26 @@ extension DesktopOrganizer {
                 if let self, let shownID {
                     let id = runtime.calendar.currentID(shownID)
                     googleCache.removeAll { $0.eventID == id }; blockWrites.removeValue(forKey: id)
+                    if state.blockTasks.removeValue(forKey: id) != nil || state.blockTasks.removeValue(forKey: shownID) != nil {
+                        state.blockDays.removeValue(forKey: id); state.blockDays.removeValue(forKey: shownID); saveState()
+                    }
                 }
                 self?.render()
             }
             let answered: (Error?) -> Void = { [weak self] error in
                 guard let self else { return }
                 if let shownID {
-                    if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } }
-                    else { settleWrite(shownID, token: token, error: nil) }
+                    if error != nil {
+                        blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID }
+                        if state.blockTasks.removeValue(forKey: shownID) != nil { state.blockDays.removeValue(forKey: shownID); saveState() }
+                    } else {
+                        let realID = runtime.calendar.currentID(shownID)
+                        if realID != shownID, let carried = state.blockTasks.removeValue(forKey: shownID) {
+                            state.blockTasks[realID] = carried
+                            state.blockDays.removeValue(forKey: shownID); noteBlockDay(realID); saveState()
+                        }
+                        settleWrite(shownID, token: token, error: nil)
+                    }
                 }
                 if let error {
                     shell?.dropUndo(undoToken)
@@ -491,12 +516,17 @@ extension DesktopOrganizer {
             }
             if let shown = try runtime.calendar.createInBackground(fields, kind: kind, done: answered) {
                 shownID = shown.eventID; ticket = runtime.calendar.undoTicket; keepShown(shown)
+                if !tasks.isEmpty { saveBlockTasks(tasks, for: shown.eventID) }
                 blockWrites[shown.eventID] = (token, .pending)
                 render()
                 offerUndo(reading.stale ? "Guardado en local hasta reconectar Google." : "Guardando en Google Calendar…", action: undo)
                 undoToken = liveUndo?.token
             } else {
-                try coalescingRenders { try runtime.calendar.create(fields, kind: kind); ticket = runtime.calendar.undoTicket; render() }
+                try coalescingRenders {
+                    let created = try runtime.calendar.create(fields, kind: kind); ticket = runtime.calendar.undoTicket
+                    if !tasks.isEmpty { saveBlockTasks(tasks, for: created.eventID) }
+                    render()
+                }
                 offerUndo(notice, action: undo)
             }
             return true

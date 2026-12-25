@@ -53,7 +53,7 @@ final class PhoneCoreTests: XCTestCase {
 
     /// The order and the rule are `TasksDomain`'s, with their own checks: here, that the phone feeds them well.
     func testListOrderAndFirstThing() {
-        XCTAssertEqual(sample.pending(at: now).map(\.id), ["f", "b", "a", "c", "d", "i", "g", "h", "e"])
+        XCTAssertEqual(sample.pending(at: now).map(\.id), ["f", "b", "a", "c", "d", "i", "k2", "k3", "g", "h", "e"])
         var a = sample
         a.setPriority("e", 1)
         XCTAssertEqual(a.pending(at: now).first?.id, "e", "higher priority comes first even without a date")
@@ -61,11 +61,13 @@ final class PhoneCoreTests: XCTestCase {
         a.place("f", in: DateInterval(start: at(13), end: at(14)))
         XCTAssertEqual(a.first(now: now, calendar)?.task.id, "b", "never one that is already in a block")
     }
-    func testTaskInABlockLeavesTheListAndComesBackIfNotDone() {
+    func testTaskInABlockStaysInTheListUntilDone() {
         var a = sample
         a.place("b", in: DateInterval(start: at(13), end: at(14)))
-        XCTAssertFalse(a.pending(at: now).contains { $0.id == "b" })
-        XCTAssertTrue(a.pending(at: at(14)).contains { $0.id == "b" }, "its hour passed without doing it")
+        XCTAssertTrue(a.pending(at: now).contains { $0.id == "b" }, "putting a task in a block keeps it in the list")
+        XCTAssertTrue(a.pending(at: at(14)).contains { $0.id == "b" })
+        a.complete("b", true)
+        XCTAssertFalse(a.pending(at: now).contains { $0.id == "b" }, "it only leaves when completed")
     }
     func testNotices() {
         XCTAssertEqual(sample.notices(on: today, now: now, calendar).map(\.detail), ["23:59", "en 3 días", "para hoy"])

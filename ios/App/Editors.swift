@@ -136,6 +136,19 @@ struct BlockSheet: View {
                                     Text(Spanish.duration(plan.length)).monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: type.isAccessibilitySize ? .leading : .trailing).accessibilityIdentifier("plan-dura")
                                 }.accessibilityLabel("Dura")
                             }
+                            let maxLength = max(900, day.end(model.calendar).timeIntervalSince(plan.start))
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach([(30, "30 min"), (60, "1 h"), (90, "1 h 30"), (120, "2 h"), (180, "3 h")], id: \.0) { minutes, label in
+                                        let seconds = TimeInterval(minutes * 60), active = Int(round(plan.length / 60)) == minutes
+                                        Button(label) { model.plan?.length = min(seconds, maxLength) }
+                                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                                            .tint(active ? .orange : .secondary)
+                                            .disabled(seconds > maxLength)
+                                            .accessibilityIdentifier("plan-dur-\(minutes)")
+                                    }
+                                }
+                            }
                             // Only one already there, and in a single row: the tasks stay in sight. A past block keeps its own day until another is chosen.
                             if let block {
                                 let first = min(model.today, Day(block.start, model.calendar)), last = max(model.lastDay, day)

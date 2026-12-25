@@ -55,7 +55,7 @@ final class PlannerTaskPicker: NSView {
     init(_ choices: [PlannerBlockDetail.Task], allowDone: Bool = true) {
         self.choices = choices; self.allowDone = allowDone
         free = choices.filter { $0.elsewhere == nil }; elsewhere = choices.filter { $0.elsewhere != nil }
-        shown = free
+        shown = free + elsewhere
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 100))
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.documentView = list; list.picker = self
@@ -69,11 +69,10 @@ final class PlannerTaskPicker: NSView {
         frame.size.height = 8 + 28 + 10 + 28 + 10 + listHeight + 12 + 32 + 12
     }
     required init?(coder: NSCoder) { fatalError() }
-    /// The free choices' rows (at most seven); with choices planned elsewhere, room for at least their heading and two
-    /// rows, so a search that finds them does not change the picker's size.
+    /// Room for up to `visibleRows` choices (plus the «En otros bloques» band when present).
     var listHeight: CGFloat {
-        let rows = max(1, min(Self.visibleRows, free.count), elsewhere.isEmpty ? 0 : 3)
-        return CGFloat(rows) * Self.rowHeight
+        let rows = max(1, min(Self.visibleRows, choices.count))
+        return CGFloat(rows) * Self.rowHeight + (!elsewhere.isEmpty ? Self.sectionHeight : 0)
     }
 
     func filter(_ text: String) {
@@ -81,7 +80,7 @@ final class PlannerTaskPicker: NSView {
         func matches(_ task: PlannerBlockDetail.Task) -> Bool {
             (task.title + " " + task.subtitle + " " + (task.elsewhere ?? "")).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains(query)
         }
-        shown = query.isEmpty ? free : free.filter(matches) + elsewhere.filter(matches)
+        shown = query.isEmpty ? (free + elsewhere) : free.filter(matches) + elsewhere.filter(matches)
         refresh()
         if query != lastQuery { lastQuery = query; scheduleAnnouncement() }
     }

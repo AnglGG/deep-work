@@ -168,7 +168,7 @@ import XCTest
 
     func testTheMacsDayArrives() async throws {
         let (_, store, _) = try await pair(), a = store.read()
-        XCTAssertEqual(a.blocks.map(\.id), ["pagos", "comer", "danza"]); XCTAssertEqual(a.pending(at: clock).map(\.id), ["luz"])
+        XCTAssertEqual(a.blocks.map(\.id), ["pagos", "comer", "danza"]); XCTAssertEqual(a.pending(at: clock).map(\.id), ["luz", "k1"])
         XCTAssertEqual(a.task("k0")?.done, true); XCTAssertEqual(a.block("comer")?.isEvent, true)
         XCTAssertEqual(a.block("comer")?.join?.host(), "meet.example.com")
     }
@@ -316,7 +316,7 @@ import XCTest
         let before = store.read()
         store.update { a in var p = a.plan(for: a.block(made!)!); XCTAssertEqual(p.title, ""); p.title = "Papeleo"; p.tasks = ["n"]; p.start = at(18); _ = a.save(p, now: clock, calendar) }
         let after = store.read(); try await settle(mac, store, phone)
-        XCTAssertEqual(block()?.title, "Papeleo"); XCTAssertEqual(block()?.tasks.map(\.id), ["n"]); XCTAssertEqual(block()?.span.start, at(18)); XCTAssertEqual(store.read().pending(at: clock).map(\.id), ["luz"])
+        XCTAssertEqual(block()?.title, "Papeleo"); XCTAssertEqual(block()?.tasks.map(\.id), ["n"]); XCTAssertEqual(block()?.span.start, at(18)); XCTAssertEqual(store.read().pending(at: clock).map(\.id), ["luz", "k1", "n"])
         store.update { AgendaUndo(before: before, after: after).apply(to: &$0) }; try await settle(mac, store, phone)
         XCTAssertEqual(block()?.title, "Bloque de trabajo"); XCTAssertEqual(block()?.tasks.map(\.id).sorted(), ["luz", "n"]); XCTAssertTrue(phone.failures.isEmpty)
     }

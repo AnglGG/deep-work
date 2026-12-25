@@ -9,9 +9,9 @@ struct TaskSection: Equatable {
 
 /// The list, top to bottom: the suggestion while filling a gap, «En curso» (the block in progress), every open task grouped
 /// by priority («P1», «P2», «P3», «Sin prioridad»; on the same priority by day, undated last — and unheaded when only «Sin
-/// prioridad» is there with nothing running), «Más adelante» (waiting or someday, folded) and today's done ones. A task
-/// waiting in a block that has not ended (`context.planned`) is in the calendar, not here: it comes back by itself if its
-/// block ends undone. A subtask whose parent is listed goes inside the parent's row; yearly reminders are memos.
+/// prioridad» is there with nothing running), «Más adelante» (waiting or someday, folded) and today's done ones. Placing a
+/// task in a planned block keeps it in the list until completed. A subtask whose parent is listed goes inside the parent's
+/// row; yearly reminders are memos.
 struct TaskListing {
     static let noneTitle = "Sin prioridad", parkedTitle = "Más adelante", runningTitle = "En curso"
     static let priorityTitles: [(level: Int, title: String)] = [(1, "P1"), (2, "P2"), (3, "P3"), (4, noneTitle)]
@@ -34,7 +34,7 @@ struct TaskListing {
         }
         // Gestor's day list brings its parked tasks back to the list; one of it not loaded yet shows dimmed.
         let listed = Set(context.today?.order ?? []), missing = (context.today?.missing ?? []).filter { byID[$0.id] == nil }
-        let open = roots.filter { !$0.completed && !seen.contains($0.id) && !context.planned.contains($0.id) }
+        let open = roots.filter { !$0.completed && !seen.contains($0.id) }
         func isParked(_ item: TaskItem) -> Bool {
             item.due == nil && !listed.contains(item.id) && (item.labels.contains(TaskLabels.someday) || item.labels.contains(TaskLabels.waiting))
         }
