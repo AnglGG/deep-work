@@ -68,7 +68,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var composing: PlannerComposition? {
         didSet {
             if composing != oldValue {
-                if composing != nil { hoveredGap = nil }
+                if composing != nil {
+                    hoveredGap = nil
+                    if draft != nil { endDraft() }
+                }
                 layoutDraft(); redraw()
             }
         }
@@ -104,6 +107,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var onComposeCommit: () -> Void = {}
     var onComposeMore: () -> Void = {}
     var onComposeCancel: () -> Void = {}
+    /// Called when another inline draft («Apuntar trabajo aquí…») interrupts an active composition, preserving any typed draft.
+    var onComposeInterrupt: (() -> Void)?
     var onDropTaskInCompose: ((String) -> Void)?
     var onOpen: (String) -> Void = { _ in }, onEdit: (String) -> Void = { _ in }, onDuplicate: (String) -> Void = { _ in }
     var onCopy: (String) -> Void = { _ in }, onPaste: (Date) -> Void = { _ in }, onDelete: (String) -> Void = { _ in }

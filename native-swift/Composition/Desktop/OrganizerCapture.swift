@@ -221,7 +221,11 @@ extension DesktopOrganizer {
             // Refused: what was going behind it does not go.
             defer { tasks.forget(left) }
             // It is nowhere else to be seen: said with its name and kept until he reads it (`tellRefusals`).
-            guard Self.reached(result) else { tasks.watch([made.id]); return (result, steps, create.taskID) }
+            guard Self.reached(result) else {
+                tasks.rememberRetry(made.id, priority: priority, minutes: minutes)
+                tasks.watch([made.id])
+                return (result, steps, create.taskID)
+            }
             for unit in rest {
                 left.removeAll { $0 == unit.id }
                 let (next, more) = await confirm(unit, source: source)

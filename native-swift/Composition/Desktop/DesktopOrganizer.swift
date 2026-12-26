@@ -96,6 +96,7 @@ struct OrganizerState: Codable, Equatable {
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// A refusal kept until he has read it has the turn on the notice (`tellRefusals`), and how long reading it takes.
     var tellingRefusal = false, refusalSeconds: TimeInterval = 10
+    var repairingUnits: Set<String> = []
     /// Those that came with the app open and him somewhere else.
     var missedRefusals: Set<String> = []
     /// The day each refusal with something written was last told, and those of what was saved from the editor, or made, with the app open.
@@ -932,14 +933,26 @@ struct OrganizerState: Codable, Equatable {
         if status == 429 { return "\(source) está ocupado: prueba en un momento" }
         if let status, status >= 500 { return "\(source) falló: prueba en un momento" }
         if let range = reason.range(of: " is not a property that exists", options: .caseInsensitive) {
-            let prefix = reason[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
-            let column = status != nil ? String(prefix.drop(while: { $0.isNumber || $0 == " " })) : prefix
+            let column = Self.stripHTTPStatus(String(reason[..<range.lowerBound]), status: status)
             if !column.isEmpty { return "Falta la columna «\(column)» en \(source)" }
+        }
+        if let range = reason.range(of: " is expected to be ", options: .caseInsensitive) {
+            let column = Self.stripHTTPStatus(String(reason[..<range.lowerBound]), status: status)
+            if !column.isEmpty { return "La columna «\(column)» de \(source) tiene otro tipo" }
         }
         if text.contains("no date property") { return "\(source) no tiene columna de fecha" }
         if text.contains("no priority property") { return "\(source) no tiene columna de prioridad" }
         if text.contains("no repite tareas") { return "\(source) no repite tareas" }
         return "\(source) no aceptó el cambio"
+    }
+
+    /// Strips only a single leading HTTP status code (e.g. "400 ") so column names starting with digits ("2026 Objetivo") stay intact.
+    private static func stripHTTPStatus(_ text: String, status: Int?) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard let status else { return trimmed }
+        let code = String(status)
+        if trimmed.hasPrefix(code + " ") { return String(trimmed.dropFirst(code.count)).trimmingCharacters(in: .whitespaces) }
+        return trimmed
     }
 
     /// One reversible operation for completing and reopening, whichever surface starts it (row, block card, picker,
@@ -1252,16 +1265,16 @@ struct OrganizerState: Codable, Equatable {
         }
     }
 
-    func createBlock(title: String, start: Date, end: Date, taskID: String?) {
+    @discardableResult func createBlock(title: String, start: Date, end: Date, taskID: String?) -> Bool {
         createBlock(title: title, start: start, end: end, tasks: taskID.map { [$0] } ?? [])
     }
 
-    func createBlock(title: String, start: Date, end: Date, tasks taskIDs: [String]) {
+    @discardableResult func createBlock(title: String, start: Date, end: Date, tasks taskIDs: [String]) -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalTitle = trimmed.isEmpty ? automaticBlockName(for: taskIDs) : trimmed
         var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: finalTitle, start: CalendarDates.text(start), end: CalendarDates.text(end))
         fields.url = taskIDs.first.map(OrganizerPlan.blockURL) ?? ""
-        createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.", tasks: taskIDs.count > 1 ? taskIDs : [])
+        return createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.", tasks: taskIDs.count > 1 ? taskIDs : [])
     }
 
     /// Moves or resizes an own block (a repeating one asks «Solo este / Este y los siguientes / Todos» first).
