@@ -50,6 +50,22 @@ import XCTest
         return (mac, store, phone)
     }
     /// «Mirar la factura» is at 10:00, that is not seen here: to another day, and back, it goes with its hour.
+    func testNamedPausesKeepTheirOwnHoursAndDoNotRestartTheClock() {
+        var block = SyncBlock(id: "x", title: "Trabajo", span: SyncSpan(start: at(9), end: at(12)))
+        block.measuredStart = at(9)
+        block.pauses = [SyncPause(start: at(9.5), end: at(10), name: "Recado"), SyncPause(start: at(11), end: at(11.25), name: nil)]
+        let picture = SyncPicture(days: SyncSpan(start: at(0), end: at(24)), blocks: [block],
+                                  work: SyncWork(block: "x", title: "Trabajo", since: at(11.25), done: 5400, target: 10800))
+        let agenda = Connection.agenda(picture, over: Agenda(), now: clock, calendar)
+        XCTAssertEqual(agenda.block("x")?.work?.pauses.first?.name, "Recado")
+        XCTAssertEqual(agenda.block("x")?.workedTime(at: at(11.5)), 6300)
+        XCTAssertEqual(agenda.block("x")?.end, at(12.75))
+        var changed = agenda
+        changed.describePause("x", start: at(11), name: "Llamada", register: false)
+        XCTAssertEqual(Connection.ops(from: agenda, to: changed, seen: picture, now: clock),
+                       [.describePause(block: "x", start: at(11), from: nil, to: "Llamada", register: false)])
+    }
+
     func testAnotherDayKeepsTheHour() async throws {
         let (mac, store, phone) = try await pair(), before = store.read()
         store.update { $0.setDue("luz", today.adding(1, calendar)) }; let after = store.read(); await phone.sync(); try await mac.work(clock); await phone.sync()

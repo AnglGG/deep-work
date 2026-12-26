@@ -28,6 +28,7 @@ public enum SyncOp: Codable, Hashable, Sendable {
     /// «Lo hice»: a past block counted as worked in full.
     case logWork(block: String, title: String, span: SyncSpan)
     case unlogWork(block: String, title: String, span: SyncSpan)
+    case describePause(block: String, start: Date, from: String?, to: String?, register: Bool)
     case addReminder(SyncReminder)
     case removeReminder(SyncReminder)
     /// What he answered to a notice that came before its date, for a phone that begins again. Only the phone reads it.
@@ -38,7 +39,7 @@ public enum SyncOp: Codable, Hashable, Sendable {
         switch self {
         case let .createTask(id, _, _, _), let .completeTask(id, _), let .setDue(id, _, _), let .deleteTask(id, _, _), let .setTitle(id, _, _), let .setPriority(id, _, _, _): [id]
         case let .createBlock(id, _, _, tasks), let .removeBlock(id, _, _, tasks): [id] + tasks.map(\.id)
-        case let .changeBlock(id, _, _): [id]
+        case let .changeBlock(id, _, _), let .describePause(id, _, _, _, _): [id]
         case let .editBlock(id, _, from, to): [id] + (from.tasks + to.tasks).map(\.id)
         case let .startWork(id, _), let .pauseWork(id, _, _, _), let .finishWork(id, _, _, _), let .logWork(id, _, _), let .unlogWork(id, _, _): [id, "work"]
         case let .addReminder(reminder), let .removeReminder(reminder): [reminder.id]
@@ -54,6 +55,8 @@ public enum SyncOp: Codable, Hashable, Sendable {
         case let .setTitle(task, from, to): .setTitle(task: task, from: to, to: from)
         case let .setPriority(task, title, from, to): .setPriority(task: task, title: title, from: to, to: from)
         case let .editBlock(id, at, from, to): .editBlock(id: id, at: at, from: to, to: from)
+        case let .describePause(id, start, from, to, register):
+            register ? nil : .describePause(block: id, start: start, from: to, to: from, register: false)
         case .deleteTask, .startWork, .note: nil
         case let .createBlock(id, title, span, tasks): .removeBlock(id: id, title: title, span: span, tasks: tasks)
         case let .changeBlock(id, from, to): .changeBlock(id: id, from: to, to: from)

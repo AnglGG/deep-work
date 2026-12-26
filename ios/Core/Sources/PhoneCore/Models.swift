@@ -63,6 +63,8 @@ public struct TaskEntry: Codable, Hashable, Identifiable, Sendable {
 public struct Pause: Codable, Hashable, Sendable {
     public var start: Date
     public var end: Date?
+    public var name: String?
+    public var register: Bool?
     public init(start: Date, end: Date? = nil) { self.start = start; self.end = end }
 }
 

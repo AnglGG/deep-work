@@ -68,6 +68,9 @@ public struct PlannerItem: Equatable {
     /// «Reanudar bloque», which reopens that same session.
     public var resumable = false
     /// Block only: the pauses between its session's worked stretches, tinted and named «Pausa · N min».
+    public var pauseOwner: String?
+    public var pauseName: String?
+    public var openBreak = false
     public var pauses: [DateInterval] = []
     /// Block only: the task the block's title names (its `taskID`, kept out of `parts`) is the one in focus while its
     /// session runs. VoiceOver then says «Ahora: «título»», and a one-line box marks it as its active task.

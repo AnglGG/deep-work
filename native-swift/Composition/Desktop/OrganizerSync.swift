@@ -268,9 +268,18 @@ extension DesktopOrganizer {
             let name = linked.flatMap { organizer.tasks.item(id: $0) }.map(project) ?? ""
             // «Lo hice» leaves no session of its own: hours worked in a block already over close it too.
             let finished = own && !item.active && (item.finished || (item.end <= now && (real?.seconds ?? 0) > 0))
-            return SyncBlock(id: clientID(event), title: DesktopOrganizer.blockName(event, organizer.tasks), project: name, span: SyncSpan(start: item.start, end: item.end),
+            var block = SyncBlock(id: clientID(event), title: DesktopOrganizer.blockName(event, organizer.tasks), project: name, span: SyncSpan(start: item.start, end: item.end),
                 own: own, movable: own && (!item.guests || item.active) && event.ownedEditable, worked: Int(real?.seconds ?? 0), workedUntil: finished ? real?.until : nil, finished: finished, tasks: entries,
                 meet: CalendarMeeting.link(event)?.absoluteString)
+            if let session = item.session, !item.pauses.isEmpty {
+                block.measuredStart = session.start
+                block.pauses = item.pauses.map { pause in
+                    let open = item.active && organizer.openSession?.phase == "paused" && pause.end == now
+                    return SyncPause(start: pause.start, end: open ? nil : pause.end,
+                                     name: organizer.state.pauseNames[DesktopOrganizer.pauseKey(item.id, pause.start)])
+                }
+            }
+            return block
         }.sorted { ($0.span.start, $0.id) < ($1.span.start, $1.id) }
         return (blocks, withGuests)
     }
@@ -548,6 +557,9 @@ extension DesktopOrganizer {
             result = .done
         case let .addReminder(reminder): result = await keep(reminder, step)
         case let .removeReminder(reminder): result = await settle(reminder, step)
+        case let .describePause(id, start, from, name, register):
+            guard let event = event(id, begun: start) else { return .refused("El bloque ya no está disponible") }
+            result = organizer.describePause(event.eventID, start: start, from: from, title: name ?? "", register: register)
         case let .note(key, value): remember { $0.answers = ($0.answers ?? [:]).merging([key: value]) { $1 } }; result = .done
         }
         // Drawn before answering: the photo that says «done» has it.
@@ -1173,5 +1185,87 @@ extension DesktopOrganizer {
     private func settle(_ reminder: SyncReminder, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: reminder.id) else { return .done }
         return item.repeats == TaskRepeat.yearly || made(reminder.id, by: step) ? await delete(reminder.id, step) : await complete(reminder.id, true, step)
+    }
+}
+
+extension DesktopOrganizer {
+    static func pauseKey(_ id: String, _ date: Date) -> String {
+        "pause:\(id):\(Int(date.timeIntervalSince1970.rounded()))"
+    }
+
+    /// Keep a single owner for tasks and commands. Earlier pieces are only measured history.
+    func calendarStretches(_ items: [PlannerItem], at now: Date) -> [PlannerItem] {
+        let ids = Set(items.map(\.id))
+        return items.flatMap { item -> [PlannerItem] in
+            let cuts = item.pauses.filter { $0.duration >= 300 }
+            guard item.kind == .block, let session = item.session, !cuts.isEmpty else { return [item] }
+            var result: [PlannerItem] = [], cursor = session.start
+            for cut in cuts {
+                let key = Self.pauseKey(item.id, cut.start)
+                if cursor < cut.start {
+                    let span = DateInterval(start: cursor, end: cut.start)
+                    let idle = item.pauses.filter { $0.start >= cursor && $0.end <= cut.start }.reduce(0) { $0 + $1.duration }
+                    var earlier = PlannerItem(id: "before:" + key, kind: .session, title: item.title, start: cursor,
+                        end: cut.start, depth: item.depth, session: span, realMinutes: Int((span.duration - idle) / 60))
+                    earlier.pauseOwner = item.id
+                    result.append(earlier)
+                }
+                if !ids.contains("session:" + key) {
+                    var gap = PlannerItem(id: key, kind: .event, title: state.pauseNames[key] ?? "Pausa", start: cut.start, end: cut.end)
+                    gap.pauseOwner = item.id
+                    gap.pauseName = state.pauseNames[key]
+                    gap.openBreak = item.paused && cut.end == now
+                    result.append(gap)
+                }
+                cursor = cut.end
+            }
+            var tail = item
+            tail.start = cursor
+            tail.pauses.removeAll { $0.start < cursor }
+            tail.session = session.end > cursor ? DateInterval(start: cursor, end: session.end) : nil
+            tail.editable = false
+            if item.active {
+                switch item.countdown {
+                case let .running(until): tail.end = max(until, now)
+                case let .paused(left): tail.end = now.addingTimeInterval(max(0, left))
+                case nil: break
+                }
+                tail.end = max(tail.end, cursor.addingTimeInterval(60))
+            } else {
+                tail.end = session.end
+                tail.realMinutes = Int(max(0, session.end.timeIntervalSince(cursor) - tail.pauses.reduce(0) { $0 + $1.duration }) / 60)
+            }
+            if tail.end > cursor { result.append(tail) }
+            return result
+        }
+    }
+
+    @discardableResult func describePause(_ id: String, start: Date, from: String?, title: String, register: Bool) -> SyncResult {
+        func failure(_ text: String) -> SyncResult { shell?.notify(text); return .refused(text) }
+        let instant = now(), day = calendar.startOfDay(for: start)
+        let range = DateInterval(start: day, duration: 26 * 3600)
+        let plan = OrganizerPlan.items(read(range), now: instant)
+        guard let item = plan.first(where: { $0.id == id && $0.kind == .block }),
+              let cut = item.pauses.first(where: { $0.duration >= 300 && abs($0.start.timeIntervalSince(start)) < 1 }) else {
+            return failure("La pausa ha cambiado. Vuelve a abrirla.")
+        }
+        let key = Self.pauseKey(id, cut.start)
+        let clean = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
+        let name = clean.isEmpty ? nil : clean
+        guard state.pauseNames[key] == from || state.pauseNames[key] == name else { return failure("La pausa se ha renombrado en otro dispositivo.") }
+        if register {
+            guard !(item.active && openSession?.phase == "paused" && cut.end == instant) else { return failure("Reanuda antes de registrar la pausa.") }
+            let a = ceil(cut.start.timeIntervalSince1970), b = floor(cut.end.timeIntervalSince1970)
+            do {
+                try runtime.history.register(ManualWork(id: key, start: CalendarDates.text(Date(timeIntervalSince1970: a)),
+                    end: CalendarDates.text(Date(timeIntervalSince1970: b)), kind: "deep", objective: name ?? "Trabajo", elapsedMs: (b - a) * 1000))
+            } catch { return failure("No se pudo registrar la pausa. Comprueba si ya hay trabajo en esas horas.") }
+        } else {
+            let previous = state.pauseNames[key]
+            state.pauseNames[key] = name
+            guard saveState() else { state.pauseNames[key] = previous; return .refused("No se pudo guardar la pausa.") }
+        }
+        render()
+        return .done
     }
 }

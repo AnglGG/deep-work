@@ -20,6 +20,24 @@ extension PlannerView {
     /// also moves the keyboard focus into the card, on its first useful control (`focusCard`); closing it gives the focus
     /// back to the block in the calendar.
     public func showDetail(_ id: String, focusing: Bool = false) {
+        if let pause = state.items.first(where: { $0.id == id }), let owner = pause.pauseOwner, let window {
+            if pause.kind == .session { showDetail(owner, focusing: focusing); return }
+            closeDetail()
+            let alert = NSAlert(), field = NSTextField(string: pause.pauseName ?? "")
+            alert.messageText = "Pausa · " + PlannerText.range(pause, state.calendar)
+            field.placeholderString = "¿Qué hiciste?"
+            field.frame.size = NSSize(width: 290, height: 24)
+            alert.accessoryView = field
+            alert.addButton(withTitle: "Guardar")
+            alert.addButton(withTitle: "Cancelar")
+            if !pause.openBreak { alert.addButton(withTitle: "Registrar como trabajo") }
+            alert.window.initialFirstResponder = field
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else { return }
+                self?.onDescribePause(owner, pause.start, pause.pauseName, field.stringValue, response == .alertThirdButtonReturn)
+            }
+            return
+        }
         if let card, card.detail.id == id, grid.selectedID == id || allDayStrip.rect(for: id) != nil {
             guard let detail = detail(id) else { closeDetail(); return }
             card.update(detail)

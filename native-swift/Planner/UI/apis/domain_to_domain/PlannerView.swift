@@ -34,6 +34,7 @@ public final class PlannerView: NSView {
     public var onRangeChange: (PlannerMode, Date) -> Void = { _, _ in }
     /// The block's session: ▶ (or «Empezar ahora»), Terminar, ↻ «Reanudar bloque», Pausar/Seguir and +15 min.
     public var onStart: (String) -> Void = { _ in }, onFinish: (String) -> Void = { _ in }, onResume: (String) -> Void = { _ in }
+    public var onDescribePause: (String, Date, String?, String, Bool) -> Void = { _, _, _, _, _ in }
     public var onPause: (String) -> Void = { _ in }, onExtend: (String) -> Void = { _ in }
     /// «Lo hice» on a block whose time passed unmeasured, and «Reajustar» on one a meeting landed on.
     public var onDidIt: (String) -> Void = { _ in }, onReadjust: (String) -> Void = { _ in }

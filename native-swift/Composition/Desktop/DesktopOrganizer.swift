@@ -15,6 +15,7 @@ import CaptureUI
 /// Keys of retired features in an older file (`closeDay`, `gestorPlans`, distractions, `dayReview`, `usageStrip`, `groupByProject`,
 /// `importedCaptures`) are ignored when it is read.
 struct OrganizerState: Codable, Equatable {
+    var pauseNames: [String: String] = [:]
     /// Session id → task id for sessions started from a task row or a task block.
     var sessionTasks: [String: String] = [:]
     /// The column's project filter (empty: every project), remembered between launches.
@@ -35,6 +36,7 @@ struct OrganizerState: Codable, Equatable {
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        pauseNames = try values.decodeIfPresent([String: String].self, forKey: .pauseNames) ?? [:]
         sessionTasks = try values.decodeIfPresent([String: String].self, forKey: .sessionTasks) ?? [:]
         projectFilter = try values.decodeIfPresent([String].self, forKey: .projectFilter) ?? []
         captureDestination = try? values.decodeIfPresent(String.self, forKey: .captureDestination)
@@ -364,12 +366,13 @@ struct OrganizerState: Codable, Equatable {
         return true
     }
 
-    func saveState() {
+    @discardableResult func saveState() -> Bool {
         do {
             try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(state).write(to: stateURL, options: .atomic)
             if stateUnsaved { stateUnsaved = false; renderSoon() }
-        } catch { shell?.notify("No se pudo guardar el estado del organizador."); if !stateUnsaved { stateUnsaved = true; renderSoon() } }
+            return true
+        } catch { shell?.notify("No se pudo guardar el estado del organizador."); if !stateUnsaved { stateUnsaved = true; renderSoon() }; return false }
     }
 
     // MARK: Rendering
@@ -511,6 +514,7 @@ struct OrganizerState: Codable, Equatable {
         // Only until there is any history: past sessions of other days are not among these items, and they always hid it.
         let started = reading.records.contains { record in record.endedAt.map { $0 > record.startedAt } ?? true }
         screen.planner.emptyAction = started ? nil : canPlan ? Self.firstAction("ready") : calendarQuery.gap != nil ? nil : Self.firstAction(calendarQuery.status)
+        planner.items = calendarStretches(planner.items, at: now)
         screen.planner.update(planner)
         screen.syncBar(); screen.keepsColumn = resultReturn != nil
         screen.column.emptyHint = services.origins?.contains { $0.off == nil || $0.locked } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
@@ -726,6 +730,9 @@ struct OrganizerState: Codable, Equatable {
         planner.onStart = { [weak self] id in self?.coalescingRenders { self?.startBlock(id) } }
         planner.onFinish = { [weak self] id in self?.coalescingRenders { self?.finishBlock(id) } }
         planner.onResume = { [weak self] id in self?.coalescingRenders { self?.resumeBlock(id) } }
+        planner.onDescribePause = { [weak self] id, start, from, title, register in
+            self?.describePause(id, start: start, from: from, title: title, register: register)
+        }
         planner.onPause = { [weak self] id in self?.coalescingRenders { self?.pauseBlock(id) } }
         planner.onExtend = { [weak self] id in if self?.openSession.flatMap({ self?.sessionBlock($0) }) == id { self?.coalescingRenders { self?.extendRunningBlock() } } }
         planner.onDidIt = { [weak self] id in self?.coalescingRenders { self?.claimBlock(id) } }

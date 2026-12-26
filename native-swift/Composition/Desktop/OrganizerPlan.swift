@@ -166,7 +166,15 @@ enum OrganizerPlan {
             items[index].session = DateInterval(start: first.start, end: last.end)
             // Real time: what its sessions worked, pauses out.
             items[index].realMinutes = Int(own.flatMap(\.worked).reduce(0) { $0 + $1.duration } / 60)
-            items[index].pauses = pauses(own.flatMap(\.worked))
+            var stretches = own.flatMap(\.worked)
+            // The first frame after Seguir has no elapsed work yet. Keep the just-ended gap.
+            if items[index].active, let live = reading.records.first(where: { record in
+                record.phase == "running" && own.contains { $0.id == record.id }
+            }), let since = live.since.map({ Date(timeIntervalSince1970: $0 / 1000) }),
+               since <= now, since > last.end {
+                stretches.append(DateInterval(start: since, duration: 0))
+            }
+            items[index].pauses = pauses(stretches)
             items[index].manual = own.allSatisfy(\.manual)
             // Still working past its hour: the block ends where the work is.
             if items[index].active { items[index].end = max(items[index].end, min(now, last.end)) }

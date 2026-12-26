@@ -4,6 +4,13 @@ import DayDomain
 
 /// Every change the phone can make. Pure: the clock and the calendar come from outside.
 extension Agenda {
+    public mutating func describePause(_ id: String, start: Date, name: String, register: Bool) {
+        guard let i = index(id), let j = blocks[i].work?.pauses.firstIndex(where: { $0.start == start }) else { return }
+        let title = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
+        blocks[i].work?.pauses[j].name = title.isEmpty ? nil : title
+        blocks[i].work?.pauses[j].register = register ? true : nil
+    }
+
     private func index(_ id: String) -> Int? { blocks.firstIndex { $0.id == id } }
 
     // MARK: Moving
