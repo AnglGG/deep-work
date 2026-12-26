@@ -93,7 +93,10 @@ private func lookChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("once claimed it is worked time said «a mano», and it flashes",grid.itemViews["danza"]!.lines.contains{$0.text.contains("1 h 30 · a mano")} && grid.itemViews["danza"]!.flashes==1
         && grid.itemViews["danza"]!.accessibilityLabel()?.contains("apuntado a mano")==true && grid.itemViews["bd"]!.flashes==0)
     view.update(day(23.17,[worked(bd),daily,worked(pagos(done:["k1","k2","k3"])),comer,worked(danza,span(16.5,16.7)),worked(gestor),futbol,worked(arte)]))
-    try checks.check("a pause is a clean cut in the fill, out of the time worked",grid.itemViews["danza"]!.worked.count==2 && grid.itemViews["danza"]!.lines.contains{$0.text.contains("1 h 18")})
+    let finishedDance = grid.itemViews["danza"]!
+    try checks.check("a pause stays visible beside a continuous fill and is excluded from work",
+        finishedDance.worked.count == 1 && finishedDance.placement.pauses.map(\.minutes) == [12]
+            && finishedDance.lines.contains { $0.text.contains("1 h 18") })
     try snapshot(view,folder.appendingPathComponent("dia-terminado.png"))
     window.close()
 
