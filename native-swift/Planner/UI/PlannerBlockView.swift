@@ -164,9 +164,14 @@ final class PlannerItemView: NSView {
             guard large else { return [bounds] }
             if waiting { return [] }
             if rise < 1 { return [NSRect(x: 0, y: 0, width: bounds.width, height: head * rise)] }
-            var parts = [NSRect(x: 0, y: 0, width: bounds.width, height: head)]
-            for rect in inside { if parts.count == 1, rect.minY <= parts[0].maxY + 1 { parts[0].size.height = max(parts[0].height, rect.maxY) } else { parts.append(rect) } }
-            return parts
+            // The live level follows the clock even after a late start. History keeps the actual stretches.
+            var level = max(head, inside.map(\.maxY).max() ?? 0)
+            // In a packed checklist the rows cannot step aside. Keep the edge between rows.
+            if let rows = bandLayout?.bands.bands, let last = rows.last, last.rect.maxY > bounds.height - 14,
+               let row = rows.first(where: { $0.rect.minY < level && level < $0.rect.maxY }) {
+                level = level < row.rect.midY ? row.rect.minY : row.rect.maxY
+            }
+            return [NSRect(x: 0, y: 0, width: bounds.width, height: min(bounds.height, level))]
         }
         if look == .done, oneLine, inside.count == 1, let clear = clearOfTitle(inside[0].minY, inside[0].maxY) {
             inside[0].origin.y = clear.from; inside[0].size.height = clear.to - clear.from

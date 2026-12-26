@@ -136,7 +136,7 @@ def make_handler(bridge, token, port):
             parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
             routes = {
                 ("api", "focus", "start"): lambda: bridge.start(body.get("minutes"), body.get("objective", ""),
-                                                                body.get("kind", "deep"), body.get("task"),
+                                                                body.get("kind", "deep"), body.get("tasks", body.get("task")),
                                                                 body.get("project"), "panel"),
                 ("api", "focus", "pause"): lambda: bridge.control("pause", body.get("session")),
                 ("api", "focus", "resume"): lambda: bridge.control("resume", body.get("session")),

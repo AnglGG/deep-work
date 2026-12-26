@@ -177,8 +177,7 @@ public final class TaskColumnView: NSView {
         return m == 0 ? "\(h) h" : "\(h) h \(String(format: "%02d", m))"
     }
     static func composeCommitTitle(_ comp: TaskBlockComposition) -> String {
-        let verb = comp.starts ? "Empezar" : "Poner", n = comp.tasks.count
-        return n == 0 ? verb : n == 1 ? "\(verb) 1 tarea" : "\(verb) \(n) tareas"
+        comp.starts ? "Empezar bloque" : "Poner bloque"
     }
 
     func render() {
@@ -201,7 +200,7 @@ public final class TaskColumnView: NSView {
         if let comp = composing {
             let maxMin = max(15, comp.maxMinutes), curMin = min(maxMin, max(15, comp.minutes))
             let commitTitle = Self.composeCommitTitle(comp)
-            composeCommit.title = commitTitle; composeCommit.setAccessibilityLabel(commitTitle)
+            composeCommit.title = commitTitle; composeCommit.setAccessibilityLabel(commitTitle + (comp.tasks.isEmpty ? "" : comp.tasks.count == 1 ? " con 1 tarea" : " con \(comp.tasks.count) tareas"))
             let hourTint = style.hour(hour(of: comp.start))
             for (preset, pill) in zip(Self.durationPresets, composeDurationPills) {
                 let fits = preset.minutes <= maxMin

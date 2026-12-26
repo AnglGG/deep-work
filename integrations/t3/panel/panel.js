@@ -54,20 +54,20 @@ function fillProjects(select, chosen) {
   select.replaceChildren(...options.map(([value, label]) => new Option(label, value, false, value === (chosen || ""))));
 }
 
+// Keep the selection across refreshes. The app validates all ids before it starts a block.
+const chosenTasks = new Map();
 function fillTasks() {
-  const select = $("task"), current = select.value;
-  const today = tasks.filter((task) => task.today), rest = tasks.filter((task) => !task.today);
+  const select = $("task"), available = tasks.filter((task) => !chosenTasks.has(task.id));
+  const today = available.filter((task) => task.today), rest = available.filter((task) => !task.today);
   const group = (label, list) => {
     const element = document.createElement("optgroup");
     element.label = label;
     element.append(...list.map((task) => new Option(task.title + (task.project ? " · " + task.project : "") + (task.estimateMinutes ? " · " + task.estimateMinutes + " min" : ""), task.id)));
     return element;
   };
-  select.replaceChildren(new Option(tasks.length ? "Sin tarea" : "Sin tareas abiertas en Deep Work", ""),
+  select.replaceChildren(new Option(available.length ? "Añadir tarea…" : "Sin más tareas abiertas", ""),
     ...(today.length ? [group("Hoy", today)] : []), ...(rest.length ? [group("Otras", rest)] : []));
-  select.value = tasks.some((task) => task.id === current) ? current : "";
-  // The chosen task disappeared (done elsewhere): undo what it had filled in.
-  if (current && !select.value) select.dispatchEvent(new Event("change"));
+  select.disabled = !available.length || chosenTasks.size >= 30;
 }
 
 function renderLinks() {
@@ -94,7 +94,8 @@ function renderFocus() {
   active.dataset.phase = session.phase;
   $("active-objective").textContent = session.objective || "Deep work";
   $("active-meta").textContent = (session.kind === "deep" ? "Profundo" : "Ligero") + " · desde " + time(session.startedAt) + (session.phase === "paused" ? " · en pausa" : "");
-  $("active-detail").textContent = session.task ? "Tarea: " + session.task.title : "";
+  const others = (session.blockTasks || []).filter((task) => task.id !== session.task?.id);
+  $("active-detail").textContent = [session.task?.title, ...others.map((task) => task.title)].filter(Boolean).join(" · ");
   if (document.activeElement !== $("active-project")) fillProjects($("active-project"), session.project);
   $("pause").hidden = session.phase !== "running";
   $("resume").hidden = session.phase !== "paused";
@@ -225,8 +226,27 @@ async function refresh() {
   if (!available) tasksAt = 0;
 }
 
+let taskRequest = 0;
 async function loadTasks() {
-  try { tasks = (await api("/api/tasks")).tasks; tasksAt = Date.now(); fillTasks(); } catch { tasks = []; tasksAt = 0; fillTasks(); }
+  const request = ++taskRequest;
+  try {
+    const result = await api("/api/tasks");
+    if (request !== taskRequest) return;
+    tasks = result.tasks;
+    tasksAt = Date.now();
+    const available = new Map(tasks.map((task) => [task.id, task]));
+    const missing = [];
+    for (const [id, task] of chosenTasks) {
+      if (available.has(id)) chosenTasks.set(id, available.get(id));
+      else { chosenTasks.delete(id); missing.push(task.title); }
+    }
+    if (missing.length) notice("Ya no están en la lista. Revisa el bloque antes de empezar. " + missing.join(", "), "error");
+    renderSelection();
+  } catch (error) {
+    if (request !== taskRequest) return;
+    tasksAt = 0;
+    notice(error.message, "error");
+  }
 }
 
 // Only the latest request paints: an earlier week answering late never takes the view back.
@@ -296,28 +316,44 @@ $("minutes").addEventListener("input", () => { minutes = Number($("minutes").val
 document.querySelectorAll("[data-kind]").forEach((element) => element.addEventListener("click", () => { kind = element.dataset.kind; choose("kind", kind); }));
 $("task").addEventListener("change", () => {
   const task = tasks.find((item) => item.id === $("task").value);
-  if (task && task.project) { fillProjects($("project"), task.project); $("project").dataset.auto = "1"; }
-  else if ($("project").dataset.auto) { $("project").value = ""; delete $("project").dataset.auto; }
+  if (!task) return;
+  chosenTasks.set(task.id, task);
+  renderSelection();
+});
+function renderSelection() {
+  fillTasks();
+  const list = [...chosenTasks.values()], chosen = $("chosen-tasks");
+  chosen.hidden = !list.length;
+  chosen.replaceChildren(...list.map((item) => {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = item.title + " ×";
+    remove.setAttribute("aria-label", "Quitar del bloque " + item.title);
+    remove.addEventListener("click", () => { chosenTasks.delete(item.id); renderSelection(); });
+    return remove;
+  }));
+  const common = list.length && list.every((item) => item.project === list[0].project) ? list[0].project : "";
+  if (state && !$("project").dataset.touched) fillProjects($("project"), common);
+  const task = list.length === 1 ? list[0] : null;
   // The task's estimate only fills in a duration Ángel has not chosen himself.
   if (!minutesChosen && (task && task.estimateMinutes || minutesFromTask)) {
     minutesFromTask = Boolean(task && task.estimateMinutes);
     minutes = minutesFromTask ? Math.min(480, task.estimateMinutes) : 60;
     $("minutes").value = minutes; choose("minutes", minutes);
   }
-  $("objective").placeholder = task ? task.title : "Opcional: si eliges tarea, se usa su nombre";
-});
-$("project").addEventListener("change", () => { $("project").dataset.touched = "1"; delete $("project").dataset.auto; });
+  $("objective").placeholder = common || (list.length ? "Bloque de trabajo" : "Opcional");
+}
+$("project").addEventListener("change", () => { $("project").dataset.touched = "1"; });
 $("start-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480) { notice("La duración va de 1 a 480 minutos.", "error"); return; }
-  act($("start"), () => api("/api/focus/start", { minutes, objective: $("objective").value, kind, task: $("task").value || null, project: $("project").value || null }), (value) => {
+  act($("start"), () => api("/api/focus/start", { minutes, objective: $("objective").value, kind, tasks: chosenTasks.size ? [...chosenTasks.keys()] : null, project: $("project").value || null }), (value) => {
     // The next session starts clean: no task, objective or project carried over from this one.
-    $("objective").value = ""; $("task").value = ""; $("project").value = "";
-    delete $("project").dataset.touched; delete $("project").dataset.auto;
-    // A duration taken from the task does not carry over to the next session.
-    if (minutesFromTask) { minutes = 60; $("minutes").value = minutes; choose("minutes", minutes); }
+    $("objective").value = "";
+    delete $("project").dataset.touched;
+    chosenTasks.clear();
+    renderSelection();
     minutesChosen = minutesFromTask = false;
-    $("objective").placeholder = "Opcional: si eliges tarea, se usa su nombre";
     if (value.warning === "calendar_block_failed") notice("Foco en marcha. No se pudo crear el bloque en el calendario.", "error");
   });
 });

@@ -68,6 +68,10 @@ public final class PlannerView: NSView {
     /// What BloquePopover shows for an item; nil: the click only selects it. Asked again on every `update`: the open card
     /// follows it in place, and closes when it answers nil or the block leaves the visible items.
     public var detail: (String) -> PlannerBlockDetail? = { _ in nil }
+    public var taskTransfer: (String) -> (title: String, run: () -> Void)? {
+        get { grid.taskTransfer }
+        set { grid.taskTransfer = newValue }
+    }
     /// Editar (⌘E), Duplicar (⌘D), Copiar (⌘C), Eliminar (⌫) on a block, by its id.
     public var onEdit: (String) -> Void = { _ in }, onDuplicate: (String) -> Void = { _ in }
     public var onCopy: (String) -> Void = { _ in }, onDelete: (String) -> Void = { _ in }

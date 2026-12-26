@@ -36,7 +36,7 @@ extension DesktopOrganizer {
         column.onComposeCommit = { [weak self] in self?.commitComposing() }
     }
 
-    /// Automatic name shared with iPhone (`BlockName.automatic`): single task title, shared project, or «Bloque de trabajo».
+    /// Automatic name shared with iPhone (`BlockName.automatic`): shared project, or «Bloque de trabajo».
     func automaticBlockName(for taskIDs: [String]) -> String {
         let entries = taskIDs.compactMap { id -> (title: String, project: String)? in
             guard let item = tasks.item(id: id) else { return nil }
@@ -189,6 +189,10 @@ extension DesktopOrganizer {
     func commitComposing() {
         guard let comp = composing else { return }
         let validTasks = comp.tasks.filter { tasks.item(id: $0)?.completed == false }
+        guard comp.tasks.isEmpty || !validTasks.isEmpty else {
+            shell?.notify("Ya no quedan tareas pendientes en el bloque. Elige otra tarea.")
+            return
+        }
         let typed = comp.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = typed.isEmpty ? automaticBlockName(for: validTasks) : typed
         let accepted = comp.starts

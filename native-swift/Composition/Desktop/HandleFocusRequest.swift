@@ -21,6 +21,7 @@ struct FocusStatus: Encodable {
         /// Past its target the timer keeps counting as a stopwatch: the original target (nil before that).
         let overtimeFromMs: Double?
         let task: FocusTask?
+        let blockTasks: [FocusTask]
     }
     let active: Active?
     let lastFinished: FocusSession?
@@ -56,7 +57,7 @@ struct FocusSession: Encodable {
 /// What the control channel needs from the organizer. Composition connects `DesktopOrganizer`.
 @MainActor protocol FocusControlOrganizer: AnyObject {
     /// A block from this minute for `minutes` and its session, the task (if any) active in it. Throws when nothing started.
-    func controlStart(minutes: Int, objective: String, kind: String, taskID: String?) throws
+    func controlStart(minutes: Int, objective: String, kind: String, taskIDs: [String]) throws
     func controlTasks() -> [FocusTask]
     /// Reads every origin again now, as «Reintentar» does, after any read already under way.
     func controlSync() async -> FocusSync
@@ -65,14 +66,14 @@ struct FocusSession: Encodable {
     func controlSessionTasks(_ sessionID: String) -> [FocusTask]
     /// The task the session is on now (its last switch, else the task it started from).
     func controlCurrentTask(_ sessionID: String) -> FocusTask?
-    /// Link the open session to a task (a start without its calendar block still records the task's time).
-    func controlLinkActive(_ taskID: String)
+    /// All tasks in the running block, including those that have not received any time yet.
+    func controlBlockTasks() -> [FocusTask]
 }
 
 enum FocusControlFailure: Error { case busy, unknownTask }
 
 extension LocalHistoryMailbox {
-    static let focusOperations: Set<String> = ["focus_status", "focus_start", "focus_pause", "focus_resume", "focus_finish",
+    static let focusOperations: Set<String> = ["focus_status", "focus_start", "focus_start_block", "focus_pause", "focus_resume", "focus_finish",
                                                "focus_tasks", "sessions"]
 
     /// `focus_sync` answers once the origins have been read again: it runs after the request is claimed.
@@ -91,7 +92,7 @@ extension LocalHistoryMailbox {
             case "focus_status": break
             case "focus_tasks": return Response(ok: true, error: nil, record: nil, tasks: focusOrganizer?.controlTasks() ?? [])
             case "sessions": return try listSessions(request)
-            case "focus_start": return try startFocus(request)
+            case "focus_start", "focus_start_block": return try startFocus(request)
             case "focus_pause", "focus_resume", "focus_finish":
                 let active = runtime.sessions.snapshot().active
                 // A client that names the session it shows never acts on a different one started meanwhile.
@@ -121,23 +122,29 @@ extension LocalHistoryMailbox {
         guard let minutes = request.minutes, (1...480).contains(minutes), objective.count <= 180,
               ["deep", "shallow"].contains(kind) else { return failure("invalid_fields") }
         guard runtime.sessions.snapshot().active == nil else { return failure("busy") }
-        if request.task != nil, focusOrganizer?.controlTask(id: request.task!) == nil { return failure("unknown_task") }
-        let title = objective.isEmpty ? (request.task.flatMap { focusOrganizer?.controlTask(id: $0)?.title } ?? "Deep work") : objective
+        var seen = Set<String>()
+        let ids = ((request.tasks ?? []) + (request.task.map { [$0] } ?? [])).filter { seen.insert($0).inserted }
+        guard ids.count <= 30, !ids.isEmpty || (request.operation == "focus_start" && request.tasks == nil) else {
+            return failure("invalid_fields")
+        }
+        guard ids.isEmpty || focusOrganizer != nil else { return failure("unknown_task") }
+        let title = objective.isEmpty && ids.isEmpty ? "Deep work" : objective
         var warning: String?
         if let organizer = focusOrganizer {
-            do { try organizer.controlStart(minutes: minutes, objective: title, kind: kind, taskID: request.task) }
+            do { try organizer.controlStart(minutes: minutes, objective: title, kind: kind, taskIDs: ids) }
             catch FocusControlFailure.busy { return failure("busy") }
             catch FocusControlFailure.unknownTask { return failure("unknown_task") }
             catch {
-                // Calendar refused the block (offline, signed out, disabled): the session still starts, without a block.
+                // Only a free timer can run without a block.
                 onDiagnostic("focus_block", (error as NSError).code)
+                if !ids.isEmpty { return failure("calendar_block_failed") }
                 warning = "calendar_block_failed"
             }
         } else { warning = "no_organizer" }
         if runtime.sessions.snapshot().active == nil {
+            guard ids.isEmpty else { return failure("failed") }
             try runtime.commands.configure(SessionConfiguration(minutes: minutes, mode: "timer", kind: kind))
             try runtime.commands.start(objective: title)
-            if let task = request.task { focusOrganizer?.controlLinkActive(task) }
         }
         guard runtime.sessions.snapshot().active != nil else { return failure("failed") }
         return Response(ok: true, error: nil, record: nil, focus: focusStatus(), warning: warning)
@@ -166,7 +173,7 @@ extension LocalHistoryMailbox {
             return FocusStatus.Active(id: record.id, phase: record.phase, kind: record.kind, mode: record.mode,
                 objective: record.objective, startedAt: record.startedAt, targetMs: record.targetMs,
                 elapsedMs: snapshot.elapsedMs, remainingMs: snapshot.remainingMs, overtimeFromMs: record.overtimeFromMs,
-                task: focusOrganizer?.controlCurrentTask(record.id))
+                task: focusOrganizer?.controlCurrentTask(record.id), blockTasks: focusOrganizer?.controlBlockTasks() ?? [])
         }
         let last = runtime.sessions.records().filter { $0.phase == "finished" && $0.endedAt != nil }
             .max { ($0.endedAt ?? "") < ($1.endedAt ?? "") }

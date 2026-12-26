@@ -96,7 +96,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         }
         if look.filling { return [action(look.picked ? "Quitar del bloque" : "Añadir al bloque") { $0.onClick() }] }
         var result = [action(item.completed ? "Marcar como pendiente" : "Completar") { $0.toggleComplete() }]
-        if !item.completed && !look.active { result.append(action(look.switching ? "Cambiar a esta tarea" : "Empezar") { $0.start() }) }
+        if !item.completed && !look.active { result.append(action(look.switching ? "Cambiar a esta tarea" : "Preparar bloque") { $0.start() }) }
         if openButton != nil { result.append(action("Abrir enlace") { $0.onOpenLink($0.item.id) }) }
         result.append(action("Ver detalles") { $0.onClick() })
         for each in actions where each != .date { result.append(action(each.title) { $0.perform(each) }) }

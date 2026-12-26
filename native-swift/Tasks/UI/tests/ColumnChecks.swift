@@ -222,9 +222,9 @@ func fillingChecks(_ checks: Checks) throws {
     column.onComposeDuration = { durationAsked = $0 }; column.onComposeCommit = { committed += 1 }
     let start = calendar.date(bySettingHour: 13, minute: 0, second: 0, of: today)!
     column.composing = TaskBlockComposition(start: start, end: start.addingTimeInterval(3600), limit: start.addingTimeInterval(5400), tasks: ["invoice", "gift"], starts: false)
-    try checks.check("Composing shows fitting duration pills (hiding those that do not fit) and «Poner 2 tareas»",
+    try checks.check("Composing shows fitting duration pills (hiding those that do not fit) and «Poner bloque»",
         column.composeDurationPills.count == 5 && !column.composeDurationPills[2].isHidden && column.composeDurationPills[3].isHidden
-        && column.composeCommit.title == "Poner 2 tareas")
+        && column.composeCommit.title == "Poner bloque")
     column.composeDurationPills[2].performClick(nil); column.composeCommit.performClick(nil)
     try checks.check("Duration pill and «Poner» invoke their callbacks", durationAsked == 90 && committed == 1)
     column.composing = TaskBlockComposition(start: start, end: start.addingTimeInterval(3600), limit: start.addingTimeInterval(7200), tasks: [], starts: false)

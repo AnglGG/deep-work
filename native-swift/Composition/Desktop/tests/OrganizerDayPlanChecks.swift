@@ -84,7 +84,7 @@ import TasksDomain
         planner.state.items.first { $0.id == block }?.subtitle == "Práctica 4 de Danza · Llamar al gestor"
             && planner.state.items.first { $0.id == block }?.parts.map(\.id) == [practice, call])
     shell.undoNotice()
-    try check("Undo takes the task out of the block", organizer.state.blockTasks[block] == nil)
+    try check("Undo leaves only the original task inside the block", organizer.state.blockTasks[block]?.map(\.taskID) == [practice])
     planner.onDropTaskInBlock(call, block)
     planner.onDropTaskInBlock(call, block)
     try check("A task already in the block is not added twice", organizer.state.blockTasks[block]?.count == 2)

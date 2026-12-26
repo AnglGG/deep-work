@@ -48,7 +48,7 @@ def main(argv=None):
     start.add_argument("--minutes", type=int, default=60)
     start.add_argument("--objective", default="")
     start.add_argument("--kind", choices=("deep", "shallow"), default="deep")
-    start.add_argument("--task")
+    start.add_argument("--task", action="append", help="Repite esta opción para añadir tareas al mismo bloque")
     start.add_argument("--project")
     for name in ("pause", "resume", "finish"):
         commands.add_parser(name)

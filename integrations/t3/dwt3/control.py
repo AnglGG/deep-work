@@ -104,7 +104,8 @@ class DeepWork:
         # Starting writes the calendar block first, which may wait on Google: give it longer than other calls.
         payload = {"operation": "focus_start", "minutes": int(minutes), "objective": objective, "kind": kind}
         if task is not None:
-            payload["task"] = task
+            # Older apps must reject this request instead of silently starting a bare timer.
+            payload.update(operation="focus_start_block", tasks=task if isinstance(task, list) else [task])
         return request(payload, self.directory, max(self.timeout, 30.0))
 
     def pause(self):

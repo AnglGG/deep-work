@@ -87,7 +87,11 @@ struct TaskSheet: View {
             label: { row("Prioridad", "exclamationmark", urgency ?? "Ninguna", mark: task.priority == nil ? nil : .orange, arrow: "chevron.up.chevron.down") }
             .accessibilityLabel(urgency.map { "Prioridad " + $0.lowercased() } ?? "Sin prioridad").accessibilityIdentifier("prioridad")
         Divider().padding(.leading, 50)
-        Button { model.openPlan(for: task) } label: { row("Hora", "clock", "Poner", mark: nil) }.accessibilityLabel("Poner hora").accessibilityIdentifier("ficha-Poner hora")
+        if model.canAddToRunning(task) {
+            Button { model.addToRunning(task) } label: { row("Bloque en curso", "plus", "Añadir", mark: nil) }
+                .accessibilityLabel("Añadir al bloque en curso").accessibilityIdentifier("ficha-añadir-al-bloque")
+        }
+        Button { model.openPlan(for: task) } label: { row("Nuevo bloque", "calendar.badge.plus", "Preparar", mark: nil) }.accessibilityLabel("Preparar bloque").accessibilityIdentifier("ficha-Poner hora")
         if let link = task.link, let name = task.linkName {
             Divider().padding(.leading, 50)
             Link(destination: link) { row("Enlace", "link", name, mark: nil) }.accessibilityLabel("Abrir el enlace, " + name).accessibilityIdentifier("ficha-abrir")
@@ -165,7 +169,7 @@ struct BlockSheet: View {
                     }
                     // Like the controls in Settings: what is in, and what can go in.
                     let choices = model.choices, inside = choices.filter { plan.tasks.contains($0.id) }, live = phase == .running || phase == .paused
-                    if !inside.isEmpty { Section("En este bloque") { ForEach(inside) { row($0, on: true, live: live) } } }
+                    if !inside.isEmpty { Section("En este bloque") { ForEach(inside) { row($0, on: true, completes: live && block?.tasks.contains($0.id) == true) } } }
                     Section("Añadir") {
                         Label { TextField("Tarea nueva", text: $fresh, axis: .vertical).focused($writing).submitLabel(.done).accessibilityIdentifier("plan-nueva")
                             // Return as a line, like the title's: a one-line field lets the keyboard go, and the sheet fell to the middle and came back.
@@ -174,7 +178,7 @@ struct BlockSheet: View {
                                 if let ended { fresh = ended; add() }
                                 if fresh != rest { fresh = rest }
                             } } icon: { Image(systemName: "plus.circle.fill").foregroundStyle(.secondary) }
-                        ForEach(choices.filter { !plan.tasks.contains($0.id) && !$0.task.done }) { row($0, on: false, live: live) }
+                        ForEach(choices.filter { !plan.tasks.contains($0.id) && !$0.task.done }) { row($0, on: false, completes: false) }
                     }
                     if let block, !live { Section { Button("Quitar del día", role: .destructive) { model.remove(block) }.tint(.red).accessibilityIdentifier("ficha-Quitar") } }
                 }
@@ -199,7 +203,7 @@ struct BlockSheet: View {
                 Button(phase == .paused ? "Seguir" : "Pausar") { first { model.close(); model.togglePause() } }.accessibilityIdentifier("ficha-pausar")
             }
             ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) { Button("Terminar") { add(); let written = written; first { model.finish(written: written) } }.accessibilityIdentifier("ficha-Terminar") }
+            ToolbarItem(placement: .bottomBar) { Button("Terminar") { first { model.finish() } }.accessibilityIdentifier("ficha-Terminar") }
         } else {
             ToolbarSpacer(.flexible, placement: .bottomBar)
             if phase == .missed {
@@ -208,13 +212,13 @@ struct BlockSheet: View {
                     ToolbarItem(placement: .bottomBar) { Button(Spanish.move(block, to: to, now: model.now, model.calendar)) { model.moveLater(block.id, to: to) }.disabled(model.planTouched).accessibilityLabel(Spanish.move(block, to: to, now: model.now, model.calendar, whole: true)).accessibilityIdentifier("ficha-Mover") }
                     ToolbarSpacer(.fixed, placement: .bottomBar)
                 }
-                ToolbarItem(placement: .bottomBar) { Button("Lo hice") { add(); let written = written; model.planAtItsHour(); first { model.didIt(block.id, written: written) } }.accessibilityIdentifier("ficha-Lo hice") }
+                ToolbarItem(placement: .bottomBar) { Button("Lo hice") { add(); model.planAtItsHour(); first { model.didIt(block.id) } }.accessibilityIdentifier("ficha-Lo hice") }
             }
             else { ToolbarItem(placement: .bottomBar) { Button("Empezar") { add(); model.savePlan(starting: true) }.accessibilityIdentifier("ficha-Empezar") } }
         }
     }
-    private func row(_ choice: DayModel.Choice, on: Bool, live: Bool) -> some View {
-        let task = choice.task, completes = on && live && model.saved.task(task.id) != nil
+    private func row(_ choice: DayModel.Choice, on: Bool, completes: Bool) -> some View {
+        let task = choice.task
         return Button { if completes { model.step(task) } else { model.pick(task.id) } } label: {
             Label {
                 VStack(alignment: .leading, spacing: 2) {
@@ -230,7 +234,6 @@ struct BlockSheet: View {
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityIdentifier("elegir-\(task.id)")
     }
     private var discard: some View { Button("Descartar", role: .destructive) { model.discardPlan() } }
-    private var written: Set<String> { Set(model.plan?.fresh.map(\.id) ?? []) }
     /// What is written goes with it.
     private func first(_ action: () -> Void) { add(); if model.planSaved() { action() } }
     private func add() {

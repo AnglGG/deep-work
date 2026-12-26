@@ -233,14 +233,17 @@ struct TaskRow: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 0.5)))
         .opacity(gone ? 0.4 : 1).animation(.default, value: gone)
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)).listRowBackground(Color.black).listRowSeparator(.hidden)
-        .swipeActions(edge: .leading) { Button("Poner hora", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }.tint(.orange) }
+        .swipeActions(edge: .leading) { Button("Bloque", systemImage: "calendar.badge.plus") { model.openPlan(for: task) }.tint(.orange) }
         .swipeActions(edge: .trailing) {
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }.tint(.red)
             // Todoist refuses another day for one that repeats: it would go and come back.
             if task.repeats != true { Button("Mañana", systemImage: "sunrise") { model.setDue(task, model.today.adding(1, model.calendar)) }.tint(.indigo) }
         }
         .contextMenu {
-            Button("Poner hora…", systemImage: "calendar.badge.clock") { model.openPlan(for: task) }
+            if model.canAddToRunning(task) {
+                Button("Añadir al bloque en curso…", systemImage: "plus") { model.addToRunning(task) }
+            }
+            Button("Preparar bloque…", systemImage: "calendar.badge.plus") { model.openPlan(for: task) }
             if task.repeats != true { Section { DueButtons(task: task) } }
             Picker("Prioridad", systemImage: "exclamationmark", selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() }.pickerStyle(.menu)
             Button("Borrar", systemImage: "trash", role: .destructive) { model.remove(task) }

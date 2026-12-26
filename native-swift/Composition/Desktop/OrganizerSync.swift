@@ -906,7 +906,12 @@ extension DesktopOrganizer {
         func keep(_ tasks: [BlockTask]?, _ day: String?) {
             organizer.state.blockTasks[key] = tasks; organizer.state.blockDays[key] = day; organizer.saveState()
         }
-        func note() { keep(list.isEmpty ? nil : list, day); if !list.isEmpty { organizer.noteBlockDay(key, start: at); organizer.saveState() }; organizer.render() }
+        func note() {
+            keep(list.isEmpty ? nil : list, day)
+            organizer.leaveFocus(of: Set(now.map(\.taskID)).subtracting(list.map(\.taskID)), in: key)
+            if !list.isEmpty { organizer.noteBlockDay(key, start: at); organizer.saveState() }
+            organizer.render()
+        }
         guard fields != event else { note(); return .done }
         guard !worked else { return .refused("Ya guarda tiempo trabajado: su nombre se cambia en el Historial del Mac") }
         guard !reading.stale else { return .later("Google pide volver a entrar en el Mac") }

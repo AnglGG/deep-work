@@ -97,14 +97,6 @@ extension DesktopOrganizer {
         startBlock(event, focus: id)
     }
 
-    /// A task dropped on the hour now without a block: a one-hour block from this minute, started at once without
-    /// blocking the main thread on Google.
-    func focusDrop(_ id: String, now start: Date) {
-        guard let item = tasks.item(id: id), canPlan else { return }
-        let from = dropStart(start), end = dropEnd(from)
-        focusDrop(tasks: [id], title: item.title, start: from, end: end)
-    }
-
     /// Creates a block from `start` to `end` with all chosen tasks and starts its session at once without blocking
     /// the main thread on Google. Returns true when accepted/queued.
     @discardableResult func focusDrop(tasks ids: [String], title: String, start: Date, end: Date) -> Bool {
@@ -125,7 +117,7 @@ extension DesktopOrganizer {
                 if let shownID {
                     if error != nil {
                         blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID }
-                        if state.blockTasks.removeValue(forKey: shownID) != nil { state.blockDays.removeValue(forKey: shownID); saveState() }
+                        discardUnstartedChecklist(shownID)
                     } else {
                         let realID = runtime.calendar.currentID(shownID)
                         if realID != shownID, let carried = state.blockTasks.removeValue(forKey: shownID) {

@@ -93,6 +93,7 @@ struct OrganizerState: Codable, Equatable {
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
     /// The event in the editor as it was when it opened; and as it was when he was told that it had changed, with what he was told.
     var editing: (seen: CalendarEvent, now: CalendarEvent?, told: [String])?
+    var transferringBlocks: Set<String> = []
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// A refusal kept until he has read it has the turn on the notice (`tellRefusals`), and how long reading it takes.
     var tellingRefusal = false, refusalSeconds: TimeInterval = 10
@@ -182,7 +183,8 @@ struct OrganizerState: Codable, Equatable {
     var running: Bool { timer != nil }
     private var observers: [NSObjectProtocol] = []
     /// Said in the sync detail until the app is closed: its file could not be read on opening, or cannot be written now.
-    private var stateProblem: String?, stateUnsaved = false
+    private var stateProblem: String?
+    private(set) var stateUnsaved = false
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
     var calendar: Calendar { services.calendar }
 
@@ -1037,43 +1039,24 @@ struct OrganizerState: Codable, Equatable {
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }), notice: "Guardada tu versión en \(OrganizerText.source(item)).")
     }
 
-    /// ▶ «Hacer ahora» on a row: with a block's session open, switches into it (`switchToTask`); its own block under
-    /// way starts with it; otherwise opens block composition from now with the task checked («Empezar 1 tarea»,
-    /// `⌘↵` starts at once) so you can add more tasks or adjust duration first. Without a calendar: plain timer.
+    /// The row contributes a task to one block. Only confirming the draft starts a new session.
     func startTask(_ id: String, minutes: Int?) {
-        guard let item = tasks.item(id: id), !switchToTask(id) else { return }
-        if let own = reading.events.first(where: { OrganizerPlan.taskID(url: $0.url) == id && inProgress($0) }) {
-            startBlock(own, focus: id); return
-        }
-        if canPlan, openSession == nil {
-            let from = dropStart(now())
-            let limit = composeLimit(from: from)
-            let wanted = from.addingTimeInterval(TimeInterval((minutes ?? OrganizerDrop.blockMinutes) * 60))
-            let end = max(from.addingTimeInterval(900), min(limit, wanted))
-            if mode == .week {
-                var draft = newDraft(start: from, end: end, title: "")
-                if let linked = linkedTask(id) { draft.tasks = [linked]; draft.task = linked }
-                openEditor(draft); return
-            }
-            if !calendar.isDate(anchor, inSameDayAs: from) { anchor = calendar.startOfDay(for: from); render() }
-            startComposing(start: from, end: end, limit: limit, tasks: [id], starts: true)
+        guard tasks.item(id: id)?.completed == false, screen.blockEditor == nil else { return }
+        if composing != nil { addComposeTask(id); return }
+        if switchToTask(id) { return }
+        guard openSession == nil else {
+            shell?.notify("Termina la sesión actual antes de preparar otro bloque.")
             return
         }
-        let block = reading.events.first { OrganizerPlan.taskID(url: $0.url) == id && CalendarDates.parse($0.end).map { $0 > now() } == true }
-        let kind = block.map { runtime.calendar.workKind($0) == "shallow" ? "shallow" : "deep" } ?? "deep"
-        let duration = block.flatMap(blockMinutes) ?? minutes ?? OrganizerDrop.blockMinutes
-        startSession(title: item.title, minutes: duration, kind: kind, taskID: id)
-    }
-
-    func startSession(title: String, minutes: Int, kind: String, taskID: String?) {
-        switchingSession(to: title) { [weak self] in
-            guard let self else { return }
-            do {
-                try runtime.commands.configure(SessionConfiguration(minutes: max(1, min(minutes, 480)), mode: "timer", kind: kind))
-                try runtime.commands.start(objective: title)
-                linkActiveSession(taskID)
-            } catch { shell?.notify(error.localizedDescription) }
+        if let block = currentBlock(containing: [id]) { startBlock(block, focus: id); return }
+        guard canPlan else { calendarSetup(); return }
+        if mode != .day || !calendar.isDate(anchor, inSameDayAs: now()) {
+            mode = .day; anchor = calendar.startOfDay(for: now()); render()
         }
+        let from = dropStart(now()), limit = composeLimit(from: from)
+        let wanted = from.addingTimeInterval(TimeInterval((minutes ?? OrganizerDrop.blockMinutes) * 60))
+        let end = max(from.addingTimeInterval(900), min(limit, wanted))
+        startComposing(start: from, end: end, limit: limit, tasks: [id], starts: true)
     }
 
     /// Starts at once when no session is open. Otherwise the notice names the open one and offers «Terminar y
@@ -1103,9 +1086,12 @@ struct OrganizerState: Codable, Equatable {
             let finished = active?.id == watched && active?.phase == "finished"
                 || runtime.sessions.records().contains { $0.id == watched && $0.phase == "finished" }
             if finished { onSessionFinished(watched) }
-            if finished, let taskID = state.sessionTasks[watched], let item = tasks.item(id: taskID), !item.completed,
+            if finished, let taskID = focusTask(watched),
+               let record = active?.id == watched ? active : runtime.sessions.records().first(where: { $0.id == watched }),
+               let block = workBlock(record), checklist(block) == [taskID],
+               let item = tasks.item(id: taskID), !item.completed,
                !(tasks.wentOn(taskID)?.confirmedAt.map { calendar.isDate($0, inSameDayAs: now()) } ?? false) {
-                shell?.offer("Sesión de «\(item.title)» terminada.", button: "Marcar hecha") { [weak self] in
+                shell?.offer("Bloque terminado. ¿Has hecho «\(item.title)»?", button: "Marcar hecha") { [weak self] in
                     guard self?.tasks.item(id: taskID)?.completed == false else { return }
                     self?.complete(taskID)
                 }
@@ -1254,13 +1240,12 @@ struct OrganizerState: Codable, Equatable {
                 if remaining != nil, let end = CalendarDates.parse(event.end) {
                     try? runtime.commands.retarget(endAtMs: end.timeIntervalSince1970 * 1000, objective: nil)
                 }
-                // Without a dropped or linked task, the block's first pending task becomes the active one.
-                let pending = state.blockTasks[event.eventID]?.first { $0.outcome == nil && self.tasks.item(id: $0.taskID)?.completed != true }?.taskID
-                if let focus = focus ?? (taskID == nil ? pending : nil) {
-                    // The block's own task started it: the session stays linked to it as well (log and history).
-                    if focus == taskID { linkActiveSession(taskID) }
-                    switchFocus(to: focus)
-                } else { linkActiveSession(taskID) }
+                let resolved = Set((state.blockTasks[event.eventID] ?? []).compactMap { $0.outcome == nil ? nil : $0.taskID })
+                let pending = checklist(event).filter { !resolved.contains($0) && self.tasks.item(id: $0)?.completed == false }
+                if let first = focus.flatMap({ pending.contains($0) ? $0 : nil }) ?? pending.first {
+                    if first == taskID { linkActiveSession(first) }
+                    switchFocus(to: first)
+                }
             } catch { shell?.notify(error.localizedDescription) }
         }
     }
@@ -1274,7 +1259,7 @@ struct OrganizerState: Codable, Equatable {
         let finalTitle = trimmed.isEmpty ? automaticBlockName(for: taskIDs) : trimmed
         var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: finalTitle, start: CalendarDates.text(start), end: CalendarDates.text(end))
         fields.url = taskIDs.first.map(OrganizerPlan.blockURL) ?? ""
-        return createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.", tasks: taskIDs.count > 1 ? taskIDs : [])
+        return createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.", tasks: taskIDs)
     }
 
     /// Moves or resizes an own block (a repeating one asks «Solo este / Este y los siguientes / Todos» first).

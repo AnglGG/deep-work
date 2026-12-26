@@ -52,7 +52,7 @@ struct BlockView: View {
     /// Its tasks that still exist: one deleted leaves its name in the block.
     private var found: [TaskEntry] { block.tasks.compactMap { model.agenda.task($0) } }
     private var steps: [TaskEntry] {
-        guard live || phase == .done, room > 150, block.tasks.count > 1 else { return [] }
+        guard live || phase == .done, room > 150, !block.tasks.isEmpty else { return [] }
         return Array(found.prefix(max(0, Int((room - stepTop - 8 - (feet ? foot : 0)) / 34))))
     }
     private var corners: CGFloat { room < 34 ? 10 : 16 }
@@ -112,14 +112,9 @@ struct BlockView: View {
     /// What is filled. While it runs its head is, from the start, and a pause is seen from there down; without room for more than a head, all of it.
     private func painted(_ real: [(top: CGFloat, bottom: CGFloat)], to level: CGFloat) -> [(top: CGFloat, bottom: CGFloat)] {
         guard live else { return real }
-        if stacked { return real.isEmpty ? [] : Array(real.dropLast()) + [(top: real[real.count - 1].top, bottom: level)] }
+        if stacked { return real.isEmpty ? [] : [(top: 0, bottom: level)] }
         guard headed else { return [(top: 0, bottom: height)] }
-        var parts = [(top: CGFloat(0), bottom: Self.head * scale)]
-        for (i, part) in real.enumerated() {
-            let bottom = i == real.count - 1 ? level : part.bottom
-            if part.top <= parts[0].bottom + 1, parts.count == 1 { parts[0].bottom = max(parts[0].bottom, bottom) } else { parts.append((top: part.top, bottom: bottom)) }
-        }
-        return parts
+        return [(top: 0, bottom: min(height, max(Self.head * scale, level)))]
     }
     /// Where the level is drawn, and how much the tasks step aside so that it cuts none of them; with very large text, the title and its line too.
     private func settle(_ level: CGFloat) -> (level: CGFloat, lift: [CGFloat]) {
@@ -199,7 +194,8 @@ struct BlockView: View {
     private var whose: String? {
         guard !block.isEvent, !large else { return nil }
         if (phase == .planned || phase == .due), block.tasks.count > 1 { return " · \(block.tasks.count) tareas" }
-        return block.project.isEmpty ? nil : " · " + block.project
+        if block.tasks.count == 1, steps.isEmpty, let task = found.first, task.title != block.title { return " · " + task.title }
+        return block.project.isEmpty || block.project == block.title ? nil : " · " + block.project
     }
     private var when: String { "\(block.start.clock) – \((live ? block.end : end).clock)" }
 
@@ -311,7 +307,9 @@ struct BlockView: View {
         case .done: "hecho, \(Spanish.spokenDuration(block.workedTime(at: now)))"
         case .missed: "sin medir"
         }
-        return [block.title, block.project, hours, state].filter { !$0.isEmpty }.joined(separator: ", ")
+        let project = block.project == block.title ? "" : block.project
+        let contents = found.count == 1 ? found.first?.title ?? "" : found.isEmpty ? "" : "\(found.count) tareas"
+        return [block.title, project, hours, state, contents == block.title ? "" : contents].filter { !$0.isEmpty }.joined(separator: ", ")
     }
     @ViewBuilder private func actions(_ later: Date?) -> some View {
         if let later { Button(Spanish.move(block, to: later, now: now, model.calendar, whole: true)) { model.moveLater(block.id, to: later) } }

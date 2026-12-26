@@ -49,9 +49,10 @@ Operaciones para `integrations/t3/` (orden `deep-work-t3`). Todas responden `ok`
   tarea) y `lastFinished`. En prórroga (pasado el objetivo, el temporizador sigue como cronómetro) `active` trae
   además `overtimeFromMs`, el objetivo original; `remainingMs` deja de tener sentido.
 - `focus_start {minutes 1…480, objective ≤180, kind deep|shallow, task?}`:
-  - Pasa por el organizador: crea el bloque en Calendar desde el minuto actual, asocia la tarea y empieza el foco.
-  - Sin organizador responde `warning: no_organizer`.
-  - Si Calendar falla, empieza igualmente y responde `warning: calendar_block_failed`.
+  - Para una o varias tareas, el panel y el comando usan `focus_start_block` con `tasks` (1–30 identificadores). Así una versión antigua no puede ignorarlas y arrancar un temporizador suelto.
+  - Reutiliza el bloque que ya contiene todas las tareas a esta hora o crea uno desde el minuto actual. La primera recibe el foco y el estado incluye las demás en `blockTasks`.
+  - Sin organizador, una petición con tareas devuelve `unknown_task`. Un temporizador libre puede arrancar con el aviso `no_organizer`.
+  - Si Calendar rechaza un bloque con tarea, devuelve `calendar_block_failed` y no inicia la sesión. Solo un temporizador sin tarea puede empezar con ese aviso.
   - Errores: `busy` (ya hay sesión) y `unknown_task`.
 - `focus_pause`, `focus_resume`, `focus_finish`: devuelven `invalid_state` si no encajan con la fase actual.
   - Con `id` opcional, devuelven `stale_session` si la sesión abierta es otra, y no la tocan.

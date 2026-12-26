@@ -111,6 +111,7 @@ extension Agenda {
     /// The steps of a block that nobody named, so that it says what it is for.
     public func subtitle(of block: Block) -> String {
         let own = block.tasks.compactMap(task)
+        if own.count == 1, let task = own.first, task.title != block.title { return task.title }
         return own.count > 1 ? own.map(\.title).joined(separator: ", ") : block.project
     }
     public var projects: [String] {

@@ -238,8 +238,8 @@ public final class TaskRowView: NSView {
     }
     private func name(_ buttons: (play: TaskButton, more: TaskButton)) {
         buttons.play.kind = look.switching ? .switchTask : .play
-        buttons.play.setAccessibilityLabel(look.switching ? "Cambiar a «\(item.title)» en el bloque en curso" : "Empezar «\(item.title)»")
-        buttons.play.toolTip = look.switching ? "Cambiar a esta tarea (el bloque en curso sigue; no empieza otra sesión)" : "Hacer ahora (crea su bloque desde ya)"
+        buttons.play.setAccessibilityLabel(look.switching ? "Cambiar a «\(item.title)» en el bloque en curso" : "Preparar un bloque con «\(item.title)»")
+        buttons.play.toolTip = look.switching ? "Cambiar a esta tarea dentro del bloque en curso" : "Preparar bloque con esta tarea"
         buttons.more.setAccessibilityLabel("Acciones de «\(item.title)»")
     }
 

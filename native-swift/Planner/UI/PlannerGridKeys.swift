@@ -142,6 +142,7 @@ extension PlannerGrid {
         add("Abrir", "\r", []) { [weak self] in self?.onOpen(id) }
         if editable {
             add("Editar", "e") { [weak self] in self?.onEdit(id) }
+            if let action = taskTransfer(id) { add(action.title, "", [], action.run) }
             add("Duplicar", "d") { [weak self] in self?.onDuplicate(id) }
         }
         add("Copiar", "c") { [weak self] in self?.onCopy(id) }

@@ -61,7 +61,7 @@ extension Agenda {
         guard let i = index(id), !blocks[i].isEvent else { return }
         note(removed: id)
         let block = blocks.remove(at: i), own = block.tasks.compactMap(task), named = !own.contains { $0.title == block.title }
-        if named, !own.contains(where: { !$0.done }) {
+        if named, (own.isEmpty || block.title != name(for: own)), !own.contains(where: { !$0.done }) {
             tasks.insert(TaskEntry(id: "t-" + block.id, title: block.title, project: block.project, due: due), at: 0)
         }
         if let due { date(block.tasks, due) }
@@ -123,24 +123,19 @@ extension Agenda {
         blocks[i].end = end
         stretch(block.id, to: end, now: now, calendar)
     }
-    /// Ends the running block now. One task: done. Several: the ones left go back to the list for today.
-    /// `written`: put in it this very moment, to be done some other time.
+    /// Only an explicit check completes a task. Pending tasks return to today, even when there is just one.
     @discardableResult
-    public mutating func finish(now: Date, _ calendar: Calendar, written: Set<String> = []) -> Block? {
+    public mutating func finish(now: Date, _ calendar: Calendar) -> Block? {
         settle(now: now, calendar)
         guard let block = running(at: now), let i = index(block.id) else { return nil }
         close(i, at: block.openPause?.start ?? now)
-        let own = block.tasks.filter { !written.contains($0) }
-        if own.count == 1 { complete(own[0], true); date(block.tasks.filter(written.contains), Day(now, calendar)) } else { date(block.tasks, Day(now, calendar)) }
+        date(block.tasks, Day(now, calendar))
         return blocks[i]
     }
     /// «Lo hice»: a past block nobody measured counts as planned.
-    /// `written`: as in `finish`.
-    public mutating func didIt(_ id: String, written: Set<String> = []) {
+    public mutating func didIt(_ id: String) {
         guard let i = index(id), !blocks[i].isEvent, blocks[i].work == nil else { return }
         blocks[i].work = Work(start: blocks[i].start, end: blocks[i].end)
-        let own = blocks[i].tasks.filter { !written.contains($0) }
-        if own.count == 1 { complete(own[0], true) }
     }
 
     // MARK: Tasks and reminders
@@ -158,7 +153,7 @@ extension Agenda {
     }
     public mutating func removeTask(_ id: String) { note(removed: id); tasks.removeAll { $0.id == id } }
     public mutating func removeReminder(_ id: String) { note(removed: id); reminders.removeAll { $0.id == id } }
-    /// What a block is called when nobody names it: its only task, or the project they share.
+    /// What a block is called when nobody names it: the shared project or the default work block title.
     public func name(for tasks: [TaskEntry]) -> String {
         BlockName.automatic(tasks.map { ($0.title, $0.project) })
     }
