@@ -730,6 +730,7 @@ struct OrganizerState: Codable, Equatable {
         planner.onStart = { [weak self] id in self?.coalescingRenders { self?.startBlock(id) } }
         planner.onFinish = { [weak self] id in self?.coalescingRenders { self?.finishBlock(id) } }
         planner.onResume = { [weak self] id in self?.coalescingRenders { self?.resumeBlock(id) } }
+        planner.onCorrectTime = { [weak self] in self?.correctTime($0, $1, $2, $3) }
         planner.onDescribePause = { [weak self] id, start, from, title, register in
             self?.describePause(id, start: start, from: from, title: title, register: register)
         }

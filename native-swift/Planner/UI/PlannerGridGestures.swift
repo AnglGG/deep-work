@@ -25,8 +25,51 @@ extension PlannerGrid {
     /// drag does nothing (never moves or resizes what was worked); ↻ is the explicit way back into it.
     func worked(_ item: PlannerItem) -> Bool { item.kind == .block && item.finished && !item.active }
 
+    func timeEdge(_ point: NSPoint) -> (String, PlannerStretch, Bool, NSPoint)? {
+        guard let hit = placement(at: point), !hit.item.guests, let parts = hit.item.stretches,
+              let first = parts.first, let last = parts.last else { return nil }
+        let id = hit.item.pauseOwner ?? hit.item.id
+        let top = abs(point.y - hit.frame.minY)
+        let bottom = abs(point.y - (hit.fills.last?.maxY ?? hit.frame.maxY))
+        if last.end != nil, bottom <= 5, bottom < top { return (id, last, false, point) }
+        if top <= 5 { return (id, first, true, point) }
+        return nil
+    }
+    private func adjusted(_ point: NSPoint) -> Date? {
+        guard let c = correction, abs(point.y - c.origin.y) >= 3 else { return nil }
+        let old = c.top ? c.part.start : c.part.end ?? c.part.start
+        let seconds = old.timeIntervalSince1970 + (point.y - c.origin.y) * 3600 / hourHeight
+        return Date(timeIntervalSince1970: (seconds / 60).rounded() * 60)
+    }
+    func editTime(_ id: String, _ part: PlannerStretch) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Ajustar trabajo"
+        func picker(_ date: Date) -> NSDatePicker {
+            let field = NSDatePicker()
+            field.datePickerElements = [.hourMinute]
+            field.datePickerStyle = .textFieldAndStepper
+            field.dateValue = date
+            field.sizeToFit()
+            return field
+        }
+        let start = picker(part.start), end = part.end.map(picker)
+        let row = NSStackView(views: [NSTextField(labelWithString: "Inicio"), start])
+        if let end { row.addArrangedSubview(NSTextField(labelWithString: "Fin")); row.addArrangedSubview(end) }
+        row.setFrameSize(row.fittingSize)
+        alert.accessoryView = row
+        alert.addButton(withTitle: "Guardar")
+        alert.addButton(withTitle: "Cancelar")
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard answer == .alertFirstButtonReturn else { return }
+            self?.onCorrectTime(id, part, start.dateValue, end?.dateValue)
+        }
+    }
+
     func press(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil); moved = false; began = false; pressedID = nil; copying = false
+        correction = nil
+        correctionLabel.removeFromSuperview()
         if event.clickCount > 1, vacated { gesture = nil; return }
         vacated = false
         if draft != nil { commitDraft(more: false) }
@@ -41,6 +84,18 @@ extension PlannerGrid {
         // (never moves or resizes the finished one) and a double click drafts one. A plain click still opens its card,
         // as on its worked part; ↻ (the start control) keeps its own press.
         let fromControl = superview.map { hitTest(convert(point, to: $0)) is PlannerStartButton } ?? false
+        if !fromControl, let edge = timeEdge(point) {
+            gesture = nil; correction = edge; return
+        }
+        if !fromControl, let hit = placement(at: point), !hit.item.guests,
+           let part = hit.item.stretches?.first, let view = itemViews[hit.item.id] {
+            let local = view.convert(point, from: self)
+            if view.lines.contains(where: { $0.role == .sub && abs(local.y - $0.top - $0.height / 2) <= $0.height / 2 && local.x < $0.x + 145 }) ||
+                (view.bounds.height < 38 && local.x < 160 && view.part(at: local) == nil) {
+                correction = (hit.item.pauseOwner ?? hit.item.id, part, true, point)
+                gesture = nil; return
+            }
+        }
         if let hit = placement(at: point), !fromControl, inFreedTime(hit, point) {
             if event.clickCount == 2 { gesture = nil; pressedID = nil; select(nil); onDeselect(); beginFreeDraft(day: slot.day, point: point, shift: event.modifierFlags.contains(.shift)); return }
             pressedID = hit.item.id
@@ -94,6 +149,16 @@ extension PlannerGrid {
     }
     func drag(_ event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil); moved = true
+        if correction != nil {
+            guard let date = adjusted(point) else { return }
+            correctionLabel.stringValue = "  " + date.formatted(date: .omitted, time: .shortened) + "  "
+            correctionLabel.drawsBackground = true
+            correctionLabel.backgroundColor = .windowBackgroundColor
+            correctionLabel.sizeToFit()
+            correctionLabel.setFrameOrigin(NSPoint(x: point.x + 8, y: point.y))
+            if correctionLabel.superview == nil { addSubview(correctionLabel) }
+            return
+        }
         if !began, let gesture {
             began = true; hoveredGap = nil; onGestureBegan()
             if let id = gesture.id { showGrip(id) }
@@ -146,6 +211,13 @@ extension PlannerGrid {
         }
     }
     func release(_ event: NSEvent) {
+        if let c = correction {
+            defer { correction = nil; correctionLabel.removeFromSuperview() }
+            if let date = adjusted(convert(event.locationInWindow, from: nil)) {
+                onCorrectTime(c.id, c.part, c.top ? date : c.part.start, c.top ? c.part.end : date)
+            } else if !moved { editTime(c.id, c.part) }
+            return
+        }
         let finished = gesture, copy = copying, result = rearrangement, wasDismissing = dismissed
         gesture = nil; ghost = nil; copying = false; rearrangement = nil; dismissed = false
         defer { relayout() }
@@ -185,6 +257,7 @@ extension PlannerGrid {
     }
     /// esc while dragging puts the block back; otherwise it closes the draft, composition, or clears the selection.
     func cancel() {
+        if correction != nil { correction = nil; correctionLabel.removeFromSuperview(); return }
         if gesture != nil { gesture = nil; ghost = nil; rearrangement = nil; moved = false; showGrip(nil); relayout(); return }
         if composing != nil { onComposeCancel(); return }
         if draft != nil { endDraft(); return }

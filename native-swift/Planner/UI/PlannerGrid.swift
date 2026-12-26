@@ -21,6 +21,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var hourHeight: CGFloat = 60 { didSet { if hourHeight != oldValue { relayout() } } }
     private(set) var placements: [PlannerPlacement] = []
     private(set) var itemViews: [String: PlannerItemView] = [:]
+    var onCorrectTime: (String, PlannerStretch, Date, Date?) -> Void = { _, _, _, _ in }
+    var correction: (id: String, part: PlannerStretch, top: Bool, origin: NSPoint)?
+    let correctionLabel = NSTextField(labelWithString: "")
     var gesture: Gesture?
     /// What the drag under way does to the day (`PlannerGridPush`), drawn live.
     var rearrangement: PlannerRearrangement?
@@ -257,7 +260,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     override func mouseExited(with event: NSEvent) { hover(at: nil); Pointer.update(event) }
     /// The edges of an own block (or the bottom edge of a composing draft) resize. The rest keeps the arrow.
     func pointerCursor(at point: NSPoint) -> NSCursor? {
-        edge(at: point) != nil || onComposeBottomEdge(at: point) ? .resizeUpDown : nil
+        timeEdge(point) != nil || edge(at: point) != nil || onComposeBottomEdge(at: point) ? .resizeUpDown : nil
     }
 
     // MARK: selection

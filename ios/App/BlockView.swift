@@ -14,6 +14,12 @@ struct BlockView: View {
     var free: (up: CGFloat, down: CGFloat) = (.infinity, .infinity)
     var scroll: ScrollHandle
     /// What the finger is doing: moving, or stretching the lower edge.
+    @State private var correcting: WorkStretch?
+    @State private var editing: WorkStretch?
+    private var measured: [WorkStretch] { block.work?.stretches ?? [] }
+    private func owner(_ part: WorkStretch) -> String? {
+        model.saved.blocks.first { $0.work?.stretches?.contains(part) == true }?.id
+    }
     @State private var stretching = false
     @State private var wanted: Date?
     /// How tall the title and the line under it come out.
@@ -108,10 +114,29 @@ struct BlockView: View {
         }
         .frame(height: height).clipShape(Unclipped())
         .contentShape(Reach(up: min(spare, free.up), down: min(spare, free.down)))
-        .onTapGesture { if [.planned, .due, .running, .paused, .missed].contains(phase) { Haptic.pick(light: true); model.edit(model.saved.block(block.id) ?? block) } }
+        .onTapGesture { point in
+            if let first = measured.first, phase == .done || (point.x < 155 && point.y < 55 * scale) {
+                editing = first
+            } else if [.planned, .due, .running, .paused, .missed].contains(phase) {
+                Haptic.pick(light: true); model.edit(model.saved.block(block.id) ?? block)
+            }
+        }
+        .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            if let part = editing {
+                StretchEditor(parts: measured, initial: part) { selected, start, end in
+                    if let id = owner(selected) { model.correctTime(id, selected, start, end) }
+                    editing = nil
+                }
+            }
+        }
         .gesture(hold)
         .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isButton).accessibilityActions { actions(later) }.accessibilityIdentifier("bloque-\(block.id)")
         .overlay(alignment: .topLeading) { controls(lift, offer) }
+        .overlay(alignment: .top) {
+            if correcting != nil, let wanted {
+                Text(wanted.clock).monospacedDigit().padding(6).background(.regularMaterial, in: Capsule()).allowsHitTesting(false)
+            }
+        }
         .scaleEffect(held ? 1.025 : 1).animation(Move.smooth, value: held).animation(Move.smooth, value: waiting)
     }
 
@@ -309,10 +334,23 @@ struct BlockView: View {
         return Reach(up: min(11, inside + free.up), down: min(11, inside + free.down), side: 11)
     }
     private var hold: HoldAndDrag {
-        HoldAndDrag(scroll: scroll, enabled: !block.isEvent && phase != .done) { point in
+        HoldAndDrag(scroll: scroll, enabled: !block.isEvent && (phase != .done || !measured.isEmpty)) { point in
+            correcting = nil
+            let bottom = point.y >= height - min(22, height * 0.5)
+            if let first = measured.first, let last = measured.last,
+               phase == .done || point.y < min(22, height * 0.5) || (bottom && last.end != nil) {
+                stretching = bottom && last.end != nil
+                correcting = stretching ? last : first
+                wanted = nil; Haptic.pick(); return
+            }
             stretching = live || point.y > height - min(22, height * 0.4); wanted = nil
             model.hold(block.id)
         } moved: { distance in
+            if let part = correcting {
+                let base = stretching ? part.end ?? part.start : part.start
+                wanted = abs(distance) < 4 ? nil : Date(timeIntervalSince1970: ((base.timeIntervalSince1970 + distance * 3600 / hour) / 60).rounded() * 60)
+                return
+            }
             guard let base = model.saved.block(block.id), model.held == block.id, abs(distance) >= 4 || wanted != nil else { return }
             let quarters = (distance / hour * 4).rounded() * 900
             if stretching {
@@ -322,6 +360,12 @@ struct BlockView: View {
                 wanted = max(day.start(model.calendar), base.start.addingTimeInterval(quarters)); model.drag(block.id, start: wanted)
             }
         } ended: { cancelled in
+            if let part = correcting {
+                defer { correcting = nil; wanted = nil }
+                guard !cancelled, let wanted, let id = owner(part) else { return }
+                model.correctTime(id, part, stretching ? part.start : wanted, stretching ? wanted : part.end)
+                return
+            }
             if cancelled { model.cancelHold(); return }
             let fits = model.draft?.block(block.id)
             // The last place that fitted, not where the finger ended.
@@ -373,4 +417,33 @@ private struct Unclipped: Shape { func path(in r: CGRect) -> Path { Path(r.inset
 private struct Reach: Shape {
     var up: CGFloat, down: CGFloat, side: CGFloat = 0
     func path(in rect: CGRect) -> Path { Path(CGRect(x: rect.minX - side, y: rect.minY - up, width: rect.width + 2 * side, height: rect.height + up + down)) }
+}
+
+private struct StretchEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    var parts: [WorkStretch]
+    @State var initial: WorkStretch
+    var save: (WorkStretch, Date, Date?) -> Void
+    @State private var start: Date?
+    @State private var end: Date?
+    var body: some View {
+        NavigationStack {
+            Form {
+                if parts.count > 1 {
+                    Picker("Tramo", selection: $initial) {
+                        ForEach(parts, id: \.self) { part in Text(part.start.clock).tag(part) }
+                    }.onChange(of: initial) { start = nil; end = nil }
+                }
+                DatePicker("Inicio", selection: Binding(get: { start ?? initial.start }, set: { start = $0 }), displayedComponents: .hourAndMinute)
+                if let stop = initial.end {
+                    DatePicker("Fin", selection: Binding(get: { end ?? stop }, set: { end = $0 }), displayedComponents: .hourAndMinute)
+                }
+            }
+            .navigationTitle("Ajustar trabajo").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Guardar") { save(initial, start ?? initial.start, end ?? initial.end) } }
+            }
+        }.presentationDetents([.medium])
+    }
 }

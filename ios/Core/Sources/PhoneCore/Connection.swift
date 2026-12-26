@@ -363,6 +363,14 @@ import TasksDomain
                 if old.title != new.title || old.tasks.map(\.id) != new.tasks.map(\.id) { blocks.append(.editBlock(id: block.id, at: seenSpan(before).start, from: old, to: new)) }
             }
             let was = before?.work, work = block.work, open = work != nil && work!.end == nil
+            if let old = was?.stretches, let next = work?.stretches, old != next {
+                for part in next {
+                    guard let prior = old.first(where: { $0.session == part.session && $0.index == part.index }), prior != part else { continue }
+                    let from = SyncStretch(session: prior.session, index: prior.index, start: prior.start, end: prior.end)
+                    rest.append(.correctTime(block: block.id, from: from, start: part.start, end: part.end))
+                }
+                continue
+            }
             if let before, !(work?.end != nil || was?.end != nil) {
                 // The Mac's countdown already stops in a pause, so the time a pause pushed is not a change of hours.
                 let span = seenSpan(before), later = block.end.timeIntervalSince(before.end) - (slipped(work) - slipped(was))
@@ -467,6 +475,7 @@ import TasksDomain
                     block.end = end
                     block.work?.end = end
                 }
+                block.work?.stretches = b.stretches?.map { WorkStretch(session: $0.session, index: $0.index, start: $0.start, end: $0.end) }
                 block.work?.start = start
                 block.work?.pauses = cuts.map { cut in
                     var pause = Pause(start: cut.start, end: cut.end)

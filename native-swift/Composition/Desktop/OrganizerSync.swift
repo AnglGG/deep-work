@@ -271,7 +271,8 @@ extension DesktopOrganizer {
             var block = SyncBlock(id: clientID(event), title: DesktopOrganizer.blockName(event, organizer.tasks), project: name, span: SyncSpan(start: item.start, end: item.end),
                 own: own, movable: own && (!item.guests || item.active) && event.ownedEditable, worked: Int(real?.seconds ?? 0), workedUntil: finished ? real?.until : nil, finished: finished, tasks: entries,
                 meet: CalendarMeeting.link(event)?.absoluteString)
-            if let session = item.session, !item.pauses.isEmpty {
+            block.stretches = item.stretches?.map { SyncStretch(session: $0.session, index: $0.index, start: $0.start, end: $0.end) }
+            if let session = item.session, !item.pauses.isEmpty || block.stretches?.isEmpty == false {
                 block.measuredStart = session.start
                 block.pauses = item.pauses.map { pause in
                     let open = item.active && organizer.openSession?.phase == "paused" && pause.end == now
@@ -557,6 +558,9 @@ extension DesktopOrganizer {
             result = .done
         case let .addReminder(reminder): result = await keep(reminder, step)
         case let .removeReminder(reminder): result = await settle(reminder, step)
+        case let .correctTime(id, from, start, end):
+            guard let event = event(id, begun: from.start) else { return .refused("El bloque ya no está disponible") }
+            result = organizer.correctTime(event.eventID, PlannerStretch(session: from.session, index: from.index, start: from.start, end: from.end), start, end)
         case let .describePause(id, start, from, name, register):
             guard let event = event(id, begun: start) else { return .refused("El bloque ya no está disponible") }
             result = organizer.describePause(event.eventID, start: start, from: from, title: name ?? "", register: register)
@@ -1207,6 +1211,7 @@ extension DesktopOrganizer {
                     let idle = item.pauses.filter { $0.start >= cursor && $0.end <= cut.start }.reduce(0) { $0 + $1.duration }
                     var earlier = PlannerItem(id: "before:" + key, kind: .session, title: item.title, start: cursor,
                         end: cut.start, depth: item.depth, session: span, realMinutes: Int((span.duration - idle) / 60))
+                    earlier.stretches = item.stretches?.filter { $0.start >= cursor && $0.start < cut.start }
                     earlier.pauseOwner = item.id
                     result.append(earlier)
                 }
@@ -1220,6 +1225,7 @@ extension DesktopOrganizer {
                 cursor = cut.end
             }
             var tail = item
+            tail.stretches = item.stretches?.filter { $0.start >= cursor }
             tail.start = cursor
             tail.pauses.removeAll { $0.start < cursor }
             tail.session = session.end > cursor ? DateInterval(start: cursor, end: session.end) : nil
@@ -1267,5 +1273,48 @@ extension DesktopOrganizer {
         }
         render()
         return .done
+    }
+}
+
+extension DesktopOrganizer {
+    @discardableResult func correctTime(_ id: String, _ from: PlannerStretch, _ start: Date, _ end: Date?) -> SyncResult {
+        func fail(_ message: String) -> SyncResult { shell?.notify(message); return .refused(message) }
+        let range = DateInterval(start: calendar.startOfDay(for: from.start), duration: 26 * 3600)
+        let reading = read(range)
+        guard let block = OrganizerPlan.items(reading, now: now()).first(where: { $0.id == id && !$0.guests }),
+              let part = block.stretches?.first(where: { $0.session == from.session && $0.index == from.index }),
+              let record = reading.records.first(where: { $0.id == from.session }) else { return fail("El tramo ya no está disponible.") }
+        func same(_ a: Date?, _ b: Date?) -> Bool {
+            guard let a, let b else { return a == b }
+            return abs(a.timeIntervalSince(b)) < 0.001
+        }
+        if same(part.start, start), same(part.end, end) { return .done }
+        guard same(part.start, from.start), same(part.end, from.end) else { return fail("El tramo ha cambiado. Vuelve a abrirlo.") }
+        let old = part.end.map { Self.pauseKey(id, $0) }, new = end.map { Self.pauseKey(id, $0) }
+        let name = old.flatMap { state.pauseNames[$0] }
+        if let old, old != new, reading.records.contains(where: { $0.id == old }) {
+            return fail("La pausa ya está registrada como trabajo.")
+        }
+        do {
+            let receipt = try runtime.history.correctTime(expected: record, index: part.index, start: start, end: end)
+            if let old, let new, old != new, let name {
+                state.pauseNames[old] = nil; state.pauseNames[new] = name
+                guard saveState() else {
+                    state.pauseNames[old] = name; state.pauseNames[new] = nil
+                    try runtime.history.undo(receipt)
+                    return fail("No se pudo guardar la pausa.")
+                }
+            }
+            render(); scheduleLog()
+            offerUndo("Tiempo corregido") { [weak self] in
+                guard let self else { return }
+                try runtime.history.undo(receipt)
+                if let old, let new, old != new, let title = state.pauseNames.removeValue(forKey: new) {
+                    state.pauseNames[old] = title; saveState()
+                }
+                render(); scheduleLog()
+            }
+            return .done
+        } catch { return fail("No se pudo ajustar el tramo. Comprueba las horas y que no se solape con otro trabajo.") }
     }
 }

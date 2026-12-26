@@ -76,6 +76,21 @@ extension SyncPicture {
             guard !reminders.contains(where: { $0.id == reminder.id }) else { return }
             reminders.append(reminder); reminders.sort { ($0.due.day, $0.id) < ($1.due.day, $1.id) }
         case let .removeReminder(reminder): reminders.removeAll { $0.id == reminder.id }
+        case let .correctTime(id, from, start, end):
+            guard let i = blocks.firstIndex(where: { $0.id == id }),
+                  let j = blocks[i].stretches?.firstIndex(of: from) else { return }
+            blocks[i].stretches?[j].start = start
+            blocks[i].stretches?[j].end = end
+            let delta = Int(((end ?? start).timeIntervalSince(from.end ?? start) - start.timeIntervalSince(from.start)).rounded())
+            if blocks[i].measuredStart == from.start { blocks[i].measuredStart = start }
+            if blocks[i].workedUntil == from.end { blocks[i].workedUntil = end }
+            if let k = blocks[i].pauses?.firstIndex(where: { $0.end == from.start }) { blocks[i].pauses?[k].end = start }
+            if let end, let k = blocks[i].pauses?.firstIndex(where: { $0.start == from.end }) { blocks[i].pauses?[k].start = end }
+            if end != nil { blocks[i].worked = max(0, blocks[i].worked + delta) }
+            if work?.block == id {
+                if end == nil { work?.since = start }
+                else { work?.done += delta }
+            }
         case let .describePause(id, start, _, name, _):
             if let i = blocks.firstIndex(where: { $0.id == id }),
                let j = blocks[i].pauses?.firstIndex(where: { abs($0.start.timeIntervalSince(start)) < 1 }) {

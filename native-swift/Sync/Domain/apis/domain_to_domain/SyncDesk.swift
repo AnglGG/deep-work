@@ -658,7 +658,7 @@ public enum SyncResult: Equatable, Sendable {
             }
             return undoing || (host.block(id, near: at) ?? host.block(id, near: nil)) != nil || made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe"))
         // Time worked is always taken, whatever happened to its block.
-        case .describePause, .pauseWork, .finishWork, .logWork, .unlogWork, .addReminder, .removeReminder, .note: return .perform
+        case .correctTime, .describePause, .pauseWork, .finishWork, .logWork, .unlogWork, .addReminder, .removeReminder, .note: return .perform
         }
     }
     static func day(_ due: SyncDue) -> String {

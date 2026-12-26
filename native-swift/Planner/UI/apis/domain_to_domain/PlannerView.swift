@@ -34,6 +34,7 @@ public final class PlannerView: NSView {
     public var onRangeChange: (PlannerMode, Date) -> Void = { _, _ in }
     /// The block's session: ▶ (or «Empezar ahora»), Terminar, ↻ «Reanudar bloque», Pausar/Seguir and +15 min.
     public var onStart: (String) -> Void = { _ in }, onFinish: (String) -> Void = { _ in }, onResume: (String) -> Void = { _ in }
+    public var onCorrectTime: (String, PlannerStretch, Date, Date?) -> Void = { _, _, _, _ in }
     public var onDescribePause: (String, Date, String?, String, Bool) -> Void = { _, _, _, _, _ in }
     public var onPause: (String) -> Void = { _ in }, onExtend: (String) -> Void = { _ in }
     /// «Lo hice» on a block whose time passed unmeasured, and «Reajustar» on one a meeting landed on.
@@ -150,6 +151,7 @@ public final class PlannerView: NSView {
         deadlines.onOpen = { [weak self] in self?.onOpenTask($0) }
         allDayStrip.onOpen = { [weak self] in self?.showDetail($0) }
         header.onDay = { [weak self] date in self?.open(day: date) }
+        grid.onCorrectTime = { [weak self] in self?.onCorrectTime($0, $1, $2, $3) }
         grid.onStart = { [weak self] in self?.onStart($0) }; grid.onFinish = { [weak self] in self?.onFinish($0) }
         grid.onResume = { [weak self] in self?.onResume($0) }; grid.onPause = { [weak self] in self?.onPause($0) }
         grid.onExtend = { [weak self] in self?.onExtend($0) }; grid.onDidIt = { [weak self] in self?.onDidIt($0) }

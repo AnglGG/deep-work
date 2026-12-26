@@ -76,6 +76,7 @@ public struct Work: Codable, Hashable, Sendable {
     /// What the Mac measured, when it knows better than these hours.
     public var counted: TimeInterval?
     /// Under way on the Mac, which goes on counting past its time until he ends it: this clock does not end it.
+    public var stretches: [WorkStretch]?
     public var onMac: Bool?
     public init(start: Date, pauses: [Pause] = [], end: Date? = nil, counted: TimeInterval? = nil) {
         self.start = start; self.pauses = pauses; self.end = end; self.counted = counted
@@ -220,4 +221,14 @@ public struct Agenda: Codable, Equatable, Sendable {
     }
     /// The same to the eye: `removed` is only for the Mac, and `takenBack` for `Connection`.
     public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.recovered == b.recovered && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
+}
+
+public struct WorkStretch: Codable, Hashable, Sendable {
+    public var session: String
+    public var index: Int
+    public var start: Date
+    public var end: Date?
+    public init(session: String, index: Int, start: Date, end: Date?) {
+        self.session = session; self.index = index; self.start = start; self.end = end
+    }
 }

@@ -4,6 +4,32 @@ import DayDomain
 
 /// Every change the phone can make. Pure: the clock and the calendar come from outside.
 extension Agenda {
+    @discardableResult public mutating func correctTime(_ id: String, _ part: WorkStretch, start: Date, end: Date?, now: Date) -> Bool {
+        guard let i = index(id), var work = blocks[i].work, var parts = work.stretches,
+              let j = parts.firstIndex(of: part), (part.end == nil) == (end == nil),
+              start < (end ?? now), (end ?? now) <= now,
+              j == 0 || (parts[j-1].end ?? now) <= start,
+              j+1 == parts.count || (end ?? now) <= parts[j+1].start else { return false }
+        let delta = (end ?? now).timeIntervalSince(part.end ?? now) - start.timeIntervalSince(part.start)
+        parts[j].start = start; parts[j].end = end
+        work.stretches = parts
+        if j == 0 { work.start = start }
+        if let counted = work.counted { work.counted = max(0, counted + delta) }
+        let stopped = blocks[i].openPause?.start
+        for k in work.pauses.indices {
+            if let resume = work.pauses[k].end, abs(resume.timeIntervalSince(part.start)) < 1 { work.pauses[k].end = start }
+            if let old = part.end, let end, abs(work.pauses[k].start.timeIntervalSince(old)) < 1 { work.pauses[k].start = end }
+        }
+        if work.end == nil {
+            let drift = stopped.flatMap { old in work.pauses.last?.start.timeIntervalSince(old) } ?? 0
+            blocks[i].end = blocks[i].end.addingTimeInterval(drift - delta)
+        } else if j == parts.count - 1, let end {
+            work.end = end; blocks[i].end = end
+        }
+        blocks[i].work = work
+        return true
+    }
+
     public mutating func describePause(_ id: String, start: Date, name: String, register: Bool) {
         guard let i = index(id), let j = blocks[i].work?.pauses.firstIndex(where: { $0.start == start }) else { return }
         let title = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
