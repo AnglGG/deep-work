@@ -93,6 +93,7 @@ struct OrganizerState: Codable, Equatable {
     var retryMoves: [String: (original: CalendarEvent, start: Date, end: Date)] = [:]
     /// The event in the editor as it was when it opened; and as it was when he was told that it had changed, with what he was told.
     var editing: (seen: CalendarEvent, now: CalendarEvent?, told: [String])?
+    var transferringBlocks: Set<String> = []
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// A refusal kept until he has read it has the turn on the notice (`tellRefusals`), and how long reading it takes.
     var tellingRefusal = false, refusalSeconds: TimeInterval = 10
@@ -182,7 +183,8 @@ struct OrganizerState: Codable, Equatable {
     var running: Bool { timer != nil }
     private var observers: [NSObjectProtocol] = []
     /// Said in the sync detail until the app is closed: its file could not be read on opening, or cannot be written now.
-    private var stateProblem: String?, stateUnsaved = false
+    private var stateProblem: String?
+    private(set) var stateUnsaved = false
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
     var calendar: Calendar { services.calendar }
 

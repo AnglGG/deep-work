@@ -112,14 +112,9 @@ struct BlockView: View {
     /// What is filled. While it runs its head is, from the start, and a pause is seen from there down; without room for more than a head, all of it.
     private func painted(_ real: [(top: CGFloat, bottom: CGFloat)], to level: CGFloat) -> [(top: CGFloat, bottom: CGFloat)] {
         guard live else { return real }
-        if stacked { return real.isEmpty ? [] : Array(real.dropLast()) + [(top: real[real.count - 1].top, bottom: level)] }
+        if stacked { return real.isEmpty ? [] : [(top: 0, bottom: level)] }
         guard headed else { return [(top: 0, bottom: height)] }
-        var parts = [(top: CGFloat(0), bottom: Self.head * scale)]
-        for (i, part) in real.enumerated() {
-            let bottom = i == real.count - 1 ? level : part.bottom
-            if part.top <= parts[0].bottom + 1, parts.count == 1 { parts[0].bottom = max(parts[0].bottom, bottom) } else { parts.append((top: part.top, bottom: bottom)) }
-        }
-        return parts
+        return [(top: 0, bottom: min(height, max(Self.head * scale, level)))]
     }
     /// Where the level is drawn, and how much the tasks step aside so that it cuts none of them; with very large text, the title and its line too.
     private func settle(_ level: CGFloat) -> (level: CGFloat, lift: [CGFloat]) {

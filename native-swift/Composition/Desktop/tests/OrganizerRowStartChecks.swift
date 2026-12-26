@@ -101,10 +101,51 @@ import TasksDomain
     organizer.createBlock(title: "Cierre", start: fixture.at(17), end: fixture.at(18), tasks: [call, budget])
     organizer.render()
     let count = fixture.service.events.count
+    setClock(fixture.at(17, 34)); organizer.render()
     organizer.startTask(budget, minutes: nil)
     try check("A second task in the current scheduled block reuses it without a separate timer or draft",
         organizer.openSession?.objective == "Cierre" && organizer.activeTask == budget && organizer.composing == nil
             && fixture.service.events.count == count && organizer.runningBlock.map(organizer.checklist) == [call, budget])
+    setClock(fixture.at(17, 46))
+    let extra = fixture.event("Preparar muestras", fixture.at(18), fixture.at(18, 15))
+    let meeting = fixture.event("Revisión", fixture.at(19), fixture.at(20), guests: true)
+    fixture.service.events += [extra, meeting]
+    organizer.render()
+    let action = planner.taskTransfer(extra.eventID), runningID = organizer.openSession?.id
+    try check("An invitation cannot become a task", planner.taskTransfer(meeting.eventID) == nil)
+    action?.run(); action?.run()
+    try check("Moving a slot once keeps the same session and focus", spin {
+        !fixture.service.events.contains { $0.eventID == extra.eventID }
+    } && organizer.openSession?.id == runningID && organizer.activeTask == budget
+        && organizer.runningBlock.map(organizer.checklist)?.count == 3
+        && organizer.tasks.items.filter { $0.title == extra.title }.count == 1)
+    planner.scroll(toHour: 16.5)
+    if let key = organizer.runningBlock?.eventID, let view = planner.grid.itemViews[key] {
+        try snapshot(view, root.appendingPathComponent("late-start.png"))
+    }
+    fixture.app.shell.undoLast()
+    try check("Undo restores the slot and the original checklist", spin {
+        fixture.service.events.contains { $0.title == extra.title } && organizer.runningBlock.map(organizer.checklist) == [call, budget]
+            && !organizer.tasks.items.contains { $0.title == extra.title }
+    })
+    let refused = fixture.event("Otra muestra", fixture.at(20), fixture.at(20, 15))
+    fixture.service.events.append(refused); organizer.render()
+    fixture.source.refusesCreates = true
+    let retry = planner.taskTransfer(refused.eventID)
+    retry?.run()
+    try check("A refused creation keeps the original slot and checklist", retry != nil && spin {
+        !organizer.transferringBlocks.contains(refused.eventID)
+    } && fixture.service.events.contains(refused) && organizer.runningBlock.map(organizer.checklist) == [call, budget])
+    fixture.source.refusesCreates = false
+    let linkedSlot = fixture.event("Ideas", fixture.at(21), fixture.at(21, 15), url: OrganizerPlan.blockURL(taskID: ideas))
+    fixture.service.events.append(linkedSlot); organizer.render()
+    fixture.service.fails = true
+    let moveLinked = planner.taskTransfer(linkedSlot.eventID)
+    moveLinked?.run()
+    try check("A calendar refusal leaves the linked task in its original slot only", moveLinked != nil && spin {
+        !organizer.transferringBlocks.contains(linkedSlot.eventID)
+    } && fixture.service.events.contains(linkedSlot) && organizer.runningBlock.map(organizer.checklist) == [call, budget])
+    fixture.service.fails = false
     try fixture.runtime.commands.finish()
     if organizer.openSession != nil { try fixture.runtime.commands.finish() }
     setClock(fixture.at(18))

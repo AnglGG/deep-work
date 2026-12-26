@@ -20,6 +20,7 @@ extension DesktopOrganizer {
         }
         planner.onComposeSpan = { [weak self] start, end in self?.composeSpan(start: start, end: end) }
         planner.onQuickCreate = { [weak self] in self?.quickCreateBlock() }
+        planner.taskTransfer = { [weak self] in self?.taskTransfer($0) }
         planner.onEdit = { [weak self] id in self?.editBlock(id) }
         planner.onDuplicate = { [weak self] id in self?.duplicateBlock(id) }
         planner.onCopy = { [weak self] id in self?.blockClipboard = self?.event(id) }
@@ -616,7 +617,7 @@ extension DesktopOrganizer {
     /// ⌫ or the trash: no question unless it repeats or has guests, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»)
     /// and the block's tasks go back to the bandeja at once; «Deshacer», or Google refusing the delete, puts them in it
     /// again. A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
-    func deleteBlock(_ id: String) {
+    func deleteBlock(_ id: String, transfer: (notice: String, leave: () -> Void, undo: () -> Void)? = nil) {
         // Google holds what was worked in it: it goes with its session, in History.
         guard !refusesWorked(id), let event = event(id) else { return }
         withScope(event, verb: "Eliminar", to: nil) { [weak self] scope, _, _ in
@@ -637,7 +638,7 @@ extension DesktopOrganizer {
                 let answered: (Error?) -> Void = { [weak self] error in
                     guard let self, let error else { return }
                     // Brought back meanwhile, its tasks are already in it (`keep`).
-                    dropUndo(offered); if state.held[id]?.refused != true { restore(id) }; render(); shell?.notify(error.localizedDescription)
+                    dropUndo(offered); if state.held[id]?.refused != true { restore(id) }; transfer?.leave(); render(); shell?.notify(error.localizedDescription)
                 }
                 // Refused at once (validation, no access): the tasks never leave the block.
                 do {
@@ -645,17 +646,18 @@ extension DesktopOrganizer {
                         ? try runtime.calendar.removeInBackground(event, done: answered)
                         : try runtime.calendar.removeSeriesInBackground(event, scope: scope, done: answered)
                     if !quick { try runtime.calendar.remove(event, scope: scope) }
-                } catch { restore(id); throw error }
+                } catch { restore(id); transfer?.leave(); render(); throw error }
                 if running { do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription) } }
                 let ticket = runtime.calendar.undoTicket
                 screen.planner.select(nil); render()
                 let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»", ended = running ? " · sesión terminada" : ""
                 guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar.\(ended)"); offered = blockSeries(nil); return }
-                offered = offerUndo("\(title) eliminado\(ended)", telling: telling(ticket)) { [weak self] in
+                offered = offerUndo(transfer?.notice ?? "\(title) eliminado\(ended)", telling: telling(ticket)) { [weak self] in
                     guard let self else { return }
                     defer { render() }
                     try undoCalendar(ticket)
                     restore(runtime.calendar.restoredEventID ?? id)
+                    transfer?.leave(); transfer?.undo()
                     // Google frees the room with the event: the one made again has none.
                     if event.hasRoom { shell?.notify("\(title) ha vuelto sin su sala: resérvala otra vez en Google Calendar." + (event.meetURL.isEmpty ? "" : " El enlace del Meet puede ser nuevo.")) }
                 }

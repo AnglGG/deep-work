@@ -246,6 +246,80 @@ extension DesktopOrganizer {
         addBlockTask(blockID, task: id, in: event)
     }
 
+    /// Only a simple personal slot can be folded into the running block without losing appointment details.
+    private func transferTarget(for source: CalendarEvent) -> CalendarEvent? {
+        let id = source.eventID
+        guard !reading.stale, reading.worked[id] == nil, blockWrites[id] == nil,
+              source.ownedWithoutGuests, !source.shared, !source.allDay, !source.isSegment, !source.recurrent,
+              source.recurrence.isEmpty, source.meetURL.isEmpty, source.location.isEmpty, source.notes.isEmpty,
+              source.eventType.isEmpty || source.eventType == "default",
+              !source.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              source.url.isEmpty || OrganizerPlan.taskID(url: source.url) != nil, checklist(source).count <= 1,
+              let target = runningBlock, target.eventID != id, target.ownedEditable, !target.isSegment,
+              blockWrites[target.eventID] == nil, OrganizerPlan.isBlock(target, kind: runtime.calendar.workKind(target))
+        else { return nil }
+        return target
+    }
+
+    func taskTransfer(_ id: String) -> (title: String, run: () -> Void)? {
+        guard !transferringBlocks.contains(id), let source = event(id), let target = transferTarget(for: source),
+              let start = CalendarDates.parse(target.start) else { return nil }
+        let linked = checklist(source).first
+        return ("Pasar como tarea a «\(target.title)»", { [weak self] in
+            guard let self, event(id) == source, checklist(source).first == linked,
+                  transferTarget(for: source)?.eventID == target.eventID, transferringBlocks.insert(id).inserted else { return }
+            Task { await self.transferSlot(source, to: target, start: start, linked: linked) }
+        })
+    }
+
+    private func transferSlot(_ source: CalendarEvent, to target: CalendarEvent, start: Date, linked: String?) async {
+        let id = source.eventID
+        defer { transferringBlocks.remove(id) }
+        guard event(id) == source, checklist(source).first == linked, transferTarget(for: source)?.eventID == target.eventID else { return }
+        let taskID: String
+        var created: [OrganizerUndoStep] = []
+        if let linked {
+            guard !tasks.units.contains(where: { $0.status.isPending && $0.writes.contains { $0.taskID == linked } }) else { shell?.notify("Espera a que se sincronice la tarea."); return }
+            taskID = linked
+        } else {
+            guard let destination = services.createIn else { shell?.notify("Conecta una lista en Ajustes para crear tareas."); return }
+            let due = TaskDue(date: RoutineDays.key(start, calendar))
+            let (result, steps, made) = await createTask(title: source.title, due: due, origin: destination.origin, minutes: nil).value
+            guard Self.reached(result), tasks.item(id: made) != nil else { return }
+            taskID = made
+            // A queued creation can still fail. Keep the original slot and its association for a retry.
+            guard event(id) == source, checklist(source).isEmpty else {
+                offerUndo("La cita cambió. La tarea se creó en tu lista.") { [weak self] in self?.undoUnits(steps) }
+                return
+            }
+            addBlockTask(id, task: made, undo: false)
+            guard result == .applied else { shell?.notify("La tarea sigue pendiente de sincronizar. Se conserva la cita."); return }
+            created = steps
+        }
+        guard event(id) == source, checklist(source) == [taskID], let current = transferTarget(for: source), current.eventID == target.eventID,
+              tasks.item(id: taskID)?.completed == false else { shell?.notify("Se conserva la cita con su tarea."); return }
+        let added = !checklist(current).contains(taskID)
+        if added { addBlockTask(current.eventID, task: taskID, in: current, undo: false) }
+        guard !stateUnsaved else { return }
+        deleteBlock(id, transfer: ("Tarea en «\(current.title)».", { [weak self] in
+            guard let self else { return }
+            if added {
+                let key = runtime.calendar.currentID(current.eventID)
+                state.blockTasks[key]?.removeAll { $0.taskID == taskID }
+                if state.blockTasks[key]?.isEmpty == true { state.blockTasks[key] = nil; state.blockDays[key] = nil }
+                leaveFocus(of: [taskID], in: key)
+                saveState()
+            }
+        }, { [weak self] in
+            guard let self else { return }
+            if !created.isEmpty {
+                let restored = runtime.calendar.restoredEventID ?? id
+                state.blockTasks[restored] = nil; state.blockDays[restored] = nil
+                saveState(); undoUnits(created)
+            }
+        }))
+    }
+
     /// `undo` false when the caller offers its own «Deshacer» (a task created for the block).
     func addBlockTask(_ blockID: String, task id: String, in known: CalendarEvent? = nil, undo: Bool = true) {
         guard let event = known ?? event(blockID) else { return }

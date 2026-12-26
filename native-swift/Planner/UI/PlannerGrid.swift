@@ -110,6 +110,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     /// Called when another inline draft («Apuntar trabajo aquí…») interrupts an active composition, preserving any typed draft.
     var onComposeInterrupt: (() -> Void)?
     var onDropTaskInCompose: ((String) -> Void)?
+    var taskTransfer: (String) -> (title: String, run: () -> Void)? = { _ in nil }
     var onOpen: (String) -> Void = { _ in }, onEdit: (String) -> Void = { _ in }, onDuplicate: (String) -> Void = { _ in }
     var onCopy: (String) -> Void = { _ in }, onPaste: (Date) -> Void = { _ in }, onDelete: (String) -> Void = { _ in }
     var onColor: (String, String) -> Void = { _, _ in }, onCopyMove: (String, Date, Date) -> Void = { _, _, _ in }
