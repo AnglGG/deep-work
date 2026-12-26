@@ -153,7 +153,7 @@ final class PlannerItemView: NSView {
     var titleTop: CGFloat { oneLine ? (bounds.height - titleLine) / 2 : topInset }
     /// The hour of a point inside the box.
     func hour(_ y: CGFloat) -> Double { placement.topHour + Double(y / max(1, placement.scale)) }
-    /// Keep a stationary checklist legible. Never let a short break disappear between two rows.
+    /// Keep a stationary checklist legible.
     private func betweenRows(_ level: CGFloat) -> CGFloat {
         guard let row = bandLayout?.bands.bands.first(where: { $0.rect.minY < level && level < $0.rect.maxY }) else { return level }
         return level < row.rect.midY ? row.rect.minY : row.rect.maxY
@@ -161,20 +161,9 @@ final class PlannerItemView: NSView {
     /// The worked stretches inside the box, in its coordinates.
     var worked: [NSRect] {
         var inside = placement.fills.map { $0.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY).intersection(bounds) }.filter { $0.height > 0 }
-        // Preserve the actual break boundaries, even in a short block or in its header.
-        if (look == .running || look == .done) && (!item.pauses.isEmpty || item.pausedSince != nil) {
-            if look == .running, !inside.isEmpty {
-                inside[0].size.height = inside[0].maxY
-                inside[0].origin.y = 0
-            }
-            if !item.parts.isEmpty {
-                for i in inside.indices {
-                    let end = betweenRows(inside[i].maxY)
-                    let limit = i + 1 < inside.count ? inside[i + 1].minY - 3 : bounds.height
-                    if end > inside[i].minY, end <= limit { inside[i].size.height = end - inside[i].minY }
-                }
-            }
-            return inside
+        // The face is continuous. The original spans still determine elapsed work and the side marks.
+        if !placement.pauses.isEmpty, let first = inside.first, let last = inside.last {
+            inside = [first.union(last)]
         }
         // The lowest box, once finished, is all work: half of it would cut its words. Not when it was done at another hour.
         if look == .done, !inside.isEmpty, bounds.height <= PlannerGeometry.minimumHeight + 0.5 { return [bounds] }
@@ -207,7 +196,7 @@ final class PlannerItemView: NSView {
         return (0...names).map { topInset + CGFloat($0) * titleLine } + [under + PlannerText.subLine]
     }
     /// It runs, and what has gone by is not yet as much as its place at the top.
-    var waiting: Bool { large && item.pauses.isEmpty && item.pausedSince == nil && (placement.fills.map(\.maxY).max() ?? 0) - placement.frame.minY < head }
+    var waiting: Bool { large && (placement.fills.map(\.maxY).max() ?? 0) - placement.frame.minY < head }
     /// How much of that place is filled, as it fills.
     private var rise: CGFloat = 1, riseClock = MotionClock(), waited = false
     private func fillUp() {
@@ -350,6 +339,8 @@ final class PlannerItemView: NSView {
                 : NSRect(x: visibleWidth - textInset - size.width, y: rowMiddle - size.height / 2, width: size.width, height: size.height)
         }
         pause?.title = item.paused ? "Seguir" : "Pausar"
+        pause?.style = item.paused ? .bright : .quiet
+        end?.style = item.paused ? .quiet : .bright
         if let pause, let end {
             let height: CGFloat = large ? 32 : min(26, bounds.height - 4)
             var right = large && !beside ? visibleWidth - 12 : (countdown.map { $0.isHidden ? visibleWidth - textInset : $0.frame.minX } ?? 0) - 16
@@ -716,24 +707,17 @@ final class PlannerItemView: NSView {
             // Its hours after the work stopped are free again: nothing is drawn there.
             if fills.isEmpty { palette.background.setFill(); shape.fill(); outline { palette.unmeasured.setStroke(); $0.stroke() } }
         }
-        // The calendar insets every rectangle. Cover the whole gap between adjacent work spans,
-        // including their margins, with a single quiet tint behind the measured work.
-        if let first = placement.pauses.first, let last = placement.pauses.last {
-            let start = min(fills.first?.maxY ?? bounds.height, first.rect.minY - placement.frame.minY)
-            let end = max(last.rect.maxY - placement.frame.minY, fills.last?.minY ?? 0)
-            let rect = NSRect(x: 0, y: start, width: bounds.width, height: max(0, end - start))
-            NSGraphicsContext.saveGraphicsState(); shape.addClip()
-            PlannerPalette.fillSky(NSBezierPath(rect: rect), in: rect, from: hour(rect.minY), to: hour(rect.maxY), strength: look == .done ? 0.22 : 0.34)
-            NSGraphicsContext.restoreGraphicsState()
-        }
-        if !fills.isEmpty {
+        if !fills.isEmpty || !placement.pauses.isEmpty {
             NSGraphicsContext.saveGraphicsState(); shape.addClip()
             for (index, rect) in fills.enumerated() {
-                let last = index == fills.count - 1, open = last && look == .running && !item.paused
-                let split = !placement.pauses.isEmpty
-                let corners = PlannerCorners(top: split ? 0 : index == 0 ? radius : 5, bottom: open || split ? 0 : last ? radius : 5)
+                let last = index == fills.count - 1, open = last && look == .running
+                let corners = PlannerCorners(top: index == 0 ? radius : 5, bottom: open ? 0 : last ? radius : 5)
                 PlannerPalette.fillSky(corners.path(rect), in: rect, from: hour(rect.minY), to: hour(rect.maxY), strength: strength)
                 if look == .running, index == 0 { PlannerPalette.highlight(rect, corners) }
+            }
+            for pause in placement.pauses {
+                let bar = NSRect(x: 0, y: pause.rect.minY - placement.frame.minY, width: 5, height: pause.rect.height)
+                PlannerPalette.fillSky(NSBezierPath(rect: bar), in: bar, from: hour(bar.minY), to: hour(bar.maxY), strength: look == .done ? 0.3 : 0.5)
             }
             NSGraphicsContext.restoreGraphicsState()
         }
@@ -749,7 +733,7 @@ final class PlannerItemView: NSView {
         drawDraftRow()
     }
     /// What is done keeps its fill, not its strength: it is behind, and what runs is found first.
-    private var strength: CGFloat { look == .done ? PlannerPalette.behind : 1 }
+    fileprivate var strength: CGFloat { look == .done ? PlannerPalette.behind : item.paused ? 0.88 : 1 }
     /// Draws `ground` outside the fills and `sky` inside them.
     static func twoTone(_ fills: [NSRect], in bounds: NSRect, ground: () -> Void, sky: () -> Void) {
         guard !fills.isEmpty else { ground(); return }
@@ -854,7 +838,7 @@ final class PlannerItemView: NSView {
 /// the keyboard from the calendar (its own keys and VoiceOver actions do the same).
 final class PlannerPill: SpokenButton {
     enum Style { case quiet, bright, bare }
-    let style: Style
+    var style: Style { didSet { if style != oldValue { applyStyle() } } }
     var handler: () -> Void = {}
     /// Beside the title of a lower block.
     var compact = false { didSet { if compact != oldValue { resize() } } }
@@ -870,10 +854,14 @@ final class PlannerPill: SpokenButton {
         super.init(frame: .zero)
         self.title = title
         bezelStyle = .push; borderShape = .capsule; target = self; action = #selector(invoke)
-        if style == .bright { bezelColor = PlannerPalette().foreground; tintProminence = .primary }
+        applyStyle()
         setAccessibilityLabel(title); resize()
     }
     required init?(coder: NSCoder) { fatalError() }
+    private func applyStyle() {
+        bezelColor = style == .bright ? PlannerPalette().foreground : nil
+        tintProminence = style == .bright ? .primary : .automatic
+    }
     private func resize() {
         controlSize = low ? .mini : small ? .small : compact || style == .bare ? .regular : .large
         font = .systemFont(ofSize: low ? 11 : NSFont.systemFontSize(for: controlSize), weight: .medium)
@@ -928,6 +916,6 @@ final class PlannerCountdownView: NSView {
             (word as NSString).draw(at: NSPoint(x: bounds.width - PlannerText.width(text, font) - PlannerText.width(word, PlannerText.subFont) - 7, y: base - PlannerText.subFont.ascender), withAttributes: [.font: PlannerText.subFont, .foregroundColor: color])
         }
         let fills = block.worked.map { convert($0, from: block).intersection(bounds) }.filter { $0.height > 0 }
-        PlannerItemView.twoTone(fills, in: bounds, ground: { draw(block.palette.foreground) }, sky: { draw(PlannerPalette.ink(on: block.hour(frame.midY))) })
+        PlannerItemView.twoTone(fills, in: bounds, ground: { draw(block.palette.foreground) }, sky: { draw(PlannerPalette.ink(on: block.hour(frame.midY), strength: block.strength)) })
     }
 }

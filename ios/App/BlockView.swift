@@ -58,12 +58,13 @@ struct BlockView: View {
     private var corners: CGFloat { room < 34 ? 10 : 16 }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: corners, style: .continuous) }
 
+    private var strength: Double { phase == .done ? Self.behind : phase == .paused ? 0.88 : 1 }
     private var hasBreaks: Bool { block.work?.pauses.isEmpty == false }
     private var breaks: [(top: CGFloat, bottom: CGFloat)] {
         (block.work?.pauses ?? []).compactMap { pause in
             let top = max(0, pause.start.timeIntervalSince(block.start) / 3600 * hour)
             let bottom = min(height, (pause.end ?? now).timeIntervalSince(block.start) / 3600 * hour)
-            return bottom > top ? (top, bottom) : nil
+            return bottom > top ? (top, max(top + 3, bottom)) : nil
         }
     }
 
@@ -71,7 +72,7 @@ struct BlockView: View {
         let real: [(top: CGFloat, bottom: CGFloat)] = block.worked(at: now).map { part in
             (part.start.timeIntervalSince(block.start) / 3600 * hour, phase == .done && part.end >= block.end ? height : min(height, part.end.timeIntervalSince(block.start) / 3600 * hour))
         }
-        let gone = real.last?.bottom ?? 0, waiting = headed && !hasBreaks && !LevelText.fills(head: Self.head, level: gone / scale)
+        let gone = real.last?.bottom ?? 0, waiting = headed && !LevelText.fills(head: Self.head, level: gone / scale)
         let (level, lift) = waiting ? (0, [CGFloat](repeating: 0, count: 2 + steps.count)) : settle(phase == .done ? 0 : gone)
         let worked = waiting ? [(top: CGFloat(0), bottom: CGFloat(0))] : painted(real, to: level)
         // Where «Mover» would take it: worked out once for all who draw it.
@@ -86,21 +87,23 @@ struct BlockView: View {
             else if phase == .missed { shape.fill(Color(hex: 0x48484C)); inner.fill(ground).padding(2) }
             // Done keeps the outline without showing it: on «Terminar» what was left closes up to now, instead of another block coming in over this one.
             else { ZStack { LinearGradient.sky(from, to).clipShape(shape); inner.fill(ground).padding(2) }.opacity(phase == .done ? 0 : 1) }
-            if hasBreaks {
-                LinearGradient.sky(from, to).mask(alignment: .top) { fills(breaks) }.clipShape(shape).opacity(phase == .done ? 0.22 : 0.30)
-            }
             // A level crossing the block: the same text twice, over it in its ink and below it in light. Otherwise once.
             // What changes from one state to another changes at once: fading, there were frames without a title.
             if worked.isEmpty { words(lift, inside: false, offer: offer).transition(.identity) }
             else {
                 // What is behind weighs a little less than what is to come.
-                LinearGradient.sky(from, to).mask(alignment: .top) { fills(worked) }.clipShape(shape).opacity(phase == .done ? Self.behind : 1).transition(.identity)
+                LinearGradient.sky(from, to).mask(alignment: .top) { fills(worked) }.clipShape(shape).opacity(strength).transition(.identity)
                 // The countdown moves every second: under masks it would redraw the whole block with it.
                 if !full { words(lift, inside: false).mask { ZStack(alignment: .top) { Rectangle(); fills(worked).blendMode(.destinationOut) }.compositingGroup() }.transition(.identity) }
                 // Ended before the place of its name was filled, its words are there at once: following the colour, for a moment there were none.
                 words(lift, inside: true).mask(alignment: .top) { fills(worked).transaction { if phase == .done { $0.animation = nil } } }.transition(.identity)
-                if headed, !hasBreaks { countdown(34, .leading).frame(height: 38 * scale).padding(.leading, 13).padding(.top, 52 * scale).foregroundStyle(waiting ? Color.ink : .over(from + 0.2)).accessibilityHidden(true).transition(.identity) }
-                if small, !under, !hasBreaks { countdown(22, .trailing).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 100).foregroundStyle(Color.over(from + 0.2)).accessibilityHidden(true).transition(.identity) }
+                if headed { countdown(34, .leading).frame(height: 38 * scale).padding(.leading, 13).padding(.top, 52 * scale).foregroundStyle(waiting ? Color.ink : .over(from + 0.2, dim: strength)).accessibilityHidden(true).transition(.identity) }
+                if small, !under { countdown(22, .trailing).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 100).foregroundStyle(Color.over(from + 0.2, dim: strength)).accessibilityHidden(true).transition(.identity) }
+            }
+            if hasBreaks {
+                LinearGradient.sky(from, to).frame(width: 5).overlay(Color.black.opacity(phase == .done ? 0.7 : 0.5))
+                    .mask(alignment: .top) { fills(breaks) }
+                    .frame(maxWidth: .infinity, alignment: .leading).clipShape(shape).allowsHitTesting(false)
             }
         }
         .frame(height: height).clipShape(Unclipped())
@@ -120,13 +123,11 @@ struct BlockView: View {
             }
         }
     }
-    /// What is filled. While it runs its head is, from the start, and a pause is seen from there down; without room for more than a head, all of it.
+    /// Pauses have their own edge marks. The level stays continuous across them.
     private func painted(_ real: [(top: CGFloat, bottom: CGFloat)], to level: CGFloat) -> [(top: CGFloat, bottom: CGFloat)] {
-        guard live else { return real }
-        if hasBreaks {
-            var parts = real
-            if !parts.isEmpty, parts[0].bottom > parts[0].top, parts[0].top <= (breaks.first?.top ?? height) { parts[0].top = 0 }
-            return parts
+        guard live else {
+            guard hasBreaks, let first = real.first, let last = real.last else { return real }
+            return [(first.top, last.bottom)]
         }
         if stacked { return real.isEmpty ? [] : [(top: 0, bottom: level)] }
         guard headed else { return [(top: 0, bottom: height)] }
@@ -135,7 +136,7 @@ struct BlockView: View {
     /// The edge moves between checklist rows. Text and tap targets stay together.
     private func settle(_ level: CGFloat) -> (level: CGFloat, lift: [CGFloat]) {
         let still = [CGFloat](repeating: 0, count: 2 + steps.count)
-        guard live, !hasBreaks, headed || stacked else { return (level, still) }
+        guard live, headed || stacked else { return (level, still) }
         let row = (level / scale - stepTop) / 34
         if row >= 0, row < CGFloat(steps.count) { return ((stepTop + 34 * row.rounded()) * scale, still) }
         guard stacked else { return (level, still) }
@@ -145,7 +146,7 @@ struct BlockView: View {
     }
 
     private func words(_ lift: [CGFloat], inside: Bool, offer: Offer? = nil) -> some View {
-        let ink: Color = inside ? .over(from + 0.2, dim: phase == .done ? Self.behind : 1) : block.isEvent || phase == .missed ? .second : .ink, second = block.isEvent ? Color.quiet : inside ? ink : ink.opacity(0.85)
+        let ink: Color = inside ? .over(from + 0.2, dim: strength) : block.isEvent || phase == .missed ? .second : .ink, second = block.isEvent ? Color.quiet : inside ? ink : ink.opacity(0.85)
         let title: Color = inside ? ink : block.isEvent || phase == .missed ? .second : live ? .ink : Color(DayColor.title(hour: from + 0.1))
         // With both buttons on the second line the title keeps to the first.
         let row = offer?.spot == .row, wraps = wraps && !row, extra = offer.map { $0.spot == .beside || row ? $0.width + 8 : 0 } ?? 0
@@ -172,9 +173,6 @@ struct BlockView: View {
                 }.font(.system(size: 13 * scale).monospacedDigit()).lineLimit(wraps ? 2 : 1).minimumScaleFactor(narrow ? 0.85 : 1).frame(minHeight: 18 * scale, maxHeight: wraps ? nil : 18 * scale).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall.line = $0 }.padding(.trailing, headed ? 118 : small ? smallWidth : row ? actionWidth + extra : 0).offset(y: lift[1]) }
             // One line gives way to the next at once: fading, one was read over the other.
             }.contentTransition(.identity).frame(maxHeight: large ? wordsRoom : wraps ? height - (offer?.spot == .bottom ? 40 : 18 + foot) * scale : nil, alignment: large && tight ? .center : .top).padding(.horizontal, 14).padding(.top, tight ? (large ? 2 * scale : max(0, (height - 22 * scale) / 2)) : (beside ? 6 : room < 60 && !large ? max(2, (room - 40) / 2) : 10) * scale)
-            // Pauses can cross the clock itself. Use the same two inks as the title.
-            if hasBreaks, headed { countdown(34, .leading).frame(height: 38 * scale).padding(.leading, 13).padding(.top, 52 * scale) }
-            if hasBreaks, small, !under { countdown(22, .trailing).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 100) }
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, step in
                 HStack(spacing: 11) {
                     Check(on: step.done, ring: ink, fill: ink).font(.system(size: 19 * scale))
@@ -288,7 +286,12 @@ struct BlockView: View {
             }
             if big || small || feet {
                 HStack(spacing: 8) {
-                    Button(phase == .paused ? "Seguir" : "Pausar", systemImage: phase == .paused ? "play.fill" : "pause.fill") { model.togglePause() }.contentTransition(.symbolEffect(.replace)).accessibilityIdentifier("pausar")
+                    if phase == .paused {
+                        Button("Seguir", systemImage: "play.fill") { model.togglePause() }
+                            .buttonStyle(.glassProminent).tint(.white).foregroundStyle(.black).accessibilityIdentifier("pausar")
+                    } else {
+                        Button("Pausar", systemImage: "pause.fill") { model.togglePause() }.accessibilityIdentifier("pausar")
+                    }
                     Button("Terminar", systemImage: "stop.fill") { model.finish() }.accessibilityIdentifier("terminar")
                 }.labelStyle(.iconOnly).font(.system(size: 17, weight: .semibold)).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(small ? .small : .large)
                     .padding(.trailing, 10).padding(.vertical, small ? 0 : 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: small ? .trailing : headed ? .topTrailing : .bottomTrailing).transition(.asymmetric(insertion: .opacity, removal: .identity))

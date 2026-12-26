@@ -230,7 +230,7 @@ struct PlannerPlacement: Equatable {
     let frame: NSRect
     /// What really happened (the session minus its pauses): fills drawn under the boxes.
     let fills: [NSRect]
-    /// A block's pauses, each with its length: left unfilled, named «Pausa · N min» when there is room.
+    /// A block's pauses, each with its length: marked on the leading edge without gaps between rows.
     var pauses: [(rect: NSRect, minutes: Int)] = []
     /// Cascaded and covered by a later lane: width of the strip left uncovered, where its label goes.
     var uncovered: CGFloat? = nil
@@ -488,8 +488,11 @@ struct PlannerGeometry {
                         // Drawn inside the block's outline only (a long pause never reaches the next block); its
                         // minutes stay whole.
                         pauses = item.pauses.compactMap { pause in
-                            fill(pause.start, pause.end, day: day, x: x, width: width).map { $0.intersection(frame) }
-                                .flatMap { $0.height >= 1 ? ($0, Int((pause.duration / 60).rounded())) : nil }
+                            let start = max(pause.start, days[day]), end = min(pause.end, dayEnd(day))
+                            guard end > start else { return nil }
+                            let top = y(start, day: day)
+                            let rect = NSRect(x: x, y: top, width: width, height: max(3, y(end, day: day) - top)).intersection(frame)
+                            return rect.height >= 1 ? (rect, Int((pause.duration / 60).rounded())) : nil
                         }
                     }
                 case .event:
