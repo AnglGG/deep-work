@@ -140,7 +140,7 @@ extension DesktopOrganizer {
     static func busyEnd(_ item: PlannerItem) -> Date { item.occupiedEnd } // the planner's own rule, shared
 
     /// A task dropped on a free slot opens block composition there with the task checked (or the full editor in week
-    /// view). On the hour now, the button reads «Empezar 1 tarea» so ⌘↵ starts immediately after checking any others.
+    /// view). On the hour now, the button reads «Empezar bloque» so ⌘↵ starts immediately after checking any others.
     func dropTask(_ id: String, at start: Date) {
         guard tasks.item(id: id) != nil else { return }
         guard canPlan else { calendarSetup(); return }
@@ -366,7 +366,7 @@ extension DesktopOrganizer {
             let list = state.blockTasks[item.id].flatMap { $0.isEmpty ? nil : $0 } ?? item.taskID.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
             // The task the block was made for is its title only while the title says so (matched by id; a block renamed
             // to something else shows that task as a row like the others).
-            let titled = item.taskID.flatMap { tasks.item(id: $0)?.title } == item.title
+            let titled = list.count == 1 && item.taskID.flatMap { tasks.item(id: $0)?.title } == item.title
             let rows = list.filter { !(titled && $0.taskID == item.taskID) }
             var item = item
             // The task it is titled by, in focus: VoiceOver still says «Ahora» though it is not a row.

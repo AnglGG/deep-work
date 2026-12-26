@@ -232,11 +232,11 @@ extension StoredValue {
     try check("A preview changes nothing", shown.error == nil && door.hours == before && door.fixture.source.writes.isEmpty && shown.value?["aplicado"]?.flag == false)
     let board = shown.value?["como_queda"]?.list.first?["horas"]?.list.compactMap(\.text)
     try check("…and shows the whole day: the new block takes its hour, the next ones are pushed over the meeting, the task fills a gap",
-        board == ["14:00–15:30 Práctica 4 de Danza", "16:00–16:30 Preparar viaje", "16:30–17:30 Memoria", "17:30–18:00 Correo", "18:00–19:00 Reunión con Marta"])
+        board == ["14:00–15:30 Universidad", "16:00–16:30 Preparar viaje", "16:30–17:30 Memoria", "17:30–18:00 Correo", "18:00–19:00 Reunión con Marta"])
     let applied = try door.apply(shown.value)
     try check("Applying it writes exactly that", applied.error == nil && applied.value?["aplicado"]?.flag == true
-        && door.hours == ["14:00–15:30 Práctica 4 de Danza", "16:00–16:30 Preparar viaje", "16:30–17:30 Memoria", "17:30–18:00 Correo", "18:00–19:00 Reunión con Marta"])
-    try check("…with the task in its block and the date in its origin", door.organizer.state.blockTasks[id(door, "Práctica 4 de Danza")]?.map(\.taskID) == [practice]
+        && door.hours == ["14:00–15:30 Universidad", "16:00–16:30 Preparar viaje", "16:30–17:30 Memoria", "17:30–18:00 Correo", "18:00–19:00 Reunión con Marta"])
+    try check("…with the task in its block and the date in its origin", door.organizer.state.blockTasks[id(door, "Universidad")]?.map(\.taskID) == [practice]
         && door.fixture.source.items["t2"]?.due?.date == tomorrow)
     try check("The app offers one «Deshacer» for all of it", door.organizer.shell?.view.undoButton.isHidden == false && door.organizer.shell?.view.undoButton.title == "Deshacer"
         && door.organizer.shell?.view.notice.stringValue.hasPrefix("Día organizado") == true)
@@ -336,7 +336,7 @@ extension StoredValue {
     let service = door.fixture.service, organizer = door.organizer
     _ = try door.ask("assistant_work", ["accion": "empezar", "tarea": door.fixture.taskID("t1")])
     door.fixture.clock.now += 30 * 60000
-    let running = id(door, "Práctica 4 de Danza")
+    let running = id(door, "Universidad")
     func invite(_ yes: Bool) {
         let place = service.events.firstIndex { $0.eventID == running }!
         service.events[place].hasOtherAttendees = yes; service.events[place].attendees = yes ? [CalendarAttendee(email: "ana@example.com", name: "Ana")] : []; organizer.render()
@@ -356,11 +356,11 @@ extension StoredValue {
         let said = spin(timeout: 5) { organizer.shell?.view.notice.stringValue == "No se ha deshecho. Tiene invitados: cámbialo tú." }
         try check("guests: the app's «Deshacer» tells him so, in his words (\(organizer.shell?.view.notice.stringValue ?? "-"))", said && blocks == before && service.told.isEmpty)
         invite(false); organizer.shell?.undoLast()
-        try check("guests: and ⌘Z is still there for it", spin(timeout: 5) { hours == ["14:00–15:00 Práctica 4 de Danza", "16:00–16:30 Correo"] } && left() == 30)
+        try check("guests: and ⌘Z is still there for it", spin(timeout: 5) { hours == ["14:00–15:00 Universidad", "16:00–16:30 Correo"] } && left() == 30)
     }
     let plan = try stretch("16:15"); invite(true)
     let before = blocks, applied = try door.apply(plan)
-    try check("guests: invited between a plan and its yes, it is not applied and nothing makes room (\(applied.value?.text ?? "-"))", refused(applied, "plan_no_aplicado") && hours == ["14:00–15:00 Práctica 4 de Danza", "16:00–16:30 Correo"]
+    try check("guests: invited between a plan and its yes, it is not applied and nothing makes room (\(applied.value?.text ?? "-"))", refused(applied, "plan_no_aplicado") && hours == ["14:00–15:00 Universidad", "16:00–16:30 Correo"]
         && Set(blocks.map(\.eventID)) == Set(before.map(\.eventID)) && left() == 30 && service.told.isEmpty)
     // Refused by Google when it had been given as done: «Correo» goes back, and what cannot is said.
     invite(false); _ = try door.apply(stretch("16:15"))
@@ -457,8 +457,8 @@ extension StoredValue {
     try check("…and its undo waits for Google too", try door.ask("assistant_undo").error == nil && door.hours == before)
     door.fixture.service.createsShown = true
     let made = try door.apply(try door.plan(changes + [["accion": "crear", "tareas": [door.fixture.taskID("t1")], "inicio": "21:00"]]).value)
-    try check("A block shown before Google answers keeps its task", made.error == nil && door.hours.contains("21:00–22:00 Práctica 4 de Danza")
-        && door.organizer.state.blockTasks[id(door, "Práctica 4 de Danza")]?.count == 1)
+    try check("A block shown before Google answers keeps its task", made.error == nil && door.hours.contains("21:00–22:00 Universidad")
+        && door.organizer.state.blockTasks[id(door, "Universidad")]?.count == 1)
     try check("…and leaves with the undo", try door.ask("assistant_undo").error == nil && door.hours == before)
     door.fixture.service.createsShown = false
     door.fixture.service.fails = true
@@ -526,7 +526,7 @@ extension StoredValue {
     let back = try door.ask("assistant_undo")
     try check("amend: one undo puts the three back (\(back.error ?? "ok"))", back.error == nil && item("Llamar a Marta")?.priority == 1 && item("Llamar a Marta")?.due?.date == tomorrow)
     let hours = door.hours, asked = try door.ask("assistant_change", ["tarea": task, "fecha": "hoy", "hora": "15:00", "duracion_min": 30])
-    try check("amend: with an hour it gets its block, with the task in it (\(asked.error ?? "ok"))", door.hours == (hours + ["15:00–15:30 Llamar a Marta"]).sorted() && door.organizer.state.blockTasks[id(door, "Llamar a Marta")]?.map(\.taskID) == [task])
+    try check("amend: with an hour it gets its block, with the task in it (\(asked.error ?? "ok"))", door.hours == (hours + ["15:00–15:30 Bloque de trabajo"]).sorted() && door.organizer.state.blockTasks[id(door, "Bloque de trabajo")]?.map(\.taskID) == [task])
     let twice = try door.ask("assistant_change", ["tarea": task, "hora": "20:30"])
     try check("amend: a second hour does not make a second block", twice.error == "ya_tiene_bloque" && door.hours.count == hours.count + 1)
     let undone = try door.ask("assistant_undo")
@@ -903,11 +903,23 @@ extension StoredValue {
     try check("An unknown task touches none", try door.ask("assistant_complete", ["tareas": [practice, "x"]]).error == "tarea_desconocida" && door.fixture.source.items["t1"]?.completed == false)
 
     try check("Pausing with nothing under way says so", try door.ask("assistant_work", ["accion": "pausar"]).error == "nada_en_marcha")
+    let beforeStart = door.hours
+    let invalid = try door.ask("assistant_work", ["accion": "empezar", "tareas": [practice, "missing"]])
+    try check("An invalid task prevents the entire block from starting", invalid.error == "tarea_desconocida"
+        && door.hours == beforeStart && door.organizer.openSession == nil)
     let started = try door.ask("assistant_work", ["accion": "empezar", "tarea": practice])
-    try check("A task starts in a block from now", started.value?["estado"]?.text == "en_marcha" && door.hours.contains("14:00–15:00 Práctica 4 de Danza") && door.organizer.activeTask == practice)
+    try check("A task starts in a block from now", started.value?["estado"]?.text == "en_marcha" && door.hours.contains("14:00–15:00 Universidad") && door.organizer.activeTask == practice)
     try check("A second start is refused and names the one under way", try door.ask("assistant_work", ["accion": "empezar", "titulo": "Otra"]).error == "ya_en_marcha")
+    let running = id(door, "Universidad")
+    let session = door.organizer.openSession?.id
+    let added = try door.ask("assistant_work", ["accion": "añadir", "tareas": [budget, budget, practice]])
+    try check("Adding tasks keeps the block and its focus, and does not duplicate tasks",
+        added.error == nil && door.organizer.openSession?.id == session && door.organizer.activeTask == practice
+            && door.organizer.state.blockTasks[running]?.map(\.taskID) == [practice, budget])
+    _ = try door.ask("assistant_undo")
+    try check("Undoing that addition only removes the new task", door.organizer.openSession?.id == session
+        && door.organizer.state.blockTasks[running]?.map(\.taskID) == [practice])
     door.fixture.clock.now += 30 * 60000
-    let running = id(door, "Práctica 4 de Danza")
     try check("The block under way does not move but can be stretched", try door.plan([["accion": "mover", "bloque": running, "inicio": "20:00"]]).error == "no_se_toca")
     _ = try door.apply(try door.plan([["accion": "estirar", "bloque": running, "fin": "15:30"]]).value)
     try check("…and its countdown follows", try door.ask("assistant_day").value?["en_marcha"]?["quedan_min"]?.int == 60)
@@ -918,7 +930,11 @@ extension StoredValue {
     try check("…and ending can be undone", try door.ask("assistant_undo").error == nil && door.organizer.openSession != nil)
     _ = try door.ask("assistant_work", ["accion": "terminar"])
     _ = try door.apply(try door.plan([["accion": "crear", "tareas": [budget], "inicio": "21:00"]]).value)
-    try check("Starting now a task planned for later says its block is still there", try door.ask("assistant_work", ["accion": "empezar", "tarea": budget]).value?["siguiente"]?.text?.contains("21:00") == true)
+    let count = door.hours.count
+    let grouped = try door.ask("assistant_work", ["accion": "empezar", "tareas": [budget, practice, budget], "titulo": "Cierre"])
+    try check("One voice request starts one block for multiple tasks and leaves later plans intact",
+        grouped.value?["siguiente"]?.text?.contains("21:00") == true && door.hours.count == count + 1
+            && door.organizer.runningBlock.map(door.organizer.checklist) == [budget, practice] && door.organizer.activeTask == budget)
 }
 
 /// The rehearsal: the composed app with fakes answers a real MCP client until `stop` appears in `root`.

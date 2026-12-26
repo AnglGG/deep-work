@@ -530,7 +530,7 @@ extension DesktopOrganizer {
                 if let shownID {
                     if error != nil {
                         blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID }
-                        if state.blockTasks.removeValue(forKey: shownID) != nil { state.blockDays.removeValue(forKey: shownID); saveState() }
+                        discardUnstartedChecklist(shownID)
                     } else {
                         let realID = runtime.calendar.currentID(shownID)
                         if realID != shownID, let carried = state.blockTasks.removeValue(forKey: shownID) {
@@ -561,6 +561,7 @@ extension DesktopOrganizer {
             } else {
                 try coalescingRenders {
                     let created = try runtime.calendar.create(fields, kind: kind); ticket = runtime.calendar.undoTicket
+                    shownID = created.eventID
                     if !tasks.isEmpty { saveBlockTasks(tasks, for: created.eventID) }
                     render()
                 }
@@ -577,7 +578,7 @@ extension DesktopOrganizer {
         fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         if let taskID = OrganizerPlan.taskID(url: event.url) { fields.url = OrganizerPlan.blockURL(taskID: taskID) }
         let kind = runtime.calendar.workKind(event)
-        createNow(fields, kind: ["deep", "shallow", "personal"].contains(kind) ? kind : "deep", notice: notice)
+        createNow(fields, kind: ["deep", "shallow", "personal"].contains(kind) ? kind : "deep", notice: notice, tasks: checklist(event))
     }
     /// ⌘D: right after the original.
     func duplicateBlock(_ id: String) {

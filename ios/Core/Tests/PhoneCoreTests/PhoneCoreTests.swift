@@ -238,7 +238,7 @@ final class PhoneCoreTests: XCTestCase {
         a.place("b", in: DateInterval(start: at(13), end: at(14)))
         let id = a.blocks.last!.id
         a.start(id, now: at(13), calendar); a.finish(now: at(13.5), calendar)
-        XCTAssertEqual(a.task("b")?.done, true, "a block of one task finishes the task")
+        XCTAssertEqual(a.task("b")?.done, false, "ending a block never completes even its only task")
     }
     func testStartingEndsTheOther() {
         var a = sample
@@ -254,7 +254,7 @@ final class PhoneCoreTests: XCTestCase {
     func testDidIt() {
         var a = Agenda(tasks: [TaskEntry(id: "t", title: "T")], blocks: [Block(id: "x", title: "T", start: at(9), end: at(10), tasks: ["t"])])
         a.didIt("x")
-        XCTAssertEqual(a.block("x")!.phase(at: now), .done); XCTAssertTrue(a.pending(at: now).isEmpty)
+        XCTAssertEqual(a.block("x")!.phase(at: now), .done); XCTAssertEqual(a.pending(at: now).map(\.id), ["t"])
     }
 
     // MARK: Capture
@@ -374,15 +374,15 @@ final class PhoneCoreTests: XCTestCase {
         mine.start = at(13); mine.title = "Leer"; both.start = at(13); both.title = "Leer"; XCTAssertEqual(mine.over(mac, from: opened), both)
         XCTAssertEqual(opened.over(mac, from: opened), mac, "nothing touched, nothing changed")
     }
-    /// «Terminar» with something just written in it: what he did is done, and that one is for later.
-    func testFinishingDoesNotTickWhatWasJustWritten() {
+    func testFinishingReturnsPendingTasksToTodayWithoutTickingThem() {
         var a = Agenda(tasks: [TaskEntry(id: "hecha", title: "Hecha"), TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(10), end: at(12), tasks: ["hecha", "nueva"], work: Work(start: at(10)))])
-        a.finish(now: at(11), calendar, written: ["nueva"])
-        XCTAssertEqual(a.task("hecha")?.done, true); XCTAssertEqual(a.task("nueva")?.done, false); XCTAssertEqual(a.task("nueva")?.due, today)
+        a.finish(now: at(11), calendar)
+        XCTAssertEqual(a.task("hecha")?.due, today)
+        XCTAssertEqual(a.task("hecha")?.done, false); XCTAssertEqual(a.task("nueva")?.done, false); XCTAssertEqual(a.task("nueva")?.due, today)
         a = Agenda(tasks: [TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(10), end: at(12), tasks: ["nueva"], work: Work(start: at(10)))])
-        a.finish(now: at(11), calendar, written: ["nueva"]); XCTAssertEqual(a.task("nueva")?.done, false)
+        a.finish(now: at(11), calendar); XCTAssertEqual(a.task("nueva")?.done, false); XCTAssertEqual(a.task("nueva")?.due, today)
         a = Agenda(tasks: [TaskEntry(id: "hecha", title: "Hecha"), TaskEntry(id: "nueva", title: "Nueva")], blocks: [Block(id: "x", title: "X", start: at(8), end: at(9), tasks: ["hecha", "nueva"])])
-        a.didIt("x", written: ["nueva"]); XCTAssertEqual(a.task("hecha")?.done, true); XCTAssertEqual(a.task("nueva")?.done, false)
+        a.didIt("x"); XCTAssertEqual(a.task("hecha")?.done, false); XCTAssertEqual(a.task("nueva")?.done, false)
     }
 
     // MARK: Drawing

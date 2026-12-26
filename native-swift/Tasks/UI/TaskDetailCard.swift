@@ -2,7 +2,7 @@ import AppKit
 
 /// TareaPopover: the card a click on a task opens beside the column, like the planner's block card. The whole title
 /// (the row cuts it), when it is planned, the project and origin, the deadline, priority, labels and
-/// postponements, the description (plain text, cut at 8 lines), the subtasks with their checkboxes and the sync state; «Empezar», pencil (Editar), ✕ and «Abrir en
+/// postponements, the description (plain text, cut at 8 lines), the subtasks with their checkboxes and the sync state; «Preparar bloque», pencil (Editar), ✕ and «Abrir en
 /// Todoist ↗». Values come from the row; every action leaves through the closures.
 final class TaskDetailCard: NSView {
     static let width: CGFloat = 340
@@ -60,9 +60,9 @@ final class TaskDetailCard: NSView {
             addSubview(box); childBoxes.append(box)
         }
         if !item.completed && !active {
-            // With a block's session open, «Empezar» would read as a second start: the task joins the block instead.
-            let button = TaskButton(.start(switching: switching), title: switching ? "Cambiar a esta tarea" : "Empezar",
-                                    label: switching ? "Cambiar a «\(item.title)» en el bloque en curso" : "Empezar «\(item.title)»",
+            // With a block's session open, «Preparar bloque» would read as a second start: the task joins the block instead.
+            let button = TaskButton(.start(switching: switching), title: switching ? "Cambiar a esta tarea" : "Preparar bloque",
+                                    label: switching ? "Cambiar a «\(item.title)» en el bloque en curso" : "Preparar un bloque con «\(item.title)»",
                                     style: style) { [weak self] in self?.onStart() }
             addSubview(button); start = button
         }

@@ -8,28 +8,35 @@ import RoutinesDomain
 /// its session, the task (if any) active in it so its real time lands in the day log. Nothing here asks: an open session
 /// is refused instead of offering «Terminar y cambiar».
 extension DesktopOrganizer: FocusControlOrganizer {
-    func controlStart(minutes: Int, objective: String, kind: String, taskID: String?) throws {
+    func controlStart(minutes: Int, objective: String, kind: String, taskIDs: [String]) throws {
         guard runtime.sessions.snapshot().active == nil else { throw FocusControlFailure.busy }
-        let task = try taskID.map { id -> TaskItem in
-            guard let item = tasks.item(id: id) else { throw FocusControlFailure.unknownTask }
-            return item
+        guard taskIDs.allSatisfy({ tasks.item(id: $0)?.completed == false }) else { throw FocusControlFailure.unknownTask }
+        if let block = currentBlock(containing: taskIDs) {
+            startBlock(block, focus: taskIDs.first)
+            return
         }
+        let title = objective.isEmpty ? automaticBlockName(for: taskIDs) : objective
         let from = calendar.date(bySetting: .second, value: 0, of: now()).map { $0 > now() ? $0.addingTimeInterval(-60) : $0 } ?? now()
         var created: CalendarEvent?
         try coalescingRenders {
-            created = try runtime.calendar.create(title: objective, start: CalendarDates.text(from),
+            created = try runtime.calendar.create(title: title, start: CalendarDates.text(from),
                 end: CalendarDates.text(from.addingTimeInterval(TimeInterval(minutes * 60))), kind: kind,
-                url: task.map { OrganizerPlan.blockURL(taskID: $0.id) } ?? "")
+                url: taskIDs.first.map(OrganizerPlan.blockURL) ?? "")
             render()
         }
         guard let event = created else { return }
         // Started from outside the app: ⌘Z does not go past it to what was done here before.
         shell?.forgetUndo()
-        if let task {
-            state.blockTasks[event.eventID] = [BlockTask(taskID: task.id, minutes: minutes)]
+        if !taskIDs.isEmpty {
+            state.blockTasks[event.eventID] = taskIDs.map { BlockTask(taskID: $0, minutes: taskIDs.count == 1 ? minutes : 0) }
             noteBlockDay(event.eventID, start: from); saveState()
         }
-        startBlock(event, focus: task?.id, objective: objective)
+        startBlock(event, focus: taskIDs.first, objective: title)
+    }
+
+    func controlBlockTasks() -> [FocusTask] {
+        guard let block = runningBlock else { return [] }
+        return checklist(block).compactMap(controlTask(id:))
     }
 
     /// Gestor's list for today first, in its order; then the rest due today or overdue; then everything else.
@@ -68,8 +75,6 @@ extension DesktopOrganizer: FocusControlOrganizer {
     }
 
     func controlCurrentTask(_ sessionID: String) -> FocusTask? { focusTask(sessionID).flatMap(controlTask(id:)) }
-
-    func controlLinkActive(_ taskID: String) { linkActiveSession(taskID) }
 
     private func controlValue(_ item: TaskItem, today: String, planned: [String]) -> FocusTask {
         var origin = "todoist", workspace: String?

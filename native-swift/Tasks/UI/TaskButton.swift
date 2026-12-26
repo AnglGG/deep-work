@@ -85,14 +85,14 @@ final class TaskButton: SpokenButton {
             isBordered = false; setButtonType(.momentaryChange)
             symbol(selected ? "checkmark.square.fill" : "square", 19, selected ? .medium : .light, colors: selected ? [tint == nil ? style.onForeground : style.background, tint ?? style.foreground] : [tint ?? style.control])
             setAccessibilityRole(.checkBox); setAccessibilityValue(selected ? 1 : 0)
-        case .play: isBordered = false; symbol("play.circle.fill", 19, colors: [style.onForeground, style.foreground])
+        case .play: isBordered = false; symbol("calendar.badge.plus", 17, .medium, colors: [style.foreground])
         case .switchTask: isBordered = false; symbol("arrow.left.arrow.right.circle.fill", 19, colors: [style.foreground, style.soft])
         case .more: isBordered = false; symbol("ellipsis.circle.fill", 19, colors: [style.foreground, style.soft])
         case .date:
             quiet(.regular); isBordered = lively; alignment = .right; setAccessibilityRole(.popUpButton)
             if title.isEmpty { symbol("calendar", 13) } else { imagePosition = .noImage; if tint != nil, tint != style.muted { font = .systemFont(ofSize: 13, weight: .semibold) } }
         case .text: push(.regular)
-        case let .start(switching): push(.large); bezelColor = Theme.text; tintProminence = .primary; symbol(switching ? "arrow.left.arrow.right" : "play.fill", 11, .semibold)
+        case let .start(switching): push(.large); bezelColor = Theme.text; tintProminence = .primary; symbol(switching ? "arrow.left.arrow.right" : "calendar.badge.plus", 11, .semibold)
         case .link: quiet(.small)
         case .open: quiet(.small); isBordered = lively
         case let .icon(icon): quiet(.regular); borderShape = .circle; image = icon.image(size: 14, weight: .medium); imagePosition = .imageOnly

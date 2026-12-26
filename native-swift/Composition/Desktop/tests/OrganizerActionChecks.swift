@@ -22,7 +22,7 @@ import TasksDomain
     organizer.commitComposing()
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
     try check("Confirming the drop creates a Google block linked to it", created.map {
-        $0.title == "Práctica 4 de Danza" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
+        $0.title == "Universidad" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
     } ?? false)
     try check("The dropped block shows as the task's block in the planner",
         planner.state.items.contains { $0.kind == .block && $0.taskID == practice && $0.start == fixture.at(15) && $0.editable })
@@ -43,13 +43,13 @@ import TasksDomain
         $0.eventID == block.eventID && CalendarDates.parse($0.start) == tomorrow.addingTimeInterval(1800)
     } && fixture.source.writes.filter { if case .setDue = $0.change { true } else { false } }.count == 1)
 
-    // ▶ «Hacer ahora» on a row → opens composition from now («Empezar 1 tarea»); ⌘↵ / commit starts the block.
+    // «Preparar bloque» opens composition from now; ⌘↵ / commit starts the block.
     column.onStart(call)
     try check("▶ on a task opens composition from now with the task checked", organizer.composing?.starts == true && organizer.composing?.tasks == [call])
     organizer.commitComposing()
     let started = fixture.runtime.sessions.snapshot().active
     try check("Confirming ▶ makes its one-hour block from now and starts it", started.map {
-        $0.objective == "Llamar al gestor" && $0.targetMs == 60 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
+        $0.objective == "Personal" && $0.targetMs == 60 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
     } ?? false && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == call })
     try check("The started block has the task as its active one", organizer.activeTask == call
         && organizer.runningBlock.map { organizer.state.blockTasks[$0.eventID]?.map(\.taskID) == [call] } == true)

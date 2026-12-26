@@ -145,7 +145,8 @@ private final class Shelf: SyncStore { var data: Data?; func load() throws -> Da
     func past(_ from: Double, _ length: Double) throws -> SyncWork? {
         fixture.clock.now = hour(from + length).addingTimeInterval(5).timeIntervalSince1970 * 1000; try organizer.runtime.sessions.tick(); organizer.sessionChanged(); organizer.render(); _ = photo(); return phone.picture.work
     }
-    organizer.startSession(title: "Suelta", minutes: 30, kind: "deep", taskID: nil); _ = photo(); let timed = phone.picture.work?.target, late30 = try past(22, 0.5)
+    try fixture.runtime.commands.configure(SessionConfiguration(minutes: 30, mode: "timer", kind: "deep"))
+    try fixture.runtime.commands.start(objective: "Suelta"); _ = photo(); let timed = phone.picture.work?.target, late30 = try past(22, 0.5)
     try check("notice: a loose timer past its time is sent without an end", timed == 1800 && late30?.running == true && late30?.target == nil && late30.map { Int($0.elapsed(at: hour(22.5))) } == 1800)
     organizer.finishOpen(); stand(at: 22.6); organizer.startBlock(refused); let long = try past(22.6, 0.4)
     try check("notice: that of a block keeps its end", long?.running == true && long?.target != nil); organizer.finishOpen()

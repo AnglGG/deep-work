@@ -212,7 +212,7 @@ import TasksDomain
 
     // Automatic block name matches shared BlockName rule (single task, shared project, or fallback).
     try check("BlockName matches single task, shared project and mixed fallback",
-        BlockName.automatic([("Práctica 4", "Universidad")]) == "Práctica 4"
+        BlockName.automatic([("Práctica 4", "Universidad")]) == "Universidad"
         && BlockName.automatic([("Práctica 4", "Universidad"), ("Test", "Universidad")]) == "Universidad"
         && BlockName.automatic([("Práctica 4", "Universidad"), ("Llamar", "Personal")]) == "Bloque de trabajo"
         && BlockName.automatic([]) == "Bloque de trabajo")

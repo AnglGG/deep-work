@@ -1,21 +1,43 @@
 import Foundation
+import Sessions
 import CalendarDomain
 
-/// ▶ on a column row while a block's session is open: the task becomes that block's active task (the same path as
-/// dropping it on the block, `focusDrop(_:inBlock:)`): it joins the block, a paused session resumes and no second
-/// session starts. With no session, or one not started from a block, ▶ keeps starting a session (`startTask`).
+/// A task can join the block in progress or prepare a new one.
 extension DesktopOrganizer {
-    /// The block the open session was started from, while the calendar still has it — whatever day is on screen.
     var runningBlock: CalendarEvent? {
-        guard let session = openSession, let id = sessionBlock(session) else { return nil }
-        return event(id) ?? todayEvents.first { $0.eventID == id } ?? googleCache.first { $0.eventID == id }
+        openSession.flatMap(workBlock)
     }
 
-    /// True when ▶ switched the running block's task instead of starting a session.
+    /// The session keeps its own plan even if Google later rejects the event. Never edit a missing event.
+    func workBlock(_ session: SessionRecord) -> CalendarEvent? {
+        guard let id = sessionBlock(session) else { return nil }
+        if let live = event(id) ?? todayEvents.first(where: { $0.eventID == id }) ?? googleCache.first(where: { $0.eventID == id }) {
+            return live
+        }
+        guard state.blockTasks[id] != nil, var plan = PlannedEvents.event(session) else { return nil }
+        plan.eventID = id; plan.editable = false
+        return plan
+    }
+
+    func discardUnstartedChecklist(_ id: String) {
+        guard state.blockTasks[id] != nil, openSession.flatMap(sessionBlock) != id,
+              !runtime.sessions.records().contains(where: { PlannedEvents.event($0)?.eventID == id }) else { return }
+        state.blockTasks[id] = nil; state.blockDays[id] = nil; saveState()
+    }
+
+    func currentBlock(containing ids: [String], in events: [CalendarEvent]? = nil) -> CalendarEvent? {
+        guard !ids.isEmpty else { return nil }
+        return (events ?? knownEvents).first { event in
+            guard event.ownedEditable, !event.allDay, !event.isSegment else { return false }
+            let kind = runtime.calendar.workKind(event)
+            return kind != "hidden" && OrganizerPlan.isBlock(event, kind: kind)
+                && inProgress(event) && ids.allSatisfy { alreadyAssigned($0, to: event) }
+        }
+    }
+
     func switchToTask(_ id: String) -> Bool {
-        guard let block = runningBlock, tasks.item(id: id) != nil else { return false }
-        stillHere()
-        if blockMinutes(block) != nil { focusDrop(id, inBlock: block) } else { switchFocus(to: id) }
+        guard let block = runningBlock, tasks.item(id: id)?.completed == false else { return false }
+        focusDrop(id, inBlock: block)
         return true
     }
 }

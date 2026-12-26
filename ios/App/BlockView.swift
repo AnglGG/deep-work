@@ -52,7 +52,7 @@ struct BlockView: View {
     /// Its tasks that still exist: one deleted leaves its name in the block.
     private var found: [TaskEntry] { block.tasks.compactMap { model.agenda.task($0) } }
     private var steps: [TaskEntry] {
-        guard live || phase == .done, room > 150, block.tasks.count > 1 else { return [] }
+        guard live || phase == .done, room > 150, !block.tasks.isEmpty else { return [] }
         return Array(found.prefix(max(0, Int((room - stepTop - 8 - (feet ? foot : 0)) / 34))))
     }
     private var corners: CGFloat { room < 34 ? 10 : 16 }
@@ -199,7 +199,8 @@ struct BlockView: View {
     private var whose: String? {
         guard !block.isEvent, !large else { return nil }
         if (phase == .planned || phase == .due), block.tasks.count > 1 { return " · \(block.tasks.count) tareas" }
-        return block.project.isEmpty ? nil : " · " + block.project
+        if block.tasks.count == 1, steps.isEmpty, let task = found.first, task.title != block.title { return " · " + task.title }
+        return block.project.isEmpty || block.project == block.title ? nil : " · " + block.project
     }
     private var when: String { "\(block.start.clock) – \((live ? block.end : end).clock)" }
 
@@ -311,7 +312,9 @@ struct BlockView: View {
         case .done: "hecho, \(Spanish.spokenDuration(block.workedTime(at: now)))"
         case .missed: "sin medir"
         }
-        return [block.title, block.project, hours, state].filter { !$0.isEmpty }.joined(separator: ", ")
+        let project = block.project == block.title ? "" : block.project
+        let contents = found.count == 1 ? found.first?.title ?? "" : found.isEmpty ? "" : "\(found.count) tareas"
+        return [block.title, project, hours, state, contents == block.title ? "" : contents].filter { !$0.isEmpty }.joined(separator: ", ")
     }
     @ViewBuilder private func actions(_ later: Date?) -> some View {
         if let later { Button(Spanish.move(block, to: later, now: now, model.calendar, whole: true)) { model.moveLater(block.id, to: later) } }

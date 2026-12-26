@@ -492,7 +492,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         let home = days[key]!, held = placed(), minute = calendar.dateInterval(of: .minute, for: now)!.start
 
         struct Wanted { var id: String, title: String, day: String, start: Date, length: TimeInterval, tasks: [String]; var isNew: Bool }
-        var wanted: [Wanted] = [], stretched: [(id: String, end: Date)] = [], later: [(task: TaskItem, day: String, length: TimeInterval, exact: Bool, from: Date?, to: Date?, what: String)] = []
+        var wanted: [Wanted] = [], stretched: [(id: String, end: Date)] = [], later: [(title: String, tasks: [String], day: String, length: TimeInterval, exact: Bool, from: Date?, to: Date?, what: String)] = []
         var removed: Set<String> = [], touched: Set<String> = [], dues: [SyncOp] = [], clashes: [String] = [], placedNow: Set<String> = [], notes: [String] = []
         var lines: [[String: Any?]] = []
 
@@ -547,15 +547,18 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 let range = days[target]!.range, list = try take((change.tareas ?? []) + (change.tarea.map { [$0] } ?? []), what)
                 guard let text = change.inicio else { throw AssistantProblem("falta_hora", "\(what): falta «inicio» (HH:MM). Para que Deep Work elija el hueco usa «colocar».") }
                 let start = try moment(text, range, what); try ahead(start, what)
-                let title = try name(change.titulo ?? list.first?.title, what)
+                let title = try name(change.titulo ?? (list.isEmpty ? nil : organizer.automaticBlockName(for: list.map(\.id))), what)
                 let end = try change.fin.map { try moment($0, range, what) }
                 if let end, end.timeIntervalSince(start) < 300 { throw AssistantProblem("hora_no_valida", "\(what): el fin tiene que ir después del inicio.") }
                 wanted.append(Wanted(id: UUID().uuidString, title: title, day: target, start: start, length: try end.map { $0.timeIntervalSince(start) } ?? length(change.duracion_min, what) ?? 3600,
                                      tasks: list.map(\.id), isNew: true))
             case "colocar":
-                guard let id = change.tarea ?? change.tareas?.first else { throw AssistantProblem("falta_tarea", "\(what): falta «tarea».") }
-                let range = days[target]!.range, task = try take([id], what)[0]
-                later.append((task, target, try length(change.duracion_min, what) ?? 3600, change.duracion_min != nil,
+                let ids = (change.tareas ?? []) + (change.tarea.map { [$0] } ?? [])
+                guard !ids.isEmpty else { throw AssistantProblem("falta_tarea", "Elige al menos una tarea para el bloque.") }
+                let range = days[target]!.range
+                _ = try take(ids, what)
+                let title = try name(change.titulo ?? organizer.automaticBlockName(for: ids), what)
+                later.append((title, ids, target, try length(change.duracion_min, what) ?? 3600, change.duracion_min != nil,
                               try change.desde.map { try moment($0, range, what) }, try change.hasta.map { try moment($0, range, what) }, what))
             case "fecha":
                 guard let id = change.tarea else { throw AssistantProblem("falta_tarea", "\(what): falta «tarea».") }
@@ -621,12 +624,12 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 // A length asked for is respected; without one, an hour or what the gap gives.
                 let least = place.exact ? place.length : min(place.length, 1800)
                 guard let span = DayGaps.place(in: gaps, after: from, lasting: place.length, minimum: least) else {
-                    throw AssistantProblem("no_cabe", "\(place.what): no queda un hueco de \(Int(least / 60)) min para «\(place.task.title)» el \(dayKey) entre las \(clock(from)) y las \(clock(to, in: day.range)). Acórtala, quita algo o pásala a otro día.")
+                    throw AssistantProblem("no_cabe", "\(place.what): no queda un hueco de \(Int(least / 60)) min para «\(place.title)» el \(dayKey) entre las \(clock(from)) y las \(clock(to, in: day.range)). Acórtala, quita algo o pásala a otro día.")
                 }
                 let id = UUID().uuidString
-                names[id] = place.task.title
+                names[id] = place.title
                 slots.append(DaySlot(id: id, start: span.start, end: span.end, fixed: true))
-                finals.append(Wanted(id: id, title: place.task.title, day: dayKey, start: span.start, length: span.duration, tasks: [place.task.id], isNew: true))
+                finals.append(Wanted(id: id, title: place.title, day: dayKey, start: span.start, length: span.duration, tasks: place.tasks, isNew: true))
             }
             result[dayKey] = slots.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
 
@@ -845,7 +848,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             guard start >= calendar.dateInterval(of: .minute, for: now)!.start else { throw AssistantProblem("hora_pasada", "Las \(hour) del \(day) ya pasaron; son las \(clock(now)). Di otra hora.") }
             let span = DateInterval(start: start, duration: try length(request.duracion_min, what) ?? 3600)
             clash = read.items.filter { $0.kind != .session && $0.start < span.end && $0.occupiedEnd > span.start }.map { "Coincide con «\($0.title)» (\(clock($0.start))–\(clock($0.end)))." }
-            ops.append(.createBlock(id: UUID().uuidString + "-b", title: title, span: SyncSpan(span), tasks: [SyncBlockTask(id: id, title: title)]))
+            ops.append(.createBlock(id: UUID().uuidString + "-b", title: organizer.automaticBlockName(for: [id]), span: SyncSpan(span), tasks: [SyncBlockTask(id: id, title: title)]))
             after["horas"] = hours(span)
         }
         guard request.titulo != nil || request.prioridad != nil || request.fecha != nil || request.hora != nil else {
@@ -927,6 +930,13 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         func named(_ title: String) -> String { title.isEmpty ? "Sin título" : title }
         let session = try organizer.orders().work(), block = session?.block ?? ""
         var receipt: Receipt?, extra: String?
+        func selectedTasks() throws -> [String] {
+            var seen = Set<String>()
+            let ids = ((request.tareas ?? []) + (request.tarea.map { [$0] } ?? [])).filter { seen.insert($0).inserted }
+            guard ids.count <= 30 else { throw AssistantProblem("demasiadas_tareas", "Elige hasta 30 tareas para el bloque.") }
+            for id in ids { _ = try openTask(id, "Bloque de trabajo") }
+            return ids
+        }
         switch request.accion ?? "" {
         case "empezar":
             if let open {
@@ -934,30 +944,47 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             }
             let minutes = Int(try length(request.duracion_min, "Empezar").map { $0 / 60 } ?? 0)
             let today = try await load(RoutineDays.key(now, calendar)).0
+            let ids = try selectedTasks()
             if let id = request.bloque {
-                guard let item = today.item(id), item.kind == .block, let event = today.events[id] else { throw AssistantProblem("bloque_desconocido", "Ese bloque no está en el día de hoy. Usa el valor «bloque» de ver_dia, o empieza una «tarea».") }
-                guard !item.finished else { throw AssistantProblem("bloque_terminado", "«\(item.title)» ya está terminado. Empieza una tarea o un título para abrir un bloque nuevo.") }
-                guard item.end > now else { throw AssistantProblem("bloque_pasado", "«\(item.title)» acabó a las \(clock(item.end)). Muévelo con organizar o empieza su tarea para abrir un bloque desde ahora.") }
+                guard ids.isEmpty else { throw AssistantProblem("elige_bloque", "Empieza el bloque por su identificador y usa «añadir» para incluir más tareas.") }
+                guard let item = today.item(id), item.kind == .block, let event = today.events[id] else { throw AssistantProblem("bloque_desconocido", "Ese bloque no está en el día de hoy. Usa el valor «bloque» de ver_dia, o prepara un bloque nuevo.") }
+                guard !item.finished else { throw AssistantProblem("bloque_terminado", "«\(item.title)» ya está terminado. Abre otro bloque con sus tareas o un título.") }
+                guard item.end > now else { throw AssistantProblem("bloque_pasado", "«\(item.title)» acabó a las \(clock(item.end)). Muévelo con organizar o abre un nuevo bloque con sus tareas.") }
                 try await order([.startWork(block: event.eventID, at: now)], title: item.title, code: "no_hecho")
             } else {
-                let task = try request.tarea.map { try openTask($0, "Empezar") }
-                // Its later block is Ángel's plan: it stays, and the AI offers to take it away.
-                if let task, let block = placed()[task.id], block.start > now {
-                    extra = "La tarea sigue también en «\(block.title)» (\(DesktopOrganizer.blockLabel(block.start, now: now, calendar: calendar))). Pregunta a Ángel si quitas ese bloque con organizar."
+                let planned = placed()
+                let later = ids.compactMap { planned[$0] }.filter { $0.start > now }
+                if let first = later.first {
+                    extra = "Se conserva la planificación posterior, incluido «\(first.title)» (\(DesktopOrganizer.blockLabel(first.start, now: now, calendar: calendar)))."
                 }
-                if let task, let own = today.items.first(where: { $0.kind == .block && $0.start <= now && $0.end > now && !$0.finished && today.events[$0.id].map(organizer.checklist)?.contains(task.id) == true }) {
-                    try await order([.startWork(block: own.id, at: now)], title: own.title, code: "no_hecho")
-                    organizer.switchFocus(to: task.id)
+                if let first = ids.first, let own = organizer.currentBlock(containing: ids, in: today.items.compactMap { today.events[$0.id] }) {
+                    try await order([.startWork(block: own.eventID, at: now)], title: own.title, code: "no_hecho")
+                    if organizer.runningBlock?.eventID == own.eventID { organizer.switchFocus(to: first) }
                 } else {
-                    let title = try name(request.titulo ?? task?.title, "Empezar")
+                    let title = try name(request.titulo ?? (ids.isEmpty ? nil : organizer.automaticBlockName(for: ids)), "Empezar")
                     // Without a length: an hour, or up to the next thing of the day.
                     let next = today.items.filter { $0.kind != .session && $0.start > now }.map { Int($0.start.timeIntervalSince(now) / 60) }.min() ?? 60
                     let from = calendar.dateInterval(of: .minute, for: now)!.start, length = minutes > 0 ? minutes : next >= 15 ? min(60, next) : 60, id = UUID().uuidString
-                    try await order([.createBlock(id: id, title: title, span: SyncSpan(start: from, end: from.addingTimeInterval(TimeInterval(length * 60))), tasks: blockTasks(task.map { [$0.id] } ?? [])),
+                    try await order([.createBlock(id: id, title: title, span: SyncSpan(start: from, end: from.addingTimeInterval(TimeInterval(length * 60))), tasks: blockTasks(ids)),
                                      .startWork(block: id, at: now)], title: title, code: "no_hecho")
                 }
             }
             guard organizer.openSession != nil else { throw AssistantProblem("no_hecho", "El bloque no ha empezado. Mira el día con ver_dia.") }
+        case "añadir":
+            guard let event = organizer.runningBlock, event.ownedEditable, !event.allDay,
+                  request.bloque == nil || request.bloque == event.eventID,
+                  OrganizerPlan.isBlock(event, kind: organizer.runtime.calendar.workKind(event)),
+                  let at = CalendarDates.parse(event.start) else {
+                throw AssistantProblem("nada_en_marcha", "No encuentro ese bloque de trabajo en marcha.")
+            }
+            let ids = try selectedTasks()
+            guard !ids.isEmpty else { throw AssistantProblem("falta_tarea", "Elige qué tareas añadir al bloque.") }
+            let list = organizer.checklist(event), additions = ids.filter { !list.contains($0) }
+            if additions.isEmpty { extra = "Las tareas ya están en el bloque."; break }
+            let before = SyncBlockText(title: event.title, tasks: blockTasks(list))
+            let after = SyncBlockText(title: event.title, tasks: blockTasks(list + additions))
+            receipt = try await run([.editBlock(id: event.eventID, at: at, from: before, to: after)],
+                                    title: "Añadir tareas a «\(event.title)»", code: "no_hecho").0
         case "pausar":
             guard open?.phase == "running" else { throw AssistantProblem("nada_en_marcha", open == nil ? "No hay ningún bloque en marcha." : "El bloque ya está en pausa.") }
             try await order([.pauseWork(block: block, title: session?.title ?? "", since: nil, at: now)], title: "Pausar", code: "no_hecho")
@@ -968,7 +995,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
             guard let open else { throw AssistantProblem("nada_en_marcha", "No hay ningún bloque en marcha.") }
             receipt = try await run([.finishWork(block: block, title: open.objective, since: nil, at: now)], title: "Terminar «\(named(open.objective))»", code: "no_hecho").0
             extra = "Terminado. Si alguna de sus tareas está acabada, pregunta a Ángel y usa completar."
-        default: throw AssistantProblem("accion_desconocida", "Las acciones son empezar, pausar, seguir y terminar.")
+        default: throw AssistantProblem("accion_desconocida", "Las acciones son empezar, añadir, pausar, seguir y terminar.")
         }
         organizer.render()
         let active = organizer.openSession, snapshot = organizer.runtime.sessions.snapshot()

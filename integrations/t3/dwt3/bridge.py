@@ -47,6 +47,7 @@ class BridgeError(Exception):
 
 APP_ERRORS = {
     "busy": ("Ya hay una sesión en marcha: termínala antes de empezar otra.", 409),
+    "calendar_block_failed": ("No se pudo crear el bloque de trabajo. Revisa el calendario y vuelve a intentarlo.", 409),
     "unknown_task": ("Esa tarea ya no está en Deep Work. Actualiza la lista.", 409),
     "invalid_state": ("Esa acción no encaja con el estado actual de la sesión.", 409),
     "invalid_fields": ("Datos no válidos para Deep Work.", 400),
@@ -175,9 +176,15 @@ class Bridge:
             raise BridgeError("invalid_fields", "El objetivo admite hasta 180 caracteres.")
         if kind not in KINDS:
             raise BridgeError("invalid_fields", "El tipo es deep o shallow.")
+        if task is not None:
+            ids = task if isinstance(task, list) else [task]
+            if not 1 <= len(ids) <= 30 or not all(isinstance(item, str) and item.strip() for item in ids):
+                raise BridgeError("invalid_fields", "Elige entre una y treinta tareas para el bloque.")
+            ids = list(dict.fromkeys(ids))
+            task = ids if len(ids) > 1 else ids[0]
         began = self.clock()
         try:
-            answer = guarded(lambda: self.deep_work.start(minutes, objective, kind, task or None))
+            answer = guarded(lambda: self.deep_work.start(minutes, objective, kind, task), probe=task is not None)
         except BridgeError as error:
             # A slow calendar write can keep Deep Work busy past the wait. If the session started anyway, carry on.
             # Only a session that began after this request and is the one asked for (same task or objective).
@@ -190,7 +197,12 @@ class Bridge:
             active = focus.get("active") or {}
             started = parse(active.get("startedAt"))
             current = (active.get("task") or {}).get("id")
-            same = active.get("kind") == kind and active.get("targetMs") == minutes * 60000 and (current == task if task else not current and active.get("objective") == (objective or "Deep work"))
+            if task:
+                included = {item["id"] for item in active.get("blockTasks", [])}
+                same = current == ids[0] and (len(ids) == 1 or included.issuperset(ids))
+            else:
+                same = not current and active.get("objective") == (objective or "Deep work")
+            same = same and active.get("kind") == kind and active.get("targetMs") == minutes * 60000
             if not active.get("id") or not started or started < began - timedelta(seconds=5) or not same:
                 raise error from None
             answer = {"focus": focus, "warning": "slow_start"}

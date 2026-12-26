@@ -7,9 +7,7 @@ import TasksDomain
 @testable import PlannerUI
 @testable import AppShell
 
-/// ▶ on a column row. Before: it always started a session (with one open, the «Terminar y cambiar» offer). Now, with
-/// a block's session open it switches that block's active task (no second session, a paused one resumes) and reads
-/// «Cambiar a esta tarea»; with no session it starts one as before. Renders in light and dark go to the run directory.
+/// A row prepares a block or adds the task to the one already running, including a paused one.
 @MainActor func organizerRowStartChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let fixture = try OrganizerFixture(root)
@@ -19,8 +17,8 @@ import TasksDomain
     func setClock(_ date: Date) { fixture.clock.now = date.timeIntervalSince1970 * 1000 }
 
     organizer.render()
-    try check("With no session ▶ is «Hacer ahora» (its block from now)", !column.context.switching
-        && column.rows[call].map { if case .play = $0.playButton.kind { $0.playButton.toolTip?.hasPrefix("Hacer ahora") == true } else { false } } == true)
+    try check("With no session ▶ is «Preparar bloque» (its block from now)", !column.context.switching
+        && column.rows[call].map { if case .play = $0.playButton.kind { $0.playButton.toolTip?.hasPrefix("Preparar bloque") == true } else { false } } == true)
 
     // A block of a task, started by dropping it on the hour and confirming: its session runs with that task active.
     setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14)); organizer.commitComposing()
@@ -72,19 +70,69 @@ import TasksDomain
         split.tasks[budget]?.seconds == 240 && split.tasks[practice]?.seconds == 120 && split.focus == 360)
     notch.stop()
 
-    // No session: ▶ starts one, as before.
+    // After finishing the block a row prepares a new one.
     try fixture.runtime.commands.finish()
     if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     organizer.render()
-    try check("After the block ▶ is «Empezar» again", !column.context.switching)
+    try check("After the block the row prepares a new block again", !column.context.switching)
     try check("A block ended before its hour gives its pending tasks back to the bandeja at once",
         column.rows[call] != nil && !column.context.planned.contains(call))
     let ideas = fixture.taskID("t5")
+    organizer.mode = .week
+    organizer.render()
     column.rows[ideas]!.start()
     try check("With no session ▶ opens composition from now with the task checked",
-        organizer.composing?.starts == true && organizer.composing?.tasks == [ideas])
+        organizer.mode == .day && organizer.composing?.starts == true && organizer.composing?.tasks == [ideas])
+    fixture.service.rejectedCreates = ["Bloque de trabajo"]
+    organizer.commitComposing()
+    try check("Refusing the calendar write keeps the draft intact and starts nothing",
+        organizer.composing?.tasks == [ideas] && organizer.openSession == nil)
+    fixture.service.rejectedCreates = []
     organizer.commitComposing()
     try check("Confirming ▶ starts a session for the task",
-        fixture.runtime.sessions.snapshot().active?.objective == "Ideas para el blog" && organizer.activeTask == ideas)
+        organizer.openSession?.objective == "Bloque de trabajo" && organizer.activeTask == ideas
+            && organizer.runningBlock.map(organizer.checklist) == [ideas])
+    try fixture.runtime.commands.finish()
+    if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    setClock(fixture.at(17))
+    var segment = fixture.event("Tramo", fixture.at(17), fixture.at(18), url: OrganizerPlan.blockURL(taskID: budget))
+    segment.notes = "deepwork-session:record"
+    fixture.service.events.append(segment)
+    organizer.createBlock(title: "Cierre", start: fixture.at(17), end: fixture.at(18), tasks: [call, budget])
+    organizer.render()
+    let count = fixture.service.events.count
+    organizer.startTask(budget, minutes: nil)
+    try check("A second task in the current scheduled block reuses it without a separate timer or draft",
+        organizer.openSession?.objective == "Cierre" && organizer.activeTask == budget && organizer.composing == nil
+            && fixture.service.events.count == count && organizer.runningBlock.map(organizer.checklist) == [call, budget])
+    try fixture.runtime.commands.finish()
+    if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+    setClock(fixture.at(18))
+    organizer.createBlock(title: "Escribir", start: fixture.at(18), end: fixture.at(18, 30), taskID: ideas)
+    organizer.startTask(ideas, minutes: nil)
+    guard let writing = organizer.runningBlock else { try check("Writing block starts", false); return }
+    organizer.removeFromBlock(writing.eventID, ideas)
+    setClock(fixture.at(18, 15))
+    try fixture.runtime.commands.finish(); organizer.sessionChanged()
+    try check("An unassigned task stays open and isn't offered for completion on finish",
+        organizer.tasks.item(id: ideas)?.completed == false && fixture.app.shell.view.undoButton.title != "Marcar hecha")
+    if organizer.openSession != nil { try fixture.runtime.commands.finish() }
+
+    setClock(fixture.at(19))
+    fixture.service.createsShown = true; fixture.service.refusesShown = true
+    organizer.startTask(ideas, minutes: nil); organizer.startTask(call, minutes: nil)
+    organizer.commitComposing()
+    guard let running = organizer.openSession, let shown = organizer.runningBlock else {
+        try check("The block starts while the calendar confirms it", false); return
+    }
+    try check("The calendar rejects the provisional event", spin {
+        organizer.blockWrites[shown.eventID] == nil && !fixture.service.events.contains { $0.eventID == shown.eventID }
+    })
+    organizer.render()
+    try check("A late refusal keeps the local block and the full checklist without offering calendar edits",
+        organizer.runningBlock?.ownedEditable == false && organizer.runningBlock.map(organizer.checklist) == [ideas, call])
+    organizer.startTask(call, minutes: nil)
+    try check("Switching tasks after a late refusal stays in that session",
+        organizer.openSession?.id == running.id && organizer.activeTask == call && organizer.composing == nil)
     try check("Row start fixture stays hidden", !fixture.window.window.isVisible)
 }

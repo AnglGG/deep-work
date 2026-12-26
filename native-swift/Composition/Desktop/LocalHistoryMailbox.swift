@@ -11,7 +11,7 @@ import Contracts
         let version: String?, objective: String?, kind: String?, note: String?
         let start: String?, end: String?
         // Focus control (T3): a new session's length and task, and the range of a session listing.
-        var minutes: Int? = nil, task: String? = nil, from: String? = nil, to: String? = nil
+        var minutes: Int? = nil, task: String? = nil, tasks: [String]? = nil, from: String? = nil, to: String? = nil
         /// `assistant_*` (integrations/mcp).
         var assistant: AssistantRequest? = nil
     }

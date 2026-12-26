@@ -30,13 +30,14 @@
 
       <form id="start-form" class="card" hidden>
         <label class="field">
-          <span>Qué vas a hacer</span>
-          <input id="objective" maxlength="180" autocomplete="off" placeholder="Opcional: si eliges tarea, se usa su nombre">
+          <span>Nombre del bloque</span>
+          <input id="objective" maxlength="180" autocomplete="off" placeholder="Opcional">
         </label>
         <label class="field">
-          <span>Tarea</span>
-          <select id="task"><option value="">Sin tarea</option></select>
+          <span>Tareas del bloque</span>
+          <select id="task"><option value="">Añadir tarea…</option></select>
         </label>
+        <div class="durations" id="chosen-tasks" hidden></div>
         <button type="button" id="reload-tasks" class="link">Actualizar tareas</button>
         <label class="field">
           <span>Proyecto</span>
@@ -57,7 +58,7 @@
           <button type="button" data-kind="deep" aria-pressed="true">Profundo</button>
           <button type="button" data-kind="shallow" aria-pressed="false">Ligero</button>
         </fieldset>
-        <button class="primary" id="start" type="submit">Empezar foco</button>
+        <button class="primary" id="start" type="submit">Empezar bloque</button>
         <p class="hint">También en Deep Work o pidiéndoselo a T3 en cualquier hilo: es la misma sesión.</p>
       </form>
 

@@ -17,13 +17,19 @@ Habla por stdin/stdout con la IA y, por cada herramienta, deja una petición en 
 | `organizar` | Vista previa de un plan (crear, colocar, mover, estirar, quitar, fecha): cambios, choques y cómo queda | No |
 | `aplicar_plan` | Aplica ese plan, entero o nada | Sí |
 | `completar` | Marca hechas una o varias tareas, o las reabre | Sí |
-| `bloque_en_marcha` | Empezar, pausar, seguir, terminar | Sí |
+| `bloque_en_marcha` | Empezar, añadir tareas, pausar, seguir o terminar un bloque | Sí |
 | `buscar` | Tareas, bloques, eventos y sesiones trabajadas | No |
 | `ver_tiempo` | Lo trabajado en unos días (los últimos 7 si no se dice; 31 como mucho), por título, y aparte los bloques pasados sin medir. El proyecto, solo si lo dicen sus tareas; lo que Ángel marcó como personal no cuenta | No |
 | `lo_hice` | Cuenta a sus horas previstas bloques pasados sin medir, como «Lo hice» en la app. Todos o ninguno | Sí |
 | `deshacer` | Quita entero el cambio que se le diga con `cambio`, el valor que recibió ese hilo al hacerlo. Sin él no deshace nada | Sí |
 
 No hay forma de borrar tareas ni de tocar reuniones. Deshacer algo recién apuntado sí retira la tarea que se creó.
+
+## Trabajar con varias tareas
+
+Para «empieza un bloque con estas dos tareas», llama una vez a `bloque_en_marcha` con `accion` igual a `empezar` y los dos identificadores en `tareas`. Si ya hay un bloque previsto a esta hora que las incluye, Deep Work lo reutiliza. Para planificarlas sin empezar, usa `crear` o `colocar` en `organizar` con esa misma lista.
+
+«Añade esta otra al bloque» usa `accion` igual a `añadir`. Mantiene la tarea en foco y la sesión. Terminar el bloque conserva las tareas pendientes. Solo se llama a `completar` cuando Ángel pide marcarlas hechas.
 
 ## Reglas del plan
 

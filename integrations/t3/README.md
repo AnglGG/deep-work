@@ -28,7 +28,7 @@ semanal.
   Si ya estaba en marcha, reutiliza el existente.
 - No hay que vincular nada: los hilos se abren con el comando `t3` que instala T3 Code (`~/.t3/bin/t3 thread start|send|show|list`),
   que usa las credenciales locales de este Mac. Con T3 cerrado, el cierre queda «fallido: T3 Code no estaba abierto».
-- Desde cualquier hilo: «empieza una hora de foco en la práctica de Danza», o `deep-work-t3 start --minutes 60 --task ID`.
+- Desde cualquier hilo: «empieza una hora de foco en la práctica de Danza», o `deep-work-t3 start --minutes 60 --task ID`. Repite `--task ID` para añadir más tareas al mismo bloque. La primera queda en foco.
 - Al terminar una sesión, desde donde sea (app, notch, panel o T3), Deep Work llama a `deep-work-t3 auto-close ID`
   (`T3CloseTrigger.swift`). Es un proceso breve (vigila el arranque del agente del cierre 90 s y termina), no
   un agente residente. Con el panel abierto, su vigilante hace lo mismo.

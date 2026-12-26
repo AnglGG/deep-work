@@ -30,11 +30,11 @@ import TasksDomain
 }
 
 @MainActor private func ask(_ mailbox: LocalHistoryMailbox, _ operation: String, id: String? = nil, minutes: Int? = nil, objective: String? = nil,
-                            kind: String? = nil, task: String? = nil, from: String? = nil, to: String? = nil,
+                            kind: String? = nil, task: String? = nil, tasks: [String]? = nil, from: String? = nil, to: String? = nil,
                             token: String? = nil) -> LocalHistoryMailbox.Response {
     mailbox.handleHistoryRequest(LocalHistoryMailbox.Request(token: token ?? mailbox.token, operation: operation, id: id,
         version: nil, objective: objective, kind: kind, note: nil, start: nil, end: nil,
-        minutes: minutes, task: task, from: from, to: to))
+        minutes: minutes, task: task, tasks: tasks, from: from, to: to))
 }
 
 @MainActor private func plainFocusChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -158,8 +158,8 @@ import TasksDomain
 
     let started = ask(mailbox, "focus_start", minutes: 60, task: practice)
     let block = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
-    try check("With the organizer a start makes a block from this minute for its length, titled after the task",
-        started.ok && started.warning == nil && block.map { $0.title == "Práctica 4 de Danza"
+    try check("With the organizer a start makes a block from this minute for its length, named for the project",
+        started.ok && started.warning == nil && block.map { $0.title == "Universidad"
             && CalendarDates.parse($0.start) == fixture.at(14) && CalendarDates.parse($0.end) == fixture.at(15) } == true)
     try check("…starts that block's session with the task active, as the status reports",
         organizer.openSession.map { organizer.sessionBlock($0) == block?.eventID } == true && organizer.activeTask == practice
@@ -174,12 +174,14 @@ import TasksDomain
     organizer.sessionChanged(); organizer.sessionChanged()
     try check("Its end is announced once (the T3 closing trigger), wherever it was finished", finishedIDs == [first].compactMap { $0 })
 
-    fixture.service.rejectedCreates = ["Práctica 4 de Danza"]
+    fixture.service.rejectedCreates = ["Universidad", "Libre"]
     let offline = ask(mailbox, "focus_start", minutes: 25, task: practice)
-    try check("When Calendar refuses the block the session still starts, without a block, and says so",
-        offline.ok && offline.warning == "calendar_block_failed" && offline.focus?.active?.objective == "Práctica 4 de Danza"
-            && offline.focus?.active?.targetMs == 25 * 60000 && fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 1)
-    try check("…and keeps the chosen task linked to it", offline.focus?.active?.task?.id == practice)
+    try check("A refused block cannot leave its task running on a free timer",
+        !offline.ok && offline.error == "calendar_block_failed" && offline.focus?.active == nil && organizer.openSession == nil
+            && fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 1)
+    let free = ask(mailbox, "focus_start", minutes: 25, objective: "Libre")
+    try check("A timer without any task still works offline", free.ok && free.warning == "calendar_block_failed"
+        && free.focus?.active?.targetMs == 25 * 60000 && free.focus?.active?.task == nil)
     _ = ask(mailbox, "focus_finish")
 
     fixture.service.rejectedCreates = []
@@ -187,6 +189,17 @@ import TasksDomain
     try check("An objective named apart from the task is the session's objective, with the task still active",
         named.ok && named.warning == nil && named.focus?.active?.objective == "Validar las capturas"
             && named.focus?.active?.task?.id == practice)
+    _ = ask(mailbox, "focus_finish")
+
+    let total = fixture.service.events.count
+    let invalid = ask(mailbox, "focus_start_block", minutes: 45, tasks: [practice, "missing"])
+    try check("An invalid task prevents any part of a T3 block from starting",
+        invalid.error == "unknown_task" && organizer.openSession == nil && fixture.service.events.count == total)
+    let group = ask(mailbox, "focus_start_block", minutes: 45, tasks: [practice, blog, practice])
+    try check("T3 starts one block for all selected tasks and only the first receives time",
+        group.ok && fixture.service.events.count == total + 1 && group.focus?.active?.task?.id == practice
+            && group.focus?.active?.blockTasks.map(\.id) == [practice, blog]
+            && organizer.runningBlock.map(organizer.checklist) == [practice, blog])
     _ = ask(mailbox, "focus_finish")
 
     let folder = root.appendingPathComponent("trigger")

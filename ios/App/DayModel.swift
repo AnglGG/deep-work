@@ -313,13 +313,13 @@ import WidgetKit
         let n = block.tasks.compactMap { saved.task($0) }.count { !$0.done }
         return n == 0 ? "" : n == 1 ? ". Queda 1 tarea" : ". Quedan \(n) tareas"
     }
-    func finish(written: Set<String> = []) {
+    func finish() {
         close(); var ended: Block?
-        change(ended.map { "\($0.title), \(Spanish.duration($0.workedTime(at: now)))" + left($0) }) { ended = $0.finish(now: now, calendar, written: written) }
+        change(ended.map { "\($0.title), \(Spanish.duration($0.workedTime(at: now)))" + left($0) }) { ended = $0.finish(now: now, calendar) }
         Haptic.close(); askIfAhead()
     }
     func extend(_ block: Block) { move(block.id, end: block.projectedEnd(at: now).addingTimeInterval(900)) }
-    func didIt(_ id: String, written: Set<String> = []) { close(); change("Hecho") { $0.didIt(id, written: written) }; Haptic.close() }
+    func didIt(_ id: String) { close(); change("Bloque registrado") { $0.didIt(id) }; Haptic.close() }
     /// To the hour its button said; if that was taken meanwhile nothing moves, and the button says the new one.
     func moveLater(_ id: String, to start: Date) {
         close(); var went = false
@@ -442,6 +442,17 @@ import WidgetKit
         show(BlockPlan(start: start, length: duration, tasks: tasks))
         Haptic.pick(light: true); scroll(to: start)
     }
+    func canAddToRunning(_ task: TaskEntry) -> Bool {
+        guard !task.done, let block = saved.running(at: now), !block.isEvent else { return false }
+        return !block.tasks.contains(task.id)
+    }
+
+    func addToRunning(_ task: TaskEntry) {
+        guard !busy(), canAddToRunning(task), let block = saved.running(at: now) else { return }
+        show(saved.plan(for: block))
+        pick(task.id); keepPlan()
+    }
+
     /// In the first gap from the day on screen, opening the multi-task sheet with `task` checked.
     func openPlan(for task: TaskEntry) {
         let startDay = max(day, today)

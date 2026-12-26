@@ -205,6 +205,14 @@ class ControlChannel(unittest.TestCase):
             self.assertNotIsInstance(caught.exception, control.ControlTimeout)
             self.assertEqual(list(directory.glob("*.request")), [])
 
+    def test_tasks_are_sent_as_one_block_even_with_a_single_task(self):
+        for chosen, ids in [("a", ["a"]), (["a", "b"], ["a", "b"])]:
+            with mock.patch.object(control, "request", return_value={"ok": True}) as sent:
+                control.DeepWork("/x").start(45, task=chosen)
+            sent.assert_called_once()
+            self.assertEqual(sent.call_args.args[0], {"operation": "focus_start_block", "minutes": 45,
+                                                     "objective": "", "kind": "deep", "tasks": ids})
+
     def test_sync_waits_for_the_read_longer_than_other_calls(self):
         with mock.patch.object(control, "request", return_value={"ok": True}) as sent:
             control.DeepWork("/x", timeout=10).sync()
@@ -290,6 +298,15 @@ class BridgeRules(Base):
         with self.assertRaises(BridgeError) as caught:
             self.bridge.start(30)
         self.assertEqual((caught.exception.code, caught.exception.status), ("busy", 409))
+
+    def test_start_keeps_the_order_and_sends_one_request_for_the_whole_block(self):
+        for invalid in ([], ["a", ""], ["a", None], ["a"] * 31):
+            with self.assertRaises(BridgeError):
+                self.bridge.start(30, task=invalid)
+        self.assertEqual(self.app.calls, [])
+        with mock.patch.object(self.app, "start", return_value={"ok": True, "focus": {"active": {"id": "S"}}}) as start:
+            self.bridge.start(30, task=["b", "a", "b"])
+            start.assert_called_once_with(30, "", "deep", ["b", "a"])
 
     def test_sync_returns_the_apps_read_with_errors_per_origin(self):
         value = self.bridge.sync()

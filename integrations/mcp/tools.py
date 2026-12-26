@@ -32,13 +32,13 @@ def schema(properties, required=()):
 
 CHANGE = schema({
     "accion": {"type": "string", "enum": ["crear", "colocar", "mover", "estirar", "quitar", "fecha"], "description":
-        "crear: bloque nuevo a una hora (inicio y titulo o tareas). colocar: Deep Work busca el primer hueco para una tarea (tarea). "
+        "crear: bloque nuevo a una hora (inicio y titulo o tareas). colocar: Deep Work busca un hueco para un bloque con una o varias tareas. "
         "mover: bloque a otra hora (bloque, inicio). estirar: cambia cuándo acaba un bloque, también el que está en marcha (bloque y fin o duracion_min). "
         "quitar: quita un bloque; sus tareas vuelven a la lista (bloque). fecha: cambia el día de una tarea (tarea, fecha)."},
     "bloque": {"type": "string", "description": BLOCK},
     "tarea": {"type": "string", "description": TASK},
-    "tareas": {"type": "array", "items": {"type": "string"}, "description": "crear: tareas que van dentro del bloque. " + TASK},
-    "titulo": {"type": "string", "description": "crear: título del bloque. Sin él, el de su primera tarea."},
+    "tareas": {"type": "array", "items": {"type": "string"}, "description": "Tareas del mismo bloque al crear o colocar. " + TASK},
+    "titulo": {"type": "string", "description": "Título opcional del bloque al crear o colocar. Por defecto se usa el proyecto común o «Bloque de trabajo»."},
     "inicio": hour("HH:MM en 24 h."),
     "fin": hour("HH:MM en 24 h."),
     "duracion_min": {"type": "integer", "minimum": 5, "maximum": 720, "description": "Minutos. Al crear o colocar, 60 si no se dice."},
@@ -103,12 +103,15 @@ TOOLS = [
          schema({"tareas": {"type": "array", "minItems": 1, "maxItems": 30, "items": {"type": "string"}, "description": TASK},
                  "hecha": {"type": "boolean", "description": "false para reabrirlas. Sin él, true."},
                  "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere completar también la siguiente fecha de una que se repite y se acaba de completar."}}, ["tareas"])),
-    tool("bloque_en_marcha", "assistant_work", "Empezar, pausar o terminar",
-         "Controla el bloque que Ángel está trabajando ahora, con su cuenta atrás. empezar: un «bloque» de hoy, una «tarea» o un «titulo» (abre un bloque desde ahora). "
-         "pausar, seguir y terminar: el que está en marcha. Solo hay uno a la vez. Para alargarlo usa organizar con estirar. Hazlo solo si Ángel lo pide.",
-         schema({"accion": {"type": "string", "enum": ["empezar", "pausar", "seguir", "terminar"]},
-                 "bloque": {"type": "string", "description": "empezar: " + BLOCK}, "tarea": {"type": "string", "description": "empezar: " + TASK},
-                 "titulo": {"type": "string", "maxLength": 180, "description": "empezar: en qué va a trabajar, si no es una tarea."},
+    tool("bloque_en_marcha", "assistant_work", "Trabajar en un bloque",
+         "Siempre se trabaja en un bloque, incluso con una sola tarea. Usa empezar con el identificador de un bloque de hoy "
+         "o con una lista de tareas para un único bloque desde ahora. Puedes darle un título. "
+         "Usa añadir para incluir más tareas en el bloque actual sin interrumpirlo. Pausar, seguir y terminar actúan sobre ese bloque. "
+         "Terminar deja las tareas pendientes. Solo usa completar si Ángel lo pide. Para alargarlo usa organizar con estirar.",
+         schema({"accion": {"type": "string", "enum": ["empezar", "añadir", "pausar", "seguir", "terminar"]},
+                 "bloque": {"type": "string", "description": BLOCK}, "tarea": {"type": "string", "description": TASK},
+                 "tareas": {"type": "array", "minItems": 1, "maxItems": 30, "items": {"type": "string"}, "description": "Para empezar o añadir. " + TASK},
+                 "titulo": {"type": "string", "maxLength": 180, "description": "Nombre del nuevo bloque."},
                  "duracion_min": {"type": "integer", "minimum": 5, "maximum": 720, "description": "empezar con tarea o título. Sin él, 60 o hasta lo siguiente del día."}},
                 ["accion"])),
     tool("buscar", "assistant_search", "Buscar",

@@ -148,12 +148,12 @@ import RoutinesDomain
         && screen.column.onReturnFromResult() && organizer.mode == previousMode && organizer.anchor == previousDate)
     organizer.anchor = fixture.today; organizer.render()
 
-    // ▶ «Hacer ahora» (diseño B): the task's block from now; the notch carries its title; when it ends Deep Work offers
+    // «Preparar bloque» from now; the notch carries its title; when it ends Deep Work offers
     // to mark the task done.
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60)
     organizer.commitComposing()
-    try check("A task's block shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Danza"
+    try check("The notch shows the block name, with the task still in focus", shell.presentation.objective == "Universidad" && organizer.activeTask == t1
         && shell.presentation.planned == "1 h"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
     setClock(fixture.at(20, 5))
@@ -266,8 +266,12 @@ import RoutinesDomain
               first != nil && fixture.runtime.sessions.snapshot().active?.id == first && organizer.activeTask == t4
               && shell.view.undoButton.title != "Terminar y cambiar")
     try fixture.runtime.commands.finish(); organizer.sessionChanged(); organizer.render()
-    // A session not started from a block (the fallback without a calendar) is still named before a block replaces it.
-    organizer.startSession(title: "Repaso libre", minutes: 30, kind: "deep", taskID: nil)
+    // A free timer is still named before a block replaces it.
+    try fixture.runtime.commands.start(objective: "Repaso libre")
+    let freeID = organizer.openSession?.id
+    organizer.startTask(t4, minutes: 20)
+    try check("A task never attaches to a free timer", freeID != nil && organizer.openSession?.id == freeID
+        && organizer.activeTask == nil && organizer.composing == nil)
     // The planner's block ▶ takes the same path: the open session is named and switched, never a dead end.
     let block = try fixture.runtime.calendar.create(title: "Bloque de Danza", start: CalendarDates.text(fixture.at(15)), end: CalendarDates.text(fixture.at(16)),
         kind: "deep", url: OrganizerPlan.blockURL(taskID: t1))

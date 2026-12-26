@@ -186,7 +186,7 @@ final class FlowTests: XCTestCase {
         tap("plan-guardar")
         let made = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Bloque de trabajo'")).firstMatch
         XCTAssertTrue(made.appears(within: patience)); XCTAssertTrue(made.label.contains("de 13:00 a 14:00"))
-        bar("Tareas"); rows(7); bar("Día")
+        bar("Tareas"); rows(12); bar("Día")
         tap("bloque-danza"); app.steppers.firstMatch.buttons.firstMatch.tap(); tap("plan-nombre"); XCTAssertTrue(app.keyboards.firstMatch.appears(within: patience)); find("plan-nombre").typeText(" y repaso\n"); down(to: "elegir-c"); tap("elegir-c"); picture("bloque-editar"); tap("plan-guardar")
         wait("bloque-danza", "Práctica 4 de Danza y repaso"); wait("bloque-danza", "de 15:30 a 16:45")
         tap("deshacer"); wait("bloque-danza", "de 15:30 a 17:00")
@@ -247,6 +247,15 @@ final class FlowTests: XCTestCase {
         find("plan-nombre").typeText(text); XCTAssertEqual(find("plan-nombre").value as? String, "Práctica 4 de Danza" + text)
         tap("plan-guardar"); wait("bloque-danza", "Práctica 4 de Danza" + text)
     }
+    func testAddingToRunningBlockOnlyChecksSavedTasks() {
+        launch(); bar("Tareas"); tap("tarea-b"); tap("ficha-añadir-al-bloque")
+        wait("elegir-b", "Quitar "); tap("elegir-b"); wait("elegir-b", "Añadir ")
+        tap("elegir-b"); tap("plan-guardar")
+        XCTAssertTrue(find("plan-guardar").leaves(within: patience))
+        bar("Día"); tap("bloque-pagos"); wait("elegir-b", "Completar Revisar fotos del otoño")
+        tap("ficha-Terminar"); bar("Tareas")
+        XCTAssertTrue(find("tarea-b").appears(within: patience))
+    }
     func testEditATask() {
         launch(); bar("Tareas"); picture("lista"); tap("tarea-c")
         wait("tarea-fecha", "El jueves"); due("Sin fecha", "ninguna"); due("Elegir día…", "Hoy"); XCTAssertTrue(app.datePickers.firstMatch.appears(within: patience)); picture("tarea-dia")
@@ -261,7 +270,11 @@ final class FlowTests: XCTestCase {
         tap("listo"); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, hoy")
         tap("tarea-c"); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
         tap("tarea-b"); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
-        tap("plan-guardar"); XCTAssertTrue(find("tarea-b").leaves(within: patience))
+        tap("plan-guardar"); XCTAssertTrue(find("plan-guardar").leaves(within: patience))
+        bar("Día")
+        let planned = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bloque-' AND label CONTAINS 'de 13:00 a 14:00'")).firstMatch
+        XCTAssertTrue(planned.settles(within: patience)); planned.tap()
+        wait("elegir-b", "Quitar Revisar fotos del otoño")
     }
     /// From the menu of the date of a task's sheet.
     private func due(_ choice: String, _ said: String) { tap("tarea-fecha"); let b = app.buttons[choice].firstMatch; XCTAssertTrue(b.appears(within: patience), choice); b.tap(); wait("tarea-fecha", said) }
