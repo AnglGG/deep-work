@@ -451,7 +451,18 @@ public final class TaskSyncEngine {
                       now().timeIntervalSince(sentAt) >= Self.uncertainWindow, let source = source(for: origin) else { continue }
                 let found: TaskItem?
                 do { found = try await source.find(operationID: write.operationID, origin: origin, since: sentAt.addingTimeInterval(-60)) }
-                catch { continue }
+                catch let error as TaskSourceError {
+                    // A permanent rejection (e.g. missing «Deep Work id» column) means lookup cannot succeed:
+                    // move to «unconfirmed» without assuming the page does not exist, instead of looping forever.
+                    if case let .rejected(status, message) = error {
+                        update(unit.id, index) {
+                            $0.lastError = status > 0 ? "\(status) \(message)" : message
+                            $0.state = .unconfirmed
+                            if write.undo != nil { $0.undo = .failed($0.lastError ?? message) }
+                        }
+                    }
+                    continue
+                } catch { continue }
                 if let found {
                     var merged = store.merge(found, id: write.taskID)
                     if merged.link == nil, let link = write.link { merged.keptLink = link; merged = store.merge(merged) }

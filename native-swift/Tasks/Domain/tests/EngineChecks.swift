@@ -286,6 +286,16 @@ private func uncertainChecks(_ checks: Checks, _ root: URL) async throws {
     h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
     try checks.check("Uncertain create found by operation id counts as applied once",
                      h.engine.status(of: found[0].id) == .applied && h.engine.store.items.filter { $0.title == "Notion 2" }.count == 1)
+    // Permanent 400 during lookup (e.g. missing «Deep Work id» column): moves to unconfirmed instead of looping forever.
+    h.source.applyErrors = [.uncertain("502")]
+    h.source.findError = .rejected(status: 400, message: "Deep Work id is not a property that exists.")
+    let impossible = await h.engine.confirm(units: [unit("Crear 3", [TaskWrite(.create(title: "Notion 3", due: nil, origin: .todoist, parent: nil))])])
+    h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
+    let updatedImpossible = h.engine.units.first { $0.id == impossible[0].id }
+    try checks.check("Permanent rejection during uncertain lookup moves to unconfirmed instead of hanging forever",
+                     updatedImpossible?.status == .unconfirmed
+                     && updatedImpossible?.writes.first?.lastError?.contains("Deep Work id is not a property that exists") == true)
+    h.source.findError = nil
 }
 
 /// Without a network nothing leaves: also Notion's create, which is never sent twice, goes when there is one.

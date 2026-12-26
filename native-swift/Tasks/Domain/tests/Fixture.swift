@@ -113,8 +113,10 @@ final class FakeSource: TaskSource {
         log.append("discard:\(originID)"); delete(originID)
     }
 
+    var findError: TaskSourceError?
     func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? {
-        appliedOps[operationID].flatMap { remote[$0] }
+        if let findError { throw findError }
+        return appliedOps[operationID].flatMap { remote[$0] }
     }
 }
 

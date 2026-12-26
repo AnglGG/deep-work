@@ -106,9 +106,9 @@ extension DesktopOrganizer {
     }
 
     /// Creates a block from `start` to `end` with all chosen tasks and starts its session at once without blocking
-    /// the main thread on Google.
-    func focusDrop(tasks ids: [String], title: String, start: Date, end: Date) {
-        guard canPlan else { return }
+    /// the main thread on Google. Returns true when accepted/queued.
+    @discardableResult func focusDrop(tasks ids: [String], title: String, start: Date, end: Date) -> Bool {
+        guard canPlan else { return false }
         let from = dropStart(start)
         let blockEnd = max(from.addingTimeInterval(900), end)
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -148,14 +148,15 @@ extension DesktopOrganizer {
                     render()
                 }
             }
-            guard let event = created else { return }
+            guard let event = created else { return false }
             step = shell?.blockUndo("Un bloque ya empezado se borra desde el calendario.")
             if !ids.isEmpty {
                 state.blockTasks[event.eventID] = ids.map { BlockTask(taskID: $0, minutes: 0) }
                 noteBlockDay(event.eventID, start: from); saveState()
             }
             startBlock(event, focus: ids.first)
-        } catch { shell?.notify(error.localizedDescription) }
+            return true
+        } catch { shell?.notify(error.localizedDescription); return false }
     }
 
     /// The local day of a block holding tasks, so the day log finds its outcomes whatever the calendar shows.

@@ -111,6 +111,7 @@ extension PlannerGrid: NSTextFieldDelegate {
     /// A dragged or double-clicked slot waits for its title; nothing is written yet. `noting`: it notes
     /// past work instead of planning a block.
     func beginDraft(_ start: Date, _ end: Date, noting: Bool = false, title: String = "") {
+        if composing != nil { onComposeCancel(); composing = nil }
         draft = (start, end); draftNotes = noting; hoveredGap = nil; draftField.stringValue = title; draftField.font = PlannerText.titleFont
         draftField.placeholderString = noting ? "¿Qué hiciste?" : "Título"
         draftField.setAccessibilityLabel("Título del bloque nuevo")

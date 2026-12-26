@@ -116,6 +116,8 @@ import TasksDomain
             && DesktopOrganizer.readable("ignored by origin", source: "Todoist") == "Todoist no guardó el cambio: ábrela allí"
             && DesktopOrganizer.readable("503 unavailable", source: "Todoist") == "Todoist falló: prueba en un momento"
             && DesktopOrganizer.readable("400 Deep Work id is not a property that exists.", source: "Notion Tienda") == "Falta la columna «Deep Work id» en Notion Tienda"
+            && DesktopOrganizer.readable("400 2026 Objetivo is not a property that exists.", source: "Notion Tienda") == "Falta la columna «2026 Objetivo» en Notion Tienda"
+            && DesktopOrganizer.readable("400 Área is expected to be relation.", source: "Notion Tienda") == "La columna «Área» de Notion Tienda tiene otro tipo"
             && DesktopOrganizer.readable("0 no date property", source: "Notion") == "Notion no tiene columna de fecha")
 
     // Round 6. «Añadir a un bloque» to the block under way only assigns: the timer and the task in focus stay.
@@ -553,4 +555,43 @@ import TasksDomain
     try organizer.liveUndo?.action()
     try check("Simple: undoing an offline block removes it from screen and cache",
         !shown() && !organizer.googleCache.contains { OrganizerPlan.taskID(url: $0.url) == demo })
+
+    // Astra review regression checks (Mac P1s #5, #6, #7 + refusal retry P1 #4 & P2).
+    // P1 #5: ⌘E transfers composed draft to editor and keeps editor.json on disk immediately.
+    organizer.startComposing(start: fixture.at(16), end: fixture.at(17), tasks: [demo])
+    organizer.setComposeTitle("Borrador importante")
+    organizer.openComposeInEditor()
+    let draftFile = organizer.services.directory.appendingPathComponent("editor.json")
+    try check("Astra P1 #5: ⌘E from composing persists the draft on disk before releasing composition",
+        organizer.composing == nil && organizer.screen.blockEditor != nil
+        && FileManager.default.fileExists(atPath: draftFile.path))
+    organizer.closeEditor()
+
+    // P1 #6: failed calendar write on commitComposing keeps the composition intact.
+    organizer.startComposing(start: fixture.at(16), end: fixture.at(17), tasks: [demo])
+    organizer.setComposeTitle("No se pierde")
+    service.createsShown = false; service.fails = true
+    organizer.commitComposing()
+    service.fails = false; service.createsShown = true
+    try check("Astra P1 #6: a failed calendar write keeps composition intact instead of dropping it",
+        organizer.composing?.title == "No se pierde" && organizer.composing?.tasks == [demo])
+
+    // P1 #7: «Apuntar trabajo aquí…» (beginDraft) cancels active composing so draftField belongs to logging work.
+    planner.grid.beginDraft(fixture.at(12), fixture.at(12, 30), noting: true)
+    try check("Astra P1 #7: beginDraft and composing are mutually exclusive",
+        organizer.composing == nil && planner.grid.composing == nil && planner.grid.draft != nil)
+    planner.grid.endDraft()
+
+    // P1 #4 & P2: refusal retry never duplicates a create that already has originID, and remembers priority/minutes.
+    var confirmedThenDeleted = TaskWrite(.create(title: "Ya creada", due: nil, origin: .todoist, parent: nil))
+    confirmedThenDeleted.originID = "remote-123"; confirmedThenDeleted.state = .failed("deleted")
+    let dupUnit = TaskWriteUnit(title: "Ya creada", writes: [confirmedThenDeleted])
+    organizer.tasks.rememberRetry("r-meta", priority: 1, minutes: 45)
+    let savedMeta = organizer.tasks.retryMeta(for: "r-meta")
+    organizer.tasks.heard("r-meta")
+    let clearedMeta = organizer.tasks.retryMeta(for: "r-meta")
+    try check("Astra P1 #4 & P2: refusal retry metadata persists and clears on heard, and originID-bearing create is never re-POSTed",
+        savedMeta?.priority == 1 && savedMeta?.minutes == 45 && clearedMeta == nil
+        && DesktopOrganizer.creation(dupUnit) == nil
+        && !OrganizerTasks.isMissingDeepWorkIDCreate(dupUnit))
 }

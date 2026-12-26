@@ -213,18 +213,19 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     try await archivedChecks(checks, mapping)
 }
 
-/// Creating on a board without «Deep Work id» adds the column and retries; if Notion refuses editing the schema,
-/// the create still goes through without that column (and assigns the configured user UUID). Multi-select project
-/// columns are adapted the same way.
+/// Creating on a board without «Deep Work id» never mutates schema silently and never creates without an id.
+/// Explicit `addDeepWorkID(for:)` adds the column on demand (classifying HTTP errors properly). Multi-select and
+/// relation project columns adapt without failing when the related page is known.
 private func createSchemaRecoveryChecks(_ checks: Checks, _ mapping: NotionDatabaseMapping) async throws {
     let origin = TaskOrigin.notion(workspace: "tienda", database: mapping.databaseID)
     let change = TaskChange.create(title: "Apuntar gastos", due: nil, origin: origin, parent: nil, place: "Estudio")
 
-    // 1. Missing «Deep Work id» → PATCH adds it, retry POST keeps «Deep Work id» and succeeds.
-    let addable = StubTransport()
-    var hasDeepWorkID = false
-    addable.handler = { request in
+    // 1. Missing «Deep Work id» → rejects cleanly, sends NO PATCH databases and creates NO page without id.
+    let missing = StubTransport()
+    var hasDeepWorkID = false, patchStatus = 200
+    missing.handler = { request in
         if request.httpMethod == "PATCH", request.path == "/v1/databases/\(mapping.databaseID)" {
+            if patchStatus != 200 { return Reply(status: patchStatus, json: ["message": "denied"]) }
             let props = request.json["properties"] as? [String: Any]
             if props?["Deep Work id"] != nil { hasDeepWorkID = true; return Reply(json: ["id": mapping.databaseID]) }
             return Reply(status: 400, json: ["message": "bad patch"])
@@ -238,40 +239,25 @@ private func createSchemaRecoveryChecks(_ checks: Checks, _ mapping: NotionDatab
         }
         return Reply(status: 404)
     }
-    let addedSource = NotionSource(workspace: "tienda", token: "secret", databases: [mapping], transport: addable)
-    let addedID = try await addedSource.apply(TaskSourceWrite(operationID: "op-add", change: change, origin: origin, originID: nil, localID: "l-add"))
-    let retryProps = addable.requests.last?.json["properties"] as? [String: Any]
-    try checks.check("Missing «Deep Work id» is added via PATCH databases and the create succeeds with the id",
-                     addedID == "page-added" && hasDeepWorkID
-                     && addable.requests.map { "\($0.httpMethod ?? "") \($0.path)" } == ["POST /v1/pages", "PATCH /v1/databases/\(mapping.databaseID)", "POST /v1/pages"]
-                     && retryProps?["Deep Work id"] != nil)
+    let source = NotionSource(workspace: "tienda", token: "secret", databases: [mapping], transport: missing)
+    var rejected = ""
+    do { _ = try await source.apply(TaskSourceWrite(operationID: "op-miss", change: change, origin: origin, originID: nil, localID: "l-miss")) }
+    catch let TaskSourceError.rejected(400, message) { rejected = message }
+    try checks.check("Missing «Deep Work id» rejects without silent PATCH or id-less create",
+                     rejected.contains("Deep Work id is not a property that exists")
+                     && missing.requests.map { "\($0.httpMethod ?? "") \($0.path)" } == ["POST /v1/pages"])
 
-    // 2. PATCH refused (403) → retries without «Deep Work id», assigns configured UUID, and remembers for next create.
-    var owned = mapping; owned.assigneeProperty = "Responsable"; owned.assignee = "11111111-2222-3333-4444-555555555555"
-    let locked = StubTransport()
-    locked.handler = { request in
-        if request.httpMethod == "PATCH", request.path == "/v1/databases/\(mapping.databaseID)" {
-            return Reply(status: 403, json: ["message": "insufficient permissions"])
-        }
-        if request.httpMethod == "POST", request.path == "/v1/pages" {
-            let props = request.json["properties"] as? [String: Any] ?? [:]
-            if props["Deep Work id"] != nil {
-                return Reply(status: 400, json: ["message": "Deep Work id is not a property that exists."])
-            }
-            return Reply(json: ["id": "page-fallback"])
-        }
-        return Reply(status: 404)
-    }
-    let lockedSource = NotionSource(workspace: "tienda", token: "secret", databases: [owned], transport: locked)
-    let fallbackID = try await lockedSource.apply(TaskSourceWrite(operationID: "op-fb", change: change, origin: origin, originID: nil, localID: "l-fb"))
-    let fallbackProps = locked.requests.last?.json["properties"] as? [String: Any]
-    let people = (fallbackProps?["Responsable"] as? [String: Any])?["people"] as? [[String: Any]]
-    let countBeforeSecond = locked.requests.count
-    _ = try await lockedSource.apply(TaskSourceWrite(operationID: "op-fb2", change: change, origin: origin, originID: nil, localID: "l-fb2"))
-    try checks.check("When Notion refuses adding «Deep Work id», create succeeds without it, assigns the user UUID, and remembers",
-                     fallbackID == "page-fallback" && fallbackProps?["Deep Work id"] == nil
-                     && people?.first?["id"] as? String == owned.assignee
-                     && locked.requests.count == countBeforeSecond + 1)
+    // 2. Explicit `addDeepWorkID(for:)` classifies transient/auth errors instead of caching failure, then succeeds.
+    patchStatus = 429
+    var gotRetryable = false
+    do { try await source.addDeepWorkID(for: mapping.databaseID) }
+    catch TaskSourceError.retryable(429, _) { gotRetryable = true }
+    patchStatus = 200
+    try await source.addDeepWorkID(for: mapping.databaseID)
+    let addedID = try await source.apply(TaskSourceWrite(operationID: "op-add", change: change, origin: origin, originID: nil, localID: "l-add"))
+    let retryProps = missing.requests.last?.json["properties"] as? [String: Any]
+    try checks.check("Explicit addDeepWorkID classifies 429, adds the column on retry, and create succeeds with «Deep Work id»",
+                     gotRetryable && hasDeepWorkID && addedID == "page-added" && retryProps?["Deep Work id"] != nil)
 
     // 3. Project column is multi_select → retries with multi_select format and remembers.
     let multi = StubTransport()
@@ -290,6 +276,40 @@ private func createSchemaRecoveryChecks(_ checks: Checks, _ mapping: NotionDatab
     let multiValues = ((multi.requests.last?.json["properties"] as? [String: Any])?["Área"] as? [String: Any])?["multi_select"] as? [[String: Any]]
     try checks.check("A multi_select project column adapts on create instead of rejecting",
                      multiID == "page-multi" && multiValues?.first?["name"] as? String == "Estudio")
+
+    // 4. Project column is relation → known related page ID is written; unknown rejects cleanly.
+    let rel = StubTransport()
+    rel.handler = { request in
+        if request.path == "/v1/databases/\(mapping.databaseID)/query" {
+            return Reply(json: ["results": [[
+                "id": "p-existing", "last_edited_time": "2026-11-08T10:00:00.000Z", "url": "https://notion.so/p-existing",
+                "properties": [
+                    "Nombre": ["title": [["plain_text": "Vieja"]]],
+                    "Estado": ["status": ["name": "Por hacer"]],
+                    "Área": ["relation": [["id": "rel-estudio-1"]]],
+                ],
+            ]], "has_more": false])
+        }
+        if request.path == "/v1/pages/rel-estudio-1" {
+            return Reply(json: ["id": "rel-estudio-1", "properties": ["Name": ["title": [["plain_text": "Estudio"]]]]])
+        }
+        if request.httpMethod == "POST", request.path == "/v1/pages" {
+            let props = request.json["properties"] as? [String: Any] ?? [:]
+            if (props["Área"] as? [String: Any])?["relation"] != nil { return Reply(json: ["id": "page-rel"]) }
+            return Reply(status: 400, json: ["message": "Área is expected to be relation."])
+        }
+        return Reply(status: 404)
+    }
+    let relSource = NotionSource(workspace: "tienda", token: "secret", databases: [mapping], transport: rel)
+    _ = try await relSource.pull(cursor: nil)
+    let relID = try await relSource.apply(TaskSourceWrite(operationID: "op-rel", change: change, origin: origin, originID: nil, localID: "l-rel"))
+    let relValues = ((rel.requests.last?.json["properties"] as? [String: Any])?["Área"] as? [String: Any])?["relation"] as? [[String: Any]]
+    var unknownRelRejected = false
+    let unknownChange = TaskChange.create(title: "Otra", due: nil, origin: origin, parent: nil, place: "Desconocido")
+    do { _ = try await relSource.apply(TaskSourceWrite(operationID: "op-rel-2", change: unknownChange, origin: origin, originID: nil, localID: "l-rel-2")) }
+    catch TaskSourceError.rejected(400, _) { unknownRelRejected = true }
+    try checks.check("A relation project column uses the learned related page id and rejects unknown ones",
+                     relID == "page-rel" && relValues?.first?["id"] as? String == "rel-estudio-1" && unknownRelRejected)
 }
 
 /// Completing a waiting task changes the one status that also holds «Esperando»: applied, and undo restores it exactly.

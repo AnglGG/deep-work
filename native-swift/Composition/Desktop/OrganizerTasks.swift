@@ -82,6 +82,15 @@ import TasksUI
         do { try engine.store.load() } catch { loadError = String(describing: error) }
         takeUp(); found = Set((kept.follows ?? []).map(\.unit.id))
         watch(engine.store.units.filter(\.status.isPending).map(\.id))
+        // Recover prior creates rejected solely because Notion lacked «Deep Work id» (without remote originID),
+        // deduplicated by (origin, title) and never re-surfacing ones Ángel already dismissed.
+        let dismissed = Set(kept.dismissed ?? [])
+        var seenMissing = Set<String>(), recoverable: [String] = []
+        for unit in engine.store.units.reversed() where !dismissed.contains(unit.id) && Self.isMissingDeepWorkIDCreate(unit) {
+            let key = Self.dedupKey(unit)
+            if seenMissing.insert(key).inserted { recoverable.append(unit.id) }
+        }
+        watch(recoverable.reversed())
         publish()
     }
 
@@ -90,9 +99,14 @@ import TasksUI
     /// What Ángel has done and the engine has not taken yet: with an origin that does not answer it can be minutes, and the app may be closed before.
     /// The engine writes its own file off the main thread, so this is another. `undos`: what he has taken back, by the unit's id.
     /// `follows`: days that go with a block once Google takes it. `open`: what was left to its list with nobody waiting for the answer.
+    struct RetryMeta: Codable, Equatable { var priority: Int?, minutes: Int? }
     private struct Kept: Codable {
         var units: [TaskWriteUnit] = [], undos: [String] = [], follows: [Follow]?, open: [String]?
-        var isEmpty: Bool { units.isEmpty && undos.isEmpty && follows?.isEmpty != false && open?.isEmpty != false }
+        var retry: [String: RetryMeta]?, dismissed: [String]?
+        var isEmpty: Bool {
+            units.isEmpty && undos.isEmpty && follows?.isEmpty != false && open?.isEmpty != false
+                && retry?.isEmpty != false && dismissed?.isEmpty != false
+        }
     }
     /// The day of a task whose block has been taken to another one: it is asked for when Google has the block there.
     struct Follow: Codable { var event: String, start: String, from: String, unit: TaskWriteUnit }
@@ -168,6 +182,15 @@ import TasksUI
     }
     var orphans: [Follow] { found.isEmpty ? [] : (kept.follows ?? []).filter { found.contains($0.unit.id) } }
 
+    /// Preserves follow-up priority/estimate across an immediate create rejection so «Reintentar» keeps them.
+    func rememberRetry(_ unitID: String, priority: Int?, minutes: Int?) {
+        guard priority != nil || minutes != nil else { return }
+        var map = kept.retry ?? [:]
+        map[unitID] = RetryMeta(priority: priority, minutes: minutes)
+        kept.retry = map; saveKept()
+    }
+    func retryMeta(for unitID: String) -> RetryMeta? { kept.retry?[unitID] }
+
     /// Left to their list: whoever asked has been told that they wait. An order of the iPhone or of Claude («…/0») says its own.
     func watch(_ units: [String]) {
         let new = units.filter { !$0.contains("/") && kept.open?.contains($0) != true }
@@ -176,13 +199,51 @@ import TasksUI
     }
     /// What a list refused with nobody waiting for its answer any more, and every new task of his it did not take. On disk until he has read it.
     var refused: [TaskWriteUnit] { kept.open.map { open in units.filter { open.contains($0.id) && Self.no($0) } } ?? [] }
-    func heard(_ unit: String) { guard kept.open?.contains(unit) == true else { return }; kept.open!.removeAll { $0 == unit }; saveKept() }
+    func heard(_ unit: String) {
+        let changedOpen = kept.open?.contains(unit) == true
+        let changedRetry = kept.retry?.removeValue(forKey: unit) != nil
+        var changedDismissed = false
+        if let found = units.first(where: { $0.id == unit }), Self.isMissingDeepWorkIDCreate(found) {
+            let key = Self.dedupKey(found)
+            let related = units.filter { Self.isMissingDeepWorkIDCreate($0) && Self.dedupKey($0) == key }.map(\.id)
+            var list = kept.dismissed ?? []
+            for id in related where !list.contains(id) { list.append(id); changedDismissed = true }
+            if list.count > 50 { list.removeFirst(list.count - 50) }
+            if changedDismissed { kept.dismissed = list }
+        }
+        guard changedOpen || changedRetry || changedDismissed else { return }
+        kept.open?.removeAll { $0 == unit }
+        if kept.retry?.isEmpty == true { kept.retry = nil }
+        saveKept()
+    }
+    /// Whether `unit` is a Notion create rejected specifically because «Deep Work id» was missing, with no remote page created.
+    static func isMissingDeepWorkIDCreate(_ unit: TaskWriteUnit) -> Bool {
+        unit.writes.contains { write in
+            guard case let .create(_, _, origin, _, _, _, _) = write.change, case .notion = origin,
+                  write.originID == nil, case let .failed(reason) = write.state else { return false }
+            let lower = reason.lowercased()
+            return lower.contains("is not a property that exists") && lower.contains("deep work id")
+        }
+    }
+    private static func dedupKey(_ unit: TaskWriteUnit) -> String {
+        for write in unit.writes {
+            if case let .create(title, _, origin, _, place, _, _) = write.change { return "\(origin)|\(title)|\(place ?? "")" }
+        }
+        return unit.id
+    }
     /// Not what is as he asked, though somebody else did it: done, or gone.
     private static func no(_ unit: TaskWriteUnit) -> Bool { [.failed, .expired, .conflict, .unconfirmed].contains(unit.status) && !unit.writes.allSatisfy(OrganizerSync.asAsked) }
     private func settleOpen() {
         guard let open = kept.open, !open.isEmpty else { return }
         let still = open.filter { id in units.contains { $0.id == id && ($0.status.isPending || $0.status == .uncertain || Self.no($0)) } }
-        if still != open { kept.open = still; saveKept() }
+        var changed = still != open
+        if changed { kept.open = still }
+        if var retry = kept.retry {
+            let keepIDs = Set(still)
+            let filtered = retry.filter { keepIDs.contains($0.key) }
+            if filtered.count != retry.count { kept.retry = filtered.isEmpty ? nil : filtered; changed = true }
+        }
+        if changed { saveKept() }
     }
 
     /// Until the origins are known reads wait their turn, and a change is what it is with no connection: on disk at once,

@@ -183,18 +183,17 @@ extension DesktopOrganizer {
         composing = comp
     }
 
-    /// Commits the composed block: creates ONE event with all chosen tasks (starting now if `starts == true`) and ends composition.
+    /// Commits the composed block: creates ONE event with all chosen tasks (starting now if `starts == true`) and ends
+    /// composition ONLY once the write is accepted (keeping the draft intact on disk if creation fails).
     func commitComposing() {
         guard let comp = composing else { return }
-        composing = nil
         let validTasks = comp.tasks.filter { tasks.item(id: $0)?.completed == false }
         let typed = comp.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = typed.isEmpty ? automaticBlockName(for: validTasks) : typed
-        if comp.starts {
-            focusDrop(tasks: validTasks, title: title, start: comp.start, end: comp.end)
-        } else {
-            createBlock(title: title, start: comp.start, end: comp.end, tasks: validTasks)
-        }
+        let accepted = comp.starts
+            ? focusDrop(tasks: validTasks, title: title, start: comp.start, end: comp.end)
+            : createBlock(title: title, start: comp.start, end: comp.end, tasks: validTasks)
+        if accepted { composing = nil }
     }
 
     /// Cancels composition; if 2+ tasks were checked, offers «Bloque descartado.» [Recuperar].
@@ -209,12 +208,15 @@ extension DesktopOrganizer {
         }
     }
 
-    /// Transfers everything composed so far into the full block editor (`⌘E` or pencil button).
+    /// Transfers everything composed so far into the full block editor (`⌘E`), preserving the draft on disk before
+    /// clearing composition so closing the app never loses what was written or selected.
     func openComposeInEditor() {
         guard let comp = composing else { return }
         let draft = composeDraft(comp)
+        let hasContent = !comp.tasks.isEmpty || !comp.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        openEditor(draft, written: hasContent)
+        guard screen.blockEditor != nil else { return }
         composing = nil
-        openEditor(draft)
     }
 
     /// Removes any task completed outside while composing so the counter stays accurate.

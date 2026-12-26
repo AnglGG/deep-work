@@ -68,7 +68,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var composing: PlannerComposition? {
         didSet {
             if composing != oldValue {
-                if composing != nil { hoveredGap = nil }
+                if composing != nil {
+                    hoveredGap = nil
+                    if draft != nil { endDraft() }
+                }
                 layoutDraft(); redraw()
             }
         }

@@ -2,6 +2,7 @@ import CalendarDomain
 import Foundation
 import PlannerUI
 import SyncDomain
+import TasksAdapter
 import TasksDomain
 
 /// The list of a block that a change alters or takes away, as it was: it never goes to Google, that may still say no after the app has been closed.
@@ -36,6 +37,8 @@ extension DesktopOrganizer {
             shell.offer(text, button: "Volver a lo que escribí", seconds: refusalSeconds + 2) { [weak self] in self?.takeBack(refusal) }
         } else if free, let refusal, retry(refusal) != nil {
             shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.askAgain(refusal) }
+        } else if free, let unit, unit.status != .unconfirmed, OrganizerTasks.isMissingDeepWorkIDCreate(unit), Self.creation(unit) != nil {
+            shell.offer(text, button: "Añadir columna y reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.addColumnAndRetry(unit) }
         } else if free, let unit, unit.status != .unconfirmed, Self.creation(unit) != nil {
             shell.offer(text, button: "Reintentar", seconds: refusalSeconds + 2) { [weak self] in self?.makeAgain(unit) }
         } else if free { shell.notify(text, expiresAfter: refusalSeconds + 2) }
@@ -55,23 +58,60 @@ extension DesktopOrganizer {
         }
     }
 
-    private static func creation(_ unit: TaskWriteUnit) -> (title: String, due: TaskDue?, origin: TaskOrigin, place: String?, link: String?, repeats: String?)? {
-        unit.writes.lazy.compactMap { write in if case let .create(title, due, origin, _, place, link, repeats) = write.change { (title, due, origin, place, link, repeats) } else { nil } }.first
+    /// Returns the create payload ONLY when no remote `originID` was ever confirmed (preventing duplicate POSTs).
+    static func creation(_ unit: TaskWriteUnit) -> (title: String, due: TaskDue?, origin: TaskOrigin, place: String?, link: String?, repeats: String?)? {
+        unit.writes.lazy.compactMap { write in
+            guard write.originID == nil,
+                  case let .create(title, due, origin, _, place, link, repeats) = write.change else { return nil }
+            return (title, due, origin, place, link, repeats)
+        }.first
     }
     /// «Todoist no creó «Llamar al gestor»: …», of what its list refused after he had been told that it waited.
     private func words(_ unit: TaskWriteUnit) -> String {
-        let made = Self.creation(unit), source = made.map { OrganizerText.source(origin: $0.origin) } ?? unit.writes.first.flatMap { tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
+        let made = unit.writes.lazy.compactMap { write -> TaskOrigin? in if case let .create(_, _, origin, _, _, _, _) = write.change { origin } else { nil } }.first
+        let source = made.map { OrganizerText.source(origin: $0) } ?? unit.writes.first.flatMap { tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
         // It may be there: it is not said that it is not.
         if unit.status == .unconfirmed { return "«\(unit.title)»: \(Self.refusal(unit, source: source) ?? "")." }
         return "\(source) no \(made == nil ? "guardó el cambio de" : "creó") «\(unit.title)»: \(Self.refusal(unit, source: source) ?? "no lo aceptó")."
     }
+    /// «Añadir columna y reintentar»: explicitly authorized by Ángel's click to add «Deep Work id» in Notion, then retries.
+    private func addColumnAndRetry(_ unit: TaskWriteUnit) {
+        guard let made = Self.creation(unit), case let .notion(_, database) = made.origin else { makeAgain(unit); return }
+        guard let notion = services.sources.compactMap({ $0 as? NotionSource }).first(where: { $0.handles(made.origin) }) else {
+            shell?.notify("Notion no está conectado para esa base.", expiresAfter: 8)
+            return
+        }
+        let sourceName = OrganizerText.source(origin: made.origin)
+        let savedMeta = tasks.retryMeta(for: unit.id)
+        Task { [weak self] in
+            do {
+                try await notion.addDeepWorkID(for: database)
+                guard let self else { return }
+                makeAgain(unit, preserved: savedMeta)
+            } catch {
+                guard let self else { return }
+                let reason: String = switch error as? TaskSourceError {
+                case let .rejected(status, message): status > 0 ? "\(status) \(message)" : message
+                case let .retryable(status, _): "\(status) unavailable"
+                case let other?: other.reason
+                case nil: String(describing: error)
+                }
+                shell?.notify("\(sourceName) no permitió añadir «Deep Work id»: \(Self.readable(reason, source: sourceName)).", expiresAfter: 10)
+            }
+        }
+    }
     /// «Reintentar»: the same task, with the priority and the length that were going behind it.
-    private func makeAgain(_ unit: TaskWriteUnit) {
+    private func makeAgain(_ unit: TaskWriteUnit, preserved: OrganizerTasks.RetryMeta? = nil) {
         guard let made = Self.creation(unit) else { return }
+        let meta = preserved ?? tasks.retryMeta(for: unit.id)
         tasks.heard(unit.id)
-        var priority: Int?, minutes: Int?
+        var priority = meta?.priority, minutes = meta?.minutes
         for change in tasks.units.filter({ $0.dependsOn.contains(unit.id) }).flatMap(\.writes).map(\.change) {
-            switch change { case let .setPriority(value): priority = value; case let .setEstimate(value): minutes = value; default: break }
+            switch change {
+            case let .setPriority(value) where priority == nil: priority = value
+            case let .setEstimate(value) where minutes == nil: minutes = value
+            default: break
+            }
         }
         let making = createTask(title: made.title, due: made.due, origin: made.origin, minutes: minutes, place: made.place, priority: priority, link: made.link, repeats: made.repeats); render()
         Task { _ = await making.value; render() }
