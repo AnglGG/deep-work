@@ -576,10 +576,11 @@ import TasksDomain
     try check("Astra P1 #6: a failed calendar write keeps composition intact instead of dropping it",
         organizer.composing?.title == "No se pierde" && organizer.composing?.tasks == [demo])
 
-    // P1 #7: «Apuntar trabajo aquí…» (beginDraft) cancels active composing so draftField belongs to logging work.
+    // P1 #7: «Apuntar trabajo aquí…» (beginDraft) cancels active composing AND offers recovery even with 1 task + title.
     planner.grid.beginDraft(fixture.at(12), fixture.at(12, 30), noting: true)
-    try check("Astra P1 #7: beginDraft and composing are mutually exclusive",
-        organizer.composing == nil && planner.grid.composing == nil && planner.grid.draft != nil)
+    try check("Astra P1 #7: beginDraft and composing are mutually exclusive and offer recovery for any typed draft",
+        organizer.composing == nil && planner.grid.composing == nil && planner.grid.draft != nil
+        && fixture.app.shell?.notice == "Bloque descartado.")
     planner.grid.endDraft()
 
     // P1 #4 & P2: refusal retry never duplicates a create that already has originID, and remembers priority/minutes.

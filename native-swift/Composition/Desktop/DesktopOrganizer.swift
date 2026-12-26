@@ -96,6 +96,7 @@ struct OrganizerState: Codable, Equatable {
     var blockWrites: [String: (token: UUID, status: PlannerItem.WriteStatus)] = [:]
     /// A refusal kept until he has read it has the turn on the notice (`tellRefusals`), and how long reading it takes.
     var tellingRefusal = false, refusalSeconds: TimeInterval = 10
+    var repairingUnits: Set<String> = []
     /// Those that came with the app open and him somewhere else.
     var missedRefusals: Set<String> = []
     /// The day each refusal with something written was last told, and those of what was saved from the editor, or made, with the app open.

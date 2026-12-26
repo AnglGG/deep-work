@@ -23,6 +23,7 @@ extension DesktopOrganizer {
         planner.onGap = { [weak self] gap in self?.startComposing(in: gap) }
         planner.onGapAt = { [weak self] gap, clicked in self?.startComposing(in: gap, at: clicked) }
         planner.onPickCancel = { [weak self] in self?.cancelComposing() }
+        planner.onComposeInterrupt = { [weak self] in self?.cancelComposing(offerRecovery: true, anyContent: true) }
         planner.onComposeTitle = { [weak self] text in self?.setComposeTitle(text) }
         planner.onComposeResize = { [weak self] end in self?.resizeCompose(to: end) }
         planner.onComposeStep = { [weak self] step, overlap in self?.stepComposeDuration(step: step, overlap: overlap) }
@@ -196,11 +197,14 @@ extension DesktopOrganizer {
         if accepted { composing = nil }
     }
 
-    /// Cancels composition; if 2+ tasks were checked, offers «Bloque descartado.» [Recuperar].
-    func cancelComposing(offerRecovery: Bool = true) {
+    /// Cancels composition; offers «Bloque descartado.» [Recuperar] when 2+ tasks are checked or a title was typed
+    /// (and for any checked task when interrupted by another draft via `anyContent: true`).
+    func cancelComposing(offerRecovery: Bool = true, anyContent: Bool = false) {
         guard let discarded = composing else { return }
         composing = nil
-        if offerRecovery, discarded.tasks.count >= 2 {
+        let hasTyped = !discarded.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shouldOffer = anyContent ? (!discarded.tasks.isEmpty || hasTyped) : (discarded.tasks.count >= 2 || hasTyped)
+        if offerRecovery, shouldOffer {
             shell?.offer("Bloque descartado.", button: "Recuperar") { [weak self] in
                 guard let self, screen.blockEditor == nil else { return }
                 composing = discarded

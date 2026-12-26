@@ -28,7 +28,7 @@ extension DesktopOrganizer {
         }
         guard !tellingRefusal, let shell, shell.windowVisible, shell.applicationActive else { return }
         let today = calendar.startOfDay(for: now()), late = sync?.desk.unheard, refusal = late == nil ? runtime.calendar.refusals.first(where: { $0.steps == [""] && toldToday[$0.id] != today }) : nil
-        let unit = late == nil && refusal == nil ? tasks.refused.first : nil
+        let unit = late == nil && refusal == nil ? tasks.refused.first(where: { !repairingUnits.contains($0.id) }) : nil
         guard let text = late.map({ Self.words(order: $0.order, title: $0.title, reason: $0.reason) }) ?? refusal.map({ Self.words($0, when: sinceText) }) ?? unit.map(words) else { return }
         tellingRefusal = true
         let free = shell.notice.isEmpty || shell.notice == text || shell.notice == old && !shell.offers
@@ -75,21 +75,27 @@ extension DesktopOrganizer {
         return "\(source) no \(made == nil ? "guardó el cambio de" : "creó") «\(unit.title)»: \(Self.refusal(unit, source: source) ?? "no lo aceptó")."
     }
     /// «Añadir columna y reintentar»: explicitly authorized by Ángel's click to add «Deep Work id» in Notion, then retries.
-    private func addColumnAndRetry(_ unit: TaskWriteUnit) {
-        guard let made = Self.creation(unit), case let .notion(_, database) = made.origin else { makeAgain(unit); return }
+    /// Marks the refusal heard and in-flight BEFORE awaiting PATCH so slow requests can never re-offer and duplicate.
+    func addColumnAndRetry(_ unit: TaskWriteUnit) {
+        guard !repairingUnits.contains(unit.id), let made = Self.creation(unit), case let .notion(_, database) = made.origin else { return }
         guard let notion = services.sources.compactMap({ $0 as? NotionSource }).first(where: { $0.handles(made.origin) }) else {
             shell?.notify("Notion no está conectado para esa base.", expiresAfter: 8)
             return
         }
         let sourceName = OrganizerText.source(origin: made.origin)
         let savedMeta = tasks.retryMeta(for: unit.id)
+        repairingUnits.insert(unit.id)
+        tasks.heard(unit.id)
         Task { [weak self] in
+            defer { self?.repairingUnits.remove(unit.id) }
             do {
                 try await notion.addDeepWorkID(for: database)
                 guard let self else { return }
                 makeAgain(unit, preserved: savedMeta)
             } catch {
                 guard let self else { return }
+                tasks.rememberRetry(unit.id, priority: savedMeta?.priority, minutes: savedMeta?.minutes)
+                tasks.watch([unit.id])
                 let reason: String = switch error as? TaskSourceError {
                 case let .rejected(status, message): status > 0 ? "\(status) \(message)" : message
                 case let .retryable(status, _): "\(status) unavailable"

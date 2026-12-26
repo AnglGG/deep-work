@@ -47,7 +47,7 @@ public final class PlannerView: NSView {
     public var onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }, onRearrange: (PlannerRearrangement) -> Void = { _ in }
     public var onRetryMove: (String) -> Void = { _ in }
     /// Free time pressed («1 h libre»), and esc while a slot waits for its task (`picking`).
-    public var onGap: (DateInterval) -> Void = { _ in }, onPickCancel: () -> Void = {}
+    public var onGap: (DateInterval) -> Void = { _ in }, onPickCancel: () -> Void = {}, onComposeInterrupt: (() -> Void)?
     /// Free time pressed at a specific clicked instant (used by block composition to start at the clicked half-hour).
     public var onGapAt: ((DateInterval, Date) -> Void)?
     /// Double-click or drag on free time in day mode: opens multi-task composition instead of a single-title draft.
@@ -164,6 +164,7 @@ public final class PlannerView: NSView {
         grid.onComposeCommit = { [weak self] in self?.onComposeCommit() }
         grid.onComposeMore = { [weak self] in self?.onComposeMore() }
         grid.onComposeCancel = { [weak self] in self?.onPickCancel() }
+        grid.onComposeInterrupt = { [weak self] in (self?.onComposeInterrupt ?? self?.onPickCancel)?() }
         grid.onDropTaskInCompose = { [weak self] in self?.onDropTaskInCompose?($0) }
         grid.onOpen = { [weak self] in self?.showDetail($0) }
         grid.onOpenFocused = { [weak self] in self?.showDetail($0, focusing: true) }
