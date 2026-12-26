@@ -57,6 +57,10 @@ public final class NotionSource: TaskSource {
     var relationTitles: [String: String] = [:]
     /// Database → its URL column for links («Enlace», «Link», «URL»), as its pages show it. Any other URL column is for something else.
     var linkColumns: [String: String] = [:]
+    /// Databases whose project column is multi-select rather than select.
+    var multiSelectProjects: Set<String> = []
+    /// Databases where «Deep Work id» is missing and Notion refused adding it, so creates omit it instead of failing.
+    var missingDeepWorkIDs: Set<String> = []
     static let linkNames: Set<String> = ["enlace", "link", "url"]
     /// Archived pages leave query results without a trace, so a full read replaces the cache this often.
     let fullReadInterval: TimeInterval
@@ -179,13 +183,21 @@ public final class NotionSource: TaskSource {
 
     // MARK: Requests
 
-    /// `place` is the value of the board's project property («Estudio»), written as a select option.
+    /// `place` is the value of the board's project property («Estudio»), written as a select (or multi-select) option.
     func create(_ title: String, _ due: TaskDue?, _ place: String?, _ link: String?, _ operationID: String, _ mapping: NotionDatabaseMapping) async throws -> String {
         var properties = try properties(.setTitle(title), mapping)
         properties.merge(try self.properties(.uncomplete, mapping)) { $1 }
         if let due { properties.merge(try self.properties(.setDue(due), mapping)) { $1 } }
-        if let place, let property = mapping.projectProperty { properties[property] = ["select": ["name": place]] }
-        properties[mapping.deepWorkIDProperty] = ["rich_text": [["text": ["content": operationID]]]]
+        if let place, let property = mapping.projectProperty {
+            properties[property] = multiSelectProjects.contains(mapping.databaseID)
+                ? ["multi_select": [["name": place]]]
+                : ["select": ["name": place]]
+        }
+        if !missingDeepWorkIDs.contains(mapping.databaseID) {
+            properties[mapping.deepWorkIDProperty] = ["rich_text": [["text": ["content": operationID]]]]
+        } else if let assigneeProp = mapping.assigneeProperty, let assignee = mapping.assignee, UUID(uuidString: assignee) != nil {
+            properties[assigneeProp] = ["people": [["id": assignee]]]
+        }
         var body: [String: Any] = ["parent": ["database_id": mapping.databaseID]]
         if let link {
             // Its own column if the board already has one; otherwise the page's text, which every page has.
@@ -196,20 +208,62 @@ public final class NotionSource: TaskSource {
                 body["children"] = [["object": "block", "type": "paragraph", "paragraph": ["rich_text": [["type": "text", "text": text]]]]]
             }
         }
-        body["properties"] = properties
-        let data: Data, response: HTTPURLResponse
-        do { (data, response) = try await transport.send(request("pages", "POST", body)) }
-        catch let error as TaskSourceError { if case .unsent = error { throw error }; throw TaskSourceError.uncertain(String(describing: error)) }
-        catch { throw TaskSourceError.uncertain(String(describing: error)) }
-        // A clear rejection (validation, auth, missing database) did not create anything.
-        if [400, 401, 403, 404].contains(response.statusCode) { throw TaskSourceError.rejected(status: response.statusCode, message: HTTP.message(data)) }
-        // Too many requests: it was not even looked at.
-        if response.statusCode == 429 { _ = try HTTP.checked(data, response) }
-        guard (200..<300).contains(response.statusCode),
-              let id = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String else {
-            throw TaskSourceError.uncertain("create answered \(response.statusCode)")
+        var triedDeepWorkID = false, triedMultiSelect = false
+        while true {
+            body["properties"] = properties
+            let data: Data, response: HTTPURLResponse
+            do { (data, response) = try await transport.send(request("pages", "POST", body)) }
+            catch let error as TaskSourceError { if case .unsent = error { throw error }; throw TaskSourceError.uncertain(String(describing: error)) }
+            catch { throw TaskSourceError.uncertain(String(describing: error)) }
+            if response.statusCode == 400 {
+                let message = HTTP.message(data)
+                if !triedDeepWorkID, properties[mapping.deepWorkIDProperty] != nil, Self.isMissingProperty(message, named: mapping.deepWorkIDProperty) {
+                    triedDeepWorkID = true
+                    if !(await addDeepWorkIDColumn(mapping)) {
+                        missingDeepWorkIDs.insert(mapping.databaseID)
+                        properties.removeValue(forKey: mapping.deepWorkIDProperty)
+                        if let assigneeProp = mapping.assigneeProperty, let assignee = mapping.assignee, UUID(uuidString: assignee) != nil {
+                            properties[assigneeProp] = ["people": [["id": assignee]]]
+                        }
+                    }
+                    continue
+                }
+                if !triedMultiSelect, let place, let property = mapping.projectProperty, !multiSelectProjects.contains(mapping.databaseID),
+                   Self.expectsMultiSelect(message, named: property) {
+                    triedMultiSelect = true
+                    multiSelectProjects.insert(mapping.databaseID)
+                    properties[property] = ["multi_select": [["name": place]]]
+                    continue
+                }
+                throw TaskSourceError.rejected(status: response.statusCode, message: message)
+            }
+            // A clear rejection (auth, missing database) did not create anything.
+            if [401, 403, 404].contains(response.statusCode) { throw TaskSourceError.rejected(status: response.statusCode, message: HTTP.message(data)) }
+            // Too many requests: it was not even looked at.
+            if response.statusCode == 429 { _ = try HTTP.checked(data, response) }
+            guard (200..<300).contains(response.statusCode),
+                  let id = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String else {
+                throw TaskSourceError.uncertain("create answered \(response.statusCode)")
+            }
+            return id
         }
-        return id
+    }
+
+    /// Adds the «Deep Work id» rich text column to a configured database when a create discovers it is missing.
+    private func addDeepWorkIDColumn(_ mapping: NotionDatabaseMapping) async -> Bool {
+        let body: [String: Any] = ["properties": [mapping.deepWorkIDProperty: ["rich_text": [String: Any]()]]]
+        guard let (_, response) = try? await transport.send(request("databases/\(mapping.databaseID)", "PATCH", body)) else { return false }
+        return (200..<300).contains(response.statusCode)
+    }
+
+    static func isMissingProperty(_ message: String, named name: String) -> Bool {
+        let lower = message.lowercased()
+        return lower.contains("is not a property that exists") && lower.contains(name.lowercased())
+    }
+
+    static func expectsMultiSelect(_ message: String, named name: String) -> Bool {
+        let lower = message.lowercased()
+        return lower.contains("multi_select") && lower.contains(name.lowercased())
     }
 
     func query(_ mapping: NotionDatabaseMapping, filter: [String: Any]?) async throws -> [[String: Any]] {
@@ -321,7 +375,10 @@ public final class NotionSource: TaskSource {
     func project(_ properties: [String: [String: Any]], _ mapping: NotionDatabaseMapping) async -> String {
         guard let name = mapping.projectProperty, let property = properties[name] else { return "" }
         if let select = property["select"] as? [String: Any] { return select["name"] as? String ?? "" }
-        if let values = property["multi_select"] as? [[String: Any]] { return values.first?["name"] as? String ?? "" }
+        if let values = property["multi_select"] as? [[String: Any]] {
+            multiSelectProjects.insert(mapping.databaseID)
+            return values.first?["name"] as? String ?? ""
+        }
         guard let related = (property["relation"] as? [[String: Any]])?.first?["id"] as? String else { return "" }
         if let known = relationTitles[related] { return known }
         guard let (data, response) = try? await transport.send(request("pages/\(related)", "GET")),

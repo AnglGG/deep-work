@@ -931,6 +931,14 @@ struct OrganizerState: Codable, Equatable {
         if status == 401 || status == 403 { return "\(source) no da permiso: revisa la conexión en Ajustes" }
         if status == 429 { return "\(source) está ocupado: prueba en un momento" }
         if let status, status >= 500 { return "\(source) falló: prueba en un momento" }
+        if let range = reason.range(of: " is not a property that exists", options: .caseInsensitive) {
+            let prefix = reason[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
+            let column = status != nil ? String(prefix.drop(while: { $0.isNumber || $0 == " " })) : prefix
+            if !column.isEmpty { return "Falta la columna «\(column)» en \(source)" }
+        }
+        if text.contains("no date property") { return "\(source) no tiene columna de fecha" }
+        if text.contains("no priority property") { return "\(source) no tiene columna de prioridad" }
+        if text.contains("no repite tareas") { return "\(source) no repite tareas" }
         return "\(source) no aceptó el cambio"
     }
 

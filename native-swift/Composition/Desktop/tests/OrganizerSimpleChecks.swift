@@ -114,7 +114,9 @@ import TasksDomain
     try check("Round 6: the engine's causes read as sentences",
         DesktopOrganizer.readable("deleted", source: "Notion") == "Ya no existe en Notion"
             && DesktopOrganizer.readable("ignored by origin", source: "Todoist") == "Todoist no guardó el cambio: ábrela allí"
-            && DesktopOrganizer.readable("503 unavailable", source: "Todoist") == "Todoist falló: prueba en un momento")
+            && DesktopOrganizer.readable("503 unavailable", source: "Todoist") == "Todoist falló: prueba en un momento"
+            && DesktopOrganizer.readable("400 Deep Work id is not a property that exists.", source: "Notion Tienda") == "Falta la columna «Deep Work id» en Notion Tienda"
+            && DesktopOrganizer.readable("0 no date property", source: "Notion") == "Notion no tiene columna de fecha")
 
     // Round 6. «Añadir a un bloque» to the block under way only assigns: the timer and the task in focus stay.
     let focusBefore = organizer.activeTask, phaseBefore = organizer.openSession?.phase
