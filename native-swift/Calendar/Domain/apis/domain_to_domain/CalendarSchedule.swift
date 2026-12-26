@@ -181,19 +181,9 @@ extension CalendarController {
         }) else { return nil }
         shownID = shown.eventID; copy = shown
         undoReceipt = CalendarUndo(before: nil, after: shown); refreshSchedule()
-        do { try storeKind(kind, event: shown) } catch {
-            // The event is already queued for Google: only throw if rollback cancelled/deleted it cleanly,
-            // otherwise return `shown` so callers never retry and duplicate the event in Google Calendar.
-            let rolledBack: Bool
-            if let queued = try? service.deleteInBackground(shown, completion: { _ in }), queued { rolledBack = true }
-            else if (try? service.delete(shown)) != nil { rolledBack = true }
-            else { rolledBack = false }
-            if rolledBack {
-                undoReceipt = nil; refreshSchedule()
-                throw error
-            }
-            syncError = error.localizedDescription
-        }
+        // The event is already queued for Google: never throw after enqueuing (which would let callers retry and
+        // duplicate the event). If persisting the optional kind override fails, keep `shown` and record `syncError`.
+        do { try storeKind(kind, event: shown) } catch { syncError = error.localizedDescription }
         return shown
     }
     /// `remove` of one occurrence or block without waiting for Google: on return it no longer reads and «Deshacer» is ready;
