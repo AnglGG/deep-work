@@ -67,7 +67,7 @@ public struct PlannerItem: Equatable {
     /// A finished block whose session can still go on (its hours have not ended): hovering its ✓ shows ↻
     /// «Reanudar bloque», which reopens that same session.
     public var resumable = false
-    /// Block only: the pauses between its session's worked stretches, left unfilled and named «Pausa · N min».
+    /// Block only: the pauses between its session's worked stretches, tinted and named «Pausa · N min».
     public var pauses: [DateInterval] = []
     /// Block only: the task the block's title names (its `taskID`, kept out of `parts`) is the one in focus while its
     /// session runs. VoiceOver then says «Ahora: «título»», and a one-line box marks it as its active task.
@@ -84,6 +84,7 @@ public struct PlannerItem: Equatable {
     public var manual = false
     /// Running block only: its session is paused («Seguir» instead of «Pausar») and what its big countdown reads.
     public var paused = false
+    public var pausedSince: Date?
     public var countdown: PlannerCountdown?
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
