@@ -50,6 +50,28 @@ import XCTest
         return (mac, store, phone)
     }
     /// «Mirar la factura» is at 10:00, that is not seen here: to another day, and back, it goes with its hour.
+    func testCorrectTimeDoesNotMoveThePlanOrRestartTheTimer() throws {
+        var block = SyncBlock(id: "x", title: "Trabajo", span: SyncSpan(start: at(9), end: at(12)))
+        let part = SyncStretch(session: "a", index: 0, start: at(9), end: at(9.5))
+        block.stretches = [part, SyncStretch(session: "a", index: 1, start: at(10), end: nil)]
+        block.measuredStart = at(9)
+        block.pauses = [SyncPause(start: at(9.5), end: at(10), name: "Recado")]
+        let picture = SyncPicture(days: SyncSpan(start: at(0), end: at(24)), blocks: [block],
+                                  work: SyncWork(block: "x", title: "Trabajo", since: at(10), done: 1800, target: 10800))
+        let agenda = Connection.agenda(picture, over: Agenda(), now: at(11), calendar)
+        var changed = agenda
+        let first = try XCTUnwrap(agenda.block("x")?.work?.stretches?.first)
+        XCTAssertFalse(changed.correctTime("x", first, start: at(9), end: at(10.5), now: at(11)))
+        XCTAssertTrue(changed.correctTime("x", first, start: at(9), end: at(9.75), now: at(11)))
+        XCTAssertEqual(changed.block("x")?.work?.pauses.first?.name, "Recado")
+        XCTAssertEqual(changed.block("x")?.workedTime(at: at(11)), 6300)
+        XCTAssertEqual(changed.block("x")?.end, at(12.25))
+        XCTAssertEqual(Connection.ops(from: agenda, to: changed, seen: picture, now: at(11)),
+                       [.correctTime(block: "x", from: part, start: at(9), end: at(9.75))])
+        AgendaUndo(before: agenda, after: changed).apply(to: &changed, now: at(11))
+        XCTAssertEqual(changed, agenda)
+    }
+
     func testNamedPausesKeepTheirOwnHoursAndDoNotRestartTheClock() {
         var block = SyncBlock(id: "x", title: "Trabajo", span: SyncSpan(start: at(9), end: at(12)))
         block.measuredStart = at(9)

@@ -191,7 +191,8 @@ struct HoursView: View {
             for cut in cuts {
                 let key = "pause:\(block.id):\(Int(cut.start.timeIntervalSince1970.rounded()))"
                 if cut.start > cursor {
-                    let part = Work(start: cursor, pauses: work.pauses.filter { $0.start >= cursor && $0.start < cut.start }, end: cut.start)
+                    var part = Work(start: cursor, pauses: work.pauses.filter { $0.start >= cursor && $0.start < cut.start }, end: cut.start)
+                    part.stretches = work.stretches?.filter { $0.start >= cursor.addingTimeInterval(-0.5) && $0.start < cut.start }
                     result.append(Block(id: "before:" + key, title: block.title, start: cursor, end: cut.start, work: part))
                 }
                 let end = cut.end ?? now
@@ -203,6 +204,7 @@ struct HoursView: View {
             }
             var tail = block
             tail.start = cursor
+            tail.work?.stretches = work.stretches?.filter { $0.start >= cursor.addingTimeInterval(-0.5) }
             tail.work?.start = cursor
             tail.work?.counted = nil
             tail.work?.pauses.removeAll { $0.end != nil && $0.start < cursor }

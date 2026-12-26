@@ -69,6 +69,23 @@ import CalendarDomain
     try snapshot(organizer.screen.planner.grid, root.appendingPathComponent("pause-gap.png"))
     try check("Google: the block ends at the pause and the stretch after it is its own event",
               stored()?.end == CalendarDates.text(fixture.at(14, 30)) && service.events.contains { $0.url.hasPrefix("deepwork://session/") })
+    let grid = planner.grid
+    guard let earlier = grid.placements.first(where: { $0.item.kind == .session && $0.item.pauseOwner == id }),
+          let edge = grid.timeEdge(NSPoint(x: earlier.frame.midX, y: earlier.frame.maxY - 1)), !edge.2,
+          let live = item()?.stretches?.last else { throw CocoaError(.fileReadCorruptFile) }
+    let elapsed = fixture.runtime.sessions.snapshot().elapsedMs
+    grid.onCorrectTime(id, edge.1, edge.1.start, fixture.at(14, 35))
+    try check("Moving the stop adds five minutes and carries the name of the pause",
+              fixture.runtime.sessions.snapshot().elapsedMs == elapsed + 300000 &&
+              gaps().first?.start == fixture.at(14, 35) && gaps().first?.title == "Recado")
+    shell.undoLast()
+    try check("Undo restores both work and pause", fixture.runtime.sessions.snapshot().elapsedMs == elapsed &&
+              gaps().first?.start == pause.start && gaps().first?.title == "Recado")
+    planner.onCorrectTime(id, live, fixture.at(14, 48), nil)
+    try check("Delaying the live start removes three minutes without stopping",
+              fixture.runtime.sessions.snapshot().elapsedMs == elapsed - 180000 && organizer.openSession?.phase == "running")
+    shell.undoLast()
+    try check("Undo keeps the running clock", fixture.runtime.sessions.snapshot().elapsedMs == elapsed)
     let brief = [DateInterval(start: fixture.at(9), end: fixture.at(9, 10)), DateInterval(start: fixture.at(9, 10).addingTimeInterval(30), end: fixture.at(9, 20))]
     try check("A gap under a minute is no pause", OrganizerPlan.pauses(brief).isEmpty)
 

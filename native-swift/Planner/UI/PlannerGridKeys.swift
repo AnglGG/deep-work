@@ -30,7 +30,7 @@ extension PlannerGrid {
             adjustDraftDuration(step: event.keyCode == 125 ? 1 : -1, overlap: flags.contains(.shift)); return true
         }
         if draft != nil, event.keyCode != 53 { return false }
-        if event.keyCode == 53 { if gesture != nil || draft != nil || selectedID != nil { cancel(); return true }; return false }
+        if event.keyCode == 53 { if correction != nil || gesture != nil || draft != nil || selectedID != nil { cancel(); return true }; return false }
         if flags == [], (event.charactersIgnoringModifiers ?? "").lowercased() == "c" {
             onQuickCreate(); return true
         }
@@ -140,6 +140,12 @@ extension PlannerGrid {
         // event, a stale one or a worked block (its card is read-only, `fieldsEditable`) leaves them out of the menu.
         let id = item.id, editable = fieldsChange(item)
         add("Abrir", "\r", []) { [weak self] in self?.onOpen(id) }
+        if !item.guests, let parts = item.stretches {
+            for part in parts {
+                let hour = part.start.formatted(date: .omitted, time: .shortened)
+                add("Ajustar trabajo de las " + hour + "…", "", []) { [weak self] in self?.editTime(item.pauseOwner ?? id, part) }
+            }
+        }
         if editable {
             add("Editar", "e") { [weak self] in self?.onEdit(id) }
             if let action = taskTransfer(id) { add(action.title, "", [], action.run) }

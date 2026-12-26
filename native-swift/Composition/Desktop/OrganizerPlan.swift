@@ -163,6 +163,13 @@ enum OrganizerPlan {
             // A finished session rewrites its block with the real hours; the outline keeps the plan it started from.
             // The latest session's plan (the open one, if any): it is the plan the last move or resize kept.
             if let plan = own.filter({ $0.plan != nil }).max(by: { $0.start < $1.start })?.plan { items[index].start = plan.start; items[index].end = plan.end }
+            let ids = Set(own.map(\.id))
+            items[index].stretches = reading.records.filter { ids.contains($0.id) }.flatMap { record in
+                (record.segments ?? []).enumerated().compactMap { i, part -> PlannerStretch? in
+                    guard part.removed != true, let start = CalendarDates.parse(part.start) else { return nil }
+                    return PlannerStretch(session: record.id, index: i, start: start, end: part.end.flatMap(CalendarDates.parse))
+                }
+            }.sorted { $0.start < $1.start }
             items[index].session = DateInterval(start: first.start, end: last.end)
             // Real time: what its sessions worked, pauses out.
             items[index].realMinutes = Int(own.flatMap(\.worked).reduce(0) { $0 + $1.duration } / 60)

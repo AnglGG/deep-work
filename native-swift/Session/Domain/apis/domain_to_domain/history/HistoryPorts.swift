@@ -27,6 +27,7 @@ public protocol SessionHistoryCommands: AnyObject {
     @discardableResult func edit(id: String, patch: HistoryPatch, expected: SessionRecord?) throws -> HistoryReceipt
     @discardableResult func delete(id: String) throws -> HistoryReceipt
     @discardableResult func undo(_ receipt: HistoryReceipt) throws -> HistoryReceipt
+    @discardableResult func correctTime(expected: SessionRecord, index: Int, start: Date, end: Date?) throws -> HistoryReceipt
     @discardableResult func editSegment(id: String, index: Int, expected: SessionRecord,
         start: String, end: String, objective: String) throws -> HistoryReceipt
     @discardableResult func deleteSegment(id: String, index: Int, expected: SessionRecord) throws -> HistoryReceipt

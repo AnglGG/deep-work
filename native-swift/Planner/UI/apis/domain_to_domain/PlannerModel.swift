@@ -68,6 +68,7 @@ public struct PlannerItem: Equatable {
     /// «Reanudar bloque», which reopens that same session.
     public var resumable = false
     /// Block only: the pauses between its session's worked stretches, tinted and named «Pausa · N min».
+    public var stretches: [PlannerStretch]?
     public var pauseOwner: String?
     public var pauseName: String?
     public var openBreak = false
@@ -201,4 +202,14 @@ extension PlannerItem {
     /// Where the block stops taking its time: `freedFrom` for a block finished early, its `end` otherwise. Anything
     /// looking for free time (a gap, a drop's new block, a drag's span) should stop at `start` and resume at this.
     public var occupiedEnd: Date { freedFrom ?? end }
+}
+
+public struct PlannerStretch: Codable, Hashable, Sendable {
+    public var session: String
+    public var index: Int
+    public var start: Date
+    public var end: Date?
+    public init(session: String, index: Int, start: Date, end: Date?) {
+        self.session = session; self.index = index; self.start = start; self.end = end
+    }
 }

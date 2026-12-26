@@ -64,6 +64,7 @@ public struct SyncBlock: Codable, Hashable, Sendable, Identifiable {
     public var worked: Int
     /// When its work ended, once it is finished.
     public var workedUntil: Date?
+    public var stretches: [SyncStretch]?
     public var measuredStart: Date?
     public var pauses: [SyncPause]?
     public var finished: Bool
@@ -250,5 +251,15 @@ public struct SyncPause: Codable, Hashable, Sendable {
     public var start: Date, end: Date?, name: String?
     public init(start: Date, end: Date?, name: String?) {
         self.start = syncSecond(start); self.end = end.map(syncSecond); self.name = name
+    }
+}
+
+public struct SyncStretch: Codable, Hashable, Sendable {
+    public var session: String
+    public var index: Int
+    public var start: Date
+    public var end: Date?
+    public init(session: String, index: Int, start: Date, end: Date?) {
+        self.session = session; self.index = index; self.start = start; self.end = end
     }
 }

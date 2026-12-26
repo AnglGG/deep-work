@@ -31,8 +31,8 @@ extension HistoryCommands {
         changed(change)
         return HistoryReceipt(change: change, position: 0, ownerID: ObjectIdentifier(owner))
     }
-    func validateManualOverlap(start: Double, end: Double) throws {
-        for record in owner.saved + (owner.active.map { [$0] } ?? []) {
+    func validateManualOverlap(start: Double, end: Double, excluding id: String? = nil) throws {
+        for record in owner.saved + (owner.active.map { [$0] } ?? []) where record.id != id {
             if let segments = record.segments {
                 for segment in segments where segment.removed != true {
                     if let a = SessionTime.milliseconds(segment.start),

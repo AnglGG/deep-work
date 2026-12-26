@@ -298,6 +298,13 @@ import WidgetKit
         if kept, others == nil { toast = nil }
         Haptic.settle(); askIfAhead()
     }
+    func correctTime(_ id: String, _ part: WorkStretch, _ start: Date, _ end: Date?) {
+        var valid = false
+        change(valid ? "Tiempo corregido" : "Comprueba las horas del tramo") {
+            valid = $0.correctTime(id, part, start: start, end: end, now: now)
+        }
+    }
+
     func describePause(_ id: String, _ pause: Pause, _ name: String, _ register: Bool) {
         change(register ? "Registro enviado al Mac" : "Pausa guardada", undoable: !register) {
             $0.describePause(id, start: pause.start, name: name, register: register)
