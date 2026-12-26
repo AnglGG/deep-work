@@ -497,7 +497,9 @@ struct OrganizerState: Codable, Equatable {
         for move in proposed { if let index = planner.items.firstIndex(where: { $0.id == move.id }) { planner.items[index].start = move.start; planner.items[index].end = move.end } }
         screen.planner.offersGaps = canPlan
         if let open = openSession, let index = planner.items.firstIndex(where: \.active) {
-            planner.items[index].paused = open.phase == "paused"; planner.items[index].countdown = countdown(open)
+            planner.items[index].paused = open.phase == "paused"
+            planner.items[index].pausedSince = open.phase == "paused" ? open.checkpointAt.flatMap(CalendarDates.parse) : nil
+            planner.items[index].countdown = countdown(open)
         }
         for meeting in joining { if let index = planner.items.firstIndex(where: { $0.id == meeting.event.eventID }) { planner.items[index].joinURL = meeting.url.absoluteString } }
         planner.deadlines = deadlineMarks(range)

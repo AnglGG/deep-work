@@ -171,7 +171,7 @@ enum OrganizerPlan {
             // Still working past its hour: the block ends where the work is.
             if items[index].active { items[index].end = max(items[index].end, min(now, last.end)) }
             // The pause under way, from where the work stopped until now.
-            if own.contains(where: \.paused), let stopped = own.flatMap(\.worked).map(\.end).max(), now.timeIntervalSince(stopped) >= 60 {
+            if own.contains(where: \.paused), let stopped = own.flatMap(\.worked).map(\.end).max(), now > stopped {
                 items[index].pauses.append(DateInterval(start: stopped, end: now))
             }
         }

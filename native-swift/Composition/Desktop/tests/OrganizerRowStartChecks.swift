@@ -128,6 +128,22 @@ import TasksDomain
         fixture.service.events.contains { $0.title == extra.title } && organizer.runningBlock.map(organizer.checklist) == [call, budget]
             && !organizer.tasks.items.contains { $0.title == extra.title }
     })
+    if let key = organizer.runningBlock?.eventID {
+        planner.onPause(key)
+        setClock(fixture.at(17, 51)); organizer.render()
+        guard let pausedView = planner.grid.itemViews[key], let timer = pausedView.countdown else {
+            try check("The paused block shows its clock", false); return
+        }
+        timer.now = fixture.at(17, 51).addingTimeInterval(32)
+        try check("The pause clock counts up while the work timer stays frozen", timer.text == "05:32")
+        try snapshot(pausedView, root.appendingPathComponent("paused.png"))
+        planner.onPause(key)
+        setClock(fixture.at(17, 56)); organizer.render()
+        if let resumed = planner.grid.itemViews[key] {
+            try check("Resuming keeps the break out of the measured work", resumed.item.pauses.first?.duration == 300 && resumed.item.realMinutes == 17)
+            try snapshot(resumed, root.appendingPathComponent("resumed.png"))
+        }
+    }
     let refused = fixture.event("Otra muestra", fixture.at(20), fixture.at(20, 15))
     fixture.service.events.append(refused); organizer.render()
     fixture.source.refusesCreates = true
