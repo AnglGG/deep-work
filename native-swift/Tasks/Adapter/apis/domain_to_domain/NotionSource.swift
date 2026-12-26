@@ -46,6 +46,8 @@ public struct NotionDatabaseMapping: Codable, Hashable {
 /// `last_edited_time`. Notion has no idempotency key: any create answer that is not 2xx or a clear rejection is
 /// uncertain, and only pages created by this integration count when looking one up by «Deep Work id».
 public final class NotionSource: TaskSource {
+    /// Checking a task submits it for review. Only Notion marks it as validated.
+    private static let reviewStatus = "En revisión"
     public static let version = "2022-06-28"
     public let workspace: String
     public var cursorKey: String { "notion/\(workspace)" }
@@ -319,7 +321,7 @@ public final class NotionSource: TaskSource {
     func properties(_ change: TaskChange, _ mapping: NotionDatabaseMapping) throws -> [String: Any] {
         func status(_ name: String) -> [String: Any] { [mapping.statusProperty: [mapping.statusKind.rawValue: ["name": name]]] }
         switch change {
-        case .complete: return status(mapping.doneValue)
+        case .complete: return status(Self.reviewStatus)
         case .uncomplete: return status(mapping.openValue)
         case let .setTitle(title): return [mapping.titleProperty: ["title": [["text": ["content": title]]]]]
         case let .setDue(due):
@@ -358,7 +360,8 @@ public final class NotionSource: TaskSource {
         var task = TaskItem(origin: .notion(workspace: workspace, database: mapping.databaseID), originID: id, title: title,
                         project: await project(properties, mapping), priority: priority, labels: labels,
                         due: start.map { TaskDue(date: String($0.prefix(10)), time: $0.count > 10 ? String($0.dropFirst(11).prefix(5)) : nil) },
-                        estimateMinutes: estimate, completed: status == mapping.doneValue, status: status,
+                        estimateMinutes: estimate, completed: status == mapping.doneValue || Self.key(status) == Self.key(Self.reviewStatus),
+                        status: status,
                         version: page["last_edited_time"] as? String ?? "", url: page["url"] as? String ?? "")
         if let column = properties.first(where: { $0.value["type"] as? String == "url" && Self.linkNames.contains(Self.key($0.key)) })?.key {
             linkColumns[mapping.databaseID] = column

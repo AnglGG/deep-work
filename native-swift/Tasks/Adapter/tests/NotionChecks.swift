@@ -331,10 +331,14 @@ private func statusChecks(_ checks: Checks, _ root: URL, _ mapping: NotionDataba
     await tasks.refresh()
     let done = TaskWriteUnit(title: "Hecho", writes: [TaskWrite(.complete, taskID: tasks.store.items[0].id)])
     let applied = await tasks.confirm(units: [done])
+    await tasks.refresh()
     let completedStatus = status
+    try checks.check("A Notion check submits for review and stays completed after refresh",
+                     completedStatus == "En revisión" && tasks.store.items.first?.completed == true
+                     && tasks.store.items.first?.status == "En revisión")
     let undone = await tasks.undo(unitID: done.id)
     try checks.check("Completing a waiting Notion task is applied and its undo restores the exact previous status",
-                     applied[0].status == .applied && completedStatus == "Hecho" && undone?.status == .undone && status == "Esperando")
+                     applied[0].status == .applied && undone?.status == .undone && status == "Esperando")
 }
 
 /// A page archived in Notion leaves incremental queries; the periodic full read removes it from the cache.
