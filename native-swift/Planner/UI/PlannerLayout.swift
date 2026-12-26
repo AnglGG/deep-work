@@ -461,7 +461,9 @@ struct PlannerGeometry {
             // Lanes follow the drawn box, minimum height included; a block finished early takes a lane only up to its
             // session's end (`occupiedEnd`), so a new block in its freed hours keeps the whole width instead of a column
             // beside it (it is drawn over the finished block's empty outline).
-            let minimum = Self.minimumHeight + 2
+            // The lead-in to a pause draws at its measured height. Reserving extra minutes
+            // here put the pause next to the short stretch instead of underneath it.
+            let minimum = item.kind == .session && item.pauseOwner != nil ? 0 : Self.minimumHeight + 2
             let end = min(dayEnd(day), max(item.occupiedEnd, item.start.addingTimeInterval(TimeInterval(minimum / hourHeight * 3600))))
             byDay[day, default: []].append((item, max(days[day], item.start), end))
         }
@@ -480,6 +482,7 @@ struct PlannerGeometry {
                 switch item.kind {
                 case .session:
                     frame = fill(item.start, item.end, day: day, x: x, width: width) ?? .zero
+                    if item.pauseOwner != nil { fills = [frame] }
                 case .block:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                     if let session = item.session {

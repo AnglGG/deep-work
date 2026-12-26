@@ -7,6 +7,11 @@ struct HoursView: View {
     @Environment(DayModel.self) private var model
     @Environment(\.openURL) private var open
     @ScaledMetric(relativeTo: .body) private var type: CGFloat = 1
+    @State private var editingPause: BreakSelection?
+    @State private var pauseTitle = ""
+    private struct BreakSelection {
+        let owner: String, pause: Pause
+    }
     @State private var position = ScrollPosition()
     @State private var scroll = ScrollHandle()
     @State private var viewport: CGFloat = 0
@@ -174,10 +179,63 @@ struct HoursView: View {
     }
     /// The same air between every two blocks; what lasts less than half an hour cannot spare it.
     private func gap(_ length: TimeInterval) -> CGFloat { length < 1800 ? 3 : 6 }
-    private func grid(_ blocks: [Block], _ first: Int) -> some View {
+    /// Only the last piece keeps the live ID, the checklist and the controls.
+    private func pieces(_ source: [Block]) -> (blocks: [Block], gaps: [String: BreakSelection]) {
+        var result: [Block] = [], gaps: [String: BreakSelection] = [:]
+        let now = model.now
+        for block in source {
+            guard let work = block.work else { result.append(block); continue }
+            var cursor = work.start
+            let cuts = work.pauses.filter { ($0.end ?? now).timeIntervalSince($0.start) >= 300 }
+            guard !cuts.isEmpty else { result.append(block); continue }
+            for cut in cuts {
+                let key = "pause:\(block.id):\(Int(cut.start.timeIntervalSince1970.rounded()))"
+                if cut.start > cursor {
+                    let part = Work(start: cursor, pauses: work.pauses.filter { $0.start >= cursor && $0.start < cut.start }, end: cut.start)
+                    result.append(Block(id: "before:" + key, title: block.title, start: cursor, end: cut.start, work: part))
+                }
+                let end = cut.end ?? now
+                if !source.contains(where: { $0.id.hasPrefix("session:pause:") && abs($0.start.timeIntervalSince(cut.start)) < 1 }) {
+                    gaps[key] = BreakSelection(owner: block.id, pause: cut)
+                    result.append(Block(id: key, title: cut.name ?? "Pausa", start: cut.start, end: end, isEvent: true))
+                }
+                cursor = end
+            }
+            var tail = block
+            tail.start = cursor
+            tail.work?.start = cursor
+            tail.work?.counted = nil
+            tail.work?.pauses.removeAll { $0.end != nil && $0.start < cursor }
+            if tail.projectedEnd(at: now) > cursor { result.append(tail) }
+        }
+        return (result, gaps)
+    }
+
+    private func grid(_ source: [Block], _ first: Int) -> some View {
+        let (blocks, gaps) = pieces(source)
         let places = DayColumns.assign(blocks.map { DaySlot(id: $0.id, start: $0.start, end: $0.projectedEnd(at: model.now)) })
+        // Fit the compact rows backwards from the continuation. A five-minute pause
+        // still needs one tappable line and must never cover the live controls.
+        var tops: [String: CGFloat] = [:]
+        for (index, block) in blocks.enumerated() where gaps[block.id] != nil {
+            guard index + 1 < blocks.count else { continue }
+            let next = blocks[index + 1]
+            guard next.id == gaps[block.id]?.owner else { continue }
+            let stop = y(next.start.hour, first)
+            var limit = stop
+            for i in stride(from: index, through: 0, by: -1) {
+                let piece = blocks[i]
+                guard gaps[piece.id] != nil || piece.id.hasPrefix("before:pause:") else { break }
+                let duration = piece.end.timeIntervalSince(piece.start)
+                let inset = gap(duration) / 2
+                let top = min(y(piece.start.hour, first) + inset, limit - max(20 * scale, duration / 3600 * hour - 2 * inset) - inset)
+                tops[piece.id] = top
+                limit = top - inset
+            }
+        }
+        let positions = tops
         func drawn(_ b: Block) -> ClosedRange<CGFloat> {
-            let length = b.projectedEnd(at: model.now).timeIntervalSince(b.start) / 3600, top = y(b.start.hour, first) + gap(length * 3600) / 2
+            let length = b.projectedEnd(at: model.now).timeIntervalSince(b.start) / 3600, top = positions[b.id] ?? (y(b.start.hour, first) + gap(length * 3600) / 2)
             return top...(top + max(20 * scale, length * hour - gap(length * 3600)))
         }
         // Only what is too low to be touched as it is asks for more; what shares its hours is at its side, not in its way.
@@ -190,10 +248,27 @@ struct HoursView: View {
                 let place = places[block.id] ?? .init(column: 0, of: 1), width = (room.size.width - CGFloat(place.of - 1) * 3) / CGFloat(place.of)
                 let length = block.projectedEnd(at: model.now).timeIntervalSince(block.start) / 3600
                 BlockView(block: block, width: width, height: max(20 * scale, length * hour - gap(length * 3600)), scale: scale, hour: hour, narrow: place.of > 1, free: free(block), scroll: scroll)
-                    .frame(width: width).offset(x: CGFloat(place.column) * (width + 3), y: y(block.start.hour, first) + gap(length * 3600) / 2)
+                    .overlay {
+                        if let selection = gaps[block.id] {
+                            Button {
+                                pauseTitle = selection.pause.name ?? ""
+                                editingPause = selection
+                            } label: { Color.clear.contentShape(.rect) }
+                            .accessibilityLabel("Editar pausa, " + block.title)
+                        }
+                    }
+                    .frame(width: width).offset(x: CGFloat(place.column) * (width + 3), y: drawn(block).lowerBound)
                     .zIndex(model.held == block.id ? 3 : [.running, .paused].contains(block.phase(at: model.now)) ? 2 : 1)
                     .transition(.asymmetric(insertion: .modifier(active: Fall(on: true), identity: Fall(on: false)), removal: .opacity))
             }
+        }
+        .alert("Pausa", isPresented: Binding(get: { editingPause != nil }, set: { if !$0 { editingPause = nil } }), presenting: editingPause) { selection in
+            TextField("¿Qué hiciste?", text: $pauseTitle)
+            Button("Guardar") { model.describePause(selection.owner, selection.pause, pauseTitle, false) }
+            if selection.pause.end != nil {
+                Button("Registrar como trabajo") { model.describePause(selection.owner, selection.pause, pauseTitle, true) }
+            }
+            Button("Cancelar", role: .cancel) {}
         }
     }
 }

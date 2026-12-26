@@ -54,7 +54,7 @@ import TasksDomain
             && records.map(\.elapsedMs) == stored.map { ($0["elapsedMs"] as! NSNumber).doubleValue })
         try check("\(name): the open session stays open", runtime.sessions.snapshot().active?.id == (state["active"] as? [String: Any])?["id"] as? String)
         try check("\(name): tasks, links and an unread file are kept", app.organizer.tasks.item(id: "t1")?.title == "Danza" && app.organizer.tasks.loadError == nil
-            && app.organizer.state.sessionTasks == ["s2": "t1"] && (try? Data(contentsOf: routinesFile)) == routines)
+            && app.organizer.state.pauseNames.isEmpty && app.organizer.state.sessionTasks == ["s2": "t1"] && (try? Data(contentsOf: routinesFile)) == routines)
         // A change rewrites the file: nothing this version ignores may go with it.
         if runtime.sessions.snapshot().active == nil { try runtime.sessions.configure(SessionConfiguration(minutes: 50)) } else { try runtime.sessions.addTime(minutes: 15) }
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]

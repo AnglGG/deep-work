@@ -108,7 +108,7 @@ struct BlockView: View {
         }
         .frame(height: height).clipShape(Unclipped())
         .contentShape(Reach(up: min(spare, free.up), down: min(spare, free.down)))
-        .onTapGesture { if [.planned, .due, .running, .paused, .missed].contains(phase) { Haptic.pick(light: true); model.edit(block) } }
+        .onTapGesture { if [.planned, .due, .running, .paused, .missed].contains(phase) { Haptic.pick(light: true); model.edit(model.saved.block(block.id) ?? block) } }
         .gesture(hold)
         .accessibilityElement(children: .ignore).accessibilityLabel(spoken).accessibilityAddTraits(.isButton).accessibilityActions { actions(later) }.accessibilityIdentifier("bloque-\(block.id)")
         .overlay(alignment: .topLeading) { controls(lift, offer) }

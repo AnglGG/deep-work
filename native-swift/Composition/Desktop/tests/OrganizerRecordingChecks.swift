@@ -55,10 +55,15 @@ import CalendarDomain
     // A pause is a gap in the block, named «Pausa · N min»; the block in Google ends there and the next stretch is its own.
     set(14, 30); try fixture.runtime.commands.pause(); fixture.runtime.settleNow()
     set(14, 45); try fixture.runtime.commands.resume(); fixture.runtime.settleNow()
+    organizer.render()
+    try check("Seguir shows the continuation before the first tick", item()?.start == fixture.at(14, 45))
     set(14, 50); organizer.render()
     let pause = DateInterval(start: fixture.at(14, 30), end: fixture.at(14, 45))
-    try check("The pause is drawn as a gap in its block", item()?.pauses == [pause]
-        && organizer.screen.planner.grid.placements.first { $0.item.id == id }?.pauses.map(\.minutes) == [15])
+    func gaps() -> [PlannerItem] { planner.state.items.filter { $0.kind == .event && $0.pauseOwner == id } }
+    try check("A long pause leaves the timer and tasks on the continuation", item()?.start == pause.end
+        && gaps().first?.start == pause.start && gaps().first?.end == pause.end && item()?.active == true)
+    planner.onDescribePause(id, pause.start, nil, "Recado", false)
+    try check("Renaming the pause leaves the original session running", gaps().first?.title == "Recado" && organizer.openSession?.id == session)
     fixture.window.window.setContentSize(NSSize(width: 1440, height: 900))
     organizer.render(); fixture.window.window.layoutIfNeeded(); fixture.window.window.displayIfNeeded()
     try snapshot(organizer.screen.planner.grid, root.appendingPathComponent("pause-gap.png"))
@@ -83,11 +88,14 @@ import CalendarDomain
         && !shell.view.notice.stringValue.contains("Historial"))
     // The pause under way is drawn from where the work stopped until now.
     try fixture.runtime.commands.pause(); set(15, 0); organizer.render()
-    try check("A pause under way is drawn up to now", item()?.pauses.last?.end == fixture.at(15, 0))
+    try check("A pause under way is drawn up to now", gaps().last?.end == fixture.at(15, 0))
     set(15, 30); organizer.render()
-    let placed = organizer.screen.planner.grid.placements.first { $0.item.id == id }
-    try check("A pause past the block's end stays inside its outline, with its whole minutes", placed.map { placement in
-        placement.pauses.last.map { $0.rect.maxY <= placement.frame.maxY && $0.minutes >= 30 } == true } == true)
+    try check("A long pause moves the continuation beyond the original end", gaps().last?.end == fixture.at(15, 30)
+        && item()?.start == fixture.at(15, 30) && (item()?.end ?? .distantPast) > fixture.at(15, 30))
+    planner.onDescribePause(id, pause.start, "Recado", "Llamada", true)
+    try check("Registering work replaces just that gap and keeps the open session",
+        gaps().count == 1 && planner.state.items.contains { $0.title == "Llamada" && $0.kind == .session }
+        && organizer.openSession?.id == session)
     organizer.stop()
 }
 

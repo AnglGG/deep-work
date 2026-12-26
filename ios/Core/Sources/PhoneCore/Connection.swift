@@ -370,6 +370,11 @@ import TasksDomain
                     : SyncSpan(start: span.start.addingTimeInterval(block.start.timeIntervalSince(before.start)), end: span.end.addingTimeInterval(later))
                 if to != span { blocks.append(.changeBlock(id: block.id, from: span, to: to)) }
             }
+            for pause in work?.pauses ?? [] {
+                guard let previous = was?.pauses.first(where: { $0.start == pause.start }),
+                      pause.name != previous.name || pause.register != previous.register else { continue }
+                rest.append(.describePause(block: block.id, start: pause.start, from: previous.name, to: pause.name, register: pause.register == true))
+            }
             guard work != was else { continue }
             // Begun at another hour and already ended: the block is there now.
             if was == nil, work?.end != nil, let before, before.start != block.start { blocks.append(.changeBlock(id: block.id, from: seenSpan(before), to: SyncSpan(start: block.start, end: block.start.addingTimeInterval(before.end.timeIntervalSince(before.start))))) }
@@ -455,6 +460,22 @@ import TasksDomain
             if let own = mine.block(b.id), let ours = own.work, ours.onMac != true || block.work?.end == nil, own.phase(at: now) == block.phase(at: now), abs(own.start.timeIntervalSince(block.start)) < 60,
                abs(own.end.timeIntervalSince(block.end)) < 90, own.phase(at: now) != .done || abs(own.workedTime(at: now) - block.workedTime(at: now)) < 90 {
                 block.start = own.start; block.end = own.end; block.work = own.work
+            }
+            if let cuts = b.pauses, let start = b.measuredStart, block.work != nil, !waiting.contains(b.id) {
+                let left = block.remaining(at: now)
+                if b.finished, let end = b.workedUntil, end > start {
+                    block.end = end
+                    block.work?.end = end
+                }
+                block.work?.start = start
+                block.work?.pauses = cuts.map { cut in
+                    var pause = Pause(start: cut.start, end: cut.end)
+                    pause.name = cut.name
+                    return pause
+                }
+                if let stop = block.openPause?.start, let work = picture.work, work.block == b.id {
+                    block.end = stop.addingTimeInterval(work.target.map { Double(max(0, $0 - work.done)) } ?? left)
+                }
             }
             return block
         }

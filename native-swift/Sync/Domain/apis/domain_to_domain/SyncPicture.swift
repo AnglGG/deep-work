@@ -64,6 +64,8 @@ public struct SyncBlock: Codable, Hashable, Sendable, Identifiable {
     public var worked: Int
     /// When its work ended, once it is finished.
     public var workedUntil: Date?
+    public var measuredStart: Date?
+    public var pauses: [SyncPause]?
     public var finished: Bool
     public var tasks: [SyncBlockTask]
     /// «Unirse»: the meeting's video call (`https`).
@@ -241,5 +243,12 @@ public enum SyncCoding {
     public static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .secondsSince1970
         return try decoder.decode(type, from: data)
+    }
+}
+
+public struct SyncPause: Codable, Hashable, Sendable {
+    public var start: Date, end: Date?, name: String?
+    public init(start: Date, end: Date?, name: String?) {
+        self.start = syncSecond(start); self.end = end.map(syncSecond); self.name = name
     }
 }

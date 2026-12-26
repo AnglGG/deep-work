@@ -298,6 +298,11 @@ import WidgetKit
         if kept, others == nil { toast = nil }
         Haptic.settle(); askIfAhead()
     }
+    func describePause(_ id: String, _ pause: Pause, _ name: String, _ register: Bool) {
+        change(register ? "Registro enviado al Mac" : "Pausa guardada", undoable: !register) {
+            $0.describePause(id, start: pause.start, name: name, register: register)
+        }
+    }
     func togglePause() {
         let running = saved.running(at: now), paused = running?.openPause != nil
         var others: String?

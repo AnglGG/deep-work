@@ -140,7 +140,7 @@ import TasksDomain
         planner.onPause(key)
         setClock(fixture.at(17, 56)); organizer.render()
         if let resumed = planner.grid.itemViews[key] {
-            try check("Resuming keeps the break out of the measured work", resumed.item.pauses.first?.duration == 300 && resumed.item.realMinutes == 17)
+            try check("Resuming keeps the break out of the measured work", resumed.item.start == fixture.at(17, 51) && planner.state.items.contains { $0.kind == .event && $0.pauseOwner == key && $0.end.timeIntervalSince($0.start) == 300 } && resumed.item.realMinutes == 17)
             try snapshot(resumed, root.appendingPathComponent("resumed.png"))
         }
     }
