@@ -46,7 +46,7 @@ public struct NotionDatabaseMapping: Codable, Hashable {
 /// `last_edited_time`. Notion has no idempotency key: any create answer that is not 2xx or a clear rejection is
 /// uncertain, and only pages created by this integration count when looking one up by «Deep Work id».
 public final class NotionSource: TaskSource {
-    /// Checking a task submits it for review. Only Notion marks it as validated.
+    /// Boards that review finished work: read as done, never written (the option may not exist).
     private static let reviewStatus = "En revisión"
     public static let version = "2022-06-28"
     public let workspace: String
@@ -321,7 +321,7 @@ public final class NotionSource: TaskSource {
     func properties(_ change: TaskChange, _ mapping: NotionDatabaseMapping) throws -> [String: Any] {
         func status(_ name: String) -> [String: Any] { [mapping.statusProperty: [mapping.statusKind.rawValue: ["name": name]]] }
         switch change {
-        case .complete: return status(Self.reviewStatus)
+        case .complete: return status(mapping.doneValue)
         case .uncomplete: return status(mapping.openValue)
         case let .setTitle(title): return [mapping.titleProperty: ["title": [["text": ["content": title]]]]]
         case let .setDue(due):

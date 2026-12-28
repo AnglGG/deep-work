@@ -322,7 +322,13 @@ private func statusChecks(_ checks: Checks, _ root: URL, _ mapping: NotionDataba
         guard request.path == "/v1/pages/w1" else { return Reply(status: 404) }
         if request.httpMethod == "PATCH" {
             let properties = request.json["properties"] as? [String: Any]
-            if let name = ((properties?["Estado"] as? [String: Any])?["status"] as? [String: Any])?["name"] as? String { status = name }
+            if let name = ((properties?["Estado"] as? [String: Any])?["status"] as? [String: Any])?["name"] as? String {
+                // Like Notion: an option the board does not have is refused.
+                guard ["Pendiente", "Esperando", "Hecho"].contains(name) else {
+                    return Reply(status: 400, json: ["message": "Invalid status option. Status option \"\(name)\" does not exist."])
+                }
+                status = name
+            }
             edits += 1
         }
         return Reply(json: current())
@@ -333,12 +339,15 @@ private func statusChecks(_ checks: Checks, _ root: URL, _ mapping: NotionDataba
     let applied = await tasks.confirm(units: [done])
     await tasks.refresh()
     let completedStatus = status
-    try checks.check("A Notion check submits for review and stays completed after refresh",
-                     completedStatus == "En revisión" && tasks.store.items.first?.completed == true
-                     && tasks.store.items.first?.status == "En revisión")
+    try checks.check("A Notion check writes the board's done status and stays completed after refresh",
+                     completedStatus == "Hecho" && tasks.store.items.first?.completed == true
+                     && tasks.store.items.first?.status == "Hecho")
     let undone = await tasks.undo(unitID: done.id)
     try checks.check("Completing a waiting Notion task is applied and its undo restores the exact previous status",
                      applied[0].status == .applied && undone?.status == .undone && status == "Esperando")
+    status = "En revisión"; edits += 1
+    await tasks.refresh()
+    try checks.check("A page under review in Notion still reads as done", tasks.store.items.first?.completed == true)
 }
 
 /// A page archived in Notion leaves incremental queries; the periodic full read removes it from the cache.
