@@ -174,6 +174,11 @@ extension Agenda {
     // MARK: Tasks and reminders
 
     public mutating func complete(_ id: String, _ done: Bool) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].done = done } }
+    /// «Asignarme»: from here on it is one of his. The Mac asks its board first, and says so if somebody else was faster.
+    public mutating func take(_ id: String) {
+        guard let i = free?.firstIndex(where: { $0.id == id }), task(id) == nil else { return }
+        tasks.append(free!.remove(at: i).task)
+    }
     /// It keeps the hour it had, that is not seen here; with no day there is none.
     public mutating func setDue(_ id: String, _ due: Day?) { if let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].due != due { tasks[i].due = due; if due == nil { tasks[i].time = nil } } }
     public mutating func setPriority(_ id: String, _ priority: Int?) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].priority = priority } }
@@ -224,7 +229,7 @@ extension Agenda {
 }
 
 extension Agenda {
-    public var ids: Set<String> { Set(tasks.map(\.id) + blocks.map(\.id) + reminders.map(\.id)) }
+    public var ids: Set<String> { Set(tasks.map(\.id) + blocks.map(\.id) + reminders.map(\.id) + (free ?? []).map(\.id)) }
 }
 
 /// A work block while it is being made or edited: one task, several, or none.
@@ -269,6 +274,13 @@ public struct AgendaUndo: Equatable, Sendable {
         for new in after.tasks where before.task(new.id) == nil { if let rule = new.rule.flatMap({ TaskRule($0) }), let i = agenda.tasks.firstIndex(where: { $0.id == new.id }), agenda.tasks[i].due == new.due, !agenda.tasks[i].done,
             [new.title, new.title + " (\(rule.spanish))"].contains(agenda.tasks[i].title) { agenda.tasks[i] = new } }
         Self.revert(&agenda.tasks, before.tasks, after.tasks) { !tied.contains($0.id) }
+        // One he had taken is nobody's again, whatever the Mac has said of it since: never deleted, it is somebody's work.
+        if let old = before.free, let new = after.free {
+            for one in old where !new.contains(where: { $0.id == one.id }) && before.task(one.id) == nil {
+                agenda.tasks.removeAll { $0.id == one.id }
+                if agenda.free?.contains(where: { $0.id == one.id }) != true { agenda.free = (agenda.free ?? []) + [one] }
+            }
+        }
         // What is running now started after this change: it stays, and what had ended stays ended. The task a block turned into, changed since, is the
         // one that counts: the block does not come back beside it.
         let running = agenda.blocks.first { $0.work != nil && $0.work!.end == nil }?.id, turned = Set(agenda.tasks.map(\.id))

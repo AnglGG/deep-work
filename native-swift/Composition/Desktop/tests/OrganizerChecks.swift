@@ -28,6 +28,7 @@ import Foundation
         ("task-editor", organizerTaskEditorChecks),
         ("deadline-flags", organizerDeadlineFlagChecks),
         ("projects", organizerProjectChecks),
+        ("free", organizerFreeChecks),
         ("day-plan", organizerDayPlanChecks),
         ("today", organizerTodayChecks),
         ("focus", organizerFocusChecks),

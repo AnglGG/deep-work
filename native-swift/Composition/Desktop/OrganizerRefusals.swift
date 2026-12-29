@@ -69,7 +69,7 @@ extension DesktopOrganizer {
     /// «Todoist no creó «Llamar al gestor»: …», of what its list refused after he had been told that it waited.
     private func words(_ unit: TaskWriteUnit) -> String {
         let made = unit.writes.lazy.compactMap { write -> TaskOrigin? in if case let .create(_, _, origin, _, _, _, _) = write.change { origin } else { nil } }.first
-        let source = made.map { OrganizerText.source(origin: $0) } ?? unit.writes.first.flatMap { tasks.item(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
+        let source = made.map { OrganizerText.source(origin: $0) } ?? unit.writes.first.flatMap { tasks.known(id: $0.taskID) }.map(OrganizerText.source) ?? "Su lista"
         // It may be there: it is not said that it is not.
         if unit.status == .unconfirmed { return "«\(unit.title)»: \(Self.refusal(unit, source: source) ?? "")." }
         return "\(source) no \(made == nil ? "guardó el cambio de" : "creó") «\(unit.title)»: \(Self.refusal(unit, source: source) ?? "no lo aceptó")."

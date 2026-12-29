@@ -25,7 +25,8 @@ public struct NotionDatabaseMapping: Codable, Hashable {
     /// Rich text property required in every configured database; holds the operation id of a create.
     public var deepWorkIDProperty: String
     /// People property and the person (name or Notion user id) whose tasks are read: a shared board shows only
-    /// Ángel's tasks, plus the unassigned ones Deep Work created. Both absent: every task is read.
+    /// Ángel's tasks, plus the unassigned ones Deep Work created; the rest of the unassigned come marked `.free`, and those of
+    /// somebody else are not read. Both absent: every task is read as his.
     public var assigneeProperty: String?
     public var assignee: String?
 
@@ -65,6 +66,8 @@ public final class NotionSource: TaskSource {
     var relationProjects: Set<String> = []
     var relationIDs: [String: [String: String]] = [:]
     static let linkNames: Set<String> = ["enlace", "link", "url"]
+    /// The people seen on the boards, by name: writing one needs the id, and `assignee` may be a name.
+    var peopleIDs: [String: String] = [:]
     /// Archived pages leave query results without a trace, so a full read replaces the cache this often.
     let fullReadInterval: TimeInterval
     let now: () -> Date
@@ -83,6 +86,7 @@ public final class NotionSource: TaskSource {
     }
 
     public func keepsDates(_ origin: TaskOrigin) -> Bool { mapped(origin)?.dateProperty != nil }
+    public func openStatus(_ origin: TaskOrigin) -> String? { mapped(origin)?.openValue }
     private func mapped(_ origin: TaskOrigin) -> NotionDatabaseMapping? {
         if case let .notion(_, database) = origin { mapping(database) } else { nil }
     }
@@ -92,7 +96,7 @@ public final class NotionSource: TaskSource {
         let lastFull = since[Self.fullReadKey].flatMap { ISO8601DateFormatter().date(from: $0) }
         let full = lastFull.map { now().timeIntervalSince($0) >= fullReadInterval } ?? true
         if full { since[Self.fullReadKey] = ISO8601DateFormatter().string(from: now()) }
-        var items: [TaskItem] = []
+        var items: [TaskItem] = [], removed: [String] = []
         for mapping in databases {
             var filter: [String: Any]?
             if !full, let last = since[mapping.databaseID] {
@@ -101,11 +105,13 @@ public final class NotionSource: TaskSource {
             for page in try await query(mapping, filter: filter) {
                 guard let item = await item(page, mapping) else { continue }
                 if item.version > since[mapping.databaseID] ?? "" { since[mapping.databaseID] = item.version }
-                if Self.assigned(page, mapping), !(mapping.closedValues ?? []).contains(item.status ?? "") { items.append(item) }
+                // Done, only his are of any use. One that somebody has just taken leaves at once, not at the next full read.
+                let closed = (mapping.closedValues ?? []).contains(item.status ?? "")
+                if closed || item.claim == .other || item.claim == .free && item.completed { removed.append(item.originID) } else { items.append(item) }
             }
         }
         // Archived pages leave query results: the periodic full read drops them (and the read before a write).
-        return TaskPull(items: items, cursor: String(decoding: try JSONEncoder().encode(since), as: UTF8.self), replacesAll: full)
+        return TaskPull(items: items, removed: removed, cursor: String(decoding: try JSONEncoder().encode(since), as: UTF8.self), replacesAll: full)
     }
 
     public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? {
@@ -156,7 +162,7 @@ public final class NotionSource: TaskSource {
         switch write.change {
         case .delete: body = ["archived": true]
         case .restore: body = ["archived": false]
-        default: body = ["properties": try properties(write.change, mapping)]
+        default: body = ["properties": try properties(write.change, mapping, current: write.current)]
         }
         let (data, response) = try await transport.send(request("pages/\(id)", "PATCH", body))
         if response.statusCode == 409 { throw TaskSourceError.retryable(status: 409, retryAfter: nil) }
@@ -318,7 +324,7 @@ public final class NotionSource: TaskSource {
 
     // MARK: Properties
 
-    func properties(_ change: TaskChange, _ mapping: NotionDatabaseMapping) throws -> [String: Any] {
+    func properties(_ change: TaskChange, _ mapping: NotionDatabaseMapping, current: TaskItem? = nil) throws -> [String: Any] {
         func status(_ name: String) -> [String: Any] { [mapping.statusProperty: [mapping.statusKind.rawValue: ["name": name]]] }
         switch change {
         case .complete: return status(mapping.doneValue)
@@ -341,6 +347,16 @@ public final class NotionSource: TaskSource {
             guard let value else { throw TaskSourceError.rejected(status: 0, message: "label not mapped in Notion") }
             return status(add ? value : mapping.openValue)
         case let .setStatus(name): return status(name)
+        case .take:
+            guard let property = mapping.assigneeProperty, let person = personID(mapping) else {
+                throw TaskSourceError.rejected(status: 0, message: "no sé quién eres en este tablero: ábrela allí")
+            }
+            // From the Backlog it goes to «Por hacer»: taking it is deciding to do it.
+            let opens = mapping.somedayValue != nil && current?.status == mapping.somedayValue
+            return [property: ["people": [["object": "user", "id": person]]]].merging(opens ? status(mapping.openValue) : [:]) { $1 }
+        case let .leave(name):
+            guard let property = mapping.assigneeProperty else { throw TaskSourceError.rejected(status: 0, message: "no person property") }
+            return [property: ["people": [[String: Any]]()]].merging(name.flatMap { $0.isEmpty ? nil : status($0) } ?? [:]) { $1 }
         case .create, .delete, .restore: throw TaskSourceError.rejected(status: 0, message: "not a property change")
         }
     }
@@ -367,20 +383,27 @@ public final class NotionSource: TaskSource {
             linkColumns[mapping.databaseID] = column
             task.keptLink = (properties[column]?["url"] as? String).flatMap { TaskLink.first(in: $0) }
         }
+        task.claim = claim(page, mapping)
         // Notion keeps no completion time: a done page's last edit is the closest one.
         if task.completed { task.completedAt = task.version.isEmpty ? nil : task.version }
         return task
     }
 
-    /// Whether `page` is the configured person's: assigned to them (by name or id), or unassigned and created
-    /// from Deep Work (it carries a «Deep Work id»). A task handed to someone else leaves at the next full read.
-    static func assigned(_ page: [String: Any], _ mapping: NotionDatabaseMapping) -> Bool {
-        guard let property = mapping.assigneeProperty, let wanted = mapping.assignee.map(key), !wanted.isEmpty else { return true }
+    /// Whose `page` is. nil: the configured person's, assigned to them (by name or id), or unassigned and created
+    /// from Deep Work (it carries a «Deep Work id»).
+    func claim(_ page: [String: Any], _ mapping: NotionDatabaseMapping) -> TaskClaim? {
+        guard let property = mapping.assigneeProperty, let wanted = mapping.assignee.map(Self.key), !wanted.isEmpty else { return nil }
         let properties = page["properties"] as? [String: [String: Any]] ?? [:]
         let people = properties[property]?["people"] as? [[String: Any]] ?? []
-        if people.contains(where: { person in [person["name"], person["id"]].contains { ($0 as? String).map(key) == wanted } }) { return true }
+        for person in people { if let id = person["id"] as? String { peopleIDs[Self.key(id)] = id; if let name = person["name"] as? String { peopleIDs[Self.key(name)] = id } } }
+        if people.contains(where: { person in [person["name"], person["id"]].contains { ($0 as? String).map(Self.key) == wanted } }) { return nil }
         let ownID = (properties[mapping.deepWorkIDProperty]?["rich_text"] as? [[String: Any]] ?? []).compactMap { $0["plain_text"] as? String }.joined()
-        return people.isEmpty && !ownID.isEmpty
+        return !people.isEmpty ? .other : ownID.isEmpty ? .free : nil
+    }
+    private func personID(_ mapping: NotionDatabaseMapping) -> String? {
+        guard let wanted = mapping.assignee.map(Self.key), !wanted.isEmpty else { return nil }
+        // As Notion writes its ids, 32 hexadecimal digits; anything else is a name.
+        return wanted.count == 32 && wanted.allSatisfy(\.isHexDigit) ? mapping.assignee : peopleIDs[wanted]
     }
     /// Case, accents and dashes do not matter: «Óscar Román» matches «oscar roman».
     static func key(_ text: String) -> String {

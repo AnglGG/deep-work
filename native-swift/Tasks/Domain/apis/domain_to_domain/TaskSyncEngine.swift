@@ -117,7 +117,7 @@ public final class TaskSyncEngine {
                 }
                 let write = unit.writes[index], item = store.item(id: write.taskID)
                 if write.change == .complete, item?.repeats != nil { unit.writes[index].asked = item?.due }
-                let ahead = store.units.filter(\.status.isPending).flatMap(\.writes).filter { $0.taskID == write.taskID && $0.state == .pending && $0.undo == nil && ($0.isCreate || field($0.change, item) == field(write.change, item)) }
+                let ahead = store.units.filter(\.status.isPending).flatMap(\.writes).filter { $0.taskID == write.taskID && $0.state == .pending && $0.undo == nil && ($0.isCreate || moves($0.change, item, field(write.change, item))) }
                 if !ahead.isEmpty { unit.writes[index].behind = ahead.map(\.operationID) }
             }
             store.units.append(unit)
@@ -259,7 +259,7 @@ public final class TaskSyncEngine {
             // It may have left before this one was confirmed and its answer been lost, so its time of leaving says nothing; units of an earlier version do not say more.
             earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (write.behind?.contains(earlier.operationID) ?? ((earlier.sentAt ?? .distantPast) >= confirmed))
                 // A task just made has what its origin gives a new one (Notion, a state): that is no edit either.
-                && (closing ? earlier.change == .complete : earlier.isCreate || field(earlier.change, item) == field(write.change, item))
+                && (closing ? earlier.change == .complete : earlier.isCreate || moves(earlier.change, item, field(write.change, item)))
         }
     }
 
@@ -386,7 +386,8 @@ public final class TaskSyncEngine {
     }
 
     func sameFields(_ lhs: TaskItem, _ rhs: TaskItem, except field: String) -> Bool {
-        let status = field == "status", buckets = status ? [TaskLabels.someday, TaskLabels.waiting] : []
+        // Taking a task may move its status too.
+        let status = field == "status" || field == "claim", buckets = status ? [TaskLabels.someday, TaskLabels.waiting] : []
         func labels(_ item: TaskItem) -> Set<String> { Set(item.labels.filter { "label:" + $0 != field && !buckets.contains($0) }) }
         return (field == "title" || lhs.title == rhs.title) && (field == "due" || lhs.due == rhs.due)
             && (field == "estimate" || lhs.estimateMinutes == rhs.estimateMinutes)
@@ -422,6 +423,11 @@ public final class TaskSyncEngine {
     }
 
     /// The value compared against the one seen at confirmation: the exact status when the change touches it.
+    /// Whether `change` leaves that field as its own: its own field, and taking a task, that may move its status too.
+    func moves(_ change: TaskChange, _ item: TaskItem?, _ field: String) -> Bool {
+        self.field(change, item) == field || change == .take && field == "status"
+    }
+
     func observed(_ change: TaskChange, _ item: TaskItem?) -> TaskFieldValue {
         if let item, field(change, item) == "status" { return .status(item.status) }
         return change.value(of: item)
@@ -592,7 +598,7 @@ public final class TaskSyncEngine {
               let source = source(for: origin), let undoID = write.undoOperationID else {
             update(unitID, index) { $0.undo = .failed("unknown task") }; return
         }
-        let restore = write.isCreate ? nil : write.before.flatMap(write.change.inverse(restoring:))
+        let restore = write.isCreate ? nil : write.change == .take ? .leave(status: write.sentFrom?.status) : write.before.flatMap(write.change.inverse(restoring:))
         if !write.isCreate, restore == nil { update(unitID, index) { $0.undo = .failed("nothing to restore") }; return }
         var seen: TaskItem?
         var attempt = 0

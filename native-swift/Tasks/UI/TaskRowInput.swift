@@ -5,7 +5,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
     public override var acceptsFirstResponder: Bool { true }
 
     func toggleComplete() {
-        guard !look.placeholder else { return }
+        guard !look.placeholder, !look.free else { return }
         // «¿Qué haces a las 13:00?»: the circle answers as the rest of the row, it never marks the task done.
         if look.filling { choose(); return }
         if item.completed { onEdit(item.id, [.uncomplete]); return }
@@ -17,11 +17,13 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
     /// Once for a double click: the second one would land on the question for the next hour.
     func choose() { if (NSApp.currentEvent.map { $0.type == .leftMouseUp || $0.type == .leftMouseDown ? $0.clickCount : 1 } ?? 1) < 2 { onClick() } }
     func start() { onStart(item.id) }
+    /// The keyboard goes on to the next one, as when one of his is done.
+    func take() { onAnswer { onTake(item.id) } }
 
     // MARK: Actions
 
     var actions: [TaskAction] {
-        guard !look.placeholder else { return [] }
+        guard !look.placeholder, !look.free else { return [] }
         let base = TaskActions.available(item)
         return onPlan != nil && !item.completed ? [.plan] + base : base
     }
@@ -39,6 +41,12 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
     public override func menu(for event: NSEvent) -> NSMenu? { menu() }
     /// `bar`: for the menu bar, where «Fecha…» shows its key (a line with a submenu shows none) and opens the days on the row.
     func menu(bar: Bool = false) -> NSMenu? {
+        if look.free {
+            let menu = NSMenu(title: "Tarea"); menu.autoenablesItems = false
+            menu.addItem(TaskMenuAction(title: "Asignarme", keyEquivalent: "") { [weak self] in self?.take() })
+            if !item.url.isEmpty { menu.addItem(TaskMenuAction(title: "Abrir en \(TaskText.origin(item.origin))", keyEquivalent: "") { [weak self] in self.map { $0.onOpen($0.item.id) } }) }
+            return menu
+        }
         guard editor == nil, !actions.isEmpty else { return nil }
         guard look.filling else { return rowMenu(bar: bar) }
         // While composing a block, the row toggles membership in the block.
@@ -94,6 +102,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         func action(_ name: String, _ run: @escaping (TaskRowView) -> Void) -> NSAccessibilityCustomAction {
             NSAccessibilityCustomAction(name: name) { [weak self] in guard let self else { return false }; run(self); return true }
         }
+        if look.free { return [action("Asignarme") { $0.take() }, action("Ver detalles") { $0.onClick() }] }
         if look.filling { return [action(look.picked ? "Quitar del bloque" : "Añadir al bloque") { $0.onClick() }] }
         var result = [action(item.completed ? "Marcar como pendiente" : "Completar") { $0.toggleComplete() }]
         if !item.completed && !look.active { result.append(action(look.switching ? "Cambiar a esta tarea" : "Preparar bloque") { $0.start() }) }
@@ -131,7 +140,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
 
     public override func mouseDown(with event: NSEvent) {
         if look.placeholder { window?.makeFirstResponder(self); return }
-        if event.clickCount == 2, !look.filling { dragStart = nil; _ = onEscape(); beginEditing(); return }
+        if event.clickCount == 2, !look.filling, !look.free { dragStart = nil; _ = onEscape(); beginEditing(); return }
         dragStart = convert(event.locationInWindow, from: nil)
         if editor == nil { window?.makeFirstResponder(self) }
     }
@@ -165,6 +174,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         if event.isARepeat, ![48, 125, 126].contains(event.keyCode) { return }
         if look.placeholder, ![125, 126].contains(event.keyCode) { super.keyDown(with: event); return }
         switch event.keyCode {
+        case 36, 76, 49 where look.free: onClick()
         case 36, 76: look.filling ? onClick() : beginEditing()
         case 49: look.filling ? onClick() : (item.completed ? toggleComplete() : onAnswer(toggleComplete))
         case 53: if editor != nil { endEditing() } else if !onEscape() { super.keyDown(with: event) }

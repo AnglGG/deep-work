@@ -662,6 +662,29 @@ import XCTest
         clock = clock.addingTimeInterval(23.5 * 3600); phone.looked(); await phone.sync(); XCTAssertNil(phone.trouble)
         phone = try open(); XCTAssertNil(phone.trouble); XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertTrue(mac.transport.parcels.isEmpty)
     }
+    /// Nobody's: taking one is no new task, and taking that back never deletes it.
+    func testTakingOneOfNobodys() async throws {
+        let (mac, store, phone) = try await pair()
+        XCTAssertNil(store.read().free, "a Mac that shares no board")
+        var one = SyncTask(id: "libre", title: "Fotos del catálogo", project: "Tienda", priority: 2, origin: "notion"); one.backlog = true; one.about = "Las de primavera"; one.page = "https://example.com/libre"
+        mac.picture.free = [one]; try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(store.read().free, [FreeTask(task: TaskEntry(id: "libre", title: "Fotos del catálogo", project: "Tienda", priority: 2, origin: "notion"), backlog: true, about: "Las de primavera", page: URL(string: "https://example.com/libre"))])
+        XCTAssertNil(store.read().task("libre")); XCTAssertFalse(store.read().pending(at: clock).contains { $0.id == "libre" })
+        let before = store.read(); store.update { $0.take("libre"); $0.setPriority("libre", 1) }; let after = store.read()
+        XCTAssertNotNil(after.task("libre")); XCTAssertEqual(after.free, [])
+        XCTAssertEqual(Connection.ops(from: before, to: after, seen: mac.picture, now: clock, calendar), [.claimTask(id: "libre", title: "Fotos del catálogo", backlog: true, taken: true), .setPriority(task: "libre", title: "Fotos del catálogo", from: 2, to: 1)])
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.tasks.filter { $0.id == "libre" }.map(\.priority), [1]); XCTAssertEqual(mac.picture.free, []); XCTAssertTrue(phone.failures.isEmpty)
+        // «Deshacer», after the Mac has said its own of it.
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0) }
+        XCTAssertNil(store.read().task("libre")); XCTAssertEqual(store.read().free?.map(\.id), ["libre"]); XCTAssertNotEqual(store.read().removed?.contains("libre"), true)
+        XCTAssertEqual(Connection.ops(from: after, to: store.read(), seen: mac.picture, now: clock, calendar), [.claimTask(id: "libre", title: "Fotos del catálogo", backlog: true, taken: false)])
+        await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.free?.map(\.id), ["libre"]); XCTAssertFalse(mac.picture.tasks.contains { $0.id == "libre" })
+        // Refused: it leaves his list, and it is said.
+        mac.refuse = true; store.update { $0.take("libre") }; await phone.sync(); try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(phone.failures.map(\.title), ["Fotos del catálogo"]); XCTAssertNil(store.read().task("libre")); XCTAssertEqual(store.read().free?.map(\.id), ["libre"])
+    }
     func testOfflineAndRestartLoseNothing() async throws {
         let (mac, store, phone) = try await pair()
         mac.transport.fault = { .lost }

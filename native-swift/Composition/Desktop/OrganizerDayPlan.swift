@@ -102,6 +102,12 @@ extension DesktopOrganizer {
     }
 
     func dropPreview(_ id: String, at date: Date, block: String?) -> PlannerDropPreview? {
+        if tasks.freeItem(id: id) != nil {
+            // Taken and with its hour in one gesture. On a block it says what it will do there; both are done.
+            var preview = block == nil ? newBlockPreview(at: date) : placed(at: date, block: block)
+            preview.action = "Asignarme" + (block == nil ? "" : " y añadir") + (preview.action.hasSuffix("Se solapa") ? " · Se solapa" : "")
+            return preview
+        }
         guard tasks.item(id: id) != nil else { return nil }
         if block == "__composing__", let comp = composing {
             let action = comp.tasks.contains(id) ? "Ya está en el bloque" : "Añadir al bloque"
@@ -116,6 +122,12 @@ extension DesktopOrganizer {
             return PlannerDropPreview(start: start, end: end, action: action)
         }
         return newBlockPreview(at: date)
+    }
+
+    /// The hours of the block a task of nobody's is over.
+    private func placed(at date: Date, block: String?) -> PlannerDropPreview {
+        guard let block, !endedBlocks().contains(block), let event = event(block), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return newBlockPreview(at: date) }
+        return PlannerDropPreview(start: start, end: end, action: "")
     }
 
     /// The block a drop on free time starts composing: from the drop's quarter (or now), one hour, shortened to end
@@ -142,6 +154,7 @@ extension DesktopOrganizer {
     /// A task dropped on a free slot opens block composition there with the task checked (or the full editor in week
     /// view). On the hour now, the button reads «Empezar bloque» so ⌘↵ starts immediately after checking any others.
     func dropTask(_ id: String, at start: Date) {
+        if tasks.freeItem(id: id) != nil { takeTask(id, at: start); return }
         guard tasks.item(id: id) != nil else { return }
         guard canPlan else { calendarSetup(); return }
         let from = dropStart(start), end = dropEnd(from), limit = composeLimit(from: from)
@@ -155,6 +168,7 @@ extension DesktopOrganizer {
 
     /// A task dropped on an own block: it joins the block's checklist (sin diálogo); «Deshacer» takes it out again.
     func dropTask(_ id: String, inBlock blockID: String) {
+        if tasks.freeItem(id: id) != nil { takeTask(id) }
         guard let item = tasks.item(id: id), let event = event(blockID) else { return }
         // Finished early: its leftover time is free, so the task makes a block of its own there (from now).
         if endedBlocks().contains(blockID), let end = CalendarDates.parse(event.end), end > now() {

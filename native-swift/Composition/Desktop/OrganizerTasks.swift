@@ -13,7 +13,13 @@ import TasksUI
     private var tails: [String: Task<Void, Never>] = [:]
     /// What was asked for before the origins were known goes before everything.
     private var gate: Task<Void, Never>?
+    /// His tasks, and only his: everything that lists, counts, plans or sends tasks reads these.
     private(set) var items: [TaskItem] = []
+    /// Nobody's, open, of the boards he shares («Sin asignar»). Kept apart here, the only place that knows of them all.
+    private(set) var free: [TaskItem] = []
+    func freeItem(id: String) -> TaskItem? { free.first { $0.id == id } }
+    /// As the lists left it, his or not.
+    func known(id: String) -> TaskItem? { item(id: id) ?? freeItem(id: id) ?? read.first { $0.id == id } }
     private var byID: [String: Int] = [:]
     private enum SourceKey: Hashable { case todoist(String), notion(String), reminders(String) }
     private var bySource: [SourceKey: [Int]]?
@@ -38,7 +44,7 @@ import TasksUI
     }
     func projects(_ catalog: ProjectCatalog) -> [String: String] {
         if let known = known.projects, known.catalog == catalog { return known.of }
-        let value = catalog.assignments(items); known.projects = (catalog, value); return value
+        let value = catalog.assignments(items + free); known.projects = (catalog, value); return value
     }
 
     // Build only for day lists. Duplicates retain their order for workspace and completion matching.
@@ -327,7 +333,12 @@ import TasksUI
         let later = kept.units.filter { one in !units.contains { $0.id == one.id } && !awaited.contains { $0.id == one.id } }
         // Nor does what they made, also once it is in its list and has to be taken away from there.
         let gone = Set(units.filter { kept.undos.contains($0.id) }.flatMap(\.writes).compactMap { write -> String? in if case .create = write.change { write.taskID } else { nil } })
-        items = Self.showing(gone.isEmpty ? read : read.filter { !gone.contains($0.id) }, (units.filter { $0.status.isPending } + awaited + later).filter { !kept.undos.contains($0.id) })
+        var all = Self.showing(gone.isEmpty ? read : read.filter { !gone.contains($0.id) }, (units.filter { $0.status.isPending } + awaited + later).filter { !kept.undos.contains($0.id) })
+        // Given back: it leaves his list with the gesture, not when its board answers.
+        let left = Set(units.flatMap { unit in unit.writes.filter { $0.change == .take && $0.state == .applied && ($0.undo == .pending || $0.undo == nil && kept.undos.contains(unit.id)) } }.map(\.taskID))
+        if !left.isEmpty { for index in all.indices where left.contains(all[index].id) { all[index].claim = .free } }
+        items = all.contains { $0.claim != nil } ? all.filter { $0.claim == nil } : all
+        free = all.filter { $0.claim == .free && !$0.completed }
         index()
     }
     private func index() {
@@ -380,6 +391,7 @@ import TasksUI
             case .delete: items.remove(at: index)
             // Open again at once: were it still done, the next press would reopen it instead of completing it.
             case .uncomplete: items[index].completed = false
+            case .take, .leave: items[index] = write.change.applied(to: items[index])
             default: break
             }
         }
@@ -444,6 +456,8 @@ import TasksUI
                 switch write.state {
                 case .pending where write.undo == nil: states[write.taskID] = .pending
                 case .uncertain: states[write.taskID] = .pending
+                // Somebody else took it first: it is said with a notice, and there is no row to say it.
+                case .conflict where write.change == .take: break
                 case .conflict: states[write.taskID] = .conflict
                 case let .failed(reason): states[write.taskID] = .failed(reason == "deleted" ? "Ya no existe en \(origin)." : "No se guardó en \(origin).")
                 case .expired: states[write.taskID] = .failed("La hora ya pasó; no se envió.")

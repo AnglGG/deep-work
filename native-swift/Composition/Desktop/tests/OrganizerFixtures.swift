@@ -107,6 +107,8 @@ final class TaskSourceFake: TaskSource {
         case let .setPriority(value): item.priority = value
         case let .setLabel(label, add): item.labels = add ? item.labels + [label] : item.labels.filter { $0 != label }
         case let .setStatus(status): item.status = status
+        case .take: item = write.change.applied(to: item); if item.status == "Backlog" { item.status = "Por hacer" }
+        case .leave: item = write.change.applied(to: item); if item.status == "Backlog" { item.labels = [TaskLabels.someday] }
         case .create, .delete, .restore: break
         }
         item.version = UUID().uuidString

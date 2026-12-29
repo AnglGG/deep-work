@@ -10,6 +10,8 @@ import Foundation
     func picture() -> SyncPicture
     /// The task as it is now, done or not, wherever it is; nil when it does not exist.
     func task(_ id: String) -> SyncTask?
+    /// Whether it is still nobody's, to be taken.
+    func free(_ id: String) -> Bool
     /// Done or reopened here and its origin still to answer: it is seen as asked, and that is not yet done.
     func moving(_ task: String) -> Bool
     /// The days of `span` as they are now, also outside the photo: what a `SyncReading` is compared with.
@@ -47,6 +49,7 @@ extension SyncHost {
     public func unready(for ops: [SyncOp]) -> String? { nil }
     public func picture(of span: SyncSpan) -> SyncPicture { picture() }
     public func moving(_ task: String) -> Bool { false }
+    public func free(_ id: String) -> Bool { false }
     public func stays(_ task: String) -> String? { nil }
     public func sameDay(_ one: Date, _ other: Date) -> Bool { Calendar.current.isDate(one, inSameDayAs: other) }
     public func lent(_ id: String, from: SyncSpan, to: SyncSpan) -> Bool { false }
@@ -629,6 +632,10 @@ public enum SyncResult: Equatable, Sendable {
             guard let block = host.block(id, near: at) else { return made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe")) }
             guard block.own else { return .stop(.refused("Este bloque no se puede cambiar")) }
             return from.title == to.title || block.title == from.title || block.title == to.title ? .perform : .stop(.conflict("En el Mac se llama «\(block.title)»"))
+        case let .claimTask(id, _, _, taken):
+            if host.free(id) { return taken ? .perform : .already }
+            guard host.task(id) != nil else { return taken ? .stop(.conflict("Ya la tiene otra persona")) : .already }
+            return taken ? .already : .perform
         case let .deleteTask(id, title, due):
             guard let task = host.task(id) else { return .already }
             // Undoing never takes away what Ángel did with it afterwards.

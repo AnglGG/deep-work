@@ -24,6 +24,17 @@ import Foundation
     try p.phone.undo(order.id); await p.round()
     try checks.check("undo after the answer", p.world.tasks["n"] == nil && p.phone.picture == p.world.picture())
 
+    // Nobody's: taken from the phone, given back, and one that somebody else took first.
+    p = try Pair(); p.world.free["f"] = SyncTask(id: "f", title: "Libre", origin: "notion"); await p.desk.sync(); await p.phone.sync()
+    let claim = try p.phone.perform([.claimTask(id: "f", title: "Libre", backlog: false, taken: true)])
+    try checks.check("taken on the phone it is his at once", p.phone.picture.tasks.contains { $0.id == "f" } && p.phone.picture.free?.isEmpty != false)
+    await p.round()
+    try checks.check("and on the Mac", p.world.tasks["f"] != nil && p.world.free["f"] == nil && p.phone.outcome(of: claim.id) == .done)
+    try p.phone.undo(claim.id); await p.round()
+    try checks.check("given back, it is nobody's and not deleted", p.world.free["f"] != nil && p.world.tasks["f"] == nil && !p.world.deleted.contains("f") && p.phone.picture.free?.map(\.id) == ["f"])
+    p.world.free["f"] = nil; let lateClaim = try p.phone.perform([.claimTask(id: "f", title: "Libre", backlog: false, taken: true)]); await p.round()
+    try checks.check("somebody else took it first: refused with why, and not in his list", p.phone.outcome(of: lateClaim.id) == .conflict("Ya la tiene otra persona") && !p.phone.picture.tasks.contains { $0.id == "f" })
+
     // Both change the same.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.tasks["a"]?.due = SyncDue(day: "2026-12-28")

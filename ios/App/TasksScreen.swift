@@ -12,8 +12,10 @@ struct TasksScreen: View {
         // As on the Mac: by priority («P1»…«P3», then «Sin prioridad»); within each, by day.
         let groups = [(1, "P1"), (2, "P2"), (3, "P3"), (4, "Sin prioridad")].map { level, name in (level, name, tasks.filter { ($0.priority ?? 4) == level }) }.filter { !$0.2.isEmpty }
         let unclear = model.unclear
+        // With nothing of his left to do, the first ones of nobody's.
+        let offered = tasks.isEmpty && model.agenda.alone != true ? Array(model.agenda.nobodys(backlog: false).prefix(3)) : []
         NavigationStack {
-            List {
+            if model.showsFree, model.agenda.free != nil { FreeList() } else { List {
                 if !unclear.isEmpty { ClearUp(list: unclear) }
                 ForEach(Array(front.enumerated()), id: \.element.id) { i, row in
                     FrontCell(row: row).padding(.horizontal, 8).listRowInsets(.vertical, 6)
@@ -25,14 +27,17 @@ struct TasksScreen: View {
                     ForEach(tasks) { TaskRow(task: $0) }
                 }
                 if !later.isEmpty { heading("Más adelante", first: tasks.isEmpty && front.isEmpty, quiet: true); ForEach(later) { if case let .date(r, day) = $0 { reminder(r, day) } } }
+                if !offered.isEmpty { FreeOffer(list: offered) }
                 if model.offersPeople, !tasks.isEmpty || !front.isEmpty || !later.isEmpty { PeopleOffer() }
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 0).scrollContentBackground(.hidden).background(.black).modifier(FadesUnderBar())
-            .overlay { if tasks.isEmpty && front.isEmpty && later.isEmpty {
+            .overlay { if tasks.isEmpty && front.isEmpty && later.isEmpty && offered.isEmpty {
                 if model.agenda.alone == true { ContentUnavailableView("Aún no ha llegado nada del Mac", systemImage: "icloud", description: Text("Abre Deep Work en el Mac para ver aquí tus tareas.")) }
                 else { ContentUnavailableView("Nada pendiente", systemImage: "checkmark.circle", description: Text("Lo que apuntes con + sale aquí.")) }
             } }
             .navigationTitle("Tareas").toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar { if model.agenda.free != nil { ToolbarItem(placement: .topBarTrailing) { FreeSwitch() } } }
+            }
         }
     }
 
@@ -124,7 +129,7 @@ private struct ReminderWhen: View {
     }
 }
 /// Under the bar of tabs nothing is read, as in the day: through its glass the words were seen bent.
-private struct FadesUnderBar: ViewModifier {
+struct FadesUnderBar: ViewModifier {
     @State private var foot: CGFloat = 0
     func body(content: Content) -> some View {
         content.contentMargins(.bottom, 18, for: .scrollContent).onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { foot = $0 }
@@ -250,8 +255,9 @@ struct TaskRow: View {
         }
     }
 
-    private var projectSymbol: String {
-        let name = task.project.lowercased()
+    private var projectSymbol: String { Self.symbol(task.project) }
+    static func symbol(_ project: String) -> String {
+        let name = project.lowercased()
         if name.contains("universidad") || name.contains("estudio") { return "graduationcap" }
         if name.contains("personal") { return "person" }
         if name.contains("servidor") { return "server.rack" }

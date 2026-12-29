@@ -10,5 +10,6 @@ public typealias TaskPull = TasksDomain.TaskPull
 public typealias TaskSourceWrite = TasksDomain.TaskSourceWrite
 public typealias TaskSourceError = TasksDomain.TaskSourceError
 typealias TaskRepeat = TasksDomain.TaskRepeat
+public typealias TaskClaim = TasksDomain.TaskClaim
 typealias TaskRule = TasksDomain.TaskRule
 typealias TaskLink = TasksDomain.TaskLink

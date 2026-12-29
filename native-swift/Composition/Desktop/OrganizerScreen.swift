@@ -217,7 +217,7 @@ final class OrganizerScreen: NSView {
         let week = !showsColumn, left = (week ? 51 : Self.textX) - OrganizerTitle.air
         title.frame = NSRect(x: left, y: Self.titleTop, width: min(title.fittingWidth, week ? bounds.width - left : Self.columnX + Self.columnWidth - left), height: title.height)
         // While a free slot asks, the column's heading is the question, not the date.
-        title.clear = !week; title.isHidden = !week && column.filling != nil
+        title.clear = !week; title.isHidden = !week && (column.filling != nil || column.showsFree)
         // The list leaves with its keyboard: the calendar, which stays, takes it.
         if week, !column.isHidden, let focused = window?.firstResponder as? NSView, focused.isDescendant(of: column) { window?.makeFirstResponder(planner.firstFocus) }
         column.isHidden = week

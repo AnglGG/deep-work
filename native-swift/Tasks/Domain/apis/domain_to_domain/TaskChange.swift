@@ -11,6 +11,10 @@ public enum TaskChange: Codable, Hashable {
     case setLabel(String, add: Bool)
     /// Restores an exact origin status (`TaskItem.status`): the undo of a status write in Notion.
     case setStatus(String)
+    /// He takes a task of nobody's; from the board's «someday» status (Backlog) it also goes to the open one, or it would hide in «Más adelante».
+    case take
+    /// The undo of a take: nobody's again, with the status it had.
+    case leave(status: String?)
     /// `parent` is the local id of an existing task. `place` puts it inside its origin: a Todoist project id (with
     /// «/section id»), the value of a Notion board's project property («Estudio»), or `TaskRepeat.yearly` for a reminder of every year. nil: the origin's default list.
     /// `link`: kept in the new task's notes (`TaskLink`). `repeats`: how often it comes back (`TaskRule.text`), from `due` on.
@@ -31,6 +35,7 @@ public enum TaskFieldValue: Codable, Hashable {
     case label(String, present: Bool)
     case exists(Bool)
     case status(String?)
+    case claim(TaskClaim?)
 }
 
 extension TaskChange {
@@ -44,6 +49,8 @@ extension TaskChange {
         case let .setPriority(value): .priority(value)
         case let .setLabel(label, add): .label(label, present: add)
         case let .setStatus(status): .status(status)
+        case .take: .claim(nil)
+        case .leave: .claim(.free)
         case .create, .restore: .exists(true)
         case .delete: .exists(false)
         }
@@ -59,6 +66,7 @@ extension TaskChange {
         case .setPriority: return .priority(item.priority)
         case let .setLabel(label, _): return .label(label, present: item.labels.contains(label))
         case .setStatus: return .status(item.status)
+        case .take, .leave: return .claim(item.claim)
         case .create, .delete, .restore: return .exists(true)
         }
     }
@@ -73,6 +81,7 @@ extension TaskChange {
         case .setPriority: "priority"
         case let .setLabel(label, _): "label:" + label
         case .setStatus: "status"
+        case .take, .leave: "claim"
         case .create, .delete, .restore: "exists"
         }
     }
@@ -88,11 +97,13 @@ extension TaskChange {
         case let .priority(value): .setPriority(value)
         case let .label(label, present): .setLabel(label, add: present)
         case let .status(status): status.map { .setStatus($0) }
+        // The status it had is not in here: `TaskSyncEngine.undoWrite` puts it back.
+        case let .claim(claim): claim == .free ? .leave(status: nil) : nil
         case .exists: nil
         }
     }
 
-    func applied(to item: TaskItem) -> TaskItem {
+    public func applied(to item: TaskItem) -> TaskItem {
         var item = item
         switch self {
         case .complete: item.completed = true
@@ -105,6 +116,8 @@ extension TaskChange {
             item.labels.removeAll { $0 == label }
             if add { item.labels.append(label) }
         case let .setStatus(status): item.status = status
+        case .take: item.claim = nil; item.labels.removeAll { $0 == TaskLabels.someday }
+        case let .leave(status): item.claim = .free; if let status { item.status = status }
         case .create, .delete, .restore: break
         }
         return item

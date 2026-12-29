@@ -76,6 +76,8 @@ struct OrganizerState: Codable, Equatable {
     var toldMissing: Set<String> = []
     /// While a «Deshacer» runs that he agreed would write to its guests.
     private(set) var undoTells = false
+    /// What the pages of nobody's tasks say, by the version read (`readFreeNotes`).
+    var freeNotes: [String: (version: String, text: String?)] = [:], readingFreeNotes = false
     /// The «Deshacer» whose question is on screen.
     private var asked: UndoQuestion?
     /// The hours a question on screen is about.
@@ -520,7 +522,7 @@ struct OrganizerState: Codable, Equatable {
         screen.column.emptyHint = services.origins?.contains { $0.off == nil || $0.locked } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
         screen.column.projects = columnProjects()
         screen.column.update(items: taskList, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
-            context: columnContext(now: now))
+            context: columnContext(now: now), free: tasks.free)
         renderStatus()
         rendered()
         takeUpDiscarded()
@@ -528,6 +530,7 @@ struct OrganizerState: Codable, Equatable {
         followMeetings()
         notices?.follow()
         settleFollows(); takeUpDraft(); tellCut(); tellMissing(); tellRefusals()
+        readFreeNotes()
         sync?.changed()
     }
     /// The column's list, with the names of the origins that could not be read.
@@ -719,7 +722,7 @@ struct OrganizerState: Codable, Equatable {
         column.onStart = { [weak self] id in self?.coalescingRenders { self?.startTask(id, minutes: nil) } }
         column.onOpen = { [weak self] id in self?.openTask(id) }
         column.onLoadNotes = { [weak self] id in
-            guard let self, let item = tasks.item(id: id) else { return }
+            guard let self, let item = tasks.item(id: id) ?? tasks.freeItem(id: id) else { return }
             Task { @MainActor in self.screen.column.setNotes(await self.tasks.notes(item), for: id, version: item.version) }
         }
         planner.onRangeChange = { [weak self] mode, anchor in
@@ -747,7 +750,7 @@ struct OrganizerState: Codable, Equatable {
             changeBlock(id, start: move.start, end: move.end)
         }
         planner.onChangeBlock = { [weak self] id, start, end in self?.coalescingRenders { self?.changeBlock(id, start: start, end: end) } }
-        connectBlocks(); connectLog(); connectDoneTasks(); connectDayPlan(); connectPush(); connectPicking()
+        connectBlocks(); connectLog(); connectDoneTasks(); connectDayPlan(); connectPush(); connectPicking(); connectFree()
         connectReconnect()
     }
 
@@ -923,6 +926,7 @@ struct OrganizerState: Codable, Equatable {
         if reached(unit) { return nil }
         for write in unit.writes {
             switch write.state {
+            case .failed("unknown task") where write.change == .take, .conflict where write.change == .take: return "Ya la tiene otra persona"
             case .failed(let reason): return Self.readable(reason, source: source)
             case .conflict: return "La tarea cambió en \(source)"
             case .expired: return "Venció antes de enviarse"
