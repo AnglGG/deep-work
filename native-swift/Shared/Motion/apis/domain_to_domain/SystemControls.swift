@@ -93,25 +93,31 @@ public final class SystemPopover: NSObject, NSPopoverDelegate {
     private let popover = NSPopover(), content: NSView
     /// It closed, whoever closed it.
     private var onClose: (() -> Void)?
+    private var closed = false, waiting: NSRect?
     public init(_ content: NSView, behavior: NSPopover.Behavior = .semitransient, onClose: @escaping () -> Void) {
         self.content = content; self.onClose = onClose
         super.init()
         popover.behavior = behavior; popover.delegate = self; popover.appearance = NSAppearance(named: .darkAqua)
     }
+    /// Its owner keeps it before showing it: opening moves the keyboard, and what that sets off may already close it.
     @discardableResult public func show(beside rect: NSRect, of host: NSView, edge: NSRectEdge) -> Bool {
         guard host.window?.isVisible == true else { return false }
         let controller = NSViewController(); controller.view = content
         popover.contentViewController = controller; popover.contentSize = content.frame.size
         popover.show(relativeTo: rect.intersection(host.bounds).isEmpty ? host.bounds : rect.intersection(host.bounds), of: host, preferredEdge: edge)
+        // AppKit ignores a close that arrives while it opens: it would stay on screen with nothing in it.
+        if closed { popover.close() } else if let waiting { self.waiting = nil; follow(waiting) }
         return true
     }
     public var isShown: Bool { popover.isShown }
     /// The content changed size, or what it points at moved.
     public func follow(_ rect: NSRect? = nil) {
         if popover.contentSize != content.frame.size { popover.contentSize = content.frame.size }
+        // Until it is on screen AppKit has no window to move, and throws: it goes there as soon as it opens.
+        guard popover.isShown else { waiting = rect ?? waiting; return }
         if let rect, popover.positioningRect != rect { popover.positioningRect = rect }
     }
     /// Closed by its owner: `onClose` does not run.
-    public func close() { onClose = nil; popover.close() }
+    public func close() { onClose = nil; closed = true; popover.close() }
     public func popoverDidClose(_ notification: Notification) { let run = onClose; onClose = nil; run?() }
 }

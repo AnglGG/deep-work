@@ -31,7 +31,9 @@ extension TaskColumnView {
             self?.detailClosedBy = Self.click.map { (id, $0) }
         }
         card.floats = false
-        if popover.show(beside: row.bounds, of: row, edge: .maxX) { detailPopover = popover; return }
+        detailPopover = popover
+        if popover.show(beside: row.bounds, of: row, edge: .maxX) { return }
+        detailPopover = nil
         card.floats = true
         let host = detailHost
         host.addSubview(card)
