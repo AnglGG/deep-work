@@ -77,9 +77,10 @@ extension PlannerView {
     private func float(_ content: NSView, beside anchor: NSRect, onClose: @escaping () -> Void) -> Bool {
         let popover = SystemPopover(content, behavior: .transient, onClose: { [weak self] in self?.popover = nil; onClose() })
         let visible = anchor.intersection(scroll.frame.union(allDayStrip.frame))
-        guard popover.show(beside: visible.isEmpty ? anchor : visible, of: self, edge: state.mode == .day ? .minX : .maxX) else { return false }
         self.popover = popover
-        return true
+        if popover.show(beside: visible.isEmpty ? anchor : visible, of: self, edge: state.mode == .day ? .minX : .maxX) { return true }
+        self.popover = nil
+        return false
     }
     /// The window that has the card's or the picker's keyboard: the popover's own, or this one.
     var floatingWindow: NSWindow? { card?.window ?? taskPicker?.window ?? window }
@@ -136,6 +137,8 @@ extension PlannerView {
         place(card, beside: convert(item.frame, from: grid))
     }
     func place(_ card: PlannerBlockCard, beside frame: NSRect) {
+        // In the system's popover it is the popover that places it: moved to the calendar's coordinates, it left it empty.
+        guard card.floats else { return }
         card.maxHeight = cardRoom.height
         let width = PlannerBlockCard.width, height = card.frame.height
         let calendarWidth = scroll.frame.width

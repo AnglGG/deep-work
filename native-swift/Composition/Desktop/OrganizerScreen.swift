@@ -94,7 +94,8 @@ final class OrganizerScreen: NSView {
         box.frame.size = box === reconnectBox ? NSSize(width: OrganizerReconnect.width, height: reconnectBox.height) : NSSize(width: 340, height: detailBox.height(width: 340))
         box.removeFromSuperview()
         let popover = SystemPopover(box, behavior: .transient, onClose: closed)
-        if popover.show(beside: notice.bounds, of: notice, edge: .maxY) { self.popover = popover }
+        self.popover = popover
+        if !popover.show(beside: notice.bounds, of: notice, edge: .maxY) { self.popover = nil }
     }
     /// The sync detail as text (VoiceOver and checks).
     var detail: String { detailBox.lines.map(\.text).joined(separator: "\n") }
