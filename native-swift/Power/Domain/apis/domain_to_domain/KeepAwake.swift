@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the person asked for. Both "on" modes keep the Mac working with the lid closed too (on the charger by default).
+/// What the person asked for. Both "on" modes keep the Mac working with the lid closed too (on battery too, down to the minimum).
 public enum KeepAwakeMode:String,CaseIterable,Codable,Sendable{
     /// The Mac sleeps as usual.
     case off
@@ -32,13 +32,13 @@ public struct PowerConditions:Equatable,Sendable{
     }
 }
 
-/// The person's limits. Defaults are placeholders until Ángel decides them.
+/// The person's limits. Ángel wants the lid closed to work on battery too (30/12/2026); below the minimum the Mac sleeps.
 public struct KeepAwakePolicy:Equatable,Codable,Sendable{
     /// On battery, every mode ends below this percentage.
     public var minimumBattery:Int
-    /// Lid closed on battery is only allowed when true.
+    /// False: closing the lid on battery sleeps the Mac.
     public var lidClosedOnBattery:Bool
-    public init(minimumBattery:Int=20,lidClosedOnBattery:Bool=false){
+    public init(minimumBattery:Int=20,lidClosedOnBattery:Bool=true){
         self.minimumBattery=max(0,min(100,minimumBattery));self.lidClosedOnBattery=lidClosedOnBattery
     }
 }
@@ -77,7 +77,8 @@ public enum KeepAwakeRules{
         }
         // A closed lid traps heat: without the lock, closing the lid sleeps the Mac as usual.
         if conditions.thermal >= .serious{return KeepAwakeDecision(effective:requested,lidLock:false,limit:.hot)}
-        if !conditions.onCharger,!policy.lidClosedOnBattery{ // battery level unknown counts as battery
+        // An unreadable battery level cannot honour the minimum, so the lid is not locked on a guess.
+        if !conditions.onCharger,!policy.lidClosedOnBattery || conditions.batteryPercent == nil{
             return KeepAwakeDecision(effective:requested,lidLock:false,limit:.lidNeedsCharger)
         }
         return KeepAwakeDecision(effective:requested)

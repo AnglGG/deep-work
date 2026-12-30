@@ -22,7 +22,7 @@ func notchKeepAwakeChecks(_ root: URL, _ checks: Checks) throws {
     let durations = ["Sin límite", "30 min", "1 h", "2 h", "4 h", "Este bloque"]
     var feed = view.feed
     feed.keepAwake = ShellNotchKeepAwake(on: false, status: "Apagado · el Mac duerme como siempre", durations: durations,
-        note: "Incluye la tapa cerrada con el cargador conectado.")
+        note: "Incluye la tapa cerrada, también con batería.")
     view.feed = feed; resize()
     try checks.expect("Keep awake: content adds a third tab, the cup, after Bloque and Tareas", view.state.tabs == [.block, .tasks, .awake]
         && view.tabButtons[.awake]?.identifier?.rawValue == "cup.and.saucer")
