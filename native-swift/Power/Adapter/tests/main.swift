@@ -26,7 +26,7 @@ check("awake holds the display assertion, the lid lock and observes",a.held == .
 k.request(.displayOff)
 check("display off switches to the system assertion and keeps the lock",a.held == .preventSystemSleep && l.held && l.log == [true])
 c.send(PowerConditions(onCharger:false,batteryPercent:80,thermal:.nominal))
-check("unplugging releases the lock but keeps the system awake",!l.held && a.held == .preventSystemSleep && k.status.decision.limit == .lidNeedsCharger)
+check("unplugging keeps the lock and the system awake",l.held && l.log == [true] && a.held == .preventSystemSleep && k.status.decision.limit == nil)
 c.send(PowerConditions(onCharger:false,batteryPercent:10,thermal:.nominal))
 check("low battery releases everything",a.held == nil && !l.held && k.status.decision.limit == .lowBattery)
 c.send(PowerConditions(onCharger:true,batteryPercent:11,thermal:.nominal))

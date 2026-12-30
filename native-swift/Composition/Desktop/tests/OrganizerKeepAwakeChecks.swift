@@ -19,7 +19,7 @@ private final class FakeLid: LidLocking {
 }
 
 /// «Despierto» in the notch, through fakes: the switch turns it on (lid included, screen on), a duration ends it, the
-/// screen option switches the assertion, the lid note follows the charger, «Este bloque» only exists with a block, and
+/// screen option switches the assertion, the lid holds on battery too, «Este bloque» only exists with a block, and
 /// quitting releases everything. No IOKit, no socket.
 @MainActor func organizerKeepAwakeChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let fixture = try OrganizerFixture(root)
@@ -49,8 +49,8 @@ private final class FakeLid: LidLocking {
         !tab.on && lid.asked.last == false && assertion.held.last == .some(nil) && tab.status == "Apagado · el Mac duerme como siempre")
     conditions.now = PowerConditions(onCharger: false, batteryPercent: 80, thermal: .nominal)
     surface.view.events.keepAwakeSwitch(true)
-    try check("Keep awake: on battery it stays awake, the lid is not locked and the note says the lid sleeps it",
-        tab.on && !lid.asked.dropFirst(2).contains(true) && tab.note == "Sin cargador: si cierras la tapa, el Mac se dormirá.")
+    try check("Keep awake: on battery it stays awake with the lid locked, and the note says so",
+        tab.on && lid.asked.last == true && tab.note == "Puedes cerrar la tapa: seguirá trabajando." && !tab.noteWarns)
     keepAwake.blockRunning(true)
     try check("Keep awake: with a focus block «Este bloque» is offered", tab.durations.last == "Este bloque")
     surface.view.events.keepAwakeDuration(5)

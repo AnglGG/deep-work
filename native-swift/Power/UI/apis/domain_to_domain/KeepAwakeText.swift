@@ -39,7 +39,7 @@ public enum KeepAwakeText{
 
     /// The last line: what happens with the lid, or why the Mac is back to sleeping. `warning` draws it in the warning colour.
     public static func note(on:Bool,decision:KeepAwakeDecision,lidFailure:String?=nil)->(text:String,warning:Bool){
-        guard on else{return ("Incluye la tapa cerrada con el cargador conectado.",false)}
+        guard on else{return ("Incluye la tapa cerrada, también con batería.",false)}
         if let lidFailure,decision.lidLock{return ("La tapa cerrada no está disponible: "+lidFailure,true)}
         switch decision.limit{
         case nil:return ("Puedes cerrar la tapa: seguirá trabajando.",false)
