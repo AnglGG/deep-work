@@ -33,6 +33,14 @@ extension SyncPicture {
             guard let index = blocks.firstIndex(where: { $0.id == id }) else { return }
             if from.title != to.title { blocks[index].title = to.title }
             blocks[index].tasks = to.merged(into: blocks[index].tasks, from: from)
+        case let .claimTask(id, title, backlog, taken):
+            if taken {
+                guard !tasks.contains(where: { $0.id == id }) else { return }
+                let known = free?.firstIndex { $0.id == id }.map { free!.remove(at: $0) }
+                var task = known ?? SyncTask(id: id, title: title, origin: "notion"); task.backlog = nil; task.about = nil; task.page = nil; tasks.append(task)
+            } else if let index = tasks.firstIndex(where: { $0.id == id }) {
+                var task = tasks.remove(at: index); task.backlog = backlog ? true : nil; free = (free ?? []) + [task]
+            }
         case let .deleteTask(id, _, _):
             tasks.removeAll { $0.id == id }
             for block in blocks.indices { blocks[block].tasks.removeAll { $0.id == id } }

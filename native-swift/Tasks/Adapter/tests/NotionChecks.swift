@@ -62,7 +62,7 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
                      && second.items.map(\.title) == ["Ensayo final"] && second.items[0].completed && !second.replacesAll)
 
     // A shared board read for one person: theirs (by name, any case or accent, or by id) and the unassigned
-    // tasks Deep Work created; someone else's and other unassigned tasks stay out, and the cursor still moves.
+    // tasks Deep Work created; the other unassigned come apart, someone else's stay out, and the cursor still moves.
     var owned = mapping; owned.assigneeProperty = "Persona"; owned.assignee = "oscar roman"
     let shared = StubTransport()
     shared.handler = { _ in Reply(json: ["results": [
@@ -79,8 +79,12 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     var byID = owned; byID.assignee = "u-1"
     let mineByID = try await NotionSource(workspace: "bazar", token: "secret", databases: [byID], transport: shared).pull(cursor: nil)
     try checks.check("A board with an assignee shows only that person's tasks and the unassigned ones Deep Work created",
-                     mine.items.map(\.originID) == ["m1", "m2", "d1"] && mineByID.items.map(\.originID) == ["m1", "m2", "d1"]
+                     mine.items.filter { $0.claim == nil }.map(\.originID) == ["m1", "m2", "d1"] && mineByID.items.filter { $0.claim == nil }.map(\.originID) == ["m1", "m2", "d1"]
+                     && mine.items.filter { $0.claim != nil }.map(\.originID) == ["o2"] && mine.items.first { $0.originID == "o2" }?.claim == .free
+                     && mine.removed == ["o1", "o3"]
                      && cursor["db-1"] == "2026-11-08T10:05:00.000Z")
+
+    try await claimChecks(checks, root, owned)
 
     // A board with closed statuses (e.g. «Cancelado»): those pages are not read, the others are, and the cursor still moves.
     var withClosed = mapping; withClosed.closedValues = ["Cancelado"]
@@ -107,7 +111,7 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     let bazar = TaskOrigin.notion(workspace: "bazar", database: "db-1")
     let refused = (try? await retired.apply(TaskSourceWrite(operationID: "op-9", change: .complete, origin: bazar, originID: "m1", localID: "x"))) == nil
     try checks.check("Tasks of a Notion workspace removed from organizer.json leave at the next refresh; the configured ones stay",
-                     before == 3 && store.items.map(\.originID) == ["c1"] && retired.handles(bazar) && !retired.handles(.todoist)
+                     before == 4 && store.items.map(\.originID) == ["c1"] && retired.handles(bazar) && !retired.handles(.todoist)
                      && !retired.handles(.notion(workspace: "tienda", database: "db-1")) && refused && shared.requests.count == 3)
 
     // Writes: status values, date with time zone; create with «Deep Work id».
@@ -387,4 +391,65 @@ func credentialChecks(_ checks: Checks) throws {
     secrets.values["Deep Work · Notion viejo/token"] = "ntn_def \n"
     try checks.check("A pasted token loses spaces and line breaks, also one saved before",
                      secrets.values["Deep Work · Notion bazar/token"] == "ntn_abc" && (try credentials.notionToken(workspace: "viejo")) == "ntn_def")
+}
+
+/// «Asignarme» on a board that answers as Notion: what is written, by whom, and what is left when somebody else was first.
+private func claimChecks(_ checks: Checks, _ root: URL, _ mapping: NotionDatabaseMapping) async throws {
+    var mapping = mapping; mapping.assignee = "39d2ac50-fa88-40a5-89c5-dfa3b2314c69"
+    let me: [String: Any] = ["object": "user", "id": mapping.assignee!], other: [String: Any] = ["object": "user", "id": "u-2", "name": "Hugo"]
+    var pages: [String: (title: String, status: String, people: [[String: Any]], edited: Int)] = [
+        "f1": ("Libre", "Pendiente", [], 1), "f2": ("Del Backlog", "Algún día", [], 1), "f3": ("Me la quitan", "Pendiente", [], 1), "f4": ("Ya hecha", "Hecho", [], 1),
+    ], patches: [[String: [String: Any]]] = []
+    func reply(_ id: String) -> [String: Any] { let p = pages[id]!; return page(id, title: p.title, status: p.status, edited: String(format: "2026-11-08T10:%02d:00.000Z", p.edited), people: p.people) }
+    let board = StubTransport()
+    board.handler = { request in
+        if request.path.hasSuffix("/query") { return Reply(json: ["results": pages.keys.sorted().map(reply), "has_more": false]) }
+        let id = String(request.path.split(separator: "/").last ?? "")
+        guard pages[id] != nil else { return Reply(status: 404) }
+        if request.httpMethod == "PATCH", let properties = request.json["properties"] as? [String: [String: Any]] {
+            patches.append(properties); pages[id]!.edited += 1
+            if let people = properties["Persona"]?["people"] as? [[String: Any]] { pages[id]!.people = people }
+            if let status = (properties["Estado"]?["status"] as? [String: Any])?["name"] as? String { pages[id]!.status = status }
+        }
+        return Reply(json: reply(id))
+    }
+    let store = TaskStore(directory: root.appendingPathComponent("claim-\(UUID().uuidString)"))
+    let engine = TaskSyncEngine(store: store, sources: [NotionSource(workspace: "bazar", token: "secret", databases: [mapping], transport: board)], sleep: { _ in })
+    await engine.refresh()
+    func item(_ id: String) -> TaskItem? { store.items.first { $0.originID == id } }
+    func take(_ id: String) async -> TaskWriteUnit? { await engine.confirm(units: [TaskWriteUnit(title: id, writes: [TaskWrite(.take, taskID: item(id)!.id)])]).first }
+    try checks.check("claim: nobody's open ones are read apart, and a done one is of no use", store.items.map(\.originID).sorted() == ["f1", "f2", "f3"] && store.items.allSatisfy { $0.claim == .free })
+
+    let plain = await take("f1")
+    try checks.check("claim: taking one writes him as its person and nothing else", plain?.status == .applied && patches.count == 1 && patches[0].keys.sorted() == ["Persona"]
+                     && ((patches[0]["Persona"]?["people"] as? [[String: Any]])?.first?["id"] as? String) == mapping.assignee && item("f1")?.claim == nil)
+
+    let late = await take("f2")
+    try checks.check("claim: from the Backlog it also goes to the open status, and is no longer «algún día»",
+                     late?.status == .applied && pages["f2"]!.status == "Pendiente" && item("f2")!.labels.isEmpty && item("f2")!.claim == nil)
+    let back = await engine.undo(unitID: late!.id)
+    try checks.check("claim: «Deshacer» leaves it as it was, nobody's and in the Backlog",
+                     back?.status == .undone && pages["f2"]!.people.isEmpty && pages["f2"]!.status == "Algún día" && item("f2")!.claim == .free)
+
+    // Between seeing it and pressing, somebody else took it: nothing is written, and it is not left among his.
+    pages["f3"]!.people = [other]; pages["f3"]!.edited += 1
+    let sent = patches.count, lost = await take("f3")
+    try checks.check("claim: one that somebody else has taken meanwhile is not taken from them", lost?.status == .conflict && patches.count == sent && item("f3")!.claim == .other
+                     && (pages["f3"]!.people.first?["id"] as? String) == "u-2")
+    await engine.refresh()
+    try checks.check("claim: and it leaves with the next reading", item("f3") == nil)
+
+    // Taken and done with no connection: neither goes against the other.
+    let id = item("f2")!.id
+    engine.record([TaskWriteUnit(title: "a", writes: [TaskWrite(.take, taskID: id)]), TaskWriteUnit(title: "b", writes: [TaskWrite(.complete, taskID: id)])])
+    await engine.resume()
+    try checks.check("claim: taken and completed one behind the other, both get there", engine.units.suffix(2).allSatisfy { $0.status == .applied } && pages["f2"]!.status == "Hecho" && (pages["f2"]!.people.first?["id"] as? String) == me["id"] as? String)
+
+    // Somebody else changed it after: taking it back would step on that.
+    pages["f1"]!.title = "Libre, con más detalle"; pages["f1"]!.edited += 1
+    let refused = await engine.undo(unitID: plain!.id)
+    try checks.check("claim: changed in its board after taking it, «Deshacer» does not touch it", refused?.status == .undoConflict && pages["f1"]!.people.count == 1)
+    let old = try JSONDecoder().decode(TaskItem.self, from: JSONSerialization.data(withJSONObject: { () -> Any in
+        var all = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(item("f1")!)) as! [String: Any]; all["claim"] = nil; return all }()))
+    try checks.check("claim: a task kept by an earlier version is his", old.claim == nil)
 }

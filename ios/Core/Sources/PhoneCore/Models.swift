@@ -60,6 +60,18 @@ public struct TaskEntry: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// A task of a shared board that nobody has: he may take it (`Agenda.take`).
+public struct FreeTask: Codable, Hashable, Identifiable, Sendable {
+    /// As it will be once it is his.
+    public var task: TaskEntry
+    /// It waits in its board for somebody to decide to do it.
+    public var backlog: Bool
+    /// What its page says, and where it is.
+    public var about: String?, page: URL?
+    public var id: String { task.id }
+    public init(task: TaskEntry, backlog: Bool = false, about: String? = nil, page: URL? = nil) { self.task = task; self.backlog = backlog; self.about = about; self.page = page }
+}
+
 public struct Pause: Codable, Hashable, Sendable {
     public var start: Date
     public var end: Date?
@@ -211,16 +223,18 @@ public struct Agenda: Codable, Equatable, Sendable {
     public var further: [Reminder]?
     /// What he said to those: by the name of one that everybody knows, for good, or by the date.
     public var answers: [String: AheadAnswer]?
+    /// «Sin asignar». nil: he shares no board, or the Mac is from before and could not take one.
+    public var free: [FreeTask]?
     /// The birthdays of his contacts (`Person`), put in each time it is read. nil: not known, and what was said of them stays. Not a key: it is never written.
     public var people: [Reminder]?
     /// All there is in the file. A new one goes here too, or it would be lost on closing the app (`testEverythingButTheContactsIsKept`).
-    enum CodingKeys: String, CodingKey, CaseIterable { case version, tasks, blocks, reminders, lost, alone, recovered, removed, takenBack, mac, macWorksUntil, unclear, later, further, answers }
+    enum CodingKeys: String, CodingKey, CaseIterable { case version, tasks, blocks, reminders, lost, alone, recovered, removed, takenBack, mac, macWorksUntil, unclear, later, further, answers, free }
     mutating func note(removed id: String) { if removed?.contains(id) != true { removed = (removed ?? []) + [id] } }
     public init(tasks: [TaskEntry] = [], blocks: [Block] = [], reminders: [Reminder] = []) {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
     /// The same to the eye: `removed` is only for the Mac, and `takenBack` for `Connection`.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.recovered == b.recovered && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers }
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.recovered == b.recovered && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers && a.free == b.free }
 }
 
 public struct WorkStretch: Codable, Hashable, Sendable {

@@ -14,6 +14,11 @@ extension Agenda {
     public func task(_ id: String) -> TaskEntry? { tasks.first { $0.id == id } }
     public func block(_ id: String) -> Block? { blocks.first { $0.id == id } }
     public func running(at now: Date) -> Block? { blocks.first { [.running, .paused].contains($0.phase(at: now)) } }
+    /// Nobody's that wait to be done, or the Backlog's, by priority as his.
+    public func nobodys(backlog: Bool) -> [FreeTask] {
+        let list = (free ?? []).filter { $0.backlog == backlog }, byID = Dictionary(list.map { ($0.id, $0) }) { a, _ in a }
+        return TaskOrder.byPriority(list.map(\.task.item)).compactMap { byID[$0.id] }
+    }
     /// Every open task, in the order of the Mac's list: putting a task in a block never removes it from the list until done.
     public func pending(at now: Date) -> [TaskEntry] {
         let open = tasks.filter { !$0.done }, byID = Dictionary(open.map { ($0.id, $0) }) { a, _ in a }

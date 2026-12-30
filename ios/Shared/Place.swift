@@ -42,9 +42,11 @@ enum Place {
         own = arguments.string(forKey: "ahora").flatMap(format.date)?.timeIntervalSinceNow ?? 0; shared?.set(own!, forKey: "offset")
         if arguments.string(forKey: "datos") != nil { shared?.removeObject(forKey: "cumplesDeContactos"); shared?.removeObject(forKey: "ficha"); shared?.removeObject(forKey: "borrador"); shared?.removeObject(forKey: "apuntando"); shared?.removeObject(forKey: "dictando"); shared?.removeObject(forKey: "borrador-compartido"); shared?.set(arguments.bool(forKey: "control"), forKey: "apuntar"); chmod(file.path, 0o600); shared?.removeObject(forKey: "preguntado"); shared?.set(arguments.bool(forKey: "avisar"), forKey: "avisar") }
         // Without iCloud what is written waits to go out, for good: each opening read and wrote again the orders of every test before it.
-        if ["ejemplo", "vacio", "nuevo"].contains(arguments.string(forKey: "datos")) { try? FileManager.default.removeItem(at: .applicationSupportDirectory.appendingPathComponent("Sync")) }
+        if ["ejemplo", "libres", "vacio", "nuevo"].contains(arguments.string(forKey: "datos")) { try? FileManager.default.removeItem(at: .applicationSupportDirectory.appendingPathComponent("Sync")) }
         switch arguments.string(forKey: "datos") {
         case "ejemplo": _ = try? store.update { $0 = .sample(now: now, calendar) }
+        // Nothing of his, and the shared boards with something.
+        case "libres": _ = try? store.update { let free = Agenda.sample(now: now, calendar).free; $0 = Agenda(); $0.free = free }
         case "vacio": _ = try? store.update { $0 = Agenda() }
         case "nuevo": _ = try? store.update { $0 = Agenda(); $0.alone = true }
         case "ilegible": chmod(file.path, 0)

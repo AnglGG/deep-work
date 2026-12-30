@@ -38,6 +38,9 @@ final class Disk: SyncStore {
 @MainActor final class World: SyncHost {
     var tasks: [String: SyncTask] = [:], blocks: [String: SyncBlock] = [:], open: SyncWork?, reminders: [String: SyncReminder] = [:]
     var done: [String: SyncDone] = [:]
+    /// Nobody's, and those somebody else took without the phone knowing.
+    var free: [String: SyncTask] = [:]
+    func free(_ id: String) -> Bool { free[id] != nil }
     var stretches: [String: [String: DateInterval]] = [:] // block → step → hours
     var unready: String?
     /// The app dies right after making a change, before writing it down.
@@ -72,13 +75,15 @@ final class Disk: SyncStore {
     func sameDay(_ one: Date, _ other: Date) -> Bool { calendar.isDate(one, inSameDayAs: other) }
     func picture() -> SyncPicture {
         let days = SyncSpan(start: today, end: calendar.date(byAdding: .day, value: 3, to: today)!)
-        return SyncPicture(days: days, tasks: tasks.values.filter { !$0.done }.sorted { $0.id < $1.id },
+        var picture = SyncPicture(days: days, tasks: tasks.values.filter { !$0.done }.sorted { $0.id < $1.id },
             blocks: blocks.values.filter { $0.span.end > days.start && $0.span.start < days.end }.map { block in
                 var block = block
                 for index in block.tasks.indices { if let task = tasks[block.tasks[index].id] { block.tasks[index].done = task.done; block.tasks[index].title = task.title } }
                 return block
             }.sorted { ($0.span.start, $0.id) < ($1.span.start, $1.id) },
             work: open, reminders: reminders.values.sorted { $0.id < $1.id }, doneToday: done.values.filter { $0.at >= today }.sorted { ($0.at, $0.id) < ($1.at, $1.id) })
+        if !free.isEmpty { picture.free = free.values.sorted { $0.id < $1.id } }
+        return picture
     }
     func perform(_ step: SyncStep) async -> SyncResult {
         guard !dead else { return .later("muerta") }
@@ -118,6 +123,7 @@ final class Disk: SyncStore {
         case let .setDue(id, _, to): tasks[id]?.due = to
         case let .setTitle(id, _, to): tasks[id]?.title = to
         case let .setPriority(id, _, _, to): tasks[id]?.priority = to
+        case let .claimTask(id, _, _, taken): if taken { if let one = free.removeValue(forKey: id) { tasks[id] = one } } else if let one = tasks.removeValue(forKey: id) { free[id] = one }
         case let .editBlock(id, _, from, to): if let old = blocks[id] { blocks[id]?.title = from.title == to.title ? old.title : to.title; blocks[id]?.tasks = to.merged(into: old.tasks, from: from) }
         case let .deleteTask(id, _, _): tasks[id] = nil; done[id] = nil; deleted.insert(id); created[id] = nil; for key in blocks.keys { blocks[key]?.tasks.removeAll { $0.id == id } }
         case let .createBlock(id, title, span, list): if blocks[id] == nil { blocks[id] = SyncBlock(id: id, title: title, span: span, tasks: list); created[id, default: 0] += 1 }

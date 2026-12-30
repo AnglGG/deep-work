@@ -15,7 +15,8 @@ extension TaskColumnView {
         let loaded = loadedNotes[id].flatMap { $0.version == row.item.version ? $0 : nil }
         if row.item.notes == nil, loaded == nil, let onLoadNotes, askedNotes.insert(id + "@" + row.item.version).inserted { onLoadNotes(id) }
         let card = TaskDetailCard(item: row.item, children: row.look.children, state: row.look.state, active: row.look.active, project: row.look.project,
-                                  today: today, calendar: calendar, style: style, notes: loaded?.text, switching: row.look.switching)
+                                  today: today, calendar: calendar, style: style, notes: loaded?.text, switching: row.look.switching, free: row.look.free)
+        card.onTake = { [weak self, weak row] in self?.closeDetail(); row?.take() }
         card.onClose = { [weak self] in self?.closeDetail() }
         card.onEdit = { [weak self, weak row] in self?.closeDetail(); row?.beginEditing() }
         card.onStart = { [weak self, weak row] in self?.closeDetail(); row?.start() }

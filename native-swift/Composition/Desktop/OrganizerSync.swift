@@ -193,8 +193,19 @@ extension DesktopOrganizer {
         }
         return SyncPicture(days: SyncSpan(start: range.start, end: range.end),
             tasks: open.map { task($0, later: false) }, blocks: blocks, work: work(),
-            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts(), further: further(now), answers: memory.answers ?? [:], repeats: true)
+            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts(), further: further(now), answers: memory.answers ?? [:], repeats: true, free: free)
     }
+    /// nil while no board of his has any.
+    private var free: [SyncTask]? {
+        let list = organizer.tasks.free
+        guard !list.isEmpty else { return nil }
+        return list.map { item in
+            var one = task(item); one.backlog = item.labels.contains(TaskLabels.someday) ? true : nil
+            one.about = organizer.aboutFree(item); one.page = item.url.isEmpty ? nil : item.url
+            return one
+        }.sorted { $0.id < $1.id }
+    }
+    func free(_ id: String) -> Bool { organizer.tasks.freeItem(id: id) != nil }
     /// The yearly dates and the days of the calendar of the next ten weeks that the phone does not get yet: papers are said eight before. From what this
     /// Mac keeps of the calendar, once an hour.
     private func further(_ now: Date) -> [SyncReminder] {
@@ -410,6 +421,7 @@ extension DesktopOrganizer {
         case let .setDue(id, _, to): (task, change) = (id, .setDue(Self.due(to)))
         case let .setTitle(id, _, to): (task, change) = (id, .setTitle(to))
         case let .setPriority(id, _, _, to): (task, change) = (id, .setPriority(to))
+        case let .claimTask(id, _, _, taken): (task, change) = (id, taken ? .take : .leave(status: nil))
         case let .deleteTask(id, _, _): (task, change) = (id, .delete)
         case let .createTask(id, title, due, _): (task, change) = (id, .create(title: title, due: Self.due(due), origin: .todoist, parent: nil))
         default: return nil
@@ -433,7 +445,7 @@ extension DesktopOrganizer {
     }
     /// The list a change is for: only that one holds it.
     private func origin(_ op: SyncOp) -> TaskOrigin? {
-        if let task = Self.task(op), let item = organizer.tasks.item(id: task) { return item.origin }
+        if let task = Self.task(op), let item = organizer.tasks.known(id: task) { return item.origin }
         switch op {
         case .addReminder: return .reminders
         case let .createTask(_, _, _, detail): 
@@ -444,7 +456,7 @@ extension DesktopOrganizer {
     }
     private static func task(_ op: SyncOp) -> String? {
         switch op {
-        case let .createTask(id, _, _, _), let .completeTask(id, _), let .setDue(id, _, _), let .setTitle(id, _, _), let .setPriority(id, _, _, _), let .deleteTask(id, _, _): id
+        case let .createTask(id, _, _, _), let .completeTask(id, _), let .setDue(id, _, _), let .setTitle(id, _, _), let .setPriority(id, _, _, _), let .claimTask(id, _, _, _), let .deleteTask(id, _, _): id
         case let .addReminder(reminder), let .removeReminder(reminder): reminder.id
         default: nil
         }
@@ -538,6 +550,7 @@ extension DesktopOrganizer {
             result = await confirm(step.id, item.title, [TaskWrite(.setDue(Self.due(to)), taskID: id)], OrganizerText.source(item))
         case let .setTitle(id, _, to): result = await edit(id, .setTitle(to), step)
         case let .setPriority(id, _, _, to): result = await edit(id, .setPriority(to), step)
+        case let .claimTask(id, title, _, taken): result = await claim(id, title, taken, step)
         // Taking back an order that found the task already there: it was not that order's, it stays.
         case let .deleteTask(id, title, _):
             // Being brought back: until its list has said how it is, there is nothing to take away.
@@ -625,6 +638,28 @@ extension DesktopOrganizer {
     private func edit(_ id: String, _ change: TaskChange, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: id) else { return .refused("La tarea ya no existe") }
         return await confirm(step.id, item.title, [TaskWrite(change, taskID: id)], OrganizerText.source(item))
+    }
+    /// Taken from the phone: its board is asked first whether it is still nobody's. Given back, what it had there comes back with it.
+    private func claim(_ id: String, _ title: String, _ taken: Bool, _ step: SyncStep) async -> SyncResult {
+        guard let item = organizer.tasks.known(id: id) else { return taken ? .conflict("Ya la tiene otra persona") : .done }
+        let source = OrganizerText.source(item)
+        if taken {
+            let stored = await organizer.tasks.confirm(TaskWriteUnit(id: step.id, title: title, writes: [TaskWrite(.take, taskID: id)]))
+            guard let stored else { return .later("\(source) no responde") }
+            if stored.writes.allSatisfy(Self.asAsked) { return .done }
+            return stored.status == .conflict ? .conflict("Ya la tiene otra persona") : Self.result(stored, source)
+        }
+        leaveBlocks(id)
+        // By what took it: only that knows the state it had.
+        if let made = organizer.tasks.units.last(where: { unit in unit.writes.contains { $0.taskID == id && $0.change == .take && $0.state == .applied && $0.undo != .undone } }),
+           let unit = await organizer.tasks.undo(unitID: made.id) {
+            switch unit.status {
+            case .undone: return .done
+            case .undoing: return .later("\(source) no responde")
+            default: return .conflict("La tarea cambió en \(source)")
+            }
+        }
+        return await confirm(step.id, title, [TaskWrite(.leave(status: nil), taskID: id)], source)
     }
     private func complete(_ id: String, _ done: Bool, _ step: SyncStep) async -> SyncResult {
         guard let item = organizer.tasks.item(id: id) else { return done ? .done : .refused("La tarea ya no existe") }

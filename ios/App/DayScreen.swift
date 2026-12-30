@@ -23,6 +23,7 @@ struct RootView: View {
             switch sheet {
             case .capture: JotView(agenda: model.saved, now: model.now, session: $model.session, recent: model.recent, typed: model.typed, done: model.close, takeBack: model.takeBack, leave: model.leaveCapture, undo: model.undo)
             case .task(let id): if let task = model.saved.task(id) { TaskSheet(task: task) }
+            case .free(let id): if let one = model.saved.free?.first(where: { $0.id == id }) { FreeSheet(one: one) }
             case .plan: if model.plan != nil { BlockSheet() }
             }
         }

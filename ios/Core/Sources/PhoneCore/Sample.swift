@@ -35,10 +35,17 @@ extension Agenda {
         task("c", "Preparar la presentación de Estudio", "Estudio", 3, nil, "notion"); task("d", "Pagar la cuota del gimnasio", "Personal", 4)
         task("f", "Mirar la factura de la luz", "Personal", -3, nil, "reminders"); task("i", "Corregir la memoria de Danza", "Universidad", 14)
         task("g", "Fotos y textos de la web", "Estudio", nil, nil, "notion"); task("h", "Preparar los pedidos antes del viernes", "Tienda"); task("e", "Ideas para el blog", "Personal")
-        return Agenda(tasks: tasks, blocks: blocks, reminders: [
+        var agenda = Agenda(tasks: tasks, blocks: blocks, reminders: [
             Reminder(id: "marta", title: "Cumpleaños de Marta", day: today.adding(3, calendar), yearly: true),
             Reminder(id: "practica", title: "Entrega de la Práctica 3", day: today, minutes: 23 * 60 + 59),
             Reminder(id: "seguro", title: "Renovar el seguro del coche", day: today.adding(14, calendar)),
         ])
+        func free(_ id: String, _ title: String, _ project: String, _ priority: Int?, _ backlog: Bool = false, _ about: String? = nil) -> FreeTask {
+            FreeTask(task: TaskEntry(id: id, title: title, project: project, priority: priority, origin: "notion"), backlog: backlog, about: about, page: URL(string: "https://example.com/\(id)"))
+        }
+        agenda.free = [free("n1", "Investigar si podemos enviar a otro país con el mismo transportista", "Tienda", 1, false, "Pedir precio a tres transportistas y comparar plazos.\n• Portugal\n• Francia"),
+                       free("n2", "Fotos del catálogo de primavera", "Tienda", 1), free("n3", "Ordenar las plantillas de correo", "Estudio", 2), free("n4", "Rediseñar la página de inicio", "Tienda", 2, true),
+                       free("n5", "Probar otra pasarela de pago", "Tienda", 3, true), free("n6", "Ideas para el escaparate", "Estudio", nil, true)]
+        return agenda
     }
 }

@@ -29,6 +29,9 @@ public enum TaskLabels {
     public static let waiting = "esperando"
 }
 
+/// Whose a task of a shared board is, when it is not his: nobody's («Sin asignar», he may take it) or somebody else's.
+public enum TaskClaim: String, Codable { case free, other }
+
 /// The `place` of a reminder created to come back every year (birthdays), and the `repeats` it is read back with.
 public enum TaskRepeat { public static let yearly = "yearly" }
 
@@ -73,6 +76,8 @@ public struct TaskItem: Codable, Hashable, Identifiable {
     public var notes: String?
     /// The link saved with the task when its origin does not read it back with each sync (Notion).
     public var keptLink: String?
+    /// nil: his, as every task of a list only he uses. What is not his never mixes with his tasks (`TaskSyncEngine.Photo`).
+    public var claim: TaskClaim?
 
     public init(id: String = "", origin: TaskOrigin, originID: String, title: String, project: String = "", priority: Int = 4,
                 labels: [String] = [], due: TaskDue? = nil, estimateMinutes: Int? = nil, parentID: String? = nil,

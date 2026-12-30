@@ -88,6 +88,20 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Llamar al banco'")).firstMatch.appears(within: patience))
     }
     private func picture(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+    /// «Sin asignar»: seen apart, one taken from its card and another from its row, and given back.
+    func testTakesOneOfNobodys() {
+        launch(); bar("Tareas"); wait("sin-asignar", "Sin asignar, 3"); XCTAssertFalse(find("tarea-n1").exists); picture("libres-1-mias")
+        tap("sin-asignar"); title("Sin asignar"); XCTAssertTrue(find("libre-n1").appears(within: patience)); XCTAssertFalse(find("completar-n1").exists); picture("libres-2-sin-asignar")
+        tap("libre-n1"); wait("libre-texto", "transportistas"); picture("libres-3-ficha")
+        tap("ficha-asignarme"); title("Asignada a ti"); XCTAssertTrue(find("libre-n1").leaves(within: patience))
+        tap("backlog"); XCTAssertTrue(find("libre-n4").appears(within: patience)); picture("libres-4-backlog")
+        tap("asignarme-n4"); title("Asignada a ti, fuera del Backlog"); XCTAssertTrue(find("libre-n4").leaves(within: patience))
+        tap("deshacer"); XCTAssertTrue(find("libre-n4").appears(within: patience))
+        tap("sin-asignar"); XCTAssertTrue(find("tarea-n1").appears(within: patience)); XCTAssertFalse(find("tarea-n4").exists); picture("libres-5-ya-mia")
+        launch("libres"); bar("Tareas"); wait("sin-asignar-nota", "No te queda nada"); picture("libres-6-nada-mio")
+        tap("asignarme-n1"); XCTAssertTrue(find("tarea-n1").appears(within: patience)); XCTAssertTrue(find("sin-asignar-nota").leaves(within: patience))
+        launch("vacio"); bar("Tareas"); title("Nada pendiente"); XCTAssertFalse(find("sin-asignar").exists)
+    }
     private var question: XCUIElement { app.alerts["¿Te aviso cuando sea la hora?"] }
     private func write(_ text: String) {
         bar("Apuntar"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience)); find("campo").typeText(text); over()

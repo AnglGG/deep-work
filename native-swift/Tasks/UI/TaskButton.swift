@@ -6,10 +6,10 @@ final class TaskButton: SpokenButton {
     /// `checkbox`: Reminders' circle. `pick`: square checkbox while composing a block. `switchTask`: ▶'s place while a
     /// block runs, ⇄, so it never reads as a second start. `date`: a row's date, or a small calendar without one.
     /// `open`: a row's link. `add` and `menu`: the column's foot. `duration`, `confirm`, `cancelCompose`, `moreOptions`:
-    /// block composition controls.
+    /// block composition controls. `take`: «Asignarme», on a row of nobody's or, `whole`, on its card.
     enum Kind: Equatable {
         case checkbox(done: Bool, small: Bool), pick(Bool), play, switchTask, more, date, text, start(switching: Bool)
-        case link, icon(ThemeIcon), open, add, menu, duration(Bool), confirm, cancelCompose
+        case link, icon(ThemeIcon), open, add, menu, duration(Bool), confirm, cancelCompose, take(whole: Bool)
     }
     var kind: Kind { didSet { if kind != oldValue { changed() } } }
     /// Replaces the kind's own colour (a date's urgency, the ink over a coloured row).
@@ -118,6 +118,10 @@ final class TaskButton: SpokenButton {
             push(.regular); bezelColor = Theme.text; tintProminence = .primary; imagePosition = .noImage
             keyEquivalent = "\r"; keyEquivalentModifierMask = .command
             font = .systemFont(ofSize: 13, weight: .semibold)
+        case let .take(whole):
+            push(whole ? .large : .small); borderShape = .capsule; imagePosition = .noImage
+            font = .systemFont(ofSize: whole ? 13 : 12, weight: .semibold)
+            if whole { bezelColor = Theme.text; tintProminence = .primary; keyEquivalent = "\r"; keyEquivalentModifierMask = [] }
         case .cancelCompose:
             quiet(.regular); imagePosition = .noImage; bezelColor = nil
             font = .systemFont(ofSize: 13, weight: .medium); contentTintColor = style.muted

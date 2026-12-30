@@ -29,7 +29,7 @@ import WidgetKit
     nonisolated static func == (a: DayModel, b: DayModel) -> Bool { a === b }
 
     enum Tab: Hashable { case day, tasks, search, capture }
-    enum Sheet: Identifiable, Hashable { case capture, task(String), plan; var id: Self { self } }
+    enum Sheet: Identifiable, Hashable { case capture, task(String), free(String), plan; var id: Self { self } }
     struct Toast: Equatable { var id = UUID(); var text: String; var undo: AgendaUndo? }
 
     private let store: AgendaStore
@@ -351,6 +351,14 @@ import WidgetKit
     /// Late or for today.
     var urgent: Int { pending.count { $0.due.map { $0 <= today } ?? false } }
     func openTask(_ id: String) { Haptic.pick(light: true); sheet = .task(id) }
+    func openFree(_ id: String) { Haptic.pick(light: true); sheet = .free(id) }
+    /// «Sin asignar» instead of his own, and its Backlog open.
+    @Shown var showsFree = false
+    @Shown var backlogOpen = false
+    func take(_ one: FreeTask) {
+        if sheet == .free(one.id) { close() }
+        change(one.backlog ? "Asignada a ti, fuera del Backlog" : "Asignada a ti") { $0.take(one.id) }; Haptic.complete()
+    }
     func close() { sheet = nil }
     /// The sheet is gone, by the finger or by a button.
     func closed() {

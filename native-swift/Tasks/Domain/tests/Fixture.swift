@@ -86,6 +86,7 @@ final class FakeSource: TaskSource {
             case let .setLabel(label, add):
                 remote[id]!.labels.removeAll { $0 == label }; if add { remote[id]!.labels.append(label) }
             case let .setStatus(status): remote[id]!.status = status
+            case .take, .leave: remote[id] = write.change.applied(to: remote[id]!)
             // …and with it, all that hangs from it.
             case .delete:
                 var gone = [id]

@@ -160,7 +160,7 @@ import TasksDomain
     static func orders(_ ops: [SyncOp], from old: Agenda, to new: Agenda) -> [(ops: [SyncOp], title: String)] {
         func made(_ op: SyncOp) -> [String]? {
             switch op {
-            case let .createTask(id, _, _, _): [id]
+            case let .createTask(id, _, _, _), let .claimTask(id, _, _, _): [id]
             case let .createBlock(id, _, _, tasks): [id] + tasks.map(\.id)
             case let .addReminder(reminder): [reminder.id]
             case .note: op.touches
@@ -188,7 +188,7 @@ import TasksDomain
             for op in ops {
                 switch op {
                 case let .createTask(_, title, _, _), let .createBlock(_, title, _, _): say(title)
-                case let .setTitle(_, _, title): say(title)
+                case let .setTitle(_, _, title), let .claimTask(_, title, _, _): say(title)
                 case let .editBlock(_, _, _, text): say(text.title)
                 case let .addReminder(reminder), let .removeReminder(reminder): say(reminder.title)
                 case .note: say("Tu respuesta a un aviso")
@@ -305,7 +305,7 @@ import TasksDomain
         if let mine {
             // Of what the picture no longer shows, what is known of it.
             let new = client.picture; shown.blocks.removeAll { old in new.blocks.contains { $0.id == old.id } || mine.block(old.id) == nil }
-            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days; shown.answers = new.answers; shown.repeats = new.repeats
+            shown.blocks += new.blocks; shown.tasks = new.tasks; shown.work = new.work; shown.days = new.days; shown.answers = new.answers; shown.repeats = new.repeats; shown.free = new.free
             try remember(mine)
         }
     }
@@ -336,7 +336,10 @@ import TasksDomain
         func since(_ work: Work) -> Date? { work.pauses.last.map(\.end) ?? work.start }
 
         for task in new.tasks {
-            guard let before = old.task(task.id) else {
+            let nobodys = old.task(task.id) == nil ? old.free?.first { $0.id == task.id } : nil
+            // Taken: it was there already, and only what he changed besides is said.
+            if let nobodys { tasks.append(.claimTask(id: task.id, title: nobodys.task.title, backlog: nobodys.backlog, taken: true)) }
+            guard let before = old.task(task.id) ?? nobodys?.task else {
                 // To a Mac from before it is said in its name: it would make it once, and nobody would know.
                 let rule = task.rule.flatMap { TaskRule($0) }, knows = seen.repeats == true, said = knows ? "" : rule.map { " (\($0.spanish))" } ?? ""
                 let detail = SyncTaskDetail(project: task.project.isEmpty ? nil : task.project, priority: task.priority, link: task.link?.absoluteString, repeats: knows ? rule?.text : nil)
@@ -350,7 +353,8 @@ import TasksDomain
             if task.done != before.done { rest.append(.completeTask(id: task.id, done: task.done)) }
         }
         let gone = Set(new.removed ?? [])
-        for task in old.tasks where new.task(task.id) == nil && gone.contains(task.id) { rest.append(.deleteTask(id: task.id, title: task.title, due: seenDue(task))) }
+        for one in new.free ?? [] where new.task(one.id) == nil && old.task(one.id) != nil { tasks.append(.claimTask(id: one.id, title: one.task.title, backlog: one.backlog, taken: false)) }
+        for task in old.tasks where new.task(task.id) == nil && gone.contains(task.id) && new.free?.contains(where: { $0.id == task.id }) != true { rest.append(.deleteTask(id: task.id, title: task.title, due: seenDue(task))) }
 
         for block in old.blocks where !block.isEvent && new.block(block.id) == nil && gone.contains(block.id) {
             blocks.append(.removeBlock(id: block.id, title: block.title, span: seenSpan(block), tasks: inside(block, old)))
@@ -510,6 +514,7 @@ import TasksDomain
         // How often, only the phone that wrote it knows. Whether it does come back, its origin says.
         for i in tasks.indices { tasks[i].rule = mine.task(tasks[i].id)?.rule }
         var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: dates(picture.reminders))
+        agenda.free = picture.free.map { list in list.filter { one in !tasks.contains { $0.id == one.id } }.map { FreeTask(task: entry($0), backlog: $0.backlog == true, about: $0.about, page: $0.page.flatMap(URL.init)) } }
         agenda.further = picture.further.map(dates); agenda.unclear = mine.unclear; agenda.later = mine.later; agenda.recovered = mine.recovered
         // The phone's own go first: the Mac only gives them back to one that began again.
         agenda.answers = picture.answers.map { $0.compactMapValues(AheadAnswer.init(code:)).merging(mine.answers ?? [:]) { $1 } }.flatMap { $0.isEmpty ? nil : $0 } ?? mine.answers

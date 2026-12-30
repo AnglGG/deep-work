@@ -14,6 +14,9 @@ final class TaskDetailCard: NSView {
     /// The bin: deletes the task (with the column's usual undo).
     var onDelete: () -> Void = {}
     var onToggle: () -> Void = {}
+    /// «Asignarme», on one of nobody's: until it is his there is nothing else to do with it here.
+    var onTake: () -> Void = {}
+    let free: Bool
     /// A subtask's checkbox: its id and whether it is done now.
     var onToggleChild: (String, Bool) -> Void = { _, _ in }
     /// Not in the system's popover: it draws its own ground and arrow.
@@ -37,7 +40,8 @@ final class TaskDetailCard: NSView {
     static let maxNoteLines = 8
 
     init(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, project: TaskProject?,
-         today: Date, calendar: Calendar, style: TaskStyle, notes: String? = nil, switching: Bool = false) {
+         today: Date, calendar: Calendar, style: TaskStyle, notes: String? = nil, switching: Bool = false, free: Bool = false) {
+        self.free = free
         self.item = item; self.children = children; self.state = state; self.active = active; self.project = project
         self.today = today; self.calendar = calendar; self.style = style
         self.notes = (item.notes ?? notes).flatMap(Self.plain)
@@ -48,10 +52,11 @@ final class TaskDetailCard: NSView {
         edit.handler = { [weak self] in self?.onEdit() }; edit.toolTip = "Editar (↵)"
         close.handler = { [weak self] in self?.onClose() }; close.toolTip = "Cerrar (esc)"
         delete.handler = { [weak self] in self?.onDelete() }; delete.toolTip = "Eliminar la tarea (se puede deshacer)"
-        addSubview(delete); addSubview(edit); addSubview(close)
+        if !free { addSubview(delete); addSubview(edit) }
+        addSubview(close)
         let box = TaskButton(.checkbox(done: item.completed, small: false),
                              label: item.completed ? "Marcar como pendiente «\(item.title)»" : "Completar «\(item.title)»", style: style) { [weak self] in self?.onToggle() }
-        addSubview(box); checkbox = box
+        if !free { addSubview(box); checkbox = box }
         for child in children.prefix(Self.maxChildren) {
             let box = TaskButton(.checkbox(done: child.completed, small: true),
                                  label: child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»", style: style) { [weak self] in
@@ -59,7 +64,10 @@ final class TaskDetailCard: NSView {
             }
             addSubview(box); childBoxes.append(box)
         }
-        if !item.completed && !active {
+        if free {
+            let button = TaskButton(.take(whole: true), title: "Asignarme", label: "Asignarme «\(item.title)»", style: style) { [weak self] in self?.onTake() }
+            addSubview(button); start = button
+        } else if !item.completed && !active {
             // With a block's session open, «Preparar bloque» would read as a second start: the task joins the block instead.
             let button = TaskButton(.start(switching: switching), title: switching ? "Cambiar a esta tarea" : "Preparar bloque",
                                     label: switching ? "Cambiar a «\(item.title)» en el bloque en curso" : "Preparar un bloque con «\(item.title)»",
@@ -84,6 +92,8 @@ final class TaskDetailCard: NSView {
     var titleLines: [String] { TaskText.wrap(item.title, width: textWidth, font: Self.titleFont) }
     /// «Hoy · 10:00», «Viernes 21 nov · sin hora», «Sin fecha».
     var whenText: String {
+        // Of nobody's, where it stands in its board; its date only if it has one.
+        if free, let status = item.status, !status.isEmpty { return ([status] + (item.due.map { [TaskText.longDay($0, today: today, calendar: calendar)] } ?? [])).joined(separator: " · ") }
         var parts = [TaskText.longDay(item.due, today: today, calendar: calendar)]
         if let due = item.due { parts.append(due.time.map(TaskText.clock) ?? "sin hora") }
         return parts.joined(separator: " · ")
@@ -97,7 +107,7 @@ final class TaskDetailCard: NSView {
     var deadlineText: String? { item.deadline.map { "Vence " + TaskText.longDay(TaskDue(date: $0), today: today, calendar: calendar).lowercased() } }
     /// «Prioridad 1 · Esperando a alguien · #casa · aplazada 3 veces».
     var detailsText: String? {
-        let labels = item.labels.map { label -> String in
+        let labels = item.labels.filter { !free || $0 != TaskLabels.someday }.map { label -> String in
             switch label {
             case TaskLabels.someday: "Algún día"
             case TaskLabels.waiting: "Esperando a alguien"

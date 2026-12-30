@@ -26,6 +26,8 @@ public protocol TaskSource: AnyObject {
     func keepsDates(_ origin: TaskOrigin) -> Bool
     /// Whether a task made in it can come back by itself.
     func repeats(_ origin: TaskOrigin) -> Bool
+    /// What a board calls its open status («Por hacer»), where a task taken from its Backlog goes; nil where there is none.
+    func openStatus(_ origin: TaskOrigin) -> String?
 }
 
 extension TaskSource {
@@ -33,6 +35,7 @@ extension TaskSource {
     public func notes(_ origin: TaskOrigin, originID: String) async throws -> String? { nil }
     public func keepsDates(_ origin: TaskOrigin) -> Bool { true }
     public func repeats(_ origin: TaskOrigin) -> Bool { false }
+    public func openStatus(_ origin: TaskOrigin) -> String? { nil }
 }
 
 public struct TaskPull {

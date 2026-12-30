@@ -9,6 +9,8 @@ public final class TaskRowView: NSView {
     var onEdit: (String, [TaskChange]) -> Void = { _, _ in }
     var onStart: (String) -> Void = { _ in }
     var onKeepMine: (String) -> Void = { _ in }
+    /// «Asignarme», and its page in its board, on a row of nobody's.
+    var onTake: (String) -> Void = { _ in }, onOpen: (String) -> Void = { _ in }
     /// «Abrir»: the link saved with the task.
     var onOpenLink: (String) -> Void = { _ in }
     var onResize: () -> Void = {}
@@ -52,6 +54,8 @@ public final class TaskRowView: NSView {
         var reason: String?
         /// The suggestion: filled with the colour of this hour, with its reason instead of the meta line.
         var highlight: Highlight?
+        /// Nobody's: its project's logo where his have the circle, the whole title, and «Asignarme».
+        var free = false
     }
     struct Highlight: Equatable { var hour: Double, reason: String }
     private(set) var look = Look()
@@ -69,6 +73,7 @@ public final class TaskRowView: NSView {
     var moreButton: TaskButton { makeHoverButtons().more }
     private(set) var keepButton: TaskButton?
     private(set) var openButton: TaskButton?
+    private(set) var takeButton: TaskButton?
     private(set) var childBoxes: [TaskButton] = []
     var editor: TaskRowEditor?
     var dragStart: NSPoint?
@@ -133,8 +138,8 @@ public final class TaskRowView: NSView {
     private var dateFont: NSFont { style.font(13, dateColor == style.muted ? .regular : .semibold) }
     /// The room of the date; a task without one keeps the calendar's place, shown on hover.
     private(set) var dateWidth: CGFloat = 0
-    private var canDate: Bool { !item.completed && !look.placeholder && look.highlight == nil }
-    private var showsOriginBadge: Bool { !look.placeholder && look.highlight == nil }
+    private var canDate: Bool { !item.completed && !look.placeholder && look.highlight == nil && !look.free }
+    private var showsOriginBadge: Bool { !look.placeholder && look.highlight == nil && !look.free }
     private var originRoom: CGFloat { showsOriginBadge ? Self.originSize + 6 : 0 }
     private var projectLabel: String { look.project?.name ?? item.project }
     /// The title gets the card's full width; the date lives on the footer line beside the origin logo.
@@ -143,10 +148,13 @@ public final class TaskRowView: NSView {
     /// The title in two lines at most; the second ends in «…».
     var titleLines: [String] {
         let lines = TaskText.wrap(item.title, width: textWidth, rest: wholeWidth, font: Self.titleFont)
-        return lines.count > 2 ? [lines[0], lines.dropFirst().joined(separator: " ")] : lines.isEmpty ? [item.title] : lines
+        // Nobody's is read to decide: a line more.
+        let most = look.free ? 3 : 2
+        return lines.count > most ? Array(lines.prefix(most - 1)) + [lines.dropFirst(most - 1).joined(separator: " ")] : lines.isEmpty ? [item.title] : lines
     }
     var metaText: String {
         if let reason = look.highlight?.reason ?? look.reason { return reason }
+        if look.free, let due = item.due.map({ TaskText.when($0, today: today, calendar: calendar) }) { return [projectLabel, due].filter { !$0.isEmpty }.joined(separator: " · ") }
         if !projectLabel.isEmpty { return projectLabel }
         if look.placeholder { return "sin cargar" }
         return TaskText.origin(item.origin)
@@ -160,7 +168,7 @@ public final class TaskRowView: NSView {
     var preferredHeight: CGFloat { editor?.height ?? 2 * Self.padding + topHeight + childrenHeight + stateBlockHeight }
 
     private var focused: Bool { window?.firstResponder === self }
-    var showsMore: Bool { !look.placeholder && !look.filling && editor == nil && (showsHover || focused) }
+    var showsMore: Bool { !look.placeholder && !look.filling && !look.free && editor == nil && (showsHover || focused) }
     var showsPlay: Bool { showsMore && !item.completed && !look.active }
 
     static let openWidth: CGFloat = 50
@@ -169,14 +177,15 @@ public final class TaskRowView: NSView {
         let right = bounds.width - Self.trailing
         let dateTaken: CGFloat = canDate && (shownDate != nil || showsMore) ? dateWidth + 10 : 0
         let footerLimit = right - originRoom - dateTaken
+        if let takeButton { return max(0, right - takeButton.fittingWidth - 8 - Self.textX) }
         let hoverLimit = showsPlay ? right - 56 : showsMore ? right - 28 : right
         let room = max(0, min(footerLimit, hoverLimit) - Self.textX)
         return openButton == nil ? room : max(0, min(style.width(metaText, Self.metaFont) + 1, room - Self.openWidth - 5))
     }
 
     private func rebuild() {
-        for view in childBoxes + [keepButton, openButton].compactMap({ $0 }) { view.removeFromSuperview() }
-        childBoxes = []; keepButton = nil; openButton = nil
+        for view in childBoxes + [keepButton, openButton, takeButton].compactMap({ $0 }) { view.removeFromSuperview() }
+        childBoxes = []; keepButton = nil; openButton = nil; takeButton = nil
         let title = item.title, tint = highlightInk, pickTint = look.pickedHour.map(style.hour)
         dateWidth = !canDate ? 0 : shownDate.map { style.width($0, dateFont) } ?? 22
         if look.filling {
@@ -189,7 +198,7 @@ public final class TaskRowView: NSView {
             checkbox.setAccessibilityLabel(item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»")
             checkbox.setAccessibilityHelp(nil)
         }
-        checkbox.isHidden = look.placeholder || editor != nil
+        checkbox.isHidden = look.placeholder || editor != nil || look.free
         if let hoverButtons { name(hoverButtons) }
         let choice = look.filling ? (look.picked ? "Quitar «\(title)» del bloque" : "Añadir «\(title)» al bloque") : nil
         dateButton.changes { dateButton.answers = look.filling; dateButton.title = shownDate ?? ""; dateButton.tint = dateColor }
@@ -209,8 +218,12 @@ public final class TaskRowView: NSView {
             }
             addSubview(button); keepButton = button
         }
+        if look.free {
+            let button = TaskButton(.take(whole: false), title: "Asignarme", label: "Asignarme «\(title)»", style: style) { [weak self] in self?.take() }
+            addSubview(button); takeButton = button
+        }
         // On the second line, after the project: it costs no height and is there only when there is something to open.
-        if let link = item.link, !metaText.isEmpty, !look.placeholder, !look.filling {
+        if let link = item.link, !metaText.isEmpty, !look.placeholder, !look.filling, !look.free {
             let button = TaskButton(.open, title: "Abrir", label: "Abrir \(TaskLink.name(link)), de «\(title)»", style: style) { [weak self] in
                 guard let self else { return }; onOpenLink(item.id)
             }
@@ -267,6 +280,7 @@ public final class TaskRowView: NSView {
             box.frame = NSRect(x: Self.textX - 4, y: Self.padding + topHeight + 4 + CGFloat(index) * Self.childHeight, width: 26, height: Self.childHeight)
         }
         openButton?.frame = NSRect(x: Self.textX + metaWidth + 5, y: metaTop - 3, width: Self.openWidth, height: Self.metaLine + 6)
+        if let takeButton { let width = takeButton.fittingWidth; takeButton.frame = NSRect(x: right - width + 4, y: (metaTop + (Self.metaLine - 22) / 2).rounded(), width: width, height: 22) }
         keepButton?.frame = NSRect(x: Self.textX - 2, y: Self.padding + topHeight + childrenHeight + Self.stateHeight, width: keepButton.map { style.width($0.title, style.font(12, .medium)) + 24 } ?? 0, height: 24)
         editor?.layout(in: bounds.width)
     }
@@ -304,7 +318,7 @@ public final class TaskRowView: NSView {
             style.cardHover.withAlphaComponent(0.95).setFill(); pill.fill()
         }
         if look.highlight == nil, !projectLabel.isEmpty {
-            let iconRect = NSRect(x: Self.leading + (Self.circle - Self.projectIconSize) / 2, y: metaTop + (Self.metaLine - Self.projectIconSize) / 2, width: Self.projectIconSize, height: Self.projectIconSize)
+            let iconRect = look.free ? NSRect(x: Self.leading, y: Self.padding - 1, width: Self.circle, height: Self.circle) : NSRect(x: Self.leading + (Self.circle - Self.projectIconSize) / 2, y: metaTop + (Self.metaLine - Self.projectIconSize) / 2, width: Self.projectIconSize, height: Self.projectIconSize)
             drawProjectIcon(in: iconRect, quiet: quiet)
         }
         style.line(metaText, x: Self.textX, top: metaTop, width: metaWidth, height: Self.metaLine, font: Self.metaFont, color: quiet)
@@ -326,7 +340,7 @@ public final class TaskRowView: NSView {
 
     private func drawProjectIcon(in rect: NSRect, quiet: NSColor) {
         if let project = look.project {
-            project.draw(in: rect, radius: 3.5)
+            project.draw(in: rect, radius: rect.width / 4)
             return
         }
         let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular).applying(.init(paletteColors: [quiet]))

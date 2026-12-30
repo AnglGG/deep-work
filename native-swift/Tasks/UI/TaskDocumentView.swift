@@ -7,10 +7,13 @@ final class TaskDocumentView: NSView {
     /// Each title and its top.
     var sections: [(String, CGFloat)] = []
     var empty: String?, emptyDetail: String?
+    /// A title that says something, with its line under it: «No te queda nada».
+    var said: (title: String, detail: String, y: CGFloat)?
     private var labels: [NSTextField] = []
     /// The labels where `sections` and the empty message say.
     func layoutTitles() {
         let texts = sections.map { ($0.0, titleRect($0.1), NSFont.systemFont(ofSize: 13, weight: .semibold), NSTextAlignment.left) }
+            + (said.map { [($0.title, titleRect($0.y, 22), NSFont.systemFont(ofSize: 17, weight: .semibold), .left), ($0.detail, titleRect($0.y + 24), NSFont.systemFont(ofSize: 13), .left)] } ?? [])
             + [empty, empty == nil ? nil : emptyDetail].compactMap { $0 }.enumerated().map { ($1, emptyRect($0), NSFont.systemFont(ofSize: 13), .center) }
         while labels.count > texts.count { labels.removeLast().removeFromSuperview() }
         while labels.count < texts.count {
@@ -20,14 +23,14 @@ final class TaskDocumentView: NSView {
         for (label, (text, rect, font, alignment)) in zip(labels, texts) {
             if label.stringValue != text { label.stringValue = text }
             if label.font != font { label.font = font }
-            label.textColor = style.muted; label.alignment = alignment
+            label.textColor = text == said?.title ? style.foreground : style.muted; label.alignment = alignment
             // A label's text starts 2 pt inside it.
             label.frame = rect.insetBy(dx: -2, dy: 0)
         }
     }
     override var isFlipped: Bool { true }
-    private func titleRect(_ y: CGFloat) -> NSRect {
-        NSRect(x: TaskColumnView.inset + TaskRowView.leading, y: y, width: bounds.width - 2 * TaskColumnView.inset - TaskRowView.leading, height: 18)
+    private func titleRect(_ y: CGFloat, _ height: CGFloat = 18) -> NSRect {
+        NSRect(x: TaskColumnView.inset + TaskRowView.leading, y: y, width: bounds.width - 2 * TaskColumnView.inset - TaskRowView.leading, height: height)
     }
     private func emptyRect(_ line: Int) -> NSRect { NSRect(x: 16, y: 24 + CGFloat(line) * 22, width: bounds.width - 32, height: 18) }
     override func isAccessibilityElement() -> Bool { false }
@@ -38,7 +41,8 @@ final class TaskDocumentView: NSView {
             element.setAccessibilityParent(self); element.setAccessibilityFrameInParentSpace(rect)
             return (rect.minY, element)
         }
-        var children = sections.filter { !$0.0.hasPrefix(TaskListing.parkedTitle) }.map { text($0.0, titleRect($0.1), .init(rawValue: "AXHeading")) }  // «Más adelante» is its button.
+        var children = sections.filter { !$0.0.hasSuffix(" ▸") && !$0.0.hasSuffix(" ▾") }.map { text($0.0, titleRect($0.1), .init(rawValue: "AXHeading")) }  // «Más adelante» is its button.
+        if let said { children += [text(said.title, titleRect(said.y, 22), .init(rawValue: "AXHeading")), text(said.detail, titleRect(said.y + 24))] }
         if let empty { children.append(text(empty, emptyRect(0))); if let emptyDetail { children.append(text(emptyDetail, emptyRect(1))) } }
         children += subviews.filter { view in !view.isHidden && !labels.contains { $0 === view } }.map { ($0.frame.minY, $0 as Any) }
         return children.sorted { $0.0 < $1.0 }.map(\.1)

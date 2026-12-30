@@ -73,7 +73,7 @@ public final class RemindersSource: TaskSource {
         case let .setPriority(value): reminder.priority = value
         case .setLabel: throw TaskSourceError.rejected(status: 0, message: "Recordatorios no tiene etiquetas")
         case .delete: try store.remove(id); return nil
-        case .setEstimate, .setStatus, .create, .restore: return nil
+        case .setEstimate, .setStatus, .take, .leave, .create, .restore: return nil
         }
         _ = try store.save(reminder, in: listName)
         return nil

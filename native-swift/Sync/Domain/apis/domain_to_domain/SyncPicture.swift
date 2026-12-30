@@ -38,6 +38,8 @@ public struct SyncTask: Codable, Hashable, Sendable, Identifiable {
     public var repeats: Bool?
     /// Where the task lives: «todoist», «notion» or «reminders». Optional for older photos.
     public var origin: String?
+    /// Of nobody's (`SyncPicture.free`): whether it waits in its board's Backlog, what its page says and where it is.
+    public var backlog: Bool?, about: String?, page: String?
     public init(id: String, title: String, project: String = "", due: SyncDue? = nil, priority: Int = 4, done: Bool = false, later: Bool = false, link: String? = nil, repeats: Bool? = nil, origin: String? = nil) {
         self.link = link; self.repeats = repeats; self.origin = origin
         self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done; self.later = later
@@ -150,9 +152,11 @@ public struct SyncPicture: Codable, Equatable, Sendable {
     public var doneToday: [SyncDone]
     /// nil: none, or a Mac that does not know of them.
     public var alerts: [SyncAlert]?
+    /// «Sin asignar»: nobody's of the boards he shares, that he may take. nil: none is shared, or a Mac that would not know how to take one.
+    public var free: [SyncTask]?
     public init(days: SyncSpan, tasks: [SyncTask] = [], blocks: [SyncBlock] = [], work: SyncWork? = nil, reminders: [SyncReminder] = [],
-                doneToday: [SyncDone] = [], alerts: [SyncAlert]? = nil, further: [SyncReminder]? = nil, answers: [String: String]? = nil, repeats: Bool? = nil) {
-        self.repeats = repeats; self.further = further; self.answers = answers; self.doneToday = doneToday; self.alerts = alerts
+                doneToday: [SyncDone] = [], alerts: [SyncAlert]? = nil, further: [SyncReminder]? = nil, answers: [String: String]? = nil, repeats: Bool? = nil, free: [SyncTask]? = nil) {
+        self.free = free; self.repeats = repeats; self.further = further; self.answers = answers; self.doneToday = doneToday; self.alerts = alerts
         self.days = days; self.tasks = tasks; self.blocks = blocks; self.work = work; self.reminders = reminders
     }
 

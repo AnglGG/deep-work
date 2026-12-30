@@ -138,7 +138,7 @@ extension DesktopOrganizer {
         return .init(id: id, title: item.title, subtitle: OrganizerText.place(item, project: catalog.project(item)), logo: logo)
     }
     func openTask(_ id: String) {
-        guard let item = tasks.item(id: id) else { return }
+        guard let item = tasks.item(id: id) ?? tasks.freeItem(id: id) else { return }
         if let url = URL(string: item.url), !item.url.isEmpty { openURL(url) }
     }
 
@@ -511,12 +511,13 @@ extension DesktopOrganizer {
     }
     /// Every new block: on screen at once with its «Deshacer» while Google is written in the background (a refusal takes
     /// it away and says why); a store that writes only synchronously waits as before. False: nothing was created.
-    @discardableResult func createNow(_ fields: CalendarEvent, kind: String, notice: String, tasks: [String] = []) -> Bool {
+    @discardableResult func createNow(_ fields: CalendarEvent, kind: String, notice: String, tasks: [String] = [], undone: (() -> Void)? = nil) -> Bool {
         do {
             let token = UUID()
             var shownID: String?, undoToken: UUID?, ticket: CalendarUndoTicket?
             let undo: () throws -> Void = { [weak self] in
                 if let ticket { try self?.undoCalendar(ticket) }
+                undone?()
                 if let self, let shownID {
                     let id = runtime.calendar.currentID(shownID)
                     googleCache.removeAll { $0.eventID == id }; blockWrites.removeValue(forKey: id)

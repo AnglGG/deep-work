@@ -20,7 +20,7 @@ public final class TaskColumnView: NSView {
     public var heading: String? { didSet { if heading != oldValue { needsLayout = true; headingView.needsDisplay = true } } }
     public var subheading: String? { didSet { if subheading != oldValue { needsLayout = true; headingView.needsDisplay = true } } }
     /// The block currently being composed in the column; nil when the day is not composing.
-    public var composing: TaskBlockComposition? { didSet { if composing != oldValue { if composing != nil { closeDetail() }; render() } } }
+    public var composing: TaskBlockComposition? { didSet { if composing != oldValue { if composing != nil { closeDetail(); showsFree = false }; render() } } }
     /// Convenience accessor for the start of the gap being composed (nil when not composing).
     public var filling: Date? {
         get { composing?.start }
@@ -42,7 +42,15 @@ public final class TaskColumnView: NSView {
     /// Whether an origin can keep a task's date (a Notion board without a date property cannot).
     public var keepsDates: (TaskOrigin) -> Bool = { _ in true }
 
+    /// Nobody's tasks of the boards he shares, and whether the column shows them instead of his.
+    public private(set) var free: [TaskItem] = []
+    public var showsFree = false { didSet { if showsFree != oldValue { closeDetail(); resultID = nil; render(); position = 0; headingView.needsDisplay = true; onShowFree() } } }
+    private(set) var backlogOpen = false
+
     // MARK: Actions
+    /// «Asignarme»: the task of nobody's.
+    public var onTake: (String) -> Void = { _ in }
+    public var onShowFree: () -> Void = {}
     public var onComplete: (String) -> Void = { _ in }
     /// The circle of a delivery in «Que no se te olvide»; what it shows afterwards is `TaskColumnContext.memoStates`.
     public var onCompleteMemo: (String) -> Void = { _ in }
@@ -86,6 +94,7 @@ public final class TaskColumnView: NSView {
     static let durationPresets: [(minutes: Int, label: String)] = [(30, "30 min"), (60, "1 h"), (90, "1 h 30"), (120, "2 h"), (180, "3 h")]
     private(set) var composeDurationPills: [TaskButton] = []
     let composeCancel: TaskButton, composeCommit: TaskButton
+    private(set) var freeSwitch: TaskSwitch!
     private(set) var rows: [String: TaskRowView] = [:]
     private(set) var memoRows: [TaskMemoRow] = []
     private(set) var listing = TaskListing()
@@ -113,7 +122,8 @@ public final class TaskColumnView: NSView {
         newTask.handler = { [weak self] in self?.onNewTask() }
         filterButton.handler = { [weak self] in self?.openFilter() }
         emptyAction.handler = { [weak self] in self?.onConnect?() }
-        parkedToggle.handler = { [weak self] in self?.toggleParked() }
+        parkedToggle.handler = { [weak self] in self?.toggleFold() }
+        freeSwitch = TaskSwitch(style: style) { [weak self] in self?.showsFree.toggle() }; freeSwitch.isHidden = true
         composeCancel.handler = { [weak self] in self?.onCancelFilling() }
         composeCommit.handler = { [weak self] in self?.onComposeCommit() }
         composeDurationPills = Self.durationPresets.map { preset in
@@ -131,7 +141,7 @@ public final class TaskColumnView: NSView {
         scrollToken = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView,
                                                              queue: .main) { [weak self] _ in self?.followDetail(); self?.scrolled() }
         headingView.paint = { [weak self] in self?.drawHeading() }
-        for view in [headingView, scroll, edge, footEdge, newTask, filterButton, composeCancel, composeCommit] + composeDurationPills as [NSView] {
+        for view in [headingView, scroll, edge, footEdge, freeSwitch, newTask, filterButton, composeCancel, composeCommit] + composeDurationPills as [NSView] {
             addSubview(view)
         }
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Tareas")
@@ -146,12 +156,13 @@ public final class TaskColumnView: NSView {
 
     /// The organizer calls this every minute and after every refresh: the same tasks on the same day change nothing, so the
     /// list keeps its frames and its scroll and nothing is laid out or drawn again.
-    public func update(items list: TaskList, today: Date, states: [String: TaskRowState] = [:], context: TaskColumnContext = TaskColumnContext()) {
+    public func update(items list: TaskList, today: Date, states: [String: TaskRowState] = [:], context: TaskColumnContext = TaskColumnContext(),
+                       free: [TaskItem] = []) {
         let sameDay = calendar.isDate(today, inSameDayAs: self.today)
         self.today = today
         for row in rows.values { row.follow(today, sameDay: sameDay) }
-        guard list != self.list || states != self.states || context != self.context || !sameDay else { return }
-        self.list = list; self.states = states; self.context = context
+        guard list != self.list || states != self.states || context != self.context || free != self.free || !sameDay else { return }
+        self.free = free; self.list = list; self.states = states; self.context = context
         render()
     }
 
@@ -189,7 +200,14 @@ public final class TaskColumnView: NSView {
             let title = (projects.shows(resultID) ? "Resultado" : "Fuera del filtro") + " · Esc para volver"
             listing.sections.insert(TaskSection(kind: .running, title: title, items: [match]), at: 0)
         }
+        let free = free.filter { projects.shows($0.id) }
+        if showsFree { listing = TaskListing(free: free, backlogOpen: backlogOpen, first: { projects.isFirst($0.id) }) }
+        else if composing == nil, resultID == nil, list.missing == .nothing { listing.offer(free, first: { projects.isFirst($0.id) }) }
         if emptyHint != nil { listing.sections = [] }
+        // With nobody's to show or his to go back to; while a block is made up, only his.
+        freeSwitch.isHidden = emptyHint != nil || composing != nil || self.free.isEmpty && !showsFree
+        freeSwitch.show(showsFree ? items.filter { !$0.completed && $0.parentID == nil && $0.repeats != TaskRepeat.yearly }.count : free.filter { !TaskListing.inBacklog($0) }.count, back: showsFree)
+        let nobodys = Set(free.map(\.id))
         filterButton.isHidden = projects.list.isEmpty; filterButton.title = projects.label
         filterButton.tint = projects.filter.isEmpty ? nil : style.foreground
         filterButton.setAccessibilityLabel("Filtrar por proyecto: " + projects.label)
@@ -220,6 +238,7 @@ public final class TaskColumnView: NSView {
             let row = rows[item.id] ?? makeRow(item)
             row.hoverSuspended = scrolling
             var look = TaskRowView.Look()
+            look.free = nobodys.contains(item.id)
             look.children = listing.children[item.id] ?? []; look.state = states[item.id]
             look.active = item.id == context.activeID; look.project = projects.project(item.id)
             look.placeholder = missing.contains(item.id); look.switching = context.switching; look.filling = isComposing
@@ -253,7 +272,7 @@ public final class TaskColumnView: NSView {
     }
 
     private func renderMemos() {
-        let memos = emptyHint == nil && filling == nil ? context.memos : [], words = memos.map { TaskText.memo($0, today: today, calendar: calendar) }
+        let memos = emptyHint == nil && filling == nil && !showsFree ? context.memos : [], words = memos.map { TaskText.memo($0, today: today, calendar: calendar) }
         // The same row while its reminder is there: another one leaving takes neither its circle nor the keyboard from it.
         var kept = Dictionary(memoRows.map { ($0.memo.id, $0) }, uniquingKeysWith: { a, _ in a })
         defer { kept.values.forEach { $0.removeFromSuperview() } }
@@ -274,6 +293,8 @@ public final class TaskColumnView: NSView {
         row.onComplete = { [weak self] in self?.onComplete($0) }
         row.onEdit = { [weak self] in self?.onEdit($0, $1) }
         row.onStart = { [weak self] in self?.onStart($0) }
+        row.onTake = { [weak self] in self?.onTake($0) }
+        row.onOpen = { [weak self] in self?.onOpen($0) }
         row.onOpenLink = { [weak self] in self?.onOpenLink($0) }
         row.onKeepMine = { [weak self] in self?.onKeepMine($0) }
         row.onResize = { [weak self] in self?.layoutRows() }
@@ -292,6 +313,7 @@ public final class TaskColumnView: NSView {
             guard let self else { return false }
             if detail != nil { closeDetail(); return true }
             if filling != nil { onCancelFilling(); return true }
+            if showsFree { showsFree = false; return true }
             if onReturnFromResult() { return true }
             onFocusTask(nil); return false
         }
@@ -300,6 +322,7 @@ public final class TaskColumnView: NSView {
     }
 
     public func toggleParked() { parkedOpen.toggle(); render() }
+    private func toggleFold() { if showsFree { backlogOpen.toggle(); render() } else { toggleParked() } }
 
     // MARK: Layout
 
@@ -308,7 +331,8 @@ public final class TaskColumnView: NSView {
     static let headingFont = NSFont.systemFont(ofSize: 40, weight: .bold), headingLine: CGFloat = 44
     static let questionFont = NSFont.systemFont(ofSize: 24, weight: .bold), questionLine: CGFloat = 31
     static let footHeight: CGFloat = 44, composeFootExtra: CGFloat = 40, sectionGap: CGFloat = 14, sectionTitle: CGFloat = 22, rowGap: CGFloat = 6
-    private var totalFootHeight: CGFloat { composing != nil ? Self.footHeight + Self.composeFootExtra : Self.footHeight }
+    private var switchHeight: CGFloat { freeSwitch.isHidden ? 0 : TaskSwitch.height + 2 }
+    private var totalFootHeight: CGFloat { composing != nil ? Self.footHeight + Self.composeFootExtra : Self.footHeight + switchHeight }
     private(set) var headerHeight: CGFloat = 0
 
     private func hour(of date: Date) -> Double { DayColor.hour(of: date, calendar: calendar) }
@@ -338,7 +362,8 @@ public final class TaskColumnView: NSView {
         } else {
             headerHeight = heading.map { _ in Self.headingLine * (subheading == nil ? 1 : 2) + 26 } ?? 8
         }
-        let foot = bounds.height - totalFootHeight, width = bounds.width - 2 * Self.inset
+        let above = bounds.height - totalFootHeight, foot = above + switchHeight, width = bounds.width - 2 * Self.inset
+        freeSwitch.frame = NSRect(x: Self.inset, y: above + 1, width: width, height: TaskSwitch.height)
         let filter = filterButton.isHidden ? 0 : min(width * 0.6, filterButton.fittingWidth)
         filterButton.frame = NSRect(x: Self.inset + width - filter, y: foot + 2, width: filter, height: Self.footHeight - 4)
         newTask.frame = NSRect(x: Self.inset + TaskRowView.leading - 10, y: foot + 2, width: min(newTask.fittingWidth, width - filter - 4), height: Self.footHeight - 4)
@@ -350,7 +375,7 @@ public final class TaskColumnView: NSView {
             composeCommit.frame = NSRect(x: max(composeCancel.frame.maxX + 8, trailingX - commitW), y: barY, width: commitW, height: barH)
         }
         headingView.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight); headingView.needsDisplay = true
-        scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, foot - 4 - headerHeight))
+        scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, above - 4 - headerHeight))
         edge.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: TaskScrollEdge.height)
         footEdge.frame = NSRect(x: 0, y: scroll.frame.maxY - TaskScrollEdge.height, width: bounds.width, height: TaskScrollEdge.height)
         layoutRows()
@@ -365,12 +390,13 @@ public final class TaskColumnView: NSView {
             if y > 0 { y += Self.sectionGap }
             if let title { titles.append((title, y)); y += Self.sectionTitle }
         }
-        parkedToggle.isHidden = !listing.sections.contains { $0.kind == .parked && $0.title != nil }  // Once: hidden and back, it would lose the keyboard.
+        document.said = nil
+        parkedToggle.isHidden = !listing.sections.contains { [.parked, .backlog].contains($0.kind) && $0.title != nil }  // Once: hidden and back, it would lose the keyboard.
         for section in listing.sections {
-            open(section.title)
-            if section.kind == .parked, let title = section.title {
+            if section.kind == .offer { document.said = (section.title ?? "", section.detail ?? "", y); y += 54 } else { open(section.title) }
+            if [.parked, .backlog].contains(section.kind), let title = section.title {
                 parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 4, width: inner - 8, height: Self.sectionTitle + 4)
-                parkedToggle.setAccessibilityLabel(title.dropLast(2) + (parkedOpen ? ", desplegado" : ", plegado"))
+                parkedToggle.setAccessibilityLabel(title.dropLast(2) + ((showsFree ? backlogOpen : parkedOpen) ? ", desplegado" : ", plegado"))
             }
             for (index, item) in section.items.enumerated() {
                 guard let row = rows[item.id] else { continue }
@@ -415,6 +441,9 @@ public final class TaskColumnView: NSView {
             let until = (endParts.hour == 1 ? "Hasta la " : "Hasta las ") + endText + (onPreset ? "" : " · " + Self.composeDurationText(comp.minutes))
             let durationY = 8 + Self.questionLine * (question.twoLines ? 2 : 1) + 4
             style.line(until, x: x, top: durationY, width: width, height: 20, font: style.font(13), color: style.muted)
+        } else if showsFree {
+            style.line("Sin asignar", x: x, top: 0, width: width, height: Self.headingLine, font: Self.headingFont, color: style.foreground)
+            if subheading != nil { style.line("Notion", x: x, top: Self.headingLine, width: width, height: Self.headingLine, font: Self.headingFont, color: style.muted) }
         } else if let heading {
             style.line(heading, x: x, top: 0, width: width, height: Self.headingLine, font: Self.headingFont, color: style.foreground)
             if let subheading { style.line(subheading, x: x, top: Self.headingLine, width: width, height: Self.headingLine, font: Self.headingFont, color: style.muted) }
@@ -468,8 +497,9 @@ public final class TaskColumnView: NSView {
     /// Where ⇥ stops in the column, from top to bottom: the list once (the last task that had the keyboard, or
     /// the first; ↑ ↓ go through the rest) and what follows it.
     public var keyStops: [NSView] {
-        let base = [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows
-            + [parkedToggle, emptyAction, newTask, filterButton].filter { !$0.isHidden }
+        let list: [NSView] = [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows
+        let after: [NSView] = [parkedToggle, emptyAction, freeSwitch, newTask, filterButton]
+        let base = list + after.filter { !$0.isHidden }
         guard composing != nil else { return base }
         return base + ([composeCancel, composeCommit] + composeDurationPills).filter { !$0.isHidden && $0.isEnabled }
     }
@@ -509,12 +539,12 @@ public final class TaskColumnView: NSView {
         onNewTask(); return true
     }
     public override func keyDown(with event: NSEvent) { if !takesKey(event) { super.keyDown(with: event) } }
-    public override func cancelOperation(_ sender: Any?) { if filling != nil { onCancelFilling() } else { super.cancelOperation(sender) } }
+    public override func cancelOperation(_ sender: Any?) { if filling != nil { onCancelFilling() } else if showsFree { showsFree = false } else { super.cancelOperation(sender) } }
 
     public override func accessibilityChildren() -> [Any]? {
-        let title = question.map { $0.text + " " + $0.hour } ?? [heading, subheading].compactMap { $0 }.joined(separator: " ")
+        let title = question.map { $0.text + " " + $0.hour } ?? (showsFree ? ["Sin asignar", "Notion"] : [heading, subheading]).compactMap { $0 }.joined(separator: " ")
         let text = title.isEmpty ? [] : [NSAccessibilityElement.element(withRole: .staticText, frame: NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight), label: title, parent: self)]
-        let controls: [NSView] = composeDurationPills + [scroll, newTask, filterButton, composeCancel, composeCommit]
+        let controls: [NSView] = composeDurationPills + [scroll, freeSwitch, newTask, filterButton, composeCancel, composeCommit]
         return text + controls.filter { !$0.isHidden }
     }
 
@@ -551,7 +581,7 @@ extension TaskColumnView {
     /// «Todo» and the projects with their open tasks. A click keeps only that one; with ⌘ it is added or removed.
     func filterMenu(adding: @escaping () -> Bool = { NSApp.currentEvent?.modifierFlags.contains(.command) == true }) -> NSMenu {
         let menu = NSMenu(title: "Filtrar por proyecto"); menu.autoenablesItems = false
-        let counts = Dictionary(grouping: items.filter { !$0.completed && $0.parentID == nil }.compactMap { projects.of[$0.id] }, by: { $0 }).mapValues(\.count)
+        let counts = Dictionary(grouping: (showsFree ? free : items).filter { !$0.completed && $0.parentID == nil }.compactMap { projects.of[$0.id] }, by: { $0 }).mapValues(\.count)
         func add(_ title: String, on: Bool = false, _ run: @escaping () -> Void) -> NSMenuItem {
             let item = TaskMenuAction(title: title, keyEquivalent: "", run: run)
             item.state = on ? .on : .off; menu.addItem(item)

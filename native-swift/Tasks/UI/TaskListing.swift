@@ -1,10 +1,13 @@
 import Foundation
 
 struct TaskSection: Equatable {
-    enum Kind: Equatable { case suggestion, running, pending, parked, done }
+    /// `offer`: nothing of his is left, and the first of nobody's follow; `backlog`: the folded rest of those.
+    enum Kind: Equatable { case suggestion, running, pending, parked, done, offer, backlog }
     var kind: Kind
     var title: String?
     var items: [TaskItem]
+    /// Under the title, for one that says something rather than names a group.
+    var detail: String?
 }
 
 /// The list, top to bottom: the suggestion while filling a gap, «En curso» (the block in progress), every open task grouped
@@ -19,6 +22,31 @@ struct TaskListing {
     var children: [String: [TaskItem]] = [:]
 
     init() {}
+    /// Whether it waits in its board for somebody to decide to do it.
+    static func inBacklog(_ item: TaskItem) -> Bool { item.labels.contains(TaskLabels.someday) }
+    /// How many of nobody's his list offers when it runs out.
+    static let offered = 3
+    /// «Sin asignar»: what is to be done, by priority, and the Backlog folded under it, as its board calls it.
+    init(free items: [TaskItem], backlogOpen: Bool, first: (TaskItem) -> Bool) {
+        func groups(_ items: [TaskItem]) -> [TaskSection] {
+            let sorted = TaskOrder.byPriority(items, first: first)
+            return Self.priorityTitles.map { level, title in TaskSection(kind: .pending, title: title, items: sorted.filter { TaskOrder.level($0) == level }) }.filter { !$0.items.isEmpty }
+        }
+        let backlog = items.filter(Self.inBacklog), ready = groups(items.filter { !Self.inBacklog($0) })
+        sections = ready.isEmpty ? [TaskSection(kind: .offer, title: "Todo tiene responsable", items: [], detail: "No queda nada por hacer sin asignar.")] : ready
+        if !backlog.isEmpty {
+            let name = backlog.lazy.compactMap(\.status).first { !$0.isEmpty } ?? "Backlog"
+            sections.append(TaskSection(kind: .backlog, title: "\(name) · \(backlog.count)" + (backlogOpen ? " ▾" : " ▸"), items: []))
+            if backlogOpen { sections += groups(backlog) }
+        }
+    }
+    /// With nothing of his left to do, the first ones of nobody's take its place.
+    mutating func offer(_ free: [TaskItem], first: (TaskItem) -> Bool) {
+        guard sections.allSatisfy({ [.parked, .done].contains($0.kind) }) else { return }
+        let ready = TaskOrder.byPriority(free.filter { !Self.inBacklog($0) }, first: first)
+        guard !ready.isEmpty else { return }
+        sections.insert(TaskSection(kind: .offer, title: "No te queda nada", items: Array(ready.prefix(Self.offered)), detail: "Puedes coger una de estas."), at: 0)
+    }
     /// `filling`: only what can be done now, with `suggestion` first and not repeated.
     init(items: [TaskItem], today: Date, calendar: Calendar, context: TaskColumnContext, parkedOpen: Bool, filling: Bool = false,
          suggestion: String? = nil, first: (TaskItem) -> Bool) {
