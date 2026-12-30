@@ -35,7 +35,7 @@ final class FlowTests: XCTestCase {
     private func tap(_ id: String) { let e = find(id); XCTAssertTrue(e.appears(within: patience), id); e.tap() }
     /// To the end of a panel. The first swipe may only open it whole, and what is further down is not there until it is near.
     private func down(to id: String) {
-        XCTAssertTrue(find("plan-guardar").appears(within: patience)); for _ in 0..<6 where !find(id).exists { app.swipeUp(); _ = find(id).appears(within: 1) }
+        XCTAssertTrue(find("plan-guardar").appears(within: patience)); for _ in 0..<6 where !(find(id).exists && find(id).isHittable) { app.swipeUp(); _ = find(id).settles(within: 1) }
     }
     private func wait(_ id: String, _ text: String) {
         wait(id, NSPredicate(format: "label CONTAINS %@", text))
@@ -192,7 +192,7 @@ final class FlowTests: XCTestCase {
         launch()
         tap("hueco-13:00"); title("¿Qué haces a las 13:00?")
         wait("elegir-f", "Lo primero, era para el viernes")
-        tap("elegir-f"); tap("elegir-b"); XCTAssertTrue(find("elegir-b").isSelected); picture("bloque-nuevo")
+        tap("elegir-f"); down(to: "elegir-b"); tap("elegir-b"); XCTAssertTrue(find("elegir-b").isSelected); picture("bloque-nuevo")
         find("plan-nueva").tap(); find("plan-nueva").typeText("Llamar al banco\n")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Quitar Llamar al banco'")).firstMatch.appears(within: patience))
         // Written with return, the keyboard goes and comes back, and the panel with it: pressed on the way, it misses.
@@ -228,7 +228,7 @@ final class FlowTests: XCTestCase {
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); over()
         // The day goes to what was written down: back to now before touching anything.
         XCTAssertTrue(find("bloque-gestor").settles(within: patience)); bar("Día"); XCTAssertTrue(find("terminar").settles(within: patience))
-        tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); tap("elegir-k2"); tap("plan-guardar")
+        tap("terminar"); tap("hueco-11:45"); tap("elegir-f"); down(to: "elegir-k2"); tap("elegir-k2"); tap("plan-guardar")
         // An hour, the usual length: it says what is in it and has its buttons without opening it.
         let made = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'accion-' AND label BEGINSWITH 'Empezar, Bloque de trabajo'")).firstMatch
         XCTAssertTrue(made.appears(within: patience)); made.tap(); XCTAssertTrue(find("pausar").appears(within: patience)); picture("una-hora"); tap("pausar"); picture("una-hora-pausa"); tap("terminar")
@@ -263,10 +263,11 @@ final class FlowTests: XCTestCase {
     }
     func testAddingToRunningBlockOnlyChecksSavedTasks() {
         launch(); bar("Tareas"); tap("tarea-b"); tap("ficha-añadir-al-bloque")
-        wait("elegir-b", "Quitar "); tap("elegir-b"); wait("elegir-b", "Añadir ")
+        down(to: "elegir-b"); wait("elegir-b", "Quitar "); tap("elegir-b"); down(to: "elegir-b"); wait("elegir-b", "Añadir ")
         tap("elegir-b"); tap("plan-guardar")
         XCTAssertTrue(find("plan-guardar").leaves(within: patience))
-        bar("Día"); tap("bloque-pagos"); wait("elegir-b", "Completar Revisar fotos del otoño")
+        // Full of tasks, its middle is a box to tick: it opens where it is empty.
+        bar("Día"); XCTAssertTrue(find("bloque-pagos").settles(within: patience)); find("bloque-pagos").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap(); down(to: "elegir-b"); wait("elegir-b", "Completar Revisar fotos del otoño")
         tap("ficha-Terminar"); bar("Tareas")
         XCTAssertTrue(find("tarea-b").appears(within: patience))
     }
@@ -281,7 +282,7 @@ final class FlowTests: XCTestCase {
         due("Hoy", "Hoy"); XCTAssertFalse(app.datePickers.firstMatch.exists)
         tap("prioridad"); app.buttons["Alta"].firstMatch.tap(); wait("prioridad", "alta")
         find("tarea-titulo").tap(); find("tarea-titulo").typeText(" y ensayarla\n"); picture("tarea")
-        tap("listo"); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, hoy")
+        tap("listo"); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, Notion, hoy")
         tap("tarea-c"); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
         tap("tarea-b"); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
         tap("plan-guardar"); XCTAssertTrue(find("plan-guardar").leaves(within: patience))
@@ -320,8 +321,9 @@ final class FlowTests: XCTestCase {
         slide("tarea-b", right: true); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected); tap("cancelar")
         slide("tarea-d", right: false); title("Borrada"); tap("deshacer"); XCTAssertTrue(find("tarea-d").appears(within: patience))
         tap("completar-f"); title("Hecha"); tap("deshacer"); XCTAssertTrue(find("tarea-f").appears(within: patience))
-        bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let ninety = app.buttons["1 h 30"].firstMatch
-        XCTAssertTrue(ninety.appears(within: patience)); picture("hueco-mantener"); ninety.tap(); title("¿Qué haces a las 13:00?"); XCTAssertEqual(find("plan-dura").label, "1 h 30")
+        bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let half = app.buttons["30 min"].firstMatch
+        // Only what fits in that hour is offered.
+        XCTAssertTrue(half.appears(within: patience)); XCTAssertFalse(app.buttons["1 h 30"].exists); picture("hueco-mantener"); half.tap(); title("¿Qué haces a las 13:00?"); XCTAssertEqual(find("plan-dura").label, "30 min")
         tap("cancelar")
         find("horas").firstMatch.swipeLeft(velocity: .fast); title("Martes 22")
     }
