@@ -67,6 +67,8 @@ final class CalendarServiceFake: CalendarService {
     /// the write boundary's revalidation answers, and each saved write gets a new `lastModified`.
     var versioned = false
     private var version = 0
+    /// Changes sent and not answered yet: now, and the most there have been at once.
+    private(set) var unanswered = 0; var mostUnanswered = 0
     func saveInBackground(_ asked: CalendarEvent, replacing expected: CalendarEvent?,
                           completion done: @escaping (Result<CalendarEvent, Error>) -> Void) {
         guard let expected else { done(Result { try save(asked, replacing: nil) }); return }
@@ -78,9 +80,11 @@ final class CalendarServiceFake: CalendarService {
         do { fields = try agreed(asked, over: expected) } catch { DispatchQueue.main.async { done(.failure(error)) }; return }
         if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
         let delay = writeDelay, failing = fails || rejectedMoves.contains(expected.title)
+        unanswered += 1; mostUnanswered = max(mostUnanswered, unanswered)
         // Answered in the order they were sent, as Google's own queue does.
         do {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in
+                unanswered -= 1
                 if failing { events.removeAll { $0.eventID == expected.eventID }; events.append(expected); done(.failure(CocoaError(.fileWriteUnknown))) }
                 else {
                     var saved = fields
