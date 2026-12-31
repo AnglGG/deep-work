@@ -98,7 +98,8 @@ func notchFilmChecks(_ root: URL, _ checks: Checks) throws {
                 try checks.expect("\(name): turning round keeps the light (\(before) and then \(after))", abs(after - before) * 100 <= 10 * max(before, after))
             }
             // The folded row does not move from its place: folding, turning round or at rest its first letter is where it ends.
-            if !rest, name == "cerrar" || back != nil, !view.state.isOpen {
+            // Without a camera there is no beside: the tabs that leave cross that strip, further out than the first letter.
+            if view.state.notchWidth > 0, !rest, name == "cerrar" || back != nil, !view.state.isOpen {
                 func start(_ index: Int) -> CGFloat? { lights[index].read.filter { $0.y < strip }.map { CGFloat($0.x) }.min().map { $0 - CGFloat(frames[index].pixelsWide) / 2 } }
                 let end = start(frames.count - 1)!
                 for index in lights.indices { if let at = start(index) { try checks.expect("\(name), frame \(index): the task keeps its place beside the camera (\(at) of \(end))", abs(at - end) <= 1.5) } }
