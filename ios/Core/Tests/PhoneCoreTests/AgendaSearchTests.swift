@@ -3,7 +3,7 @@ import XCTest
 
 /// «Buscar», on the prototype's Monday at 11:42.
 final class AgendaSearchTests: XCTestCase {
-    private let calendar = SpeedTests.calendar, now = SpeedTests.now
+    private let calendar = Loaded.calendar, now = Loaded.now
     private var sample: Agenda { .sample(now: now, calendar) }
     private func found(_ query: String, in agenda: Agenda? = nil, days: Double = 0) -> [String] {
         (agenda ?? sample).search(query, now: now.addingTimeInterval(days * 86400), calendar).map { switch $0 { case .task(let t): t.id; case .occasion(let m): m.id } }
@@ -28,15 +28,5 @@ final class AgendaSearchTests: XCTestCase {
         XCTAssertEqual(found("daily", days: 9), ["daily_20261223"], "none left: the last one")
         XCTAssertEqual(Block(id: "abc_20261224T083000Z", title: "", start: now, end: now).series, "abc")
         XCTAssertEqual(Block(id: "mi_bloque", title: "", start: now, end: now).series, "mi_bloque")
-    }
-    /// What a letter costs with much more than the phone ever keeps; only measured.
-    func testMeasure() {
-        var a = SpeedTests.full()
-        for i in 0..<2000 { let start = now.addingTimeInterval(Double(i - 700) * 3600); a.blocks.append(Block(id: "m\(i)", title: ["Comer con Ana", "Práctica de Danza", "Llamada de ventas"][i % 3] + " \(i % 50)", start: start, end: start.addingTimeInterval(3000), isEvent: true)) }
-        for (name, agenda) in [("como un uso normal", SpeedTests.full()), ("2.000 bloques", a)] {
-            let start = ContinuousClock.now
-            for query in ["l", "ll", "lla", "llamada", "practica 4"] { _ = agenda.search(query, now: now, calendar) }
-            print("BUSCAR \(name): \((ContinuousClock.now - start) / 5) por letra")
-        }
     }
 }

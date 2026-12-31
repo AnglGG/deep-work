@@ -805,12 +805,10 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     spin(timeout: 3) { google("Lento").first.flatMap { CalendarDates.parse($0.start) } == hour(13) }; service.fails = false; pass(); pass()
     try check("sync: refused after being given as done: the phone is told and shows Google's hour", believed == .done && again.notices.map(\.id) == [slow.id] && again.picture.blocks.first { $0.id == "lento" }?.span == span(13, 14))
     try again.dismiss(slow.id)
-    // Several changes to a slow Google take what one takes.
-    service.writeDelay = 0.3; organizer.sync!.patience = 5
-    let started = Date()
+    // Several changes to a slow Google leave together: the second does not wait for the answer to the first.
+    service.writeDelay = 0.3; organizer.sync!.patience = 5; service.mostUnanswered = 0
     try again.perform((0..<5).map { .createBlock(id: "junto-\($0)", title: "Junto", span: span(Double($0) * 0.25, Double($0) * 0.25 + 0.25), tasks: []) } + [.changeBlock(id: "lento", from: span(13, 14), to: span(12, 13)), .changeBlock(id: "hecho", from: span(8, 9), to: span(7, 8))]); pass()
-    print("sync: seven changes with Google at 0,3 s each", Date().timeIntervalSince(started))
-    try check("sync: a batch waits for Google once, not change by change", inTime(Date().timeIntervalSince(started), under: 2.5) && google("Junto").count == 5 && again.notices.isEmpty)
+    try check("sync: a batch waits for Google once, not change by change", service.mostUnanswered == 2 && google("Junto").count == 5 && again.notices.isEmpty)
     try again.perform([.changeBlock(id: "lento", from: span(12, 13), to: span(13, 14))]); pass()
     service.writeDelay = 0; service.createsShown = false
 

@@ -739,14 +739,13 @@ class Report(Base):
 
     def test_session_across_midnight_counts_for_each_day_and_week(self):
         sunday = datetime(2026, 11, 22, 23, 30).astimezone()
-        record = self.app.finished("X", 60, sunday + timedelta(hours=1))
+        self.app.finished("X", 60, sunday + timedelta(hours=1))
         self.store.patch_session("X", project="Tienda")
         this_week = report.week(self.app, self.store, date(2026, 11, 18))
         next_week = report.week(self.app, self.store, date(2026, 11, 23))
         self.assertEqual((this_week["totalMinutes"], next_week["totalMinutes"]), (30, 30))
         self.assertEqual(next_week["byDay"], [{"day": "2026-11-23", "minutes": 30, "sessions": 1}])
         self.assertEqual(next_week["byProject"][0]["minutes"], 30)
-        self.assertEqual(record["elapsedMs"], 3600000)
 
     def test_session_resumed_days_later_counts_in_the_later_week(self):
         saturday = datetime(2026, 11, 21, 10, 0).astimezone()

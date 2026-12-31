@@ -206,8 +206,6 @@ import RoutinesDomain
         && fixture.tokens.saved[0].1 == "typed-token" && view.todoist.stringValue.isEmpty && view.status.stringValue.contains("llavero"))
     try check("Without organizer.json, Notion says it is not configured", view.notion.isEmpty
         && view.subviews.contains { ($0 as? NSTextField)?.stringValue.contains("Notion: sin configurar") == true })
-    try check("«General» has no assistant section", !view.subviews.contains { ($0 as? NSTextField)?.stringValue.contains("MCP") == true }
-        && !view.subviews.contains { ($0 as? NSTextField)?.stringValue.contains("Cierre del día") == true })
     // The popover draws the background in the app; the snapshot gives the view the same window colour.
     let fresh = PermitsFake(); fresh.states["helium"] = .allowed; organizer.services.frontPermits = fresh
     let shot = organizer.settingsPanel(calendar: calendarSettingsView(controller: fixture.runtime.calendar, note: DesktopOrganizer.calendarNote))

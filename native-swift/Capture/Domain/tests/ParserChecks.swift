@@ -246,11 +246,6 @@ func searchChecks(_ checks: Checks) throws {
         mixed.find("Estudio", now: now).map(\.id) == ["atrasada", "bloque", "sin fecha", "pasado", "hecha", "proyecto"])
     try checks.check("«danza» finds the word anywhere in the title, before the middle of another", mixed.find("danza", now: now).map(\.id) == ["danza", "contradanza"])
     try checks.check("a word of the title and one of the project", mixed.find("universidad practica", now: now).map(\.id) == ["danza"])
-    let year = (0..<2000).map { block("\($0)", ["Daily de equipo", "Comer con Ana", "Práctica de Danza", "Llamada de ventas"][$0 % 4] + " \($0 % 50)", Double($0 - 700), series: $0 % 4 == 0 ? "s\($0 % 50)" : "") }
-    let built = Date(), all = CaptureIndex(year), asked = Date()
-    for query in ["d", "da", "dai", "daily 4", "ana", "e"] { _ = all.find(query, now: now, limit: 10) }
-    let build = asked.timeIntervalSince(built) * 1000, key = Date().timeIntervalSince(asked) * 1000 / 6
-    try checks.check(String(format: "measured, 2000 events: %.1f ms once, then %.1f ms per key", build, key), true)
 
     // «#» being typed: suggestions for the picker; a tag without spaces names a project with them.
     let combo = projects + [CaptureProject(name: "Tienda + Bazas", destination: bazarNotion, place: "Ambos")]

@@ -21,7 +21,7 @@ zsh scripts/turno.sh python3 scripts/bench.py        # memoria, CPU en reposo y 
 - Solo se recompila lo que cambió: tocar el cuerpo de una función recompila ese módulo; tocar lo que otros ven, también a ellos.
   Lo que un checkout compiló, los demás lo copian de `~/Library/Caches/deep-work-swift-comun` (se borra sin miedo; `DEEPWORK_SWIFT_CACHE=off` la apaga).
 - Un límite de milisegundos en una prueba se escribe `inTime(ms, under: 16)`: con `DEEPWORK_TIMES=off` (GitHub, o dos trabajos a la vez) es diez veces mayor. `unit` rechaza los que no lo usan.
-- `swift-desktop` y `swift-calendar-adapter` se reparten por partes entre cuatro procesos. Si falla una, el error dice cuál y cómo repetir solo esa: `CHECKS_ONLY=parte`.
+- `swift-desktop` y `swift-calendar-adapter` se reparten por partes entre ocho y cuatro procesos. Si falla una, el error dice cuál y cómo repetir solo esa: `CHECKS_ONLY=parte`.
 - Informes, registros y PNG de cada grupo: `build/checks/<grupo>/`. Mira los PNG antes de decir que algo se ve bien.
 - Mientras corriges, usa el grupo del módulo. `--all` una vez, al terminar o antes de integrar o instalar.
 - Una prueba nueva va en `tests/` de su módulo, por su interfaz y solo si detecta un fallo real: datos perdidos o duplicados,
@@ -63,7 +63,7 @@ En `Composition/Desktop`: `OrganizerPlan` (eventos → bloques), `OrganizerBlock
 `OrganizerProduction` (llavero, `organizer.json`, atajos globales), `LocalHistoryMailbox` y `Handle*Request` (canal local).
 
 `ios/Core` enlaza (no copia) `Day`, `Capture`, `Routines`, `Tasks` y `Sync` de `native-swift/*/Domain`: si cambias lo que otros ven ahí, pasa también
-`zsh scripts/turno.sh swift test --package-path ios/Core --scratch-path build/ios-core`. El simulador se apaga al acabar.
+`zsh scripts/turno.sh swift test --parallel --package-path ios/Core --scratch-path build/ios-core`. El simulador se apaga al acabar.
 Los recorridos del iPhone: `zsh ios/recorridos.sh` (coge turno él solo). Si ya pasaron con este mismo contenido, en cualquier checkout, lo dice y no
 los repite; `--otra-vez` los pasa igual, por ejemplo si quieres sus fotos.
 Lo que falla se repite una vez en el mismo turno; si pasa sin cambiar nada, se dice («⚠︎») y queda en `~/Library/Logs/deep-work-recorridos.jsonl`: es un

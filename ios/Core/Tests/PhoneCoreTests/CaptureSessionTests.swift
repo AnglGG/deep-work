@@ -3,7 +3,7 @@ import XCTest
 
 /// Writing down without deciding anything.
 final class CaptureSessionTests: XCTestCase {
-    private let calendar = SpeedTests.calendar, now = SpeedTests.now, reader = CaptureParserReader()
+    private let calendar = Loaded.calendar, now = Loaded.now, reader = CaptureParserReader()
     private var agenda = Agenda(tasks: [TaskEntry(id: "vieja", title: "De antes", project: "Tienda")])
     private var session = CaptureSession()
     private func type(_ text: String, finished: Bool = false) { session.text = text; session.write(to: &agenda, finished: finished, with: reader, now: now, calendar) }

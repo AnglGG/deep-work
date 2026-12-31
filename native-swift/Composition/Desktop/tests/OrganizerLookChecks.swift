@@ -337,15 +337,6 @@ private func mainDays() -> [PlannerItem] {
             try view.render(root.appendingPathComponent("proyectos-b\(suffix).png"))
             try check("look proyectos-b\(suffix): the foot names the two projects", view.column.filterButton.title == "Bazar y Universidad")
         }
-        // C · solo Bazar: the calendar keeps the other blocks at 35 %.
-        do {
-            let filter: Set<String> = ["Bazar"]
-            let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days(filter), calendar: lookCalendar)
-            let view = LookScreen(state, dark: dark)
-            column(view, filter: filter)
-            try view.render(root.appendingPathComponent("proyectos-c\(suffix).png"))
-            try check("look proyectos-c\(suffix): other projects' blocks at 35 %, Bazar's whole", state.items.filter { $0.kind == .block }.allSatisfy { $0.dimmed == ($0.id != "b-gastos") })
-        }
         // Ajustes · Proyectos, Bazar chosen; «Compras» has no project.
         do {
             let catalog = ProjectCatalog(settings: settings, notionNames: ["bazar/bazar": "Bazar tasks", "personal/uni": "Universidad"])

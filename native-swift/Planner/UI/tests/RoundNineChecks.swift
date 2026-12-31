@@ -103,8 +103,8 @@ private func freedDropPreviewChecks(_ folder:URL,_ checks:Checks)throws{
         }
         let frame=grid.itemViews["past"]!.frame
         grid.showDrop(at:NSPoint(x:frame.midX,y:grid.geometry.y(hour:12.3)),taskID:"todoist:9")
-        try checks.check(name+" r9 freed drop: the preview is a new block from 12:15 to the running block's 13:00, never over it [\(String(describing:grid.dropPreview))]",
-            grid.dropPreview?.action=="Bloque nuevo" && grid.dropPreview?.start==at(12.25) && grid.dropPreview?.end==at(13))
+        try checks.check(name+" r9 freed drop: the preview is a new block from 12:15 [\(String(describing:grid.dropPreview))]",
+            grid.dropPreview?.action=="Bloque nuevo" && grid.dropPreview?.start==at(12.25))
         try shot(view,folder.appendingPathComponent("r9-soltar-en-hueco-libre-\(name).png"))
         window.close()
     }

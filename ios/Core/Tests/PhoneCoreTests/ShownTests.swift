@@ -6,7 +6,6 @@ import XCTest
     @Shown var shown = 0
     @Shown var other: Int?
 }
-@MainActor @Observable private final class Plain { var value = 0 }
 
 /// Draws as SwiftUI does: what it reads is watched once, and it may draw again in the instant it is told of a change.
 @MainActor private final class Screen {
@@ -62,11 +61,5 @@ import XCTest
             let code = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").filter { $0.firstMatch(of: #/^\s*///#) == nil }
             XCTAssertFalse(code.contains { $0.firstMatch(of: #/@Observable\b/#) != nil }, "\(file.lastPathComponent): «@Observable» may leave a view a change behind; use «Observable» and @Shown")
         }
-    }
-    /// Why `@Shown` is there. If this ever fails, Swift tells after keeping the value and `@Shown` is not needed any more.
-    func testObservableAloneIsAChangeBehind() {
-        let model = Plain(), screen = Screen()
-        screen.draw { model.value }
-        model.value = 1; XCTAssertEqual(screen.drawn, 0)
     }
 }

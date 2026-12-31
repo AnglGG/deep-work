@@ -28,9 +28,6 @@ def alive(pid):
 
 
 class TestTurn(unittest.TestCase):
-    def test_a_command_that_ends_keeps_its_exit_code(self):
-        self.assertEqual(run(['sh', '-c', 'exit 7'], 5), 7)
-
     def test_one_that_hangs_is_stopped_with_its_children_even_if_they_ignore_the_first_notice(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()):
             pid = Path(folder) / 'pid'

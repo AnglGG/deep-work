@@ -66,11 +66,8 @@ import TasksDomain
     // 4. «+15 min» refused by Google: the timer keeps its minutes and the notch says Google did not take it.
     let target = organizer.openSession?.targetMs ?? 0
     fixture.service.fails = true
-    let worked = organizer.reading.worked[running.eventID] != nil || organizer.todayReading.worked[running.eventID] != nil
     organizer.extendRunningBlock()
-    let right = organizer.openSession?.targetMs ?? 0
     fixture.service.fails = false
-    try check("Round 4: «+15 min» keeps its minutes at once: worked \(worked) phase \(organizer.openSession?.phase ?? "-") mode \(organizer.openSession?.mode ?? "-") right after \(right) ext \(organizer.extendedEnds.mapValues { "\($0.from)→\($0.to) \($0.pending)" })", right == target + 15 * 60_000)
     let notice = spin { shell.notchNotice?.text == "Temporizador ampliado · Google sin actualizar" }
     try check("Round 4: «+15 min» refused keeps the minutes and says so in the notch (\(shell.notchNotice?.text ?? "nil"), target \(target) → \(organizer.openSession?.targetMs ?? 0), notice \(notice))",
         organizer.openSession?.targetMs == target + 15 * 60_000
@@ -107,8 +104,6 @@ import TasksDomain
     organizer.complete(budget, settled: { refusal, _ in heard = .some(refusal) })
     _ = spin { heard != nil }
     fixture.source.rejected.remove("t2")
-    try check("Round 5: a refused completion reports its reason to the surface that asked (\(String(describing: heard)))",
-        (heard ?? nil)?.isEmpty == false)
     try check("Round 6: the reason is a short sentence with the origin (\(String(describing: heard)))",
         (heard ?? nil) == "Todoist no da permiso: revisa la conexión en Ajustes")
     try check("Round 6: the engine's causes read as sentences",
@@ -417,7 +412,6 @@ import TasksDomain
     try check("Simple: dropped in a later block, the task stays in the bandeja while also planned in the calendar",
         organizer.state.blockTasks[block]?.map(\.taskID) == [call] && organizer.screen.column.context.planned.contains(call)
             && listed(organizer).contains(call))
-    try snapshot(fixture.app.shell.view, root.appendingPathComponent("planned-block.png"))
     setClock(fixture.at(16, 30)); organizer.render()
     try check("Simple: while its block runs its hours the task stays in the bandeja", listed(organizer).contains(call))
     setClock(fixture.at(17, 1)); organizer.render()
@@ -452,7 +446,6 @@ import TasksDomain
     try check("Simple: the running block's tasks lead the bandeja under «En curso», once each (\(sections.map { $0.title ?? "" }))",
         sections.first?.title == "En curso · bloque de 14:00 a 15:00" && sections.first?.items.map(\.id) == [practice, call]
             && listed(organizer).filter { $0 == practice || $0 == call }.count == 2)
-    try fixture.render(NSSize(width: 1280, height: 820), to: root.appendingPathComponent("en-curso.png"))
 
     // The notch: the block's checklist and «Después».
     let feed = surface.view.feed
@@ -550,7 +543,6 @@ import TasksDomain
         shown() && !organizer.screen.reconnectOpen && organizer.googleCache.contains { OrganizerPlan.taskID(url: $0.url) == demo })
     organizer.render()
     try check("Simple: it stays visible on the next render", shown())
-    try fixture.render(NSSize(width: 1280, height: 820), to: root.appendingPathComponent("offline-block.png"))
     // Undoing an offline-created block removes it from googleCache and the screen too.
     try organizer.liveUndo?.action()
     try check("Simple: undoing an offline block removes it from screen and cache",

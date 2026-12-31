@@ -13,26 +13,11 @@ env:
   DEEPWORK_UNIT_BUDGET_SECONDS: '5'
   DEEPWORK_TIMES: 'off'
 jobs:
-  # Machines with macOS 27 are few: each change asks only for the ones it can break.
-  what:
-    runs-on: ubuntu-latest
-    outputs: { mac: "${{ steps.f.outputs.mac }}", iphone: "${{ steps.f.outputs.iphone }}" }
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with: { fetch-depth: 0 }
-      - id: f
-        run: |
-          base=${{ github.event.before }}
-          [ -n "$base" ] && files=$(git diff --name-only "$base"...HEAD 2>/dev/null) || files=$(git ls-files)  # By hand there is no base: everything.
-          echo "$files"
-          has() { echo "$files" | grep -qE "$1" && echo true || echo false; }
-          echo "mac=$(has '^(native-swift|native-entry|scripts|integrations)/|^\.github/workflows/check')" >> "$GITHUB_OUTPUT"
-          echo "iphone=$(has '^ios/|^native-swift/(Day|Capture|Routines|Tasks|Sync)/Domain/|^native-swift/Sync/Adapter/|^\.github/workflows/check')" >> "$GITHUB_OUTPUT"
+  # One job, so one machine: they are few, and two jobs waited for two. Most of a run was that wait (30 days up to 31/12/2026: 5 minutes at the
+  # median and up to 32, for 4 of work; 132 of 220 ended still without one).
   mac:
-    needs: what
-    if: needs.what.outputs.mac == 'true'
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { fetch-depth: 0 }
@@ -47,19 +32,20 @@ jobs:
       # and has to pass there. The first list stays in the log, so a check that only passes alone is never hidden.
       - run: |
           set -o pipefail
+          # Since 28/12/2026 this step hangs whenever it gets a machine, and a job cancelled by its limit keeps no log: this ends it before, to
+          # leave one that says what it was at. A frozen machine (actions/runner-images#15609) would not get this far either.
+          ( set +e; sleep 900 > /dev/null 2>&1; touch late; echo "::error::15 minutos sin acabar"; uptime; ps -Ao pid,ppid,%cpu,rss,etime,command -r | head -40 | cut -c1-220; tail -n 3 build/checks/*/log*.txt
+            pkill -f scripts/verify.py; pkill -f build/debug/checks/; pkill swift-frontend; true ) & guard=$!
+          trap 'kill $guard' EXIT
           zsh scripts/check.sh --all | tee all.log && exit 0
+          [ ! -e late ] || exit 1  # Not again: there is no time left for it.
           failed=$(sed -n 's/^\([a-z-]*\): FALLO.*/\1/p' all.log)
           [ -n "$failed" ] || exit 1
           echo "::warning::A solas otra vez: $(echo $failed)"
           CHECKS_KEEP_GOING=1 zsh scripts/verify.sh $failed --jobs 1
+      - name: The iPhone's rules
+        if: ${{ !cancelled() }}
+        run: swift test --parallel --package-path ios/Core --scratch-path build/ios-core
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: mac-checks, path: build/checks, retention-days: 7 }
-  iphone:
-    needs: what
-    if: needs.what.outputs.iphone == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - run: swift test --package-path ios/Core --scratch-path build/ios-core

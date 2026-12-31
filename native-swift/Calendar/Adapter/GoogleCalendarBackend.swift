@@ -261,7 +261,10 @@ final class GoogleCalendarBackend: CalendarBackend {
         let now = clock()
         if !force && now.timeIntervalSince(lastSyncTrigger) < 5 { return }
         lastSyncTrigger = now
-        if !outbox.isEmpty { scheduleOutboxDrain(delay: 0) }
+        if !outbox.isEmpty {
+            if session.connected { outbox.signedIn() }
+            scheduleOutboxDrain(delay: 0)
+        }
         triggerSyncCycle()
     }
 
@@ -1180,16 +1183,12 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     private func drainOutboxLoop() {
         while true {
-            let (claimed, nextWait) = outbox.claimNext(now: clock())
-            guard let op = claimed else {
+            guard let op = outbox.claimNext(now: clock()) else {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.outboxDraining = false
-                    if let wait = nextWait, !self.outbox.isEmpty {
-                        self.scheduleOutboxDrain(delay: wait)
-                    } else if !self.outbox.isEmpty {
-                        self.scheduleOutboxDrain(delay: 0)
-                    }
+                    // Asked now and not above: what arrived meanwhile was told that somebody was already at it.
+                    if !self.outbox.isEmpty { self.scheduleOutboxDrain(delay: self.outbox.wait(now: self.clock()) ?? 0) }
                 }
                 return
             }
@@ -1217,6 +1216,11 @@ final class GoogleCalendarBackend: CalendarBackend {
                 if canRetry {
                     defer { stateLock.withLock { landing[op.opID] = nil } }
                     let requeued = outbox.requeueInFlight(op.opID, retryAfter: retryAfter, now: clock())
+                    if case CalendarFailure.permission = underlyingError {
+                        outbox.waitForSession(op.opID)
+                        // Signed in again while it was failing.
+                        if session.connected { outbox.signedIn(); continue }
+                    }
                     let wait = requeued?.nextRetryAt.map { max(0.02, $0.timeIntervalSince(clock())) } ?? 0.5
                     if durableOutbox && !networkOnline {
                         // Offline: pause draining until NWPathMonitor or focus wakes us up.
@@ -1230,7 +1234,8 @@ final class GoogleCalendarBackend: CalendarBackend {
                     } else {
                         DispatchQueue.main.async { [weak self] in
                             self?.outboxDraining = false
-                            self?.scheduleOutboxDrain(delay: wait)
+                            // What was asked for while this ended was not heard: the queue is looked at again, and says how long to wait.
+                            self?.scheduleOutboxDrain(delay: 0)
                         }
                         return
                     }

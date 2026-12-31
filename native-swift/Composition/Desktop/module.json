@@ -36,6 +36,6 @@
   "tests": {
     "group": "swift-desktop",
     "harness": "native-swift/Composition/Desktop/tests",
-    "processes": 4
+    "processes": 8
   }
 }

@@ -10,30 +10,34 @@ import TasksDomain
 
 /// The door for an AI (`assistant_*`, integrations/mcp) over the real channel files, with fakes for Google and Todoist.
 @MainActor func organizerAssistantChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
-    try readingChecks(root.appendingPathComponent("read"), check)
-    try planChecks(root.appendingPathComponent("plan"), check)
-    try sharedExecutorChecks(root.appendingPathComponent("shared"), check)
-    try refusedPlanChecks(root.appendingPathComponent("refused"), check)
-    try failureChecks(root.appendingPathComponent("failure"), check)
-    try slowGoogleChecks(root.appendingPathComponent("slow"), check)
-    try midnightChecks(root.appendingPathComponent("midnight"), check)
-    try noteChecks(root.appendingPathComponent("note"), check)
-    try amendChecks(root.appendingPathComponent("amend"), check)
-    try workChecks(root.appendingPathComponent("work"), check)
-    try regretChecks(root.appendingPathComponent("regret"), check)
-    try unreadChecks(root.appendingPathComponent("unread"), check)
-    try regretManyChecks(root.appendingPathComponent("many"), check)
-    try regretHalfChecks(root.appendingPathComponent("half"), check)
-    try timeChecks(root.appendingPathComponent("time"), check)
-    try repeatChecks(root.appendingPathComponent("repeat"), check)
-    try repeatTroubleChecks(root.appendingPathComponent("trouble"), check)
-    try threadChecks(root.appendingPathComponent("threads"), check)
-    try alreadyDoneChecks(root.appendingPathComponent("already"), check)
-    try dateElsewhereChecks(root.appendingPathComponent("date"), check)
-    try doubtChecks(root.appendingPathComponent("doubt"), check)
-    try guestDoorChecks(root.appendingPathComponent("guests"), check)
-    try guestRunningChecks(root.appendingPathComponent("guests-running"), check)
+    for (folder, section) in organizerAssistantSections { try section(root.appendingPathComponent(folder), check) }
 }
+/// Each with its own door and files, so they can be shared among processes: together they are most of a minute of waiting.
+@MainActor let organizerAssistantSections: [(String, @MainActor (URL, (String, Bool) throws -> Void) throws -> Void)] = [
+    ("read", readingChecks),
+    ("plan", planChecks),
+    ("shared", sharedExecutorChecks),
+    ("refused", refusedPlanChecks),
+    ("failure", failureChecks),
+    ("slow", slowGoogleChecks),
+    ("midnight", midnightChecks),
+    ("note", noteChecks),
+    ("amend", amendChecks),
+    ("work", workChecks),
+    ("regret", regretChecks),
+    ("unread", unreadChecks),
+    ("many", regretManyChecks),
+    ("half", regretHalfChecks),
+    ("time", timeChecks),
+    ("repeat", repeatChecks),
+    ("trouble", repeatTroubleChecks),
+    ("threads", threadChecks),
+    ("already", alreadyDoneChecks),
+    ("date", dateElsewhereChecks),
+    ("doubt", doubtChecks),
+    ("guests", guestDoorChecks),
+    ("guests-running", guestRunningChecks),
+]
 
 extension StoredValue {
     subscript(_ key: String) -> StoredValue? { if case let .object(values) = self { values[key] } else { nil } }
