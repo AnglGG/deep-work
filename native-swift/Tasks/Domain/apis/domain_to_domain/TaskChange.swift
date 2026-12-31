@@ -19,6 +19,9 @@ public enum TaskChange: Codable, Hashable {
     /// «/section id»), the value of a Notion board's project property («Estudio»), or `TaskRepeat.yearly` for a reminder of every year. nil: the origin's default list.
     /// `link`: kept in the new task's notes (`TaskLink`). `repeats`: how often it comes back (`TaskRule.text`), from `due` on.
     case create(title: String, due: TaskDue?, origin: TaskOrigin, parent: String?, place: String? = nil, link: String? = nil, repeats: String? = nil)
+    /// To another list. `place` as in `create`; inside its own origin it is one more field, and to another one the task is made there
+    /// and then taken away from here, keeping its local id (`TaskSyncEngine.relocate`).
+    case move(to: TaskOrigin, place: String?)
     /// Notion sends the page to its trash; Todoist deletes the task (with its subtasks and comments).
     case delete
     /// Undo of a delete: Notion takes the page out of the trash; Todoist creates this copy again, with a new id.
@@ -36,6 +39,7 @@ public enum TaskFieldValue: Codable, Hashable {
     case exists(Bool)
     case status(String?)
     case claim(TaskClaim?)
+    case place(TaskOrigin, String?)
 }
 
 extension TaskChange {
@@ -51,6 +55,7 @@ extension TaskChange {
         case let .setStatus(status): .status(status)
         case .take: .claim(nil)
         case .leave: .claim(.free)
+        case let .move(origin, place): .place(origin, place)
         case .create, .restore: .exists(true)
         case .delete: .exists(false)
         }
@@ -67,6 +72,7 @@ extension TaskChange {
         case let .setLabel(label, _): return .label(label, present: item.labels.contains(label))
         case .setStatus: return .status(item.status)
         case .take, .leave: return .claim(item.claim)
+        case .move: return .place(item.origin, item.placeID ?? item.project)
         case .create, .delete, .restore: return .exists(true)
         }
     }
@@ -82,6 +88,7 @@ extension TaskChange {
         case let .setLabel(label, _): "label:" + label
         case .setStatus: "status"
         case .take, .leave: "claim"
+        case .move: "place"
         case .create, .delete, .restore: "exists"
         }
     }
@@ -99,6 +106,7 @@ extension TaskChange {
         case let .status(status): status.map { .setStatus($0) }
         // The status it had is not in here: `TaskSyncEngine.undoWrite` puts it back.
         case let .claim(claim): claim == .free ? .leave(status: nil) : nil
+        case let .place(origin, place): .move(to: origin, place: place)
         case .exists: nil
         }
     }
@@ -118,6 +126,8 @@ extension TaskChange {
         case let .setStatus(status): item.status = status
         case .take: item.claim = nil; item.labels.removeAll { $0 == TaskLabels.someday }
         case let .leave(status): item.claim = .free; if let status { item.status = status }
+        // Its list's name is only known when it is read.
+        case let .move(origin, place): if case .notion = origin { item.project = place ?? "" } else { item.placeID = place }
         case .create, .delete, .restore: break
         }
         return item

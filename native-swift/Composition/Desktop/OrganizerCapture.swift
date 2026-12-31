@@ -36,6 +36,7 @@ extension DesktopOrganizer {
         capture.unready = { [weak self] in self?.unready($0) }
         screen.column.onNewTask = { [weak self] in self?.openCapture() }
         screen.column.keepsDates = { [weak self] origin in self?.source(origin)?.keepsDates(origin) ?? true }
+        screen.column.places = { [weak self] in self?.places(for: $0) ?? [] }
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
         capture.onCreateBlock = { [weak self] in self?.createBlockFromCapture($0) }
         capture.onCreateBirthday = { [weak self] in self?.createBirthday($0) }

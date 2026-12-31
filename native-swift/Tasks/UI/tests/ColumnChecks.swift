@@ -248,7 +248,7 @@ func fillingChecks(_ checks: Checks) throws {
     try checks.check("…and «Tarea» completes it again", recorder.completed == ["gift"] && usual.contains { $0.title == "Fecha…" })
 }
 
-func editorChecks(_ checks: Checks) throws {
+func editorChecks(_ root: URL, _ checks: Checks) throws {
     let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 900), today: today, calendar: calendar), recorder = Recorder()
     recorder.attach(column)
     column.update(items: dayItems(), today: today)
@@ -272,7 +272,7 @@ func editorChecks(_ checks: Checks) throws {
     essay.beginEditing(); enter()
     try checks.check("Esc cancels, and Intro without changes writes nothing", essay.editor == nil && written().isEmpty)
     essay.beginEditing(); type(essay.editor!.title, "  "); enter()
-    try checks.check("An empty title stays in the editor and says why", essay.editor?.error == "El título no puede quedar vacío" && written().isEmpty)
+    try checks.check("An empty title stays in the editor and says why", essay.editor?.error == "Ponle un título" && written().isEmpty)
     var refreshed = dayItems(); refreshed[refreshed.firstIndex { $0.id == "essay" }!].due = TaskDue(date: "2026-11-20")
     column.update(items: refreshed, today: today)
     type(essay.editor!.title, "Ensayo revisado"); enter()
@@ -282,6 +282,19 @@ func editorChecks(_ checks: Checks) throws {
     try checks.check("Moving between its controls keeps it open", essay.editor != nil && recorder.edits.isEmpty)
     window.makeFirstResponder(other); settle()
     try checks.check("Leaving it saves and does not pull focus back", essay.editor == nil && written() == [[.setTitle("Ensayo al salir")]] && window.firstResponder === other)
+    let sites = [TaskPlace(project: TaskProject(name: "Universidad"), detail: "Todoist", origin: .todoist, place: "p1"), TaskPlace(project: TaskProject(name: "Proyecto Bazar"), detail: "Notion", origin: bazar, place: "Tienda")]
+    column.projects = TaskProjects(list: projectList, of: projectOf); column.places = { _ in sites }; column.update(items: dayItems(), today: today)
+    essay.beginEditing(); let chip = essay.editor!
+    try checks.check("The project can be chosen, the one it is in ticked", chip.project.isEnabled && chip.project.title == "Universidad" && chip.projectItems().map(\.on) == [true, false] && chip.projectItems().map(\.detail) == ["Todoist", "Notion"])
+    type(chip.title, "Ensayo de tienda"); chip.projectItems()[1].action(); essay.layoutSubtreeIfNeeded()
+    try checks.check("…its name whole and nothing over anything", chip.project.title == "Proyecto Bazar" && chip.project.frame.width >= chip.project.intrinsicContentSize.width
+        && chip.controls.allSatisfy { essay.bounds.contains($0.frame) } && !chip.controls.enumerated().contains { a in chip.controls.enumerated().contains { a.offset < $0.offset && a.element.frame.intersects($0.element.frame) } })
+    try snapshot(essay, root.appendingPathComponent("editor-proyecto.png"))
+    chip.save.performClick(nil)
+    try checks.check("…and it is written last, where it goes", written() == [[.setTitle("Ensayo de tienda"), .move(to: bazar, place: "Tienda")]])
+    essay.beginEditing(); essay.editor!.projectItems()[1].action(); essay.editor!.projectItems()[0].action(); enter()
+    try checks.check("Back to the one it was in, nothing is written", written().isEmpty)
+    column.places = { _ in [] }
     column.keepsDates = { _ in false }; essay.beginEditing()
     try checks.check("Where dates cannot be kept the chip says so", essay.editor?.date.isEnabled == false && essay.editor?.date.toolTip?.contains("no guarda fechas") == true)
     essay.endEditing()

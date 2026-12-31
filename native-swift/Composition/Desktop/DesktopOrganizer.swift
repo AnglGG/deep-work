@@ -958,6 +958,7 @@ struct OrganizerState: Codable, Equatable {
         }
         if text.contains("no date property") { return "\(source) no tiene columna de fecha" }
         if text.contains("no priority property") { return "\(source) no tiene columna de prioridad" }
+        if text.contains("tiene varios proyectos") { return "Tiene varios proyectos: cámbialos en \(source)" }
         if text.contains("no repite tareas") { return "\(source) no repite tareas" }
         return "\(source) no aceptó el cambio"
     }
@@ -1030,7 +1031,7 @@ struct OrganizerState: Codable, Equatable {
         // Reopened before the completion showed here: no block keeps it done either.
         if changes.contains(.uncomplete) { clearOutcome(id); render() }
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }),
-              notice: OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar), after: settled)
+              notice: moveNotice(changes) ?? OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar), after: settled)
     }
 
     /// «+ Añadir tarea» in the notch: a task in the default origin (Ajustes) for today, with its undo.

@@ -266,9 +266,16 @@ import TasksUI
     /// The sources `origin` is of, for `run`; nil: all of them.
     private func lanes(of origin: TaskOrigin?) -> Set<String>? { origin.flatMap(engine.lane).map { [$0] } }
     private func lanes(of unit: TaskWriteUnit) -> Set<String>? {
-        let all = unit.writes.map { write -> String? in
-            let origin: TaskOrigin? = if case let .create(_, _, origin, _, _, _, _) = write.change { origin } else { item(id: write.taskID)?.origin ?? read.first { $0.id == write.taskID }?.origin ?? write.sentFrom?.origin ?? made(write.taskID) }
-            return origin.flatMap(engine.lane)
+        let moves = (moving + kept.units).flatMap(\.writes).filter { if case .move = $0.change { true } else { false } }
+        let all = unit.writes.flatMap { write -> [String?] in
+            if case let .create(_, _, origin, _, _, _, _) = write.change { return [engine.lane(of: origin)] }
+            // Where it is by now, not where it is drawn: one that goes to another list has to do with both until it is there.
+            let home = read.first { $0.id == write.taskID }?.origin ?? item(id: write.taskID)?.origin ?? write.sentFrom?.origin ?? made(write.taskID)
+            let ways = ([write] + moves.filter { $0.taskID == write.taskID }).flatMap { one -> [TaskOrigin] in
+                guard case let .move(to, _) = one.change else { return [] }
+                return [to] + (one.sentFrom.map { [$0.origin] } ?? [])
+            }
+            return [home.flatMap(engine.lane)] + ways.map(engine.lane)
         }
         return all.contains(nil) || all.isEmpty ? nil : Set(all.compactMap { $0 })
     }
@@ -392,6 +399,11 @@ import TasksUI
             // Open again at once: were it still done, the next press would reopen it instead of completing it.
             case .uncomplete: items[index].completed = false
             case .take, .leave: items[index] = write.change.applied(to: items[index])
+            case let .move(to, place):
+                // Another task of that list says how it is called.
+                let list = place.flatMap { place in items.first { $0.origin == to && ($0.placeID == place || $0.placeID?.hasPrefix(place + "/") == true) }?.project.components(separatedBy: " / ").first }
+                if case .notion = to { items[index].project = place ?? ""; items[index].placeID = nil } else { items[index].project = list ?? ""; items[index].placeID = place }
+                items[index].origin = to
             default: break
             }
         }

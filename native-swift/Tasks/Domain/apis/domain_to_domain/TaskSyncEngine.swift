@@ -47,7 +47,7 @@ public final class TaskSyncEngine {
     public func lane(of origin: TaskOrigin) -> String? { source(for: origin)?.cursorKey }
     /// The sources a unit has to do with; one whose task is not known by now asks nothing of any.
     private func lanes(of unit: TaskWriteUnit) -> Set<String> {
-        Set(unit.writes.compactMap { (writeOrigin($0) ?? target($0)?.origin ?? $0.sentFrom?.origin).flatMap(lane) })
+        Set(unit.writes.flatMap { [writeOrigin($0) ?? target($0)?.origin ?? $0.sentFrom?.origin, $0.destination, $0.destination == nil ? nil : $0.sentFrom?.origin] }.compactMap { $0.flatMap(lane) })
     }
     private func within(_ unit: TaskWriteUnit, _ lanes: Set<String>?) -> Bool { lanes.map { self.lanes(of: unit).isSubset(of: $0) } ?? true }
     /// What there is at this moment, for whoever draws it on another thread. The newest has the highest number.
@@ -117,7 +117,7 @@ public final class TaskSyncEngine {
                 }
                 let write = unit.writes[index], item = store.item(id: write.taskID)
                 if write.change == .complete, item?.repeats != nil { unit.writes[index].asked = item?.due }
-                let ahead = store.units.filter(\.status.isPending).flatMap(\.writes).filter { $0.taskID == write.taskID && $0.state == .pending && $0.undo == nil && ($0.isCreate || moves($0.change, item, field(write.change, item))) }
+                let ahead = store.units.filter(\.status.isPending).flatMap(\.writes).filter { $0.taskID == write.taskID && $0.state == .pending && $0.undo == nil && ($0.isCreate || crosses($0) || moves($0.change, item, field(write.change, item))) }
                 if !ahead.isEmpty { unit.writes[index].behind = ahead.map(\.operationID) }
             }
             store.units.append(unit)
@@ -178,7 +178,8 @@ public final class TaskSyncEngine {
         var pendingIndices = unit.writes.indices.filter { unit.writes[$0].state == .pending }
         guard unit.writes.allSatisfy({ $0.state == .pending || $0.state == .applied }) else { return }
         var stopped = false, lastChecked: Int?
-        for index in pendingIndices where !unit.writes[index].isCreate {
+        // One whose copy is already made in its new origin only has to be finished.
+        for index in pendingIndices where !unit.writes[index].isCreate && !(crosses(unit.writes[index]) && unit.writes[index].originID != nil) {
             switch await check(unitID: unitID, index: index) {
             case .send: break
             case .done: pendingIndices.removeAll { $0 == index }
@@ -190,7 +191,8 @@ public final class TaskSyncEngine {
 
         // Every write is read again right before it leaves, except one whose pre-check was the last request.
         for (position, index) in pendingIndices.enumerated() {
-            guard await send(unitID: unitID, index: index, fresh: position == 0 && index == lastChecked) else { return }
+            let fresh = position == 0 && index == lastChecked
+            guard crosses(unit.writes[index]) ? await relocate(unitID: unitID, index: index) : await send(unitID: unitID, index: index, fresh: fresh) else { return }
         }
     }
 
@@ -259,7 +261,7 @@ public final class TaskSyncEngine {
             // It may have left before this one was confirmed and its answer been lost, so its time of leaving says nothing; units of an earlier version do not say more.
             earlier.taskID == write.taskID && earlier.state == .applied && earlier.undo == nil && (write.behind?.contains(earlier.operationID) ?? ((earlier.sentAt ?? .distantPast) >= confirmed))
                 // A task just made has what its origin gives a new one (Notion, a state): that is no edit either.
-                && (closing ? earlier.change == .complete : earlier.isCreate || moves(earlier.change, item, field(write.change, item)))
+                && (closing ? earlier.change == .complete : earlier.isCreate || crossed(earlier) || moves(earlier.change, item, field(write.change, item)))
         }
     }
 
@@ -393,7 +395,7 @@ public final class TaskSyncEngine {
             && (field == "estimate" || lhs.estimateMinutes == rhs.estimateMinutes)
             && (field == "completed" || status || lhs.completed == rhs.completed) && (status || lhs.status == rhs.status)
             && labels(lhs) == labels(rhs)
-            && (field == "priority" || lhs.priority == rhs.priority) && lhs.project == rhs.project && lhs.parentOriginID == rhs.parentOriginID
+            && (field == "priority" || lhs.priority == rhs.priority) && (field == "place" || lhs.project == rhs.project) && lhs.parentOriginID == rhs.parentOriginID
     }
 
     /// Where the origin keeps completion and the someday/waiting buckets in one status (Notion), a change to any
@@ -451,9 +453,11 @@ public final class TaskSyncEngine {
     // MARK: Uncertain creates
 
     nonisolated(nonsending) func reconcileUncertain(in lanes: Set<String>? = nil) async {
-        for unit in store.units where within(unit, lanes) {
+        // A move looks only where it was going: it is of that source alone.
+        for unit in store.units {
             for (index, write) in unit.writes.enumerated() where write.state == .uncertain {
-                guard case let .create(_, _, origin, _, _, _, _) = write.change, let sentAt = write.sentAt,
+                guard write.destination.flatMap(lane).map({ lanes?.contains($0) != false }) ?? within(unit, lanes) else { continue }
+                guard let origin = write.destination ?? (write.isCreate ? writeOrigin(write) : nil), let sentAt = write.sentAt,
                       now().timeIntervalSince(sentAt) >= Self.uncertainWindow, let source = source(for: origin) else { continue }
                 let found: TaskItem?
                 do { found = try await source.find(operationID: write.operationID, origin: origin, since: sentAt.addingTimeInterval(-60)) }
@@ -469,7 +473,10 @@ public final class TaskSyncEngine {
                     }
                     continue
                 } catch { continue }
-                if let found {
+                if let found, write.destination != nil {
+                    // The copy is there: it goes on from here.
+                    update(unit.id, index) { $0.state = .pending; $0.originID = found.originID }
+                } else if let found {
                     var merged = store.merge(found, id: write.taskID)
                     if merged.link == nil, let link = write.link { merged.keptLink = link; merged = store.merge(merged) }
                     store.resolveParents()
@@ -547,6 +554,8 @@ public final class TaskSyncEngine {
     /// A write that left without a known result, now being undone: find out whether it reached the origin.
     nonisolated(nonsending) func reconcileSent(unitID: String, index: Int) async {
         let write = store.units[self.index(of: unitID)!].writes[index]
+        // Finished first, and then brought back whole.
+        if crosses(write) { if await relocate(unitID: unitID, index: index) { await undoRelocation(unitID: unitID, index: index) }; return }
         if write.isCreate {
             guard let origin = writeOrigin(write), let source = source(for: origin) else {
                 update(unitID, index) { $0.undo = .failed("unknown task") }; return
@@ -594,7 +603,9 @@ public final class TaskSyncEngine {
     nonisolated(nonsending) func undoWrite(unitID: String, index: Int) async {
         let write = store.units[self.index(of: unitID)!].writes[index]
         if write.isDelete { await undoDelete(unitID: unitID, index: index); return }
-        guard let origin = writeOrigin(write), let originID = write.originID ?? store.item(id: write.taskID)?.originID,
+        if crossed(write) { await undoRelocation(unitID: unitID, index: index); return }
+        // Since then it may live somewhere else.
+        guard let origin = writeOrigin(write), let originID = (write.isCreate ? write.originID : store.item(id: write.taskID)?.originID) ?? write.originID,
               let source = source(for: origin), let undoID = write.undoOperationID else {
             update(unitID, index) { $0.undo = .failed("unknown task") }; return
         }
@@ -810,7 +821,7 @@ public final class TaskSyncEngine {
         for (position, unit) in store.units.enumerated() where position >= unitIndex {
             for (other, later) in unit.writes.enumerated() where position > unitIndex || other > index {
                 guard later.taskID == write.taskID, later.state == .applied, later.undo != .undone else { continue }
-                if write.isCreate || field(later.change, item) == field(write.change, item) { return "superseded by \(later.operationID)" }
+                if write.isCreate || crossed(write) || field(later.change, item) == field(write.change, item) { return "superseded by \(later.operationID)" }
             }
         }
         return store.ownVersions[write.taskID] ?? write.appliedVersion
@@ -820,7 +831,7 @@ public final class TaskSyncEngine {
     /// it gone before its answer was known): the copy it was sent from still names it.
     func target(_ write: TaskWrite) -> TaskItem? {
         if let item = store.item(id: write.taskID) { return item }
-        guard write.isDelete, write.sentAt != nil, var copy = write.sentFrom else { return nil }
+        guard write.isDelete || write.destination != nil, write.sentAt != nil, var copy = write.sentFrom else { return nil }
         copy.id = write.taskID
         return copy
     }

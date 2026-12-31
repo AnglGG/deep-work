@@ -40,6 +40,7 @@ Cada carpeta de `native-swift/` con `module.json` es una biblioteca Swift: ahí 
 | La lista de tareas y sus filas | `Tasks/UI` |
 | Todoist, Notion, Recordatorios, escrituras y deshacer | `Tasks/Adapter`, `Tasks/Domain` (`TaskSyncEngine`) |
 | «Sin asignar»: lo que nadie tiene en Notion y «Asignarme» | `TaskClaim` y `TaskChange.take` en `Tasks/Domain`; `OrganizerTasks.free` es el único sitio que las separa de las suyas; `OrganizerFree`, `Tasks/UI` (`TaskSwitch`, `TaskListing(free:)`) y `ios/App/FreeScreen` |
+| El proyecto de una tarea, también a otro servicio (se copia allí, se comprueba y solo entonces se quita de aquí, con el mismo id local) | `TaskChange.move`, `TaskRelocation` en `Tasks/Domain`; qué se ofrece, `OrganizerMoving`; `TaskRowEditor` |
 | La captura ⌥Espacio / ⌘K | `Capture/UI`, `Capture/Domain`; la página o el archivo que hay delante, `Capture/Adapter` (nunca pide permiso); qué enlace se guarda, `TaskLink` en `Tasks/Domain` |
 | Google Calendar: lectura, cola en disco, series, OAuth | `Calendar/Adapter` (`GoogleCalendarBackend`, `…Outbox`, `…Cache`) |
 | Qué se escribe en el calendario y cuándo; conflictos | `Calendar/Domain` (`CalendarController`) |

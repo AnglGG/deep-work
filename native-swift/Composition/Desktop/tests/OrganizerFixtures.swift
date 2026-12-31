@@ -81,6 +81,7 @@ final class TaskSourceFake: TaskSource {
             items[id] = TaskItem(origin: origin, originID: id, title: title, due: due, version: "v1")
             if origin == .reminders { items[id]?.repeats = place }
             items[id]?.notes = link
+            if case .notion = origin { items[id]?.project = place ?? "" } else { items[id]?.placeID = place }
             return id
         }
         if case let .restore(copy) = write.change {
@@ -109,6 +110,7 @@ final class TaskSourceFake: TaskSource {
         case let .setStatus(status): item.status = status
         case .take: item = write.change.applied(to: item); if item.status == "Backlog" { item.status = "Por hacer" }
         case .leave: item = write.change.applied(to: item); if item.status == "Backlog" { item.labels = [TaskLabels.someday] }
+        case .move: item = write.change.applied(to: item)
         case .create, .delete, .restore: break
         }
         item.version = UUID().uuidString

@@ -8,7 +8,7 @@ let checks = Checks(); var errorText = ""
 TaskRowView.pointer = { _ in nil }
 do {
     try listingChecks(checks); try dateChecks(checks); try tokenChecks(checks)
-    try columnChecks(checks); try fillingChecks(checks); try freeChecks(root, checks); try editorChecks(checks); try performanceChecks(checks)
+    try columnChecks(checks); try fillingChecks(checks); try freeChecks(root, checks); try editorChecks(root, checks); try performanceChecks(checks)
     try detailChecks(root, checks); try visualChecks(root, checks); try scrollChecks(root, checks)
 } catch { errorText = String(describing: error) }
 let report: [String: Any] = ["passed": errorText.isEmpty, "checks": checks.values, "error": errorText,

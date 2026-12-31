@@ -41,6 +41,8 @@ public final class TaskColumnView: NSView {
     public var surface: NSColor? { didSet { needsDisplay = true; updateEdges() } }
     /// Whether an origin can keep a task's date (a Notion board without a date property cannot).
     public var keepsDates: (TaskOrigin) -> Bool = { _ in true }
+    /// The projects a task can be in, its own among them.
+    public var places: (TaskItem) -> [TaskPlace] = { _ in [] }
 
     /// Nobody's tasks of the boards he shares, and whether the column shows them instead of his.
     public private(set) var free: [TaskItem] = []
@@ -308,6 +310,7 @@ public final class TaskColumnView: NSView {
         if onPlan != nil { row.onPlan = { [weak self] in self?.onPlan?(id) } }
         row.blockOptions = { [weak self] in self?.context.blocks ?? [] }
         row.onAddToBlock = { [weak self] block in self?.onAddToBlock?(id, block) }
+        row.places = { [weak self] in self?.places($0) ?? [] }
         row.keepsDates = { [weak self] in self?.keepsDates(origin) ?? true }
         row.onEscape = { [weak self] in
             guard let self else { return false }

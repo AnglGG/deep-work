@@ -65,6 +65,8 @@ public final class NotionSource: TaskSource {
     /// Databases whose project column is a relation, and known related page IDs by normalized title.
     var relationProjects: Set<String> = []
     var relationIDs: [String: [String: String]] = [:]
+    /// Pages with more than one project.
+    var severalProjects: Set<String> = []
     static let linkNames: Set<String> = ["enlace", "link", "url"]
     /// The people seen on the boards, by name: writing one needs the id, and `assignee` may be a name.
     var peopleIDs: [String: String] = [:]
@@ -199,27 +201,27 @@ public final class NotionSource: TaskSource {
         var properties = try properties(.setTitle(title), mapping)
         properties.merge(try self.properties(.uncomplete, mapping)) { $1 }
         if let due { properties.merge(try self.properties(.setDue(due), mapping)) { $1 } }
-        if let place, let property = mapping.projectProperty {
-            if relationProjects.contains(mapping.databaseID) {
-                guard let relatedID = relationIDs[mapping.databaseID]?[Self.key(place)] else {
-                    throw TaskSourceError.rejected(status: 400, message: "\(property) is expected to be relation.")
-                }
-                properties[property] = ["relation": [["id": relatedID]]]
-            } else {
-                properties[property] = multiSelectProjects.contains(mapping.databaseID)
-                    ? ["multi_select": [["name": place]]]
-                    : ["select": ["name": place]]
-            }
-        }
+        if let place, let property = mapping.projectProperty { properties[property] = try project(place, property, mapping) }
         properties[mapping.deepWorkIDProperty] = ["rich_text": [["text": ["content": operationID]]]]
         var body: [String: Any] = ["parent": ["database_id": mapping.databaseID]]
         if let link {
             // Its own column if the board already has one; otherwise the page's text, which every page has.
-            if let column = linkColumns[mapping.databaseID] { properties[column] = ["url": link] }
+            let whole = !link.contains(where: \.isWhitespace)
+            if whole, let column = linkColumns[mapping.databaseID] { properties[column] = ["url": link] }
             else {
-                var text: [String: Any] = ["content": link]
-                if link.lowercased().hasPrefix("http") { text["link"] = ["url": link] }
-                body["children"] = [["object": "block", "type": "paragraph", "paragraph": ["rich_text": [["type": "text", "text": text]]]]]
+                // The notes of a task that comes from another list have lines: a paragraph each, as long as Notion takes them.
+                var lines = link.components(separatedBy: "\n")
+                if lines.count > 100 { lines = lines.prefix(99) + [lines.dropFirst(99).joined(separator: "\n")] }
+                body["children"] = lines.map { line -> [String: Any] in
+                    var pieces: [[String: Any]] = [], left = Substring(line)
+                    while !left.isEmpty {
+                        let piece = String(left.prefix(1000)); left = left.dropFirst(1000)
+                        var text: [String: Any] = ["content": piece]
+                        if piece == line, line.lowercased().hasPrefix("http"), !line.contains(where: \.isWhitespace) { text["link"] = ["url": line] }
+                        pieces.append(["type": "text", "text": text])
+                    }
+                    return ["object": "block", "type": "paragraph", "paragraph": ["rich_text": pieces]]
+                }
             }
         }
         var triedMultiSelect = false, triedRelation = false
@@ -270,6 +272,19 @@ public final class NotionSource: TaskSource {
         let body: [String: Any] = ["properties": [mapping.deepWorkIDProperty: ["rich_text": [String: Any]()]]]
         let (data, response) = try await transport.send(request("databases/\(mapping.databaseID)", "PATCH", body))
         _ = try HTTP.checked(data, response)
+    }
+
+    /// The board's project property at `place`; empty: none.
+    private func project(_ place: String, _ property: String, _ mapping: NotionDatabaseMapping) throws -> [String: Any] {
+        if relationProjects.contains(mapping.databaseID) {
+            if place.isEmpty { return ["relation": [[String: Any]]()] }
+            guard let relatedID = relationIDs[mapping.databaseID]?[Self.key(place)] else {
+                throw TaskSourceError.rejected(status: 400, message: "\(property) is expected to be relation.")
+            }
+            return ["relation": [["id": relatedID]]]
+        }
+        if multiSelectProjects.contains(mapping.databaseID) { return ["multi_select": place.isEmpty ? [[String: Any]]() : [["name": place]]] }
+        return ["select": place.isEmpty ? NSNull() : ["name": place]]
     }
 
     static func isMissingProperty(_ message: String, named name: String) -> Bool {
@@ -357,6 +372,11 @@ public final class NotionSource: TaskSource {
         case let .leave(name):
             guard let property = mapping.assigneeProperty else { throw TaskSourceError.rejected(status: 0, message: "no person property") }
             return [property: ["people": [[String: Any]]()]].merging(name.flatMap { $0.isEmpty ? nil : status($0) } ?? [:]) { $1 }
+        case let .move(_, place):
+            guard let property = mapping.projectProperty else { throw TaskSourceError.rejected(status: 0, message: "no project property") }
+            // Only the first is read: writing one would lose the others, also when undone.
+            if let id = current?.originID, severalProjects.contains(id) { throw TaskSourceError.rejected(status: 0, message: "tiene varios proyectos") }
+            return [property: try project(place ?? "", property, mapping)]
         case .create, .delete, .restore: throw TaskSourceError.rejected(status: 0, message: "not a property change")
         }
     }
@@ -384,6 +404,8 @@ public final class NotionSource: TaskSource {
             task.keptLink = (properties[column]?["url"] as? String).flatMap { TaskLink.first(in: $0) }
         }
         task.claim = claim(page, mapping)
+        let several = mapping.projectProperty.flatMap { properties[$0] }.map { max(($0["multi_select"] as? [Any])?.count ?? 0, ($0["relation"] as? [Any])?.count ?? 0) > 1 } ?? false
+        if several { severalProjects.insert(id) } else { severalProjects.remove(id) }
         // Notion keeps no completion time: a done page's last edit is the closest one.
         if task.completed { task.completedAt = task.version.isEmpty ? nil : task.version }
         return task
