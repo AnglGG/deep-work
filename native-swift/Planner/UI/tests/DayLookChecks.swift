@@ -103,7 +103,8 @@ func dayLookChecks(_ root:URL,_ checks:Checks)throws{
     RunLoop.main.run(until:Date().addingTimeInterval(0.03));drag(-16);let went=day.position
     try checks.check("day: going on towards the edge they follow",went<rest)
     RunLoop.main.run(until:Date().addingTimeInterval(0.1))
-    try checks.check("day: with the button up nobody said, they stop",day.position==went)
+    // One step more is 7 points or more; less than one is the place settling on a whole pixel, as in a screen that is not Retina.
+    try checks.check("day: with the button up nobody said, they stop (\(went) and \(day.position))",abs(day.position-went)<1)
     day.grid.pressed={true};drag(-16);let once=day.position,limit=Date().addingTimeInterval(3)
     // By itself, with no other move of the pointer, however busy the Mac is.
     while day.position>once-30 && Date()<limit{RunLoop.main.run(until:Date().addingTimeInterval(0.02))}

@@ -118,6 +118,8 @@ func outboxRuleChecks(_ root: URL, _ checks: Checks) throws {
     let shut = root.appendingPathComponent("outbox-shut"), inside = shut.appendingPathComponent("google-calendar-outbox.json"); try FileManager.default.createDirectory(at: shut, withIntermediateDirectories: true)
     try Data("[]".utf8).write(to: inside); try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: inside.path); let closed = GoogleCalendarOutbox(directory: shut)
     try checks.check("Nor one that is there and cannot be opened", closed.problem != nil && (try FileManager.default.contentsOfDirectory(atPath: shut.path).contains { $0.contains("ilegible") }))
+    // Who keeps the reports has to be able to read them all.
+    for name in try FileManager.default.contentsOfDirectory(atPath: shut.path) { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: shut.appendingPathComponent(name).path) }
     let full = root.appendingPathComponent("outbox-full"); try FileManager.default.createDirectory(at: full, withIntermediateDirectories: true)
     let stuck = GoogleCalendarOutbox(directory: full), clean = stuck.problem == nil
     func add(_ id: String) { stuck.enqueue(GoogleOutboxOp(opID: id, kind: .patch, calendarID: "cal", eventID: id, generation: 0, event: CalendarEvent(eventID: id, calendarID: "cal", title: id, start: "", end: ""), createdAt: Date())) }
