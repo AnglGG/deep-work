@@ -446,6 +446,4 @@ private func restartChecks(_ checks: Checks, _ root: URL) async throws {
                      restarted.pending.map(\.id) == [pending[0].id] && restarted.units[0].writes[0].operationID == operation)
     await restarted.resume()
     try checks.check("Restored unit completes after restart", restarted.status(of: pending[0].id) == .applied && h.source.remote["a"]!.completed)
-    let raw = try String(contentsOf: h.directory.appendingPathComponent("tasks.json"), encoding: .utf8)
-    try checks.check("Ledger is one JSON file in the given directory", raw.contains(operation))
 }

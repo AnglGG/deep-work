@@ -82,8 +82,6 @@ import AppKit
         try pressGap()
         spin(timeout: 1) { window.frame == before }
         try check("…and a second double click restores it", window.frame == before)
-    } else {
-        try check("No screen to zoom on (headless): the zoom frames are not measured here", true)
-    }
+    }  // Headless there is no screen to zoom on, and nothing is measured.
     try check("Title bar fixture stays hidden", !window.isVisible)
 }

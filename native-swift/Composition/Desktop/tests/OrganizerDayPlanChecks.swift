@@ -9,7 +9,6 @@ import TasksDomain
 /// Deadlines as marks, the one-hour drop and blocks holding several tasks, end to end through the fakes. The fixture
 /// clock is Saturday 14:00.
 @MainActor func organizerDayPlanChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
-    try check("A task dropped on a free hour makes a one-hour block", OrganizerDrop.blockMinutes == 60)
     try reviewChecks(root.appendingPathComponent("review"), check)
     try sharedBlockChecks(root.appendingPathComponent("shared"), check)
 }

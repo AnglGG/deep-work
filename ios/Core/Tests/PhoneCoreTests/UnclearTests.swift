@@ -3,7 +3,7 @@ import XCTest
 
 /// What was written with two meanings: kept as it is, asked later, one touch.
 final class UnclearTests: XCTestCase {
-    private let calendar = SpeedTests.calendar, now = SpeedTests.now, reader = CaptureParserReader() // Monday 21 December, 11:42.
+    private let calendar = Loaded.calendar, now = Loaded.now, reader = CaptureParserReader() // Monday 21 December, 11:42.
     private func labels(_ line: String, _ projects: [String] = []) -> [String] { (reader.question(line, now: now, calendar: calendar, projects: projects)?.meanings ?? []).map { $0.due.map { "\($0)" } ?? $0.project } }
 
     func testWhatItCouldMean() {

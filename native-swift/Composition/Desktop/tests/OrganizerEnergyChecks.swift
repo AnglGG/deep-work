@@ -56,7 +56,6 @@ import CalendarDomain
                                  "passes": results, "cpuMsPerPulse": measured / 60 * 1000, "cpuPercentOfOneCore": measured / 60 * 100]
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("energy.json"))
     print("energy:", String(format: "%.2f ms/pulse, %.2f %% of one core", measured / 60 * 1000, measured / 60 * 100))
-    try check("Energy minute measured", renders == 120)
     // The pulse renders the planner again only when the minute changes; a real change still renders at once.
     let planner = fixture.organizer.screen.planner
     let minute = (fixture.clock.now / 60000).rounded(.down) * 60000

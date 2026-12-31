@@ -68,7 +68,6 @@ import NativeApp
     while diagnostics.isEmpty && Date() < deadline { wait(0.01) }
     try check("Moving the watched directory stops the channel with a safe diagnostic", diagnostics == ["watch_directory"])
     let replacement = LocalHistoryMailbox(directory: moved, runtime: runtime)
-    try replacement.start()
+    try replacement.start()  // Fails if the first one still owned the directory.
     replacement.stop()
-    try check("Invalidated watcher releases ownership of its original directory", true)
 }

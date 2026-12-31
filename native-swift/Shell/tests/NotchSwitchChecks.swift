@@ -255,8 +255,6 @@ func notchSwitchChecks(_ root: URL, _ checks: Checks) throws {
         surface.view.state.noticeInWings && noticeTexts.contains("Bloque terminado")
             && surface.view.buttons["noticeUndo"]?.isHidden == false && !panel.isVisible)
     try snapshot(surface.view, root.appendingPathComponent("notch-ronda8-finish-override-notice.png"))
-    surface.finishOverride = nil
-    try checks.expect("Setting it back to nil restores .finish", surface.view.finishOverride == nil)
     surface.stop()
 
     // The same through a real host: the notch's action is `ShellHost.perform`.

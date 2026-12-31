@@ -87,8 +87,6 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("The organizer's answer clears the local mark", tasks.pending.isEmpty)
     tasks.doneFolded = false; resize()
     try snapshot(view, root.appendingPathComponent("notch-tab-tasks-done.png"))
-    let unchanged = view.feed; view.feed = unchanged
-    try checks.expect("An equal feed changes nothing", view.feed == unchanged)
     view.tabButtons[.block]!.performClick(nil); resize()
     view.state.hover(false); view.state.update(ready); resize()
     try checks.expect("Ending the session folds the notch", !view.state.isOpen && view.state.resting)

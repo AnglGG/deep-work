@@ -42,5 +42,5 @@ func manualChecks(_ root: URL) throws {
     try expect("Nonoverlapping past registration preserves active identity", app.sessions.snapshot().active?.id == active.id && app.sessions.records().first?.kind == "shallow")
     try app.commands.pause(); try app.commands.finish()
     do { _ = try app.calendar.prepareStart(personal); throw NSError(domain:"nonwork started",code:1) }
-    catch let error as CalendarFailure { try expect("Non-work public start rejected", !error.localizedDescription.isEmpty) }
+    catch is CalendarFailure {}  // Any other error, or none, fails the run.
 }

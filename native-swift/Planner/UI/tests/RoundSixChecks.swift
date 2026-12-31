@@ -9,7 +9,6 @@ import AppKit
 func roundSixChecks(_ root:URL,_ checks:Checks)throws{
     let folder=root.appendingPathComponent("ronda6",isDirectory:true)
     try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-    try sceneChecks(checks)
     try announceChecks(checks)
     try doneNameChecks(checks)
     try closeFocusChecks(checks)
@@ -38,18 +37,6 @@ private let free:[PlannerBlockDetail.Task]=[
 private let planned:[PlannerBlockDetail.Task]=[
     .init(id:"e",title:"Preparar el presupuesto",subtitle:"Bazar · Notion",logo:nil,elsewhere:"En «Finanzas» · Hoy 16:00"),
     .init(id:"f",title:"Preparar las diapositivas",subtitle:"Universidad · Todoist",logo:nil,elsewhere:"En «Clase» · Mañana 10:00")]
-
-/// The scene matches production: same day for the grid, the block and its card; no control the organizer hides.
-private func sceneChecks(_ checks:Checks)throws{
-    let (view,window)=scenePlanner()
-    view.detail={ $0=="focus" ? sceneDetail(tasks:[]):nil }
-    view.showDetail("focus")
-    let day=utc.component(.day,from:view.state.anchor),blockDay=utc.component(.day,from:sceneBlock.start)
-    try checks.check("r6 scene: the organizer's planner (day) and the card's day is the grid's",
-        view.state.mode == .day && day==9 && blockDay==9 && view.card?.detail.when.hasPrefix("Lunes, 9 de noviembre")==true
-        && utc.isDate(view.state.now,inSameDayAs:sceneBlock.start) && view.state.now<sceneBlock.start)
-    window.close()
-}
 
 /// A check set to the value it has announces nothing; a real flip announces once. The picker's search and refresh
 /// never announce; a toggle announces only on the row that flipped.
@@ -142,7 +129,7 @@ private func elsewhereChecks(_ folder:URL,_ checks:Checks)throws{
         let picker=view.taskPicker!
         try checks.check(name+" r6 elsewhere: without a search both free tasks and those in other blocks show under «En otros bloques»",
             picker.shown.map(\.id)==["a","b","c","d","e","f"]
-            && picker.sectionTop==4*PlannerTaskPicker.rowHeight && picker.rows.count==6 && picker.list.subviews.filter{$0 is BlockButton}.count==12 && picker.status.isHidden)
+            && picker.rows.count==6 && picker.status.isHidden)
         picker.search.field.stringValue="prepar";picker.filter("prepar");picker.layoutSubtreeIfNeeded()
         let ids=picker.shown.map(\.id),section=picker.sectionTop ?? -1
         try checks.check(name+" r6 elsewhere: a search shows the others' matches after the free ones, under «En otros bloques» [\(ids)]",

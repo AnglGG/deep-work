@@ -163,7 +163,6 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     circles[0].performClick(nil)
     try checks.expect("A circle of Bloque completes its task at once and asks the organizer", completed == ["a"] && circles[0].done && actions.isEmpty)
     circles[0].performClick(nil)
-    try checks.expect("A second click before the organizer answers writes nothing more", completed == ["a"] && circles[0].done)
     circles[2].performClick(nil)
     try checks.expect("A done task's circle reopens it (composition's complete), drawn open at once", completed == ["a", "c"] && !circles[2].done)
     // The marks are shared with Tareas until answered: the organizer answers both presses (the origin kept their

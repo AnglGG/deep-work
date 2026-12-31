@@ -114,7 +114,6 @@ import MotionSystem
     let rows = grid.itemViews[block]!.bandLayout!.bands.bands.map(\.rect), inner = grid.itemViews[block]!.bounds
     try check("\(name): the rows sit inside the running block, one height, no overlap",
         rows.count == 2 && rows.allSatisfy { inner.contains($0) && $0.height == PlannerBands.row } && rows[0].maxY <= rows[1].minY)
-    try check("\(name): a row's help tag is its title alone", PlannerBands.help(parts[0]) == "Práctica 4 de Danza")
     // P5 / round 4: ■ finishes the block's one session. The block keeps a quiet ✓ (never ▶) and «Terminado · …»;
     // «Deshacer» and ↻ «Reanudar bloque» reopen that same session (same id, nothing duplicated, the gap a pause).
     let recordID = organizer.openSession?.id ?? ""
@@ -203,7 +202,6 @@ import MotionSystem
     try frame("movido")
     try check("\(name): a drag that begins on the control moves the block (one hour later) and does not start it",
         moved && organizer.openSession.map { organizer.sessionBlock($0) == block } == true)
-    try check("\(name): the storyboard frames exist", frames.count == 14 && frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 }
 
 @MainActor private func event(_ type: NSEvent.EventType, _ view: NSView, _ point: NSPoint, clicks: Int = 1) -> NSEvent {

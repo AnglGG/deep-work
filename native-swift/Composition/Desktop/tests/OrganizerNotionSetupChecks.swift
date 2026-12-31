@@ -184,8 +184,7 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
                   view.subviews.allSatisfy { $0.isHidden || view.bounds.contains($0.frame) }
                   && view.notionCreate.superview.map { $0.bounds.contains(view.notionCreate.frame) } == true
                   && !view.notionMore.isHidden
-                  && view.notionMore.superview.map { $0.bounds.contains(view.notionMore.frame) } == true
-                  && FileManager.default.fileExists(atPath: url.path))
+                  && view.notionMore.superview.map { $0.bounds.contains(view.notionMore.frame) } == true)
         view.removeFromSuperview()
     }
 

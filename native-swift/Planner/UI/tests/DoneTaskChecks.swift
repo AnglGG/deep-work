@@ -77,13 +77,6 @@ func mergedListChecks(_ root:URL,_ checks:Checks)throws{
         zip(frames,frames.dropFirst()).allSatisfy{abs($1.minY-$0.minY-PlannerBlockCard.taskRow)<0.01}
         && frames.allSatisfy{$0.minX==PlannerBlockCard.textX} && frames[2].width<frames[0].width
         && card.checks.allSatisfy{($0.accessibilityLabel() ?? "").hasPrefix("«")})
-    for dark in [true]{
-        let holder=NSView(frame:NSRect(x:0,y:0,width:PlannerBlockCard.width+20,height:card.frame.height+20))
-        let copy=PlannerBlockCard(detail);copy.frame.origin=NSPoint(x:10,y:10);holder.addSubview(copy)
-        let window=host(holder,dark:dark)
-        try snapshot(holder,root.appendingPathComponent("block-card-merged-list\(dark ? "-dark":"").png"))
-        window.close()
-    }
 }
 
 /// A block with twelve tasks: the card stops at the calendar's visible height (6 pt off each edge) and scrolls its rows;

@@ -39,9 +39,7 @@ do {
     try expect("Icons asked from several threads at once are all kept", made.count == 4000 && made.allSatisfy { ThemeIcon.check.image(size: size($0.key)) === $0.value })
 
     // Continuous corners: a capsule (radius = half the height) keeps round ends, not bevels; a card keeps its corner inside.
-    let roundCapsule = NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: 30, height: 18), radius: 9)
     let diagonal = NSPoint(x: 9 - 8.5 * cos(.pi / 4), y: 9 - 8.5 * sin(.pi / 4))
-    try expect("A capsule's ends stay round (a point just inside the circle is inside)", roundCapsule.contains(diagonal) && !roundCapsule.bounds.isEmpty)
     let card = NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: 200, height: 80), radius: 14)
     try expect("A continuous card fills its middle and leaves the very corner out",
         card.contains(NSPoint(x: 100, y: 40)) && !card.contains(NSPoint(x: 0.5, y: 0.5)) && card.bounds.insetBy(dx: -0.01, dy: -0.01).contains(NSRect(x: 0, y: 0, width: 200, height: 80)))

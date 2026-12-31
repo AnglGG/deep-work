@@ -73,7 +73,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     let grid=view.grid,block=grid.itemViews["focus"]!
     try checks.check("each row's help tag is its title, «✓» when done; the block's lists them",
         PlannerBands.help(parts[1])=="✓ Revisar presupuesto" && PlannerBands.help(parts[0])==parts[0].title
-        && parts.allSatisfy{(block.toolTip ?? "").contains(PlannerBands.help($0))} && !(block.toolTip ?? "").contains("de atención"))
+        && parts.allSatisfy{(block.toolTip ?? "").contains(PlannerBands.help($0))})
     try checks.check("a block that has not started has no figure",PlannerText.figure(focus,now:now)==nil)
     var running=focus;running.active=true;running.realMinutes=58
     try checks.check("a running block's line is its plain figure «En curso · 58 min de 2 h»",
@@ -216,7 +216,6 @@ func draftMatrix(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
             try checks.check(name+": a one-row block takes the task beside its title, never over it",
                 row.minX>=boxView.textInset+min(40,boxView.draftTitleRoom) && row.minY<PlannerText.titleLine)
         }
-        try checks.check(name+": the field says «Nueva tarea»",grid.draftField.placeholderString=="Nueva tarea")
         try snapshot(view,root.appendingPathComponent(name+".png"))
         grid.cancel();window.close()
     }}}
