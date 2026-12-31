@@ -39,7 +39,7 @@ jobs:
           CHECKS_KEEP_GOING=1 zsh scripts/verify.sh $failed --jobs 1
       - name: The iPhone's rules
         if: ${{ !cancelled() }}
-        run: swift test --package-path ios/Core --scratch-path build/ios-core
+        run: swift test --parallel --package-path ios/Core --scratch-path build/ios-core
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: mac-checks, path: build/checks, retention-days: 7 }

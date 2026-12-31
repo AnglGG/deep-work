@@ -29,6 +29,8 @@ PROJECT = Path(__file__).resolve().parents[1]
 CHECKS = PROJECT / 'build/checks'
 UNIT = ['scripts/tests', *sorted(str(p.relative_to(PROJECT)) for p in PROJECT.glob('integrations/*/tests'))]
 LONGEST = ['swift-desktop', 'swift-calendar-adapter', 'swift-sync-domain', 'app', 'swift-planner-ui']  # They start first, so none is left alone at the end.
+ROOMY = (os.cpu_count() or 1) >= 8  # GitHub's machines have three processors: there, fewer things at once.
+JOBS = 5 if ROOMY else 3  # Groups at once: most of their time is waiting.
 PASSED = Path.home() / 'Library/Caches/deep-work-pruebas'
 TOOLS = {'scripts/swift_targets.py', 'scripts/verify.py', 'scripts/sin_ventanas.m', 'scripts/avance.swift'}
 
@@ -213,7 +215,7 @@ def verify(selected, jobs, again=True):
                         log.write(f'Ya pasó hoy a las {last["hora"]} con este mismo programa{red}. Para pasarlo otra vez y tener sus PNG: zsh scripts/verify.sh {group}\n')
                         print(f'{group}: OK (ya pasó hoy a las {last["hora"]} con este mismo programa: {last["comprobaciones"]} comprobaciones{red})', flush=True)
                         return True
-                    try: count = run_suite(binary, folder, log, test.get('processes', 1))
+                    try: count = run_suite(binary, folder, log, test.get('processes', 1) if ROOMY else min(4, test.get('processes', 1)))
                     except Exception as error:
                         # A failure is never a pass: it is only kept to tell it if the same program passes later.
                         if key: remember(key + '.rojo', motivo=str(error)[:300])
@@ -246,7 +248,7 @@ def main():
     parser.add_argument('--all', action='store_true')
     parser.add_argument('--otra-vez', action='store_true', help='también lo que ya pasó hoy con este mismo programa')
     parser.add_argument('--list', action='store_true')
-    parser.add_argument('--jobs', type=int, default=3)
+    parser.add_argument('--jobs', type=int, default=JOBS)
     options = parser.parse_args()
     modules = load(PROJECT)
     groups = all_groups(modules)
