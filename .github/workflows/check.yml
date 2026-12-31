@@ -32,8 +32,7 @@ jobs:
       # and has to pass there. The first list stays in the log, so a check that only passes alone is never hidden.
       - run: |
           set -o pipefail
-          # Since 28/12/2026 this step hangs whenever it gets a machine, and a job cancelled by its limit keeps no log: this ends it before, to
-          # leave one that says what it was at. A frozen machine (actions/runner-images#15609) would not get this far either.
+          # A job cancelled by its limit keeps no log: this ends the step before, to leave one that says what it was at.
           ( set +e; sleep 900 > /dev/null 2>&1; touch late; echo "::error::15 minutos sin acabar"; uptime; ps -Ao pid,ppid,%cpu,rss,etime,command -r | head -40 | cut -c1-220; tail -n 3 build/checks/*/log*.txt
             pkill -f scripts/verify.py; pkill -f build/debug/checks/; pkill swift-frontend; true ) & guard=$!
           trap 'kill $guard' EXIT

@@ -77,8 +77,10 @@ def run_unit(folder, log):
     for tests in UNIT:
         # An integration's checks import its package from the folder above them.
         top = tests if tests.startswith('scripts/') else str(Path(tests).parent)
+        # In a session of its own: those of the queue stop processes, and when a group with one stopped is orphaned macOS ends all of it. On GitHub that
+        # group is also the one of the program that runs the job, which died without a word (actions/runner-images#14833).
         result = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', tests, '-t', top], cwd=PROJECT, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120, start_new_session=True)
         log.write(result.stdout)
         if result.returncode: raise RuntimeError(result.stdout[-3000:])
         count += int(result.stdout.rsplit('Ran ', 1)[1].split()[0])
