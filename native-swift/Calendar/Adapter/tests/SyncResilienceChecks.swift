@@ -510,24 +510,32 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
         cDone && cErr != nil && restartedCtrl.conflict != nil
             && google.rawByCal["cal"]?["ev0"]?.json["summary"] as? String == "Versión móvil ganadora")
 
-    // 6e. Revoked Google token (permission == .unknown): create queues durably, undo cancels it, and reconnect drains pending creates!
+    // 6e. Revoked Google token (permission == .unknown): create queues durably, undo takes it back, and reconnecting sends at once what waits.
     let savedCreds = creds.value!
     creds.remove()
     try checks.check("Revoked token drops calendar permission to unknown", restartedSvc.permission == .unknown)
     let cancelledEv = CalendarEvent(calendarID: "cal", title: "Deshecho sin sesión", start: CalendarDates.text(bStart), end: CalendarDates.text(bEnd))
     let cancelledShown = try restartedCtrl.createInBackground(cancelledEv, kind: "deep") { _ in }
     try checks.check("A block can be created offline even after token revocation", cancelledShown != nil)
+    // Tried and set aside before going on: from there only signing in again sends it, and at once.
+    func waiting(_ event: CalendarEvent?) -> [[String: Any]] {
+        let file = cacheDir.appendingPathComponent("google-calendar-outbox.json")
+        let all = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+        return all.filter { $0["eventID"] as? String == event?.eventID }
+    }
+    func tried(_ event: CalendarEvent?) -> Bool { waiting(event).contains { $0["nextRetryAt"] != nil } }
+    settle(5) { tried(cancelledShown) }
     try restartedCtrl.undo()
     let queuedEv = CalendarEvent(calendarID: "cal", title: "Planificado sin sesión", start: CalendarDates.text(bStart), end: CalendarDates.text(bEnd))
     var queuedDone = false, queuedErr: Error?
     let queuedShown = try restartedCtrl.createInBackground(queuedEv, kind: "deep") { err in queuedErr = err; queuedDone = true }
-    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-    try checks.check("Queued block waits without permanent failure while signed out", queuedShown != nil && !queuedDone && queuedErr == nil)
+    settle(5) { tried(queuedShown) }
+    try checks.check("Queued block waits without permanent failure while signed out", tried(queuedShown) && queuedShown != nil && !queuedDone && queuedErr == nil)
     try creds.save(savedCreds)
     restartedCtrl.syncNow(force: true)
-    settle(10) { queuedDone }
+    settle(10) { queuedDone && waiting(cancelledShown).isEmpty }
     let syncedCount = google.rawByCal["cal"]!.values.filter { $0.json["summary"] as? String == "Planificado sin sesión" }.count
-    let undoneSynced = google.rawByCal["cal"]!.values.contains { $0.json["summary"] as? String == "Deshecho sin sesión" }
-    try checks.check("Reconnecting drains queued offline block with 0 duplicates and never sends undone block",
+    let undoneSynced = google.rawByCal["cal"]!.values.contains { $0.json["summary"] as? String == "Deshecho sin sesión" && !$0.deleted }
+    try checks.check("Reconnecting drains queued offline block with 0 duplicates, at once, and the undone block does not stay",
         queuedDone && queuedErr == nil && syncedCount == 1 && !undoneSynced)
 }

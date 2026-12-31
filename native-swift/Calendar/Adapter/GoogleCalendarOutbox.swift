@@ -171,26 +171,29 @@ final class GoogleCalendarOutbox {
     }
 
     /// Claims the next ready operation (respecting `nextRetryAt` backoff).
-    func claimNext(now: Date) -> (op: GoogleOutboxOp?, nextWait: TimeInterval?) {
+    func claimNext(now: Date) -> GoogleOutboxOp? {
         lock.withLock {
-            guard inFlight == nil, !ops.isEmpty else { return (nil, nil) }
-            // A change waits behind an earlier one of the same event, one of a series behind any of its days, and one of its days behind the series.
-            var events = Set<String>(), series = Set<String>(), days = Set<String>()
-            if let readyIndex = ops.firstIndex(where: { op in
-                let whole = op.kind == .saveSeries || op.kind == .deleteSeries, of = op.expected?.seriesID ?? op.event.seriesID
-                let behind = events.contains(op.eventID) || op.instead.map(events.contains) == true || series.contains(of) || whole && days.contains(of)
-                if op.nextRetryAt.map({ $0 <= now }) ?? true, !behind { return true }
-                events.insert(op.eventID)
-                if !of.isEmpty { if whole { series.insert(of) } else { days.insert(of) } }
-                return false
-            }) {
-                let op = ops.remove(at: readyIndex)
-                inFlight = op
-                return (op, nil)
-            }
-            let earliest = ops.compactMap(\.nextRetryAt).min()
-            return (nil, earliest.map { max(0.01, $0.timeIntervalSince(now)) })
+            guard inFlight == nil, let index = readyLocked(now) else { return nil }
+            let op = ops.remove(at: index)
+            inFlight = op
+            return op
         }
+    }
+    /// How long until something can go: nothing at all, if it can already.
+    func wait(now: Date) -> TimeInterval? {
+        lock.withLock { readyLocked(now) != nil ? 0 : ops.compactMap(\.nextRetryAt).min().map { max(0.01, $0.timeIntervalSince(now)) } }
+    }
+    private func readyLocked(_ now: Date) -> Int? {
+        // A change waits behind an earlier one of the same event, one of a series behind any of its days, and one of its days behind the series.
+        var events = Set<String>(), series = Set<String>(), days = Set<String>()
+        return ops.firstIndex(where: { op in
+            let whole = op.kind == .saveSeries || op.kind == .deleteSeries, of = op.expected?.seriesID ?? op.event.seriesID
+            let behind = events.contains(op.eventID) || op.instead.map(events.contains) == true || series.contains(of) || whole && days.contains(of)
+            if op.nextRetryAt.map({ $0 <= now }) ?? true, !behind { return true }
+            events.insert(op.eventID)
+            if !of.isEmpty { if whole { series.insert(of) } else { days.insert(of) } }
+            return false
+        })
     }
 
     /// On disk before the request leaves.
@@ -249,6 +252,17 @@ final class GoogleCalendarOutbox {
             guard let index = refused.firstIndex(where: { $0.opID == opID }) else { return }
             if steps.isEmpty { refused.remove(at: index) } else { refused[index].steps = steps }
             persistLocked()
+        }
+    }
+
+    /// Tried with no session: what these wait for is not time but signing in again.
+    private var signedOut = Set<String>()
+    func waitForSession(_ opID: String) { lock.withLock { _ = signedOut.insert(opID) } }
+    func signedIn() {
+        lock.withLock {
+            guard !signedOut.isEmpty else { return }
+            for index in ops.indices where signedOut.contains(ops[index].opID) { ops[index].nextRetryAt = nil }
+            signedOut = []; persistLocked()
         }
     }
 
