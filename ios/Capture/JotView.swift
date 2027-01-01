@@ -2,7 +2,7 @@ import DayDomain
 import PhoneCore
 import SwiftUI
 
-/// Writing down without deciding anything. One line at a time, right over the keyboard; finished, it goes up in the shape of where it will live: a
+/// Writing down without deciding anything. One line at a time, under the controls; finished, it appears below in the shape of where it will live: a
 /// block of its hour's colour, or a line with its circle. Kept from the first letter: pulled down, locked or left for another app, it is all in its place.
 struct JotView: View {
     let agenda: Agenda, now: Date
@@ -27,22 +27,27 @@ struct JotView: View {
         let tone = one.map { Color.tone($0.jotted) } ?? (lines.isEmpty ? .clear : .quiet)
         let parts = one == nil ? [] : Capturing.reader.whole(session.current, now: now, calendar: Place.calendar, projects: agenda.projects).parts
         VStack(alignment: .leading, spacing: 0) {
-            above
+            ways
             CaptureField(text: Binding { session.current } set: { session.current = $0; typed($0.contains(where: \.isNewline)) }, parts: parts, color: UIColor(tone), size: big, many: true, back: { session.reopen(); typed(false) }) { enter() }
                 .overlay(alignment: .topLeading) {
-                    if session.current.isEmpty { Text(session.text.isEmpty ? "Apunta lo que sea" : "Otra cosa").font(.system(size: big, weight: .bold)).tracking(-0.022 * big).foregroundStyle(Color(hex: 0x7C7C82)).lineLimit(1).minimumScaleFactor(0.6).allowsHitTesting(false).accessibilityHidden(true).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
+                    if session.current.isEmpty { Text(session.text.isEmpty ? "Apunta lo que sea" : "Otra cosa").font(.system(size: big, weight: .bold)).tracking(-0.022 * big).foregroundStyle(Color(hex: 0xB2B2B8)).lineLimit(1).minimumScaleFactor(0.6).allowsHitTesting(false).accessibilityHidden(true).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
                 }
-                .padding(.top, 22)
-            place(lines, one, tone)
+                .padding(.horizontal, 22).padding(.top, 26)
+            place(lines, one, tone).padding(.horizontal, 22)
+            history.padding(.horizontal, 22)
         }
-        .padding(.horizontal, 22).padding(.bottom, 14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        // Light of the colour of what it says, behind the words.
-        .background(alignment: .bottom) {
-            RadialGradient(colors: [tone.opacity(0.3), .clear], center: .init(x: 0.5, y: 0.72), startRadius: 0, endRadius: 270).frame(height: 420)
-                .opacity(one == nil || parts.isEmpty ? 0 : one?.jotted.hour == nil ? 0.5 : 1).animation(Move.smooth, value: tone).animation(Move.smooth, value: parts.isEmpty).allowsHitTesting(false).accessibilityHidden(true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            // The light follows the day until the text gives us a time of its own.
+            let light = Color.hour(one?.jotted.hour ?? now.hour)
+            ZStack {
+                LinearGradient(colors: [Color(hex: 0x141418), .black], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [light.opacity(one?.jotted.hour == nil ? 0.16 : 0.26), .clear],
+                               center: .init(x: 0.92, y: 0.04), startRadius: 0, endRadius: 370)
+            }
+            .animation(Move.smooth, value: one?.jotted.hour)
+            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         }
-        .overlay(alignment: .top) { ways }
-        .background(.black)
         .presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(.black)
         .accessibilityAction(.escape) { done() }
     }
@@ -66,7 +71,7 @@ struct JotView: View {
     }
 
     /// The last one, the nearest.
-    private var above: some View {
+    private var history: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if !recent.isEmpty { ForEach(recent) { row($0, old: true) }.opacity(0.62).accessibilityElement(children: .contain).accessibilityLabel("Recién apuntado") }
@@ -77,12 +82,10 @@ struct JotView: View {
                         .font(.subheadline.weight(.medium)).buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.ink).accessibilityHint("Quita «\(last.title)»").accessibilityIdentifier("deshacer-apuntado")
                         .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 4).transition(.opacity)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 34)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20).padding(.bottom, 14)
         }
-        .defaultScrollAnchor(.bottom).scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).scrollClipDisabled()
-        .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 40); Color.black }.padding(.horizontal, -22) }
-        // Never under the two buttons.
-        .padding(.top, 62)
+        .defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment).scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).scrollClipDisabled()
+        .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 16); Color.black }.padding(.horizontal, -22) }
     }
     @ViewBuilder private func row(_ one: CaptureSession.Made, old: Bool) -> some View {
         if let jotted = agenda.jotted(one.id, now: now, Place.calendar) {
