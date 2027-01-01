@@ -89,7 +89,7 @@ final class CaptureTests: XCTestCase {
         app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T16:00:00", "-sinPermisos", "YES", "-mas-tarde", "YES"]; app.launch(); tab("Tareas")
         let first = find("aclarar-1"); XCTAssertTrue(first.appears(within: patience)); XCTAssertTrue(first.label.contains("14 ene")); quiet(); picture("aclarar-1"); first.tap()
         XCTAssertTrue(first.soon(patience) { !first.label.contains("14 ene") }, "the next one"); picture("aclarar-2"); find("aclarar-no").tap()
-        XCTAssertTrue(first.leaves(within: patience), "no more"); XCTAssertTrue(listed(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cena, '")).firstMatch)); XCTAssertTrue(listed(there("Dentista el lunes o el martes"))); picture("aclarado")
+        XCTAssertTrue(first.leaves(within: patience), "no more"); XCTAssertTrue(listed(there("Dentista el lunes o el martes"))); XCTAssertTrue(listed(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cena, '")).firstMatch)); picture("aclarado")
     }
     func testWithTheLargestText() {
         app.launchArguments = ["-datos", "ejemplo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + same; app.launch(); open()

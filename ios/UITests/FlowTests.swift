@@ -328,7 +328,7 @@ final class FlowTests: XCTestCase {
         tap("tareas-pausar"); wait("tareas-pausar", "Seguir"); picture("tablero-2-pausa"); tap("tareas-pausar"); wait("tareas-pausar", "Pausar")
         launch(); bar("Tareas"); XCTAssertTrue(find("tarea-f").appears(within: patience)); app.swipeUp(); picture("tablero-3-mas-tarde")
         app.swipeDown(); tap("tarea-f"); wait("tarea-estado", "Siguiente"); picture("tablero-4-ficha"); tap("tarea-estado"); app.buttons["Más tarde…"].firstMatch.tap()
-        tap("para-manana"); title("Mañana"); wait("tarea-f", "con fecha"); tap("deshacer"); wait("tarea-f", "siguiente")
+        tap("para-manana"); title("Mañana"); XCTAssertTrue(listed("tarea-f")); wait("tarea-f", "con fecha"); tap("deshacer"); app.swipeDown(velocity: .fast); wait("tarea-f", "siguiente")
     }
     /// What is done every day, in one gesture each.
     func testOneGesture() {
