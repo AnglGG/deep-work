@@ -110,7 +110,11 @@ struct HoursView: View {
                 ForEach(dates) { row($0, symbol: $0.urgent ? "gift" : "bell") }
                 // All that is due that day, in one line that opens the list. Its circle completes the first, and the next one comes.
                 if let first = due.first {
-                    Button { model.tab = .tasks } label: { row(first, symbol: nil, detail: due.count > 1 ? "y \(due.count - 1) más" : nil).opacity(model.leaving.contains(first.id) ? 0.4 : 1) }.buttonStyle(.plain).accessibilityIdentifier(model.day == day ? "vencen" : "vencen-\(day)")
+                    Button {
+                        // What has another day is under «Más tarde»: it is there to be seen.
+                        if day > model.today { UserDefaults.standard.set(true, forKey: "mas-tarde") }
+                        model.tab = .tasks
+                    } label: { row(first, symbol: nil, detail: due.count > 1 ? "y \(due.count - 1) más" : nil).opacity(model.leaving.contains(first.id) ? 0.4 : 1) }.buttonStyle(.plain).accessibilityIdentifier(model.day == day ? "vencen" : "vencen-\(day)")
                         .overlay(alignment: .leading) {
                             Button { if let task = model.agenda.task(first.id) { model.finish(task) } } label: { Check(on: model.leaving.contains(first.id), ring: .quiet.opacity(0.7)).imageScale(.large).frame(width: gutter - 10, alignment: .trailing).padding(.trailing, 12).frame(minHeight: 44).contentShape(.rect) }
                                 .buttonStyle(.plain).accessibilityLabel("Completar \(first.title)").accessibilityIdentifier(model.day == day ? "vence-hecha" : "vence-hecha-\(day)")
