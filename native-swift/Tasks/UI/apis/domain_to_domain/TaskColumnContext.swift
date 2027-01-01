@@ -6,8 +6,12 @@ public struct TaskColumnContext: Equatable {
     public var activeID: String?
     /// The pending tasks of the block in progress, in its order: «En curso» on top of the list.
     public var running: [String] = []
-    /// The block in progress as «En curso» names it: «bloque de 14:00 a 15:00».
-    public var runningLabel: String?
+    /// The session of the block in progress is paused.
+    public var paused = false
+    /// Where he put tasks by hand, and those started since (worked on, or so in their board): `TaskBucket.of`.
+    public var placed: [String: TaskPlacement.Kind] = [:], started: Set<String> = []
+    /// Minutes worked on each task that is not the one in progress.
+    public var worked: [String: Int] = [:]
     /// Tasks waiting in a block that has not ended: they leave the list until then.
     public var planned: Set<String> = []
     /// Own blocks not ended yet (today and tomorrow), in time order: «Añadir a un bloque ▸» on a row.

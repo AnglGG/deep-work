@@ -444,7 +444,7 @@ import TasksDomain
     setClock(fixture.at(14, 10)); organizer.render()
     let sections = organizer.screen.column.listing.sections
     try check("Simple: the running block's tasks lead the bandeja under «En curso», once each (\(sections.map { $0.title ?? "" }))",
-        sections.first?.title == "En curso · bloque de 14:00 a 15:00" && sections.first?.items.map(\.id) == [practice, call]
+        sections.first?.title == "En curso" && sections.first?.items.map(\.id) == [call, practice]
             && listed(organizer).filter { $0 == practice || $0 == call }.count == 2)
 
     // The notch: the block's checklist and «Después».

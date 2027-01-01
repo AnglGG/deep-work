@@ -32,6 +32,8 @@ struct OrganizerState: Codable, Equatable {
     var blockDays: [String: String] = [:]
     /// Lists of blocks changed or taken away while Google has not said yes, by the step that did it, or the event id if it was Ángel.
     var held: [String: HeldList] = [:]
+    /// Task id → where he put it by hand (`OrganizerBoard`).
+    var placed: [String: TaskPlacement] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -45,6 +47,7 @@ struct OrganizerState: Codable, Equatable {
         tasksDone = (try? values.decodeIfPresent([String: Date].self, forKey: .tasksDone)) ?? [:]
         blockDays = (try? values.decodeIfPresent([String: String].self, forKey: .blockDays)) ?? [:]
         held = (try? values.decodeIfPresent([String: HeldList].self, forKey: .held)) ?? [:]
+        placed = (try? values.decodeIfPresent([String: TasksDomain.TaskPlacement].self, forKey: .placed)) ?? [:]
     }
 }
 
@@ -62,6 +65,10 @@ struct OrganizerState: Codable, Equatable {
     /// Diseño B: the day (⌘2 and ⌘3 show three days and the week).
     var mode: PlannerMode = .day
     var anchor: Date
+    /// «Tablero» instead of the day; every opening starts on the day.
+    var board = false
+    /// The work counted for the board, and what it was counted from (`workedTasks`).
+    var workedKept: WorkedTasks?
     var state = OrganizerState()
     /// Projects and their lists (`organizer.json`); written back by Ajustes to `projectsFile` (nil: memory only).
     var catalog = ProjectCatalog()
@@ -475,7 +482,7 @@ struct OrganizerState: Codable, Equatable {
     /// between minutes only the running block's countdown draws.
     /// Real changes (tasks, calendar, sessions, actions) call `render()` themselves.
     func renderIfMinuteChanged() {
-        if Self.minute(now()) != renderedMinute { render() } else if openSession != nil { screen.planner.tick(now()) }
+        if Self.minute(now()) != renderedMinute { render() } else if let open = openSession { screen.planner.tick(now()); tickBoard(open) }
     }
     static func minute(_ date: Date) -> Int { Int((date.timeIntervalSince1970 / 60).rounded(.down)) }
 
@@ -518,11 +525,12 @@ struct OrganizerState: Codable, Equatable {
         screen.planner.emptyAction = started ? nil : canPlan ? Self.firstAction("ready") : calendarQuery.gap != nil ? nil : Self.firstAction(calendarQuery.status)
         planner.items = calendarStretches(planner.items, at: now)
         screen.planner.update(planner)
-        screen.syncBar(); screen.keepsColumn = resultReturn != nil
+        screen.board = board; screen.syncBar(); screen.keepsColumn = resultReturn != nil
         screen.column.emptyHint = services.origins?.contains { $0.off == nil || $0.locked } ?? true ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
         screen.column.projects = columnProjects()
         screen.column.update(items: taskList, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             context: columnContext(now: now), free: tasks.free)
+        if let open = openSession { tickBoard(open) }
         renderStatus()
         rendered()
         takeUpDiscarded()
@@ -569,14 +577,9 @@ struct OrganizerState: Codable, Equatable {
         let running = open.flatMap(sessionBlock)
         if let running, let event = known[running] {
             context.running = checklist(event)
-            if let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) {
-                func clock(_ date: Date) -> String {
-                    let parts = calendar.dateComponents([.hour, .minute], from: date)
-                    return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-                }
-                context.runningLabel = "bloque de " + clock(start) + " a " + clock(end)
-            }
         }
+        context.paused = open?.phase == "paused"
+        placeTasks(&context, now: now)
         // A block already worked and ended (before its hour too) gives its pending tasks back at once.
         let ended = endedBlocks()
         for event in known.values where event.eventID != running && !ended.contains(event.eventID) {
@@ -701,7 +704,7 @@ struct OrganizerState: Codable, Equatable {
     // MARK: Actions
 
     func showSlot(_ date: Date) {
-        mode = .day
+        mode = .day; board = false
         anchor = date
         render()
         screen.layoutSubtreeIfNeeded()
@@ -717,7 +720,6 @@ struct OrganizerState: Codable, Equatable {
         column.onAddToBlock = { [weak self] task, block in self?.coalescingRenders { self?.addToBlock(task, block) } }
         column.onComplete = { [weak self] id in self?.completeOnce(id) }
         column.onCompleteMemo = { [weak self] id in self?.completeOnce(id) }
-        column.onEdit = { [weak self] id, changes in self?.coalescingRenders { self?.edit(id, changes) } }
         column.onKeepMine = { [weak self] id in self?.keepMine(id) }
         column.onStart = { [weak self] id in self?.coalescingRenders { self?.startTask(id, minutes: nil) } }
         column.onOpen = { [weak self] id in self?.openTask(id) }
@@ -727,7 +729,7 @@ struct OrganizerState: Codable, Equatable {
         }
         planner.onRangeChange = { [weak self] mode, anchor in
             guard let self else { return }
-            self.mode = mode; self.anchor = anchor; render()
+            self.mode = mode; self.anchor = anchor; board = false; render()
             followComposingRangeChange(mode: mode, anchor: anchor)
         }
         planner.onStart = { [weak self] id in self?.coalescingRenders { self?.startBlock(id) } }
@@ -750,7 +752,7 @@ struct OrganizerState: Codable, Equatable {
             changeBlock(id, start: move.start, end: move.end)
         }
         planner.onChangeBlock = { [weak self] id, start, end in self?.coalescingRenders { self?.changeBlock(id, start: start, end: end) } }
-        connectBlocks(); connectLog(); connectDoneTasks(); connectDayPlan(); connectPush(); connectPicking(); connectFree()
+        connectBlocks(); connectLog(); connectDoneTasks(); connectDayPlan(); connectPush(); connectPicking(); connectFree(); connectBoard()
         connectReconnect()
     }
 
@@ -1024,14 +1026,22 @@ struct OrganizerState: Codable, Equatable {
             }, undone: restore, undo: undo, offer: offer)
     }
 
-    func edit(_ id: String, _ changes: [TaskChange], settled: ((TaskWriteUnit?) -> Void)? = nil) {
+    /// `notice`: what its «Deshacer» says, when it is not the change itself. `placed`: where the change leaves the task.
+    func edit(_ id: String, _ changes: [TaskChange], notice: String? = nil, placed: TaskPlacement.Kind? = nil, settled: ((TaskWriteUnit?) -> Void)? = nil) {
         guard let item = tasks.item(id: id), !changes.isEmpty else { return }
         // Reopening (the row's checkbox on a done task) is the same operation as from a block or the notch.
         if changes == [.uncomplete], item.completed { complete(id, settled: { _, _ in settled?(nil) }); return }
         // Reopened before the completion showed here: no block keeps it done either.
         if changes.contains(.uncomplete) { clearOutcome(id); render() }
+        // A new day or another list of his says where it stands now, whatever he had put before.
+        let puts = placed ?? (changes.contains { if case .setDue = $0 { true } else if case .setLabel = $0 { true } else { false } } ? .later : nil)
+        let back = puts.map { place(id, $0) }
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }),
-              notice: moveNotice(changes) ?? OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar), after: settled)
+              notice: notice ?? moveNotice(changes) ?? OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar),
+              after: { stored in
+                  if stored.map(Self.reached) != true { back?() }
+                  settled?(stored)
+              }, undone: back)
     }
 
     /// «+ Añadir tarea» in the notch: a task in the default origin (Ajustes) for today, with its undo.

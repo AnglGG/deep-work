@@ -73,6 +73,7 @@ let visible = ProcessInfo.processInfo.environment["CI"] == "true"
             await Hand.type("Llamar a Marta mañana a las 10"); await photo("captura-escrita"); await Hand.key(53); await Hand.key(53)
         }),
         ("semana", { [self] in await Hand.key(19, .maskCommand); await photo("tres-dias"); await Hand.key(20, .maskCommand); await photo("semana"); await Hand.key(18, .maskCommand) }),
+        ("tablero", { [self] in await Hand.key(21, .maskCommand); await wait(0.5); await photo("tablero"); await Hand.key(18, .maskCommand) }),
         ("ajustes", { [self] in await Hand.key(43, .maskCommand); await wait(0.6); await photo("ajustes"); await escape() }),
         ("notch", { [self] in
             sample.notch.view.state.hover(true); sample.notch.view.geometryChanged(); await wait(1); await notchPhoto("notch-abierto")

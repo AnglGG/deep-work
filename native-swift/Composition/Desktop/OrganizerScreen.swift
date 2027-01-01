@@ -77,6 +77,10 @@ final class OrganizerScreen: NSView {
     let planner: PlannerView
     let title = OrganizerTitle()
     let notice = OrganizerButton("", kind: .notice)
+    /// «Día» and «Tablero»: the two ways of seeing what there is to do.
+    let views = NSSegmentedControl(labels: ["Día", "Tablero"], trackingMode: .selectOne, target: nil, action: nil)
+    var onView: (_ board: Bool) -> Void = { _ in }
+    var board = false { didSet { if board != oldValue { views.selectedSegment = board ? 1 : 0; column.board = board; needsLayout = true } } }
     let detailBox = OrganizerStatusDetail()
     /// Reconectar: the popover under «Reconectar Google» (and «Abriendo Google…», to try again).
     let reconnectBox = OrganizerReconnect()
@@ -169,17 +173,21 @@ final class OrganizerScreen: NSView {
             onNotice(barNotice)
         }
         title.handler = { [weak self] in self?.onDate() }
+        views.selectedSegment = 0; views.target = self; views.action = #selector(viewChosen); views.segmentStyle = .automatic
+        views.setToolTip("Ver el día (⌘1)", forSegment: 0); views.setToolTip("Ver el tablero (⌘4)", forSegment: 1); views.setAccessibilityLabel("Vista")
         detailBox.retry.handler = { [weak self] in self?.detailOpen = false; self?.onRetry() }
         detailBox.isHidden = true
         reconnectBox.isHidden = true
         reconnectBox.later.handler = { [weak self] in self?.reconnectOpen = false }
-        for view in [planner, column, title, notice, detailBox, reconnectBox] as [NSView] { addSubview(view) }
+        for view in [planner, column, title, notice, views, detailBox, reconnectBox] as [NSView] { addSubview(view) }
         column.surface = Theme.canvas
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Organizador")
         applyNotice()
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
+
+    @objc private func viewChosen() { onView(views.selectedSegment == 1) }
 
     private func applyNotice() {
         notice.isHidden = barNotice == nil
@@ -202,26 +210,29 @@ final class OrganizerScreen: NSView {
     func syncBar() {
         title.text = planner.rangeTitle
         (title.ink, title.quiet) = planner.rangeWords
-        (column.heading, column.subheading) = (title.ink, title.quiet)
+        (column.heading, column.subheading) = board ? ("Tareas", nil) : (title.ink, title.quiet)
         title.stacked = planner.state.mode != .week; title.week = planner.state.mode == .week
         needsLayout = true
     }
-    var showsColumn: Bool { planner.state.mode != .week || keepsColumn }
+    var showsColumn: Bool { board || planner.state.mode != .week || keepsColumn }
 
     override func layout() {
         super.layout()
         if !notice.isHidden {
             let size = notice.intrinsicContentSize
-            notice.frame = NSRect(x: bounds.width - 16 - size.width, y: (Self.barHeight - size.height) / 2, width: size.width, height: size.height)
+            notice.frame = NSRect(x: bounds.width - 16 - views.intrinsicContentSize.width - 12 - size.width, y: (Self.barHeight - size.height) / 2, width: size.width, height: size.height)
         }
+        let choice = views.intrinsicContentSize
+        views.frame = NSRect(x: bounds.width - 16 - choice.width, y: ((Self.barHeight - choice.height) / 2).rounded(), width: choice.width, height: choice.height)
         let week = !showsColumn, left = (week ? 51 : Self.textX) - OrganizerTitle.air
         title.frame = NSRect(x: left, y: Self.titleTop, width: min(title.fittingWidth, week ? bounds.width - left : Self.columnX + Self.columnWidth - left), height: title.height)
         // While a free slot asks, the column's heading is the question, not the date.
-        title.clear = !week; title.isHidden = !week && (column.filling != nil || column.showsFree)
+        title.clear = !week; title.isHidden = board || !week && (column.filling != nil || column.showsFree)
         // The list leaves with its keyboard: the calendar, which stays, takes it.
         if week, !column.isHidden, let focused = window?.firstResponder as? NSView, focused.isDescendant(of: column) { window?.makeFirstResponder(planner.firstFocus) }
-        column.isHidden = week
-        column.frame = NSRect(x: Self.columnX, y: Self.titleTop, width: Self.columnWidth, height: max(0, bounds.height - Self.titleTop - Self.bottom))
+        if board, !planner.isHidden, let focused = window?.firstResponder as? NSView, focused.isDescendant(of: planner) { window?.makeFirstResponder(column.keyStops.first) }
+        column.isHidden = week; planner.isHidden = board
+        column.frame = NSRect(x: Self.columnX, y: Self.titleTop, width: board ? max(0, bounds.width - 2 * Self.columnX) : Self.columnWidth, height: max(0, bounds.height - Self.titleTop - Self.bottom))
         let rest = week ? 0 : Self.columnX + Self.columnWidth, dayTop = week ? Self.weekTop : planner.state.mode == .day ? Self.dayTop : Self.rangeTop
         planner.frame = NSRect(x: rest, y: dayTop, width: max(0, bounds.width - rest), height: max(0, bounds.height - dayTop - Self.bottom + 12))
         let width: CGFloat = 340, margin = detailBox.margin
@@ -284,10 +295,10 @@ final class OrganizerScreen: NSView {
         if next !== planner.firstFocus { next.scrollToVisible(next.bounds) }
     }
     private func keyStop(after view: NSView, by step: Int) -> NSView? {
-        let stops = ([title, notice] as [NSView]).filter { !$0.isHidden } + (column.isHidden ? [] : column.keyStops) + [planner.composeTitleField].compactMap { $0 } + planner.keyStops
+        let stops = ([title, notice] as [NSView]).filter { !$0.isHidden } + (column.isHidden ? [] : column.keyStops) + (planner.isHidden ? [] : [planner.composeTitleField].compactMap { $0 } + planner.keyStops)
         let at = column.keyStop(of: view) ?? view
         return stops.firstIndex { $0 === at }.map { stops[($0 + step + stops.count) % stops.count] }
     }
 
-    override func accessibilityChildren() -> [Any]? { [title, notice, column, planner, detailBox, reconnectBox].filter { !$0.isHidden } }
+    override func accessibilityChildren() -> [Any]? { [title, notice, views, column, planner, detailBox, reconnectBox].filter { !$0.isHidden } }
 }

@@ -90,6 +90,7 @@ extension DesktopOrganizer {
     /// Opens or repositions block composition inside `gap`, starting at the clicked half-hour (or `gap.start`).
     func startComposing(in gap: DateInterval, at clicked: Date? = nil, durationMinutes: Int? = nil, focusTitle: Bool = false) {
         guard canPlan else { calendarSetup(); return }
+        showBoard(false)
         let start: Date
         if let clicked {
             let day = calendar.startOfDay(for: gap.start)
@@ -117,6 +118,7 @@ extension DesktopOrganizer {
     /// Opens or updates composition at an explicit `[start, end)` span (drag, double-click, task drop, ▶, «Planificar», ⌘N).
     func startComposing(start: Date, end: Date, limit: Date? = nil, tasks initialTasks: [String] = [], starts: Bool = false, focusTitle: Bool = false) {
         guard canPlan else { calendarSetup(); return }
+        showBoard(false)
         let maxEnd = max(end, limit ?? composeLimit(from: start))
         let safeEnd = max(start.addingTimeInterval(900), min(maxEnd, end))
         if var existing = composing {

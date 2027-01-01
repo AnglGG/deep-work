@@ -28,6 +28,8 @@ public protocol TaskSource: AnyObject {
     func repeats(_ origin: TaskOrigin) -> Bool
     /// What a board calls its open status («Por hacer»), where a task taken from its Backlog goes; nil where there is none.
     func openStatus(_ origin: TaskOrigin) -> String?
+    /// Whether its tasks can say `label` («Algún día», «Esperando»): a board without that status and Recordatorios cannot.
+    func keepsLabel(_ label: String, _ origin: TaskOrigin) -> Bool
 }
 
 extension TaskSource {
@@ -36,6 +38,7 @@ extension TaskSource {
     public func keepsDates(_ origin: TaskOrigin) -> Bool { true }
     public func repeats(_ origin: TaskOrigin) -> Bool { false }
     public func openStatus(_ origin: TaskOrigin) -> String? { nil }
+    public func keepsLabel(_ label: String, _ origin: TaskOrigin) -> Bool { true }
 }
 
 public struct TaskPull {

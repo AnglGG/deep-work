@@ -11,23 +11,27 @@ extension DesktopOrganizer {
               !(screen.window?.firstResponder is NSTextView) else { return nil }
         let planner = screen.planner
         switch event.keyCode {
-        case 123: return { planner.step(-1) }
-        case 124: return { planner.step(1) }
+        case 123: return day { planner.step(-1) }
+        case 124: return day { planner.step(1) }
         default: break
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
-        case "t": return { planner.goToToday() }
-        case "1": return { planner.select(.day) }
-        case "2": return { planner.select(.threeDays) }
-        case "3": return { planner.select(.week) }
+        case "t": return day { planner.goToToday() }
+        case "1": return day { planner.select(.day) }
+        case "2": return day { planner.select(.threeDays) }
+        case "3": return day { planner.select(.week) }
+        case "4": return { [weak self] in self?.showBoard(true) }
         default: return nil
         }
     }
 
+    /// What is asked of the calendar shows it, if the board was in its place.
+    private func day(_ act: @escaping () -> Void) -> () -> Void { { [weak self] in self?.showBoard(false); act() } }
+
     /// The date pressed: Día ↔ Semana.
     func toggleWeek() { screen.planner.select(screen.planner.state.mode == .week ? .day : .week) }
 
-    /// «Visualización»: Ir a hoy, Anterior, Siguiente · Día, 3 días, Semana.
+    /// «Visualización»: Ir a hoy, Anterior, Siguiente · Día, 3 días, Semana, Tablero.
     func viewMenuItems() -> [NSMenuItem] {
         let planner = screen.planner
         func item(_ title: String, _ key: String, run: @escaping () -> Void) -> NSMenuItem {
@@ -38,13 +42,14 @@ extension DesktopOrganizer {
         let left = String(Character(UnicodeScalar(UInt16(NSLeftArrowFunctionKey))!))
         let right = String(Character(UnicodeScalar(UInt16(NSRightArrowFunctionKey))!))
         return [
-            item("Ir a hoy", "t") { planner.goToToday() },
-            item("Anterior", left) { planner.step(-1) },
-            item("Siguiente", right) { planner.step(1) },
+            item("Ir a hoy", "t", run: day { planner.goToToday() }),
+            item("Anterior", left, run: day { planner.step(-1) }),
+            item("Siguiente", right, run: day { planner.step(1) }),
             .separator(),
-            item("Día", "1") { planner.select(.day) },
-            item("3 días", "2") { planner.select(.threeDays) },
-            item("Semana", "3") { planner.select(.week) },
+            item("Día", "1", run: day { planner.select(.day) }),
+            item("3 días", "2", run: day { planner.select(.threeDays) }),
+            item("Semana", "3", run: day { planner.select(.week) }),
+            item("Tablero", "4") { [weak self] in self?.showBoard(true) },
         ]
     }
 }

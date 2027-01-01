@@ -312,6 +312,7 @@ extension DesktopOrganizer {
         if resultReturn == nil { resultReturn = (mode, anchor, column.position, planner.position) }
         planner.closeDetail()
         if followDate, let day = item.due.flatMap({ RoutineDays.date($0.date, calendar) }) { anchor = day; mode = .day }
+        board = false
         render()
         if !column.reveal(item.id), let date = OrganizerDeadlines.due(item, calendar: calendar) { showSlot(date) }
     }

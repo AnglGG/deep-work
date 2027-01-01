@@ -16,6 +16,15 @@ func orderChecks(_ checks: Checks) throws {
     try checks.check("By priority, P1…P3 then without priority; same priority by day, then hour",
         TaskOrder.byPriority(mixed).map(\.id) == ["none1", "todayP2", "late", "today8", "today9", "next", "none"])
 
+    func labelled(_ label: String, _ date: String? = nil) -> TaskItem { var item = task("l", date); item.labels = [label]; return item }
+    func stands(_ item: TaskItem, _ placed: TaskPlacement.Kind? = nil, started: Bool = false) -> TaskBucket { TaskBucket.of(item, placed: placed, started: started, today: "2026-11-08") }
+    try checks.check("Where a task stands: its day, its list, or where he put it",
+        [stands(task("a")), stands(task("a", "2026-11-05")), stands(task("a", "2026-11-08")), stands(task("a", "2026-11-10"))] == [.next, .next, .next, .dated]
+        && [stands(labelled(TaskLabels.waiting)), stands(labelled(TaskLabels.waiting, "2026-11-10")), stands(labelled(TaskLabels.waiting, "2026-11-08")), stands(labelled(TaskLabels.someday))] == [.waiting, .waiting, .next, .someday]
+        && [stands(task("a", "2026-11-10"), .next), stands(task("a"), .doing), stands(task("a", "2026-11-10"), started: true), stands(task("a"), .waiting), stands(task("a", "2026-11-10"), .later)] == [.next, .doing, .doing, .waiting, .dated])
+    try checks.check("One that repeats is done until its next day, whatever was worked on it", stands(task("a", "2026-11-10", repeats: "every day"), .doing, started: true) == .dated
+        && stands(task("a", "2026-11-08", repeats: "every day"), started: true) == .doing && TaskBucket.isStarted(status: "En Curso") && !TaskBucket.isStarted(status: "Por hacer") && !TaskBucket.isStarted(status: nil))
+
     func suggestion(_ items: [TaskItem], _ out: Set<String> = []) -> String? {
         TaskSuggestion.first(in: items, today: day, calendar: calendar, excluding: out).map { $0.id + ": " + $0.reason }
     }

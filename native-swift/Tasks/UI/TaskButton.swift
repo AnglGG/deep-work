@@ -9,7 +9,7 @@ final class TaskButton: SpokenButton {
     /// block composition controls. `take`: «Asignarme», on a row of nobody's or, `whole`, on its card.
     enum Kind: Equatable {
         case checkbox(done: Bool, small: Bool), pick(Bool), play, switchTask, more, date, text, start(switching: Bool)
-        case link, icon(ThemeIcon), open, add, menu, duration(Bool), confirm, cancelCompose, take(whole: Bool)
+        case link, icon(ThemeIcon), open, add, menu, duration(Bool), confirm, cancelCompose, take(whole: Bool), pause
     }
     var kind: Kind { didSet { if kind != oldValue { changed() } } }
     /// Replaces the kind's own colour (a date's urgency, the ink over a coloured row).
@@ -122,6 +122,8 @@ final class TaskButton: SpokenButton {
             push(whole ? .large : .small); borderShape = .capsule; imagePosition = .noImage
             font = .systemFont(ofSize: whole ? 13 : 12, weight: .semibold)
             if whole { bezelColor = Theme.text; tintProminence = .primary; keyEquivalent = "\r"; keyEquivalentModifierMask = [] }
+        // The system's bezels let the colour behind through and cannot be read on it: its row draws the capsule.
+        case .pause: isBordered = false; imagePosition = .noImage; font = .systemFont(ofSize: 13, weight: .semibold); contentTintColor = Theme.white
         case .cancelCompose:
             quiet(.regular); imagePosition = .noImage; bezelColor = nil
             font = .systemFont(ofSize: 13, weight: .medium); contentTintColor = style.muted

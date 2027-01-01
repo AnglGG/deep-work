@@ -10,3 +10,5 @@ typealias TaskOrder = TasksDomain.TaskOrder
 typealias TaskSuggestion = TasksDomain.TaskSuggestion
 public typealias TaskMemo = TasksDomain.TaskMemo
 typealias TaskLink = TasksDomain.TaskLink
+public typealias TaskBucket = TasksDomain.TaskBucket
+public typealias TaskPlacement = TasksDomain.TaskPlacement

@@ -37,7 +37,7 @@ Cada carpeta de `native-swift/` con `module.json` es una biblioteca Swift: ahí 
 | Quiero cambiar… | Está en |
 |---|---|
 | El día: rejilla (`PlannerGrid` y sus partes: `Gestures`, `Push`, `Keys`, `Drop`, `Draft`, `Gaps`, `Drawing`), bloques (`PlannerBlockView`), ficha, editor | `Planner/UI`; reglas puras en `Day/Domain` (`DayColor`, `DayPush`, `DayGaps`) |
-| La lista de tareas y sus filas | `Tasks/UI` |
+| La lista de tareas, el Tablero y sus filas | `Tasks/UI`; dónde está cada tarea, `TaskBucket` en `Tasks/Domain` y `OrganizerBoard` |
 | Todoist, Notion, Recordatorios, escrituras y deshacer | `Tasks/Adapter`, `Tasks/Domain` (`TaskSyncEngine`) |
 | «Sin asignar»: lo que nadie tiene en Notion y «Asignarme» | `TaskClaim` y `TaskChange.take` en `Tasks/Domain`; `OrganizerTasks.free` es el único sitio que las separa de las suyas; `OrganizerFree`, `Tasks/UI` (`TaskSwitch`, `TaskListing(free:)`) y `ios/App/FreeScreen` |
 | El proyecto de una tarea, también a otro servicio (se copia allí, se comprueba y solo entonces se quita de aquí, con el mismo id local) | `TaskChange.move`, `TaskRelocation` en `Tasks/Domain`; qué se ofrece, `OrganizerMoving`; `TaskRowEditor` |

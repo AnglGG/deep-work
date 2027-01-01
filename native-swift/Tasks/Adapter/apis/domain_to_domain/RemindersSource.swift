@@ -49,6 +49,7 @@ public final class RemindersSource: TaskSource {
     }
 
     public func repeats(_ origin: TaskOrigin) -> Bool { true }
+    public func keepsLabel(_ label: String, _ origin: TaskOrigin) -> Bool { false }
     public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { try store.reminder(originID).map(Self.item) }
 
     public func apply(_ write: TaskSourceWrite) async throws -> String? {
