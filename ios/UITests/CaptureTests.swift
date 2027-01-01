@@ -27,7 +27,7 @@ final class CaptureTests: XCTestCase {
         app.launchArguments = same; app.launch(); tab("Tareas")
         XCTAssertTrue(listed(there("Comprar bombillas"))); XCTAssertTrue(listed(there("Llamar al fonta"))); picture("tras-morir")
         app.terminate(); app.launch(); tab("Tareas"); XCTAssertTrue(listed(there("Llamar al fonta")))
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Llamar al fonta'")).count, 1, "once, however many times it is opened")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Llamar al fonta'")).count, 1, "once, however many times it is opened")
     }
     /// Pulled down, it is saved: each line goes up in its shape, several in a sentence are several, and they can be changed or taken back.
     func testPulledDownItIsSaved() {
