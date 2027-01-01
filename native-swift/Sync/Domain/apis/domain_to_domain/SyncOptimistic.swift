@@ -23,12 +23,14 @@ extension SyncPicture {
                 blocks[block].tasks[index].done = done
             } }
         case let .setDue(id, _, to):
-            if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].due = to }
+            if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].due = to; if to != nil || tasks[index].bucket == "dated" { tasks[index].bucket = nil } }
         case let .setTitle(id, _, to):
             if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].title = to }
             for block in blocks.indices { for index in blocks[block].tasks.indices where blocks[block].tasks[index].id == id { blocks[block].tasks[index].title = to } }
         case let .setPriority(id, _, _, to):
             if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].priority = to }
+        case let .placeTask(id, _, _, to):
+            if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].bucket = to }
         case let .editBlock(id, _, from, to):
             guard let index = blocks.firstIndex(where: { $0.id == id }) else { return }
             if from.title != to.title { blocks[index].title = to.title }

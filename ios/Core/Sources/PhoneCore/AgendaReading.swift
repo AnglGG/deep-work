@@ -24,6 +24,18 @@ extension Agenda {
         let open = tasks.filter { !$0.done }, byID = Dictionary(open.map { ($0.id, $0) }) { a, _ in a }
         return TaskOrder.byPriority(open.map(\.item)).compactMap { byID[$0.id] }
     }
+    /// Where a task stands: what is in the block under way is being done, whoever began it; the rest, as the Mac said, but a day that has come is for now.
+    public func bucket(_ task: TaskEntry, at now: Date, _ calendar: Calendar) -> TaskBucket {
+        if let block = running(at: now), !block.isEvent, block.tasks.contains(task.id) { return .doing }
+        let today = Day(now, calendar), own = task.bucket == .dated ? nil : task.bucket
+        return own ?? TaskBucket.of(task.item, today: today.description)
+    }
+    /// The open tasks of each place, each in the order of the Mac; in «En curso», the one of the block under way first.
+    public func board(at now: Date, _ calendar: Calendar) -> [TaskBucket: [TaskEntry]] {
+        var board = Dictionary(grouping: pending(at: now)) { bucket($0, at: now, calendar) }
+        if let block = running(at: now), !block.isEvent, let doing = board[.doing] { board[.doing] = doing.filter { block.tasks.contains($0.id) } + doing.filter { !block.tasks.contains($0.id) } }
+        return board
+    }
     /// «Lo primero», and why: the Mac's rule (skips tasks already placed in a block).
     public func first(now: Date, _ calendar: Calendar) -> (task: TaskEntry, why: String)? {
         let held = Set(blocks.filter { [.planned, .due, .running, .paused].contains($0.phase(at: now)) }.flatMap(\.tasks))

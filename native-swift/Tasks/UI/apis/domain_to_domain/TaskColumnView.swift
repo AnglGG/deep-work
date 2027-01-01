@@ -494,6 +494,7 @@ public final class TaskColumnView: NSView {
         document.layoutTitles()
         updateEdges()
     }
+    public static func name(_ bucket: TaskBucket) -> String { TaskListing.titles[bucket] ?? "" }
     static let hints: [TaskBucket: String] = [.next: "Nada a la espera de hacerse.", .doing: "Arrastra aquí lo que empieces.", .waiting: "Nadie te debe nada.",
                                               .dated: "Nada con fecha.", .someday: "Ideas sin fecha."]
 

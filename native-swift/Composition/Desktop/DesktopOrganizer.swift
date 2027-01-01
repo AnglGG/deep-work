@@ -1034,7 +1034,9 @@ struct OrganizerState: Codable, Equatable {
         // Reopened before the completion showed here: no block keeps it done either.
         if changes.contains(.uncomplete) { clearOutcome(id); render() }
         // A new day or another list of his says where it stands now, whatever he had put before.
-        let puts = placed ?? (changes.contains { if case .setDue = $0 { true } else if case .setLabel = $0 { true } else { false } } ? .later : nil)
+        let puts = placed ?? changes.lazy.compactMap { change -> TaskPlacement.Kind? in
+            switch change { case let .setDue(due): self.placement(for: due, of: id); case .setLabel: .later; default: nil }
+        }.first
         let back = puts.map { place(id, $0) }
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }),
               notice: notice ?? moveNotice(changes) ?? OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar),

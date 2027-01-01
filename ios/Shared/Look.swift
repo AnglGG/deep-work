@@ -7,6 +7,8 @@ extension Color {
     init(hex: UInt32) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) }
     static let ink = Color(hex: 0xF5F5F7), second = Color(hex: 0x98989D), quiet = Color(hex: 0x8E8E93), surface = Color(hex: 0x1C1C1E)
     static let bar = Color(hex: 0x232326), control = Color(hex: 0x2C2C2F), amber = Color(hex: 0xFFB158), late = Color(hex: 0xFF8A6B)
+    /// Where a task stands, as on the Mac: «Siguiente», «En curso» and «Más tarde».
+    static let next = Color(hex: 0x68C2FA), doing = Color(hex: 0xFFB154), later = Color(hex: 0xB39AF5)
     static func hour(_ h: Double) -> Color { Color(DayColor.at(hour: h)) }
     /// Text over the colour of an hour.
     static func over(_ h: Double, dim: Double = 1) -> Color { let c = DayColor.at(hour: h); return DayRGB(red: c.red * dim, green: c.green * dim, blue: c.blue * dim).wantsBlackText ? .black : .white }

@@ -69,40 +69,52 @@ extension DesktopOrganizer {
         }
     }
 
+    /// What a new date does to where a task stands: a day ahead takes it there, and any takes it out of «Esperando» and «Algún día».
+    func placement(for due: TaskDue?, of id: String) -> TaskPlacement.Kind? {
+        due.map { $0.date > RoutineDays.key(now(), calendar) } ?? false || [.waiting, .someday].contains(state.placed[id]?.kind) ? .later : nil
+    }
+    /// The block in progress and where each task was put: all that says where one stands.
+    func standing(_ now: Date) -> TaskColumnContext {
+        var context = TaskColumnContext()
+        context.today = todayColumn()
+        if let open = openSession {
+            context.activeID = focusTask(open.id)
+            if let block = workBlock(open) { context.running = checklist(block) }
+        }
+        placeTasks(&context, now: now)
+        return context
+    }
+
+    /// What putting it there writes in its origin, and what is kept here.
+    func moving(_ item: TaskItem, to bucket: TaskBucket, day: String? = nil) -> (changes: [TaskChange], kind: TaskPlacement.Kind) {
+        // Its board still calls it «En curso»: it goes back to what is to be done there.
+        let reopened = TaskBucket.isStarted(status: item.status) && bucket != .doing ? source(item.origin)?.openStatus(item.origin).map { [TaskChange.setStatus($0)] } ?? [] : []
+        let leaving = [TaskLabels.waiting, TaskLabels.someday].filter(item.labels.contains).map { TaskChange.setLabel($0, add: false) } + reopened
+        switch bucket {
+        case .doing: return (leaving, .doing)
+        case .next: return (leaving, .next)
+        case .dated:
+            let due = day.map { TaskDue(date: $0, time: item.due?.time) } ?? item.due
+            return (leaving + (due == item.due ? [] : [.setDue(due)]), .later)
+        case .waiting, .someday:
+            let label = bucket == .waiting ? TaskLabels.waiting : TaskLabels.someday
+            guard keepsLabel(label, item.origin) else { return (leaving, bucket == .waiting ? .waiting : .someday) }
+            // A day ahead stays with one that waits: it is when to ask again, or when it is due.
+            let keepsDay = item.due == nil || bucket == .waiting && item.due!.date > RoutineDays.key(now(), calendar)
+            return (leaving.filter { $0 != .setLabel(label, add: false) && !reopened.contains($0) } + (keepsDay ? [] : [.setDue(nil)]) + [.setLabel(label, add: true)], .later)
+        }
+    }
+
     /// Dropped on a place of the board, or sent there from its menu. `day`: for «Con fecha».
     func placeTask(_ id: String, in bucket: TaskBucket, day: String?) {
         guard let item = tasks.item(id: id), !item.completed else { return }
         defer { render() }
-        let name: String
-        switch bucket {
-        case .doing: name = "A En curso."
-        case .next: name = "A Siguiente."
-        case .waiting: name = "A Esperando."
-        case .someday: name = "A Algún día."
-        case .dated: name = ""
-        }
-        // Its board still calls it «En curso»: it goes back to what is to be done there.
-        let started = TaskBucket.isStarted(status: item.status), reopened = started && bucket != .doing ? source(item.origin)?.openStatus(item.origin).map { [TaskChange.setStatus($0)] } ?? [] : []
-        let leaving = [TaskLabels.waiting, TaskLabels.someday].filter(item.labels.contains).map { TaskChange.setLabel($0, add: false) }
-        switch bucket {
-        case .dated:
-            guard let day else { return }
-            let due = TaskDue(date: day, time: item.due?.time), changes = leaving + reopened + (due == item.due ? [] : [.setDue(due)])
-            changes.isEmpty ? keepPlace(id, .later, "Con fecha.") : edit(id, changes, placed: .later)
-        case .doing, .next:
-            let kind: TaskPlacement.Kind = bucket == .doing ? .doing : .next, changes = leaving + reopened
-            changes.isEmpty ? keepPlace(id, kind, name) : edit(id, changes, notice: name, placed: kind)
-        case .waiting, .someday:
-            let label = bucket == .waiting ? TaskLabels.waiting : TaskLabels.someday
-            guard keepsLabel(label, item.origin) else {
-                let kind: TaskPlacement.Kind = bucket == .waiting ? .waiting : .someday, changes = leaving + reopened
-                changes.isEmpty ? keepPlace(id, kind, name) : edit(id, changes, notice: name, placed: kind)
-                return
-            }
-            // A day ahead stays with one that waits: it is when to ask again, or when it is due.
-            let keepsDay = item.due == nil || bucket == .waiting && item.due!.date > RoutineDays.key(now(), calendar)
-            edit(id, leaving.filter { $0 != .setLabel(label, add: false) } + (keepsDay ? [] : [.setDue(nil)]) + [.setLabel(label, add: true)], placed: .later)
-        }
+        if bucket == .dated, day == nil { return }
+        let (changes, kind) = moving(item, to: bucket, day: day)
+        let name = "A \(TaskColumnView.name(bucket))."
+        if changes.isEmpty { keepPlace(id, kind, name) }
+        // Its origin says it by itself: «A Algún día en Todoist.»
+        else { edit(id, changes, notice: kind == .later ? nil : name, placed: kind) }
     }
     private func keepPlace(_ id: String, _ kind: TaskPlacement.Kind, _ notice: String) {
         let back = place(id, kind)

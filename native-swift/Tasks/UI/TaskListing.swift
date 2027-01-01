@@ -67,12 +67,11 @@ struct TaskListing {
             guard let item = byID[id], !item.completed, seen.insert(id).inserted else { return nil }
             return item
         }
-        // Gestor's day list brings its parked tasks back to the list; one of it not loaded yet shows dimmed.
-        let listed = Set(context.today?.order ?? []), missing = (context.today?.missing ?? []).filter { byID[$0.id] == nil }
+        // One of Gestor's day list not loaded yet shows dimmed.
+        let missing = (context.today?.missing ?? []).filter { byID[$0.id] == nil }
         var groups: [TaskBucket: [TaskItem]] = [:]
         for item in roots where !item.completed && !seen.contains(item.id) {
-            var bucket = TaskBucket.of(item, placed: context.placed[item.id], started: context.started.contains(item.id), today: key)
-            if listed.contains(item.id), [.waiting, .someday].contains(bucket) { bucket = .next }
+            let bucket = context.bucket(of: item, today: key)
             buckets[item.id] = bucket
             if item.id != suggestion { groups[bucket, default: []].append(item) }
         }

@@ -29,6 +29,13 @@ public struct TaskColumnContext: Equatable {
         self.activeID = activeID; self.today = today; self.switching = switching
     }
 
+    /// Where an open task of his stands, here and on the iPhone.
+    public func bucket(of item: TaskItem, today key: String) -> TaskBucket {
+        if activeID == item.id || running.contains(item.id) { return .doing }
+        let bucket = TaskBucket.of(item, placed: placed[item.id], started: started.contains(item.id), today: key)
+        // Gestor's list for the day brings its parked tasks back.
+        return [.waiting, .someday].contains(bucket) && today?.order.contains(item.id) == true ? .next : bucket
+    }
     /// What there is to do today, in the list's order, for the notch: without the tasks of later days nor the parked ones.
     public func agenda(_ items: [TaskItem], today: Date, calendar: Calendar, first: (TaskItem) -> Bool) -> [TaskItem] {
         let key = TaskText.dayKey(today, calendar)

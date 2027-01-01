@@ -129,6 +129,7 @@ public struct SyncNotice: Codable, Equatable, Sendable, Identifiable {
             case let .changeBlock(id, from, to): .changeBlock(id: id, from: picture.blocks.first { $0.id == id }?.span ?? from, to: to)
             case let .setTitle(task, from, to): .setTitle(task: task, from: picture.tasks.first { $0.id == task }?.title ?? from, to: to)
             case let .setPriority(task, title, from, to): .setPriority(task: task, title: title, from: picture.tasks.first { $0.id == task }?.priority ?? from, to: to)
+            case let .placeTask(id, title, from, to): .placeTask(id: id, title: title, from: picture.tasks.first { $0.id == id }?.bucket ?? from, to: to)
             case let .editBlock(id, at, from, to):
                 // It did not change the name: the one it has now, given since, stays.
                 { now in .editBlock(id: id, at: at, from: SyncBlockText(title: now, tasks: from.tasks), to: SyncBlockText(title: from.title == to.title ? now : to.title, tasks: to.tasks)) }(picture.blocks.first { $0.id == id }?.title ?? from.title)

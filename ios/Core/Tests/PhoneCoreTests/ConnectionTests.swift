@@ -1,4 +1,5 @@
 import SyncDomain
+import TasksDomain
 import XCTest
 @testable import PhoneCore
 
@@ -661,6 +662,26 @@ import XCTest
         phone.looked(); await phone.sync(); clock = clock.addingTimeInterval(3600); phone.looked(); await phone.sync(); XCTAssertEqual(phone.trouble, said)
         clock = clock.addingTimeInterval(23.5 * 3600); phone.looked(); await phone.sync(); XCTAssertNil(phone.trouble)
         phone = try open(); XCTAssertNil(phone.trouble); XCTAssertEqual(try file.read().blocks.count, 3); XCTAssertTrue(mac.transport.parcels.isEmpty)
+    }
+    /// Where a task stands goes and comes, a day says it by itself, and «Deshacer» puts it back whatever the Mac has said since.
+    func testPlacingATask() async throws {
+        let (mac, store, phone) = try await pair()
+        var one = SyncTask(id: "uno", title: "Ordenar el código", priority: 2); one.bucket = "next"; var two = SyncTask(id: "dos", title: "Presupuesto"); two.bucket = "waiting"
+        mac.picture.tasks += [one, two]; try await mac.work(clock); await phone.sync()
+        func stands(_ id: String) -> TaskBucket? { let agenda = store.read(); return agenda.task(id).map { agenda.bucket($0, at: clock, calendar) } }
+        XCTAssertEqual([stands("uno"), stands("dos")], [.next, .waiting])
+        let before = store.read(); store.update { $0.place("uno", .doing) }; let after = store.read()
+        XCTAssertEqual(Connection.ops(from: before, to: after, seen: mac.picture, now: clock, calendar), [.placeTask(id: "uno", title: "Ordenar el código", from: "next", to: "doing")])
+        await phone.sync(); mac.picture.tasks = mac.picture.tasks.map { var task = $0; if task.id == "uno" { task.worked = 50 }; return task }; try await mac.work(clock); await phone.sync()
+        XCTAssertEqual(mac.picture.tasks.first { $0.id == "uno" }?.bucket, "doing"); XCTAssertEqual(store.read().task("uno")?.worked, 50); XCTAssertTrue(phone.failures.isEmpty)
+        store.update { AgendaUndo(before: before, after: after).apply(to: &$0) }; XCTAssertEqual(stands("uno"), .next)
+        await phone.sync(); try await mac.work(clock); await phone.sync(); XCTAssertEqual(mac.picture.tasks.first { $0.id == "uno" }?.bucket, "next")
+        // A day ahead takes it out of «Esperando», and nothing else has to be said.
+        let today = Day(clock, calendar), waiting = store.read(); store.update { $0.setDue("dos", today.adding(2, calendar), today: today) }; XCTAssertEqual(stands("dos"), .dated)
+        XCTAssertEqual(Connection.ops(from: waiting, to: store.read(), seen: mac.picture, now: clock, calendar), [.setDue(task: "dos", from: nil, to: SyncDue(day: today.adding(2, calendar).description))])
+        // That day has come with the Mac off: it is for now.
+        let agenda = store.read(); XCTAssertEqual(agenda.bucket(agenda.task("dos")!, at: clock.addingTimeInterval(2 * 86400), calendar), .next)
+        XCTAssertEqual(agenda.board(at: clock, calendar)[.dated]?.map(\.id).contains("dos"), true)
     }
     /// Nobody's: taking one is no new task, and taking that back never deletes it.
     func testTakingOneOfNobodys() async throws {

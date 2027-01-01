@@ -1,6 +1,7 @@
 import DayDomain
 import Observation
 import PhoneCore
+import TasksDomain
 import SwiftUI
 import WidgetKit
 
@@ -29,7 +30,7 @@ import WidgetKit
     nonisolated static func == (a: DayModel, b: DayModel) -> Bool { a === b }
 
     enum Tab: Hashable { case day, tasks, search, capture }
-    enum Sheet: Identifiable, Hashable { case capture, task(String), free(String), plan; var id: Self { self } }
+    enum Sheet: Identifiable, Hashable { case capture, task(String), later(String), free(String), plan; var id: Self { self } }
     struct Toast: Equatable { var id = UUID(); var text: String; var undo: AgendaUndo? }
 
     private let store: AgendaStore
@@ -348,6 +349,8 @@ import WidgetKit
     var pending: [TaskEntry] { agenda.pending(at: now) }
     /// The same for the list, with what is leaving it.
     var listed: [TaskEntry] { drawn.pending(at: now) }
+    /// The same, by where each one stands.
+    var board: [TaskBucket: [TaskEntry]] { drawn.board(at: now, calendar) }
     /// Late or for today.
     var urgent: Int { pending.count { $0.due.map { $0 <= today } ?? false } }
     func openTask(_ id: String) { Haptic.pick(light: true); sheet = .task(id) }
@@ -395,9 +398,26 @@ import WidgetKit
         Task { try? await Task.sleep(for: .seconds(Self.farewell)); together { leaving.remove(task.id) } }
     }
     func setDue(_ task: TaskEntry, _ due: Day?) {
-        change { $0.setDue(task.id, due) }; Haptic.pick(light: true)
+        change { [today] in $0.setDue(task.id, due, today: today) }; Haptic.pick(light: true)
         if due != nil { askForNotices() }
     }
+    // MARK: Where it stands
+
+    func bucket(_ task: TaskEntry) -> TaskBucket { saved.bucket(task, at: now, calendar) }
+    /// What is in the block under way is being done: it is not moved until it stops.
+    func held(_ task: TaskEntry) -> Bool { saved.running(at: now).map { !$0.isEvent && $0.tasks.contains(task.id) } ?? false }
+    func place(_ task: TaskEntry, _ bucket: TaskBucket) {
+        if sheet == .later(task.id) { close() }
+        guard self.bucket(task) != bucket else { return }
+        change("A " + bucket.name) { $0.place(task.id, bucket) }; Haptic.settle()
+    }
+    /// «Con fecha»: that day, and not before.
+    func postpone(_ task: TaskEntry, to day: Day) {
+        if sheet == .later(task.id) { close() }
+        change(Spanish.when(day, today: today, calendar).capitalizedFirst) { [today] in $0.setDue(task.id, day, today: today) }
+        Haptic.settle(); askForNotices()
+    }
+    func askLater(_ task: TaskEntry) { Haptic.pick(light: true); sheet = .later(task.id) }
     func remove(_ task: TaskEntry) { leave(task); change("Borrada") { $0.removeTask(task.id) } }
     private func leave(_ task: TaskEntry) { if sheet == .task(task.id) { close() } }
     func rename(_ task: TaskEntry, _ title: String) { if saved.task(task.id).map({ $0.title != title }) ?? false, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { change { $0.rename(task.id, title) } } }

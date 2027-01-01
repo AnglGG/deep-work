@@ -121,6 +121,7 @@ final class Disk: SyncStore {
             tasks[id]?.done = value
             if value, let task = tasks[id] { done[id] = SyncDone(id: id, title: task.title, project: task.project, at: clock, due: task.due, priority: task.priority) } else { done[id] = nil }
         case let .setDue(id, _, to): tasks[id]?.due = to
+        case let .placeTask(id, _, _, to): tasks[id]?.bucket = to
         case let .setTitle(id, _, to): tasks[id]?.title = to
         case let .setPriority(id, _, _, to): tasks[id]?.priority = to
         case let .claimTask(id, _, _, taken): if taken { if let one = free.removeValue(forKey: id) { tasks[id] = one } } else if let one = tasks.removeValue(forKey: id) { free[id] = one }

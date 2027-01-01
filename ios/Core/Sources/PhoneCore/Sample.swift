@@ -1,4 +1,5 @@
 import Foundation
+import TasksDomain
 
 extension Agenda {
     /// The prototype's week, on the week of `now`.
@@ -35,6 +36,10 @@ extension Agenda {
         task("c", "Preparar la presentación de Estudio", "Estudio", 3, nil, "notion"); task("d", "Pagar la cuota del gimnasio", "Personal", 4)
         task("f", "Mirar la factura de la luz", "Personal", -3, nil, "reminders"); task("i", "Corregir la memoria de Danza", "Universidad", 14)
         task("g", "Fotos y textos de la web", "Estudio", nil, nil, "notion"); task("h", "Preparar los pedidos antes del viernes", "Tienda"); task("e", "Ideas para el blog", "Personal")
+        for (id, priority, bucket, worked) in [("b", 1, TaskBucket?.none, Int?.none), ("g", 2, .doing, 50), ("e", nil, .someday, nil), ("h", nil, .waiting, nil)] as [(String, Int?, TaskBucket?, Int?)] {
+            guard let i = tasks.firstIndex(where: { $0.id == id }) else { continue }
+            tasks[i].priority = priority; tasks[i].bucket = bucket; tasks[i].worked = worked
+        }
         var agenda = Agenda(tasks: tasks, blocks: blocks, reminders: [
             Reminder(id: "marta", title: "Cumpleaños de Marta", day: today.adding(3, calendar), yearly: true),
             Reminder(id: "practica", title: "Entrega de la Práctica 3", day: today, minutes: 23 * 60 + 59),

@@ -180,7 +180,15 @@ extension Agenda {
         tasks.append(free!.remove(at: i).task)
     }
     /// It keeps the hour it had, that is not seen here; with no day there is none.
-    public mutating func setDue(_ id: String, _ due: Day?) { if let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].due != due { tasks[i].due = due; if due == nil { tasks[i].time = nil } } }
+    /// A day takes it out of «Esperando» and «Algún día», and one ahead, out of everywhere else; `today`: to tell which it is.
+    public mutating func setDue(_ id: String, _ due: Day?, today: Day? = nil) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].due != due else { return }
+        tasks[i].due = due
+        guard let due else { tasks[i].time = nil; if tasks[i].bucket == .dated { tasks[i].bucket = nil }; return }
+        if let bucket = tasks[i].bucket, !([.next, .doing].contains(bucket) && (today.map { due <= $0 } ?? true)) { tasks[i].bucket = nil }
+    }
+    /// «En curso», «Siguiente», «Esperando» or «Algún día»: «Con fecha» is a date (`setDue`).
+    public mutating func place(_ id: String, _ bucket: TaskBucket) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].bucket = bucket } }
     public mutating func setPriority(_ id: String, _ priority: Int?) { if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].priority = priority } }
     /// A block that is only this task, and says its name, follows it.
     public mutating func rename(_ id: String, _ title: String) {
@@ -273,6 +281,12 @@ public struct AgendaUndo: Equatable, Sendable {
         // One written here that comes back, seen again from the Mac: it is the same, also where it could not and its name says how often.
         for new in after.tasks where before.task(new.id) == nil { if let rule = new.rule.flatMap({ TaskRule($0) }), let i = agenda.tasks.firstIndex(where: { $0.id == new.id }), agenda.tasks[i].due == new.due, !agenda.tasks[i].done,
             [new.title, new.title + " (\(rule.spanish))"].contains(agenda.tasks[i].title) { agenda.tasks[i] = new } }
+        // What the Mac says since of where it stands and of its minutes is no change of his.
+        for new in after.tasks {
+            guard let i = agenda.tasks.firstIndex(where: { $0.id == new.id }), agenda.tasks[i] != new else { continue }
+            var same = agenda.tasks[i]; same.worked = new.worked; if new.bucket == nil { same.bucket = nil }
+            if same == new { agenda.tasks[i] = new }
+        }
         Self.revert(&agenda.tasks, before.tasks, after.tasks) { !tied.contains($0.id) }
         // One he had taken is nobody's again, whatever the Mac has said of it since: never deleted, it is somebody's work.
         if let old = before.free, let new = after.free {

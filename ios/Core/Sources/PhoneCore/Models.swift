@@ -1,4 +1,5 @@
 import Foundation
+import TasksDomain
 
 /// A local calendar day, stored as "yyyy-MM-dd" (the same format as `TaskDue` on the Mac).
 public struct Day: Hashable, Comparable, Codable, Sendable, CustomStringConvertible {
@@ -55,6 +56,10 @@ public struct TaskEntry: Codable, Hashable, Identifiable, Sendable {
     public var time: String?
     /// Where it lives («todoist», «notion», «reminders»); nil on tasks made locally before the Mac confirms.
     public var origin: String?
+    /// Where the Mac says it stands, or he put it here; nil: as its date says (`Agenda.bucket`).
+    public var bucket: TaskBucket?
+    /// Minutes worked on it, unless it is in the block under way.
+    public var worked: Int?
     public init(id: String = UUID().uuidString, title: String, project: String = "", due: Day? = nil, priority: Int? = nil, done: Bool = false, link: URL? = nil, repeats: Bool? = nil, time: String? = nil, origin: String? = nil) {
         self.link = link; self.repeats = repeats; self.time = time; self.origin = origin; self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done
     }

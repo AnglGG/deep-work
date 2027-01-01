@@ -40,6 +40,8 @@ public struct SyncTask: Codable, Hashable, Sendable, Identifiable {
     public var origin: String?
     /// Of nobody's (`SyncPicture.free`): whether it waits in its board's Backlog, what its page says and where it is.
     public var backlog: Bool?, about: String?, page: String?
+    /// Where it stands (`TaskBucket`: «next», «doing», «waiting», «dated», «someday»), and the minutes worked on it, unless it is in the block under way. nil: the Mac is older.
+    public var bucket: String?, worked: Int?
     public init(id: String, title: String, project: String = "", due: SyncDue? = nil, priority: Int = 4, done: Bool = false, later: Bool = false, link: String? = nil, repeats: Bool? = nil, origin: String? = nil) {
         self.link = link; self.repeats = repeats; self.origin = origin
         self.id = id; self.title = title; self.project = project; self.due = due; self.priority = priority; self.done = done; self.later = later

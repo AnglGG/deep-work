@@ -348,6 +348,11 @@ import TasksDomain
                 continue
             }
             if task.due != before.due { rest.append(.setDue(task: task.id, from: seenDue(before), to: moved(task, before))) }
+            // Moved by hand, or back where it was. With another day and nothing else, the day says it.
+            if task.bucket != before.bucket, task.due == before.due || task.bucket != nil {
+                let was = old.bucket(before, at: now, calendar), to = task.bucket ?? new.bucket(task, at: now, calendar)
+                rest.append(.placeTask(id: task.id, title: task.title, from: was.rawValue, to: to.rawValue))
+            }
             if task.title != before.title { rest.append(.setTitle(task: task.id, from: before.title, to: task.title)) }
             if task.priority != before.priority { rest.append(.setPriority(task: task.id, title: task.title, from: before.priority ?? 4, to: task.priority ?? 4)) }
             if task.done != before.done { rest.append(.completeTask(id: task.id, done: task.done)) }
@@ -447,7 +452,9 @@ import TasksDomain
     /// yesterday's moved to today is nowhere until the Mac answers.
     static func agenda(_ picture: SyncPicture, over mine: Agenda, waiting: Set<String> = [], now: Date, _ calendar: Calendar) -> Agenda {
         func entry(_ task: SyncTask) -> TaskEntry {
-            TaskEntry(id: task.id, title: task.title, project: task.project, due: task.due.flatMap { Day($0.day) }, priority: task.priority < 4 ? task.priority : nil, done: task.done, link: task.link.flatMap(URL.init), repeats: task.repeats, time: task.due?.time, origin: task.origin)
+            var entry = TaskEntry(id: task.id, title: task.title, project: task.project, due: task.due.flatMap { Day($0.day) }, priority: task.priority < 4 ? task.priority : nil, done: task.done, link: task.link.flatMap(URL.init), repeats: task.repeats, time: task.due?.time, origin: task.origin)
+            entry.bucket = task.bucket.flatMap(TaskBucket.init(rawValue:)); entry.worked = task.worked
+            return entry
         }
         var tasks = picture.tasks.filter { !$0.later }.map(entry)
         let blocks = picture.blocks.map { b -> Block in

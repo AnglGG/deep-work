@@ -23,8 +23,8 @@ final class FlowTests: XCTestCase {
     private let patience: TimeInterval = 20
 
     override func setUp() { continueAfterFailure = false }
-    private func launch(_ data: String = "ejemplo", _ more: [String] = [], asks: Bool = false) {
-        app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", asks ? "-preguntar" : "-sinPermisos", "YES"] + more
+    private func launch(_ data: String = "ejemplo", _ more: [String] = [], asks: Bool = false, folded: Bool = false) {
+        app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", asks ? "-preguntar" : "-sinPermisos", "YES", "-mas-tarde", folded ? "NO" : "YES"] + more
         app.terminate(); app.launch()
         // Right after installing, the system may have opened it by itself, without these arguments.
         // With its bar up and another day in it, waiting longer brings nothing.
@@ -282,7 +282,7 @@ final class FlowTests: XCTestCase {
         due("Hoy", "Hoy"); XCTAssertFalse(app.datePickers.firstMatch.exists)
         tap("prioridad"); app.buttons["Alta"].firstMatch.tap(); wait("prioridad", "alta")
         find("tarea-titulo").tap(); find("tarea-titulo").typeText(" y ensayarla\n"); picture("tarea")
-        tap("listo"); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, Notion, hoy")
+        tap("listo"); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, siguiente, hoy")
         tap("tarea-c"); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
         tap("tarea-b"); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
         tap("plan-guardar"); XCTAssertTrue(find("plan-guardar").leaves(within: patience))
@@ -315,11 +315,19 @@ final class FlowTests: XCTestCase {
         let left = y.withOffset(CGVector(dx: right ? 5 : -48, dy: 0)), end = y.withOffset(CGVector(dx: 310, dy: 0))
         (right ? left : end).press(forDuration: 0.02, thenDragTo: right ? end : left, withVelocity: .fast, thenHoldForDuration: 0)
     }
+    /// Where each task stands, as on the Mac: the one under way with its time, what is for later folded, and its state from its sheet.
+    func testTheBoardInOneHand() {
+        launch("ejemplo", folded: true); bar("Tareas"); XCTAssertTrue(find("tareas-pausar").appears(within: patience)); wait("tarea-k2", "En curso"); XCTAssertTrue(find("tarea-b").exists); XCTAssertFalse(find("tarea-e").exists); picture("tablero-1")
+        tap("tareas-pausar"); wait("tareas-pausar", "Seguir"); picture("tablero-2-pausa"); tap("tareas-pausar"); wait("tareas-pausar", "Pausar")
+        launch(); bar("Tareas"); XCTAssertTrue(find("tarea-f").appears(within: patience)); app.swipeUp(); picture("tablero-3-mas-tarde")
+        app.swipeDown(); tap("tarea-f"); wait("tarea-estado", "Siguiente"); picture("tablero-4-ficha"); tap("tarea-estado"); app.buttons["Más tarde…"].firstMatch.tap()
+        tap("para-manana"); title("Mañana"); wait("tarea-f", "con fecha"); tap("deshacer"); wait("tarea-f", "siguiente")
+    }
     /// What is done every day, in one gesture each.
     func testOneGesture() {
         launch(); bar("Tareas")
-        slide("tarea-b", right: true); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected); tap("cancelar")
-        slide("tarea-d", right: false); title("Borrada"); tap("deshacer"); XCTAssertTrue(find("tarea-d").appears(within: patience))
+        slide("tarea-b", right: true); title("A En curso"); wait("tarea-b", "en curso"); tap("deshacer"); wait("tarea-b", "siguiente")
+        slide("tarea-b", right: false); XCTAssertTrue(find("para-esperando").appears(within: patience)); picture("para-cuando"); tap("para-esperando"); title("A Esperando"); wait("tarea-b", "esperando"); tap("deshacer"); wait("tarea-b", "siguiente")
         tap("completar-f"); title("Hecha"); tap("deshacer"); XCTAssertTrue(find("tarea-f").appears(within: patience))
         bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let half = app.buttons["30 min"].firstMatch
         // Only what fits in that hour is offered.

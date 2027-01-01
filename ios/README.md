@@ -15,6 +15,8 @@ SwiftUI, iOS 26, solo iPhone, siempre en oscuro. Diseño y reglas: `docs/design-
 - **Sin leer no es vacío:** si `agenda.json` no se puede leer no hay `DayModel` ni agenda (`nil`), y con `Agenda.alone` el Mac aún no ha mandado nada: en ninguno de los dos se dice «Nada» ni «libre». Los widgets preguntan a `Glance`.
 - **Todo cambio** es una función de `Agenda` y pasa por `DayModel.change` (disco, pantalla, bloqueo, avisos, envío). Se deshace con `AgendaUndo`.
 - **Enlaces:** los limpia `TaskLink` (de `Tasks/Domain`). «Abrir» es el de la tarea; «Unirse», el de la reunión, desde 5 minutos antes.
+- **Dónde está cada tarea** (`Agenda.bucket`, `board`): lo dice el Mac (`SyncTask.bucket`, con la regla `TaskBucket` de los dos) y aquí se cambia con `place` (`SyncOp.placeTask`); «Con fecha» es una fecha (`setDue`). Lo del bloque en marcha está «En curso» hasta que para.
+  En la lista: deslizar a la derecha, «En curso» (o «Siguiente»); a la izquierda, «Más tarde», que pregunta para cuándo. Con un Mac anterior manda la fecha.
 - **Avisos** (`NoticePlan`, puro; `Notices` lo lleva al sistema): un bloque tuyo, a su hora; una reunión con enlace, un minuto antes; el resto del calendario, nada.
   A las 9:00, uno solo con todo lo de ese día (`DateNotices`); si después se hace o se mueve algo de él, se corrige sin sonar.
   Se rehacen con cada cambio, cada foto y cada botón de la pantalla de bloqueo. Si la foto dice que el Mac se queda uno, el del iPhone espera 2 minutos por si acaso (45 segundos en una reunión, para llegar antes de que empiece). El Mac solo lo da por visto si después de enseñarlo hay teclado o ratón, o se toca. Lo entregado que ya no es verdad se retira.
