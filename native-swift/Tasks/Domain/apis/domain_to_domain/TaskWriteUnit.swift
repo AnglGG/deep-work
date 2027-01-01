@@ -67,6 +67,8 @@ public struct TaskWrite: Codable, Hashable {
     public var undoSentAt: Date?
     /// Someone edited the task outside Deep Work after this write: its undo is refused from then on.
     public var changedOutside: Bool?
+    /// Undoing a move to another origin: the id the task got back in the one it came from.
+    public var backID: String?
 
     /// `taskID` is ignored for `.create`, which mints a new local id.
     public init(_ change: TaskChange, taskID: String? = nil) {
@@ -79,6 +81,8 @@ public struct TaskWrite: Codable, Hashable {
     /// The link a create puts in the new task's notes.
     var link: String? { if case let .create(_, _, _, _, _, link, _) = change { link } else { nil } }
     var isCreate: Bool { if case .create = change { true } else { false } }
+    /// Where a move takes it.
+    var destination: TaskOrigin? { if case let .move(origin, _) = change { origin } else { nil } }
     var isDelete: Bool { if case .delete = change { true } else { false } }
 }
 

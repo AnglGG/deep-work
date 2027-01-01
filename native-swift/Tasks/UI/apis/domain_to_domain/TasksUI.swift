@@ -23,6 +23,12 @@ public struct TaskProject: Equatable {
     public init(name: String, logo: NSImage? = nil) { self.name = name; self.logo = logo }
 }
 
+/// A project a task can go to, and where that one keeps its tasks.
+public struct TaskPlace: Equatable {
+    public var project: TaskProject, detail: String, origin: TaskOrigin, place: String?
+    public init(project: TaskProject, detail: String, origin: TaskOrigin, place: String?) { self.project = project; self.detail = detail; self.origin = origin; self.place = place }
+}
+
 /// The tasks, and what is missing of them: a few tasks of one origin say nothing of another that was never read.
 public struct TaskList: Equatable {
     public enum Missing: Equatable {

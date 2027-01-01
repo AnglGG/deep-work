@@ -41,6 +41,8 @@ final class FakeTodoist {
             case "item_close": items[args["id"] as! String]?["checked"] = true
             case "item_update":
                 for (key, value) in args where key != "id" { items[args["id"] as! String]?[key] = value }
+            case "item_move":
+                items[args["id"] as! String]?["project_id"] = args["project_id"] ?? "p1"; items[args["id"] as! String]?["section_id"] = args["section_id"] ?? NSNull()
             case "item_delete": items[args["id"] as! String] = nil
             default: break
             }
@@ -123,6 +125,11 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
     let prioritized = await tasks.confirm(units: [TaskWriteUnit(title: "Prioridad", writes: [TaskWrite(.setPriority(1), taskID: created.id)])])
     try checks.check("Priority 1 is Todoist's 4 and reads back as 1", prioritized[0].status == .applied
                      && server.items[created.originID]!["priority"] as? Int == 4 && tasks.store.item(id: created.id)?.priority == 1)
+    let movedFrom = transport.requests.count
+    let rehomed = await tasks.confirm(units: [TaskWriteUnit(title: "Mover", writes: [TaskWrite(.move(to: .todoist, place: "p2"), taskID: created.id)])])[0]
+    let returned = await tasks.undo(unitID: rehomed.id), moves = transport.requests[movedFrom...].flatMap(\.commands).filter { $0["type"] as? String == "item_move" }.map { $0["args"] as! [String: String] }
+    try checks.check("Another project is Todoist's own move, and undoing it names only the section it was in", rehomed.status == .applied && returned?.status == .undone
+                     && moves == [["id": created.originID, "project_id": "p2"], ["id": created.originID, "section_id": "s1"]])
     // A bare date would erase «every day» in Todoist, and no undo brings it back: it is refused before it leaves.
     server.items["rec"] = ["id": "rec", "content": "Regar", "project_id": "p1", "priority": 1, "labels": [String](), "checked": false, "updated_at": "u1",
                            "due": ["date": "2026-11-08", "is_recurring": true, "string": "every day"]]

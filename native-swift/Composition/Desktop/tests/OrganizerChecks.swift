@@ -26,6 +26,7 @@ import Foundation
         ("done-tasks", organizerDoneTaskChecks),
         ("deliveries", organizerDeliveryChecks),
         ("task-editor", organizerTaskEditorChecks),
+        ("task-project", organizerTaskProjectChecks),
         ("deadline-flags", organizerDeadlineFlagChecks),
         ("projects", organizerProjectChecks),
         ("free", organizerFreeChecks),

@@ -28,6 +28,7 @@ public final class TaskRowView: NSView {
     var onAddToBlock: (String) -> Void = { _ in }
     /// Whether the task's origin can keep a date.
     var keepsDates: () -> Bool = { true }
+    var places: (TaskItem) -> [TaskPlace] = { _ in [] }
 
     /// Everything a row shows besides its task.
     struct Look: Equatable {

@@ -11,11 +11,11 @@ final class Checks {
 
 /// In-memory origin with the measured Todoist semantics: an operation id applied twice is applied once.
 final class FakeSource: TaskSource {
-    let cursorKey = "fake"
+    var cursorKey = "fake", origin = TaskOrigin.todoist
     var remote: [String: TaskItem] = [:]
     var changedAt: [String: Int] = [:]
     var deleted: [(String, Int)] = []
-    var counter = 0
+    var counter = 0, prefix = "r"
     var appliedOps: [String: String] = [:]
     var log: [String] = []
     var applyCalls = 0
@@ -32,7 +32,7 @@ final class FakeSource: TaskSource {
     var idempotentCreates = true
     var doubtsCreates = false
 
-    func handles(_ origin: TaskOrigin) -> Bool { origin == .todoist }
+    func handles(_ origin: TaskOrigin) -> Bool { origin == self.origin }
 
     func seed(_ id: String, title: String, due: TaskDue? = nil, labels: [String] = [], completed: Bool = false) {
         remote[id] = TaskItem(origin: .todoist, originID: id, title: title, labels: labels, due: due, completed: completed, version: "")
@@ -61,9 +61,10 @@ final class FakeSource: TaskSource {
         var result: String? = nil
         if let done = appliedOps[write.operationID], idempotentCreates || write.originID != nil {
             result = done
-        } else if case let .create(title, due, _, parent, _, _, _) = write.change {
-            let id = "r\(remote.count + deleted.count + 1)"
-            remote[id] = TaskItem(origin: .todoist, originID: id, title: title, due: due, parentOriginID: write.parentOriginID ?? parent, version: "")
+        } else if case let .create(title, due, _, parent, place, link, _) = write.change {
+            let id = "\(prefix)\(remote.count + deleted.count + 1)"
+            remote[id] = TaskItem(origin: origin, originID: id, title: title, due: due, parentOriginID: write.parentOriginID ?? parent, version: "")
+            remote[id]!.placeID = place; remote[id]!.notes = link
             touch(id); appliedOps[write.operationID] = id; result = id
             log.append("create:\(title)")
         } else if case let .restore(copy) = write.change {
@@ -86,7 +87,7 @@ final class FakeSource: TaskSource {
             case let .setLabel(label, add):
                 remote[id]!.labels.removeAll { $0 == label }; if add { remote[id]!.labels.append(label) }
             case let .setStatus(status): remote[id]!.status = status
-            case .take, .leave: remote[id] = write.change.applied(to: remote[id]!)
+            case .take, .leave, .move: remote[id] = write.change.applied(to: remote[id]!)
             // …and with it, all that hangs from it.
             case .delete:
                 var gone = [id]
@@ -124,6 +125,8 @@ final class FakeSource: TaskSource {
 final class Harness {
     let directory: URL
     let source = FakeSource()
+    /// A Notion board beside it, only where a check asks for it.
+    var board: FakeSource?
     var now = Harness.date("2026-11-08T10:00:00Z")
     var delays: [TimeInterval] = []
     /// Runs during a retry wait (an edit on the phone between two attempts).
@@ -140,7 +143,7 @@ final class Harness {
     /// A new engine over the same directory, as after quitting the app.
     func restart() throws -> TaskSyncEngine {
         let store = TaskStore(directory: directory); try store.load()
-        engine = TaskSyncEngine(store: store, sources: [source], now: { [unowned self] in now }, calendar: Harness.calendar,
+        engine = TaskSyncEngine(store: store, sources: [source] + [board].compactMap { $0 }, now: { [unowned self] in now }, calendar: Harness.calendar,
                                 sleep: { [unowned self] in delays.append($0); onSleep?() })
         return engine
     }

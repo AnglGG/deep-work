@@ -44,6 +44,18 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("A priority is written as the select «P1»…«P4»",
                      ((try? source.properties(.setPriority(1), mapping))?["Prioridad"] as? [String: Any])
                         .flatMap { ($0["select"] as? [String: Any])?["name"] as? String } == "P1")
+    try checks.check("Another project is the board's own property, and none leaves it empty",
+                     (((try? source.properties(.move(to: essay.origin, place: "Trabajo"), mapping))?["Área"] as? [String: Any])?["select"] as? [String: Any])?["name"] as? String == "Trabajo"
+                     && ((try? source.properties(.move(to: essay.origin, place: ""), mapping))?["Área"] as? [String: Any])?["select"] is NSNull)
+    let bodyTransport = StubTransport(), long = String(repeating: "a", count: 2500)
+    bodyTransport.handler = { _ in Reply(json: ["id": "made"]) }
+    let mover = NotionSource(workspace: "personal", token: "secret", databases: [mapping], transport: bodyTransport)
+    mover.linkColumns["db-1"] = "Enlace"
+    _ = try await mover.apply(TaskSourceWrite(operationID: "op", change: .create(title: "Con notas", due: nil, origin: essay.origin, parent: nil, place: "Trabajo", link: "https://a.es\n" + long), origin: essay.origin, originID: nil, localID: "op"))
+    let sentBody = bodyTransport.requests.last!.json, blocks = sentBody["children"] as? [[String: Any]] ?? []
+    let texts = blocks.map { (($0["paragraph"] as? [String: Any])?["rich_text"] as? [[String: Any]] ?? []).compactMap { ($0["text"] as? [String: Any])?["content"] as? String } }
+    try checks.check("The notes a task comes with are its page's text, whole and in pieces Notion takes, not its link column",
+                     texts.map { $0.joined() } == ["https://a.es", long] && texts.joined().allSatisfy { $0.count <= 2000 } && (sentBody["properties"] as? [String: Any])?["Enlace"] == nil)
     var dateless = mapping; dateless.databaseID = "db-2"; dateless.dateProperty = nil; dateless.estimateProperty = nil
     let boards = NotionSource(workspace: "personal", token: "secret", databases: [mapping, dateless], transport: transport)
     let dated = TaskOrigin.notion(workspace: "personal", database: "db-1"), undated = TaskOrigin.notion(workspace: "personal", database: "db-2")

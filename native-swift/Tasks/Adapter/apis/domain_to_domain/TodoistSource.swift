@@ -76,6 +76,11 @@ public final class TodoistSource: TaskSource {
             labels.removeAll { $0 == label }
             if add { labels.append(label) }
             args["labels"] = labels
+        case let .move(_, place):
+            // One or the other: a section says its project.
+            let parts = place?.split(separator: "/").map(String.init) ?? []
+            guard let project = parts.first else { throw TaskSourceError.rejected(status: 0, message: "missing project") }
+            type = "item_move"; args[parts.count > 1 ? "section_id" : "project_id"] = parts.count > 1 ? parts[1] : project
         case .take, .leave: throw TaskSourceError.rejected(status: 0, message: "nobody's tasks are of a Notion board")
         case .setStatus: throw TaskSourceError.rejected(status: 0, message: "status is a Notion property")
         case let .create(title, due, _, _, place, link, repeats):
