@@ -1,0 +1,1 @@
+../../native-swift/Composition/Desktop/tests/Fixtures.swift
