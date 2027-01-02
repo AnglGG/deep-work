@@ -240,6 +240,16 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     try check("sync: a task renamed and made urgent is so in its origin", source.items.values.contains { $0.title == "Gimnasio y sauna" && $0.priority == 1 } && phone.notices.isEmpty && phone.pending.isEmpty && phone.picture == organizer.sync!.picture())
     try phone.undo(rename.id); round()
     try check("sync: and as it was when undone", source.items.values.contains { $0.title == "Gimnasio" && $0.priority == 4 } && phone.notices.isEmpty)
+    // Where a task stands, moved from the phone: what its origin can say goes to it, the rest stays here, and it all comes back.
+    func stands() -> String? { phone.picture.tasks.first { $0.id == demo }?.bucket }
+    let stoodAt = stands()!, started = try phone.perform([.placeTask(id: demo, title: "Preparar demo", from: stoodAt, to: "doing")]); round()
+    try check("sync: put in «En curso» from the phone, it is so here (from \(stoodAt))", stands() == "doing" && organizer.state.placed[demo]?.kind == .doing && phone.notices.isEmpty && phone.picture == organizer.sync!.picture())
+    try phone.undo(started.id); round()
+    try check("sync: and back where it was", stands() == stoodAt && phone.notices.isEmpty)
+    let labels = source.items["t4"]?.labels, parked = try phone.perform([.placeTask(id: demo, title: "Preparar demo", from: stoodAt, to: "someday")]); round()
+    try check("sync: «Algún día» from the phone is so in its origin", source.items.values.first { $0.title == "Preparar demo" }?.labels.contains(TaskLabels.someday) == true && stands() == "someday")
+    try phone.undo(parked.id); round()
+    try check("sync: and out of it when undone (\(labels ?? []), \(phone.notices.map(\.reason)))", source.items.values.first { $0.title == "Preparar demo" }?.labels.contains(TaskLabels.someday) == false && stands() != "someday" && phone.notices.isEmpty && phone.picture == organizer.sync!.picture())
     let two = SyncBlockText(title: "Tarde", tasks: [gym, SyncBlockTask(id: demo, title: "Preparar demo")]), one = SyncBlockText(title: "Gimnasio", tasks: [gym])
     let edit = try phone.perform([.editBlock(id: "phone-block", at: hour(20), from: one, to: two)]); round()
     try check("sync: a block with a new name and a second task keeps its hours and its id", google("Tarde").count == 1 && google("Tarde").first.flatMap { CalendarDates.parse($0.start) } == hour(20)
@@ -581,7 +591,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     // Weeks before they are shown, for the notices that come in time; from what is kept here, and no further.
     // By days, not hours: this one is the eve of the clocks going back.
     func on(_ days: Int) -> Date { organizer.calendar.date(byAdding: .day, value: days, to: fixture.today)! }
-    var trip = fixture.event("Viaje a Lisboa", on(40), on(43)), remote = fixture.event("Muy lejos", on(90), on(91)); trip.allDay = true; remote.allDay = true; service.events += [trip, remote]
+    var trip = fixture.event("Viaje a Lisboa", on(40), on(43)), remote = fixture.event("Muy lejos", on(90), on(91), foreign: true); trip.allDay = true; remote.allDay = true; service.events += [trip, remote]
     let distant = try again.perform([.addReminder(SyncReminder(id: "lejos", title: "Cumpleaños de Luis", due: SyncDue(day: OrganizerFixture.day(hour(9), 45)), yearly: true))]); stand(at: 23.4); organizer.render(); pass()
     let ahead = again.picture.further ?? [], near = again.picture.reminders.map(\.title)
     try check("sync: what is weeks ahead goes too, apart, and only what is dated (\(ahead.map { $0.title + " " + $0.due.day + ($0.yearly ? " anual" : "") }), cerca \(near), se espera \(OrganizerFixture.day(hour(9), 40)))", Set(ahead.map(\.title)) == ["Viaje a Lisboa", "Cumpleaños de Luis"] && !near.contains("Viaje a Lisboa") && !near.contains("Cumpleaños de Luis")

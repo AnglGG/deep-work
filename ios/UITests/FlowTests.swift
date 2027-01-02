@@ -23,8 +23,8 @@ final class FlowTests: XCTestCase {
     private let patience: TimeInterval = 20
 
     override func setUp() { continueAfterFailure = false }
-    private func launch(_ data: String = "ejemplo", _ more: [String] = [], asks: Bool = false) {
-        app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", asks ? "-preguntar" : "-sinPermisos", "YES"] + more
+    private func launch(_ data: String = "ejemplo", _ more: [String] = [], asks: Bool = false, folded: Bool = false) {
+        app.launchArguments = ["-datos", data, "-ahora", "2026-12-21T11:42:00", asks ? "-preguntar" : "-sinPermisos", "YES", "-mas-tarde", folded ? "NO" : "YES"] + more
         app.terminate(); app.launch()
         // Right after installing, the system may have opened it by itself, without these arguments.
         // With its bar up and another day in it, waiting longer brings nothing.
@@ -32,7 +32,14 @@ final class FlowTests: XCTestCase {
         if !app.staticTexts["Lunes 21"].firstMatch.appears(within: 3) { app.terminate(); app.launch() }
     }
     private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
-    private func tap(_ id: String) { let e = find(id); XCTAssertTrue(e.appears(within: patience), id); e.tap() }
+    private func tap(_ id: String) { let e = find(id); XCTAssertTrue(id.hasPrefix("tarea-") || id.hasPrefix("completar-") ? listed(id) : e.appears(within: patience), id); e.tap() }
+    /// In the list, however far down: it is lazy, and what is not near is not there. Above the bar of tabs, where it can be touched.
+    private func listed(_ id: String) -> Bool {
+        let row = find(id); _ = row.appears(within: 3)
+        func near() -> Bool { row.exists && row.frame.maxY < app.tabBars.firstMatch.frame.minY }
+        for _ in 0..<8 where !near() && !app.otherElements["plan-guardar"].exists { app.swipeUp(velocity: .slow); _ = row.appears(within: 1) }
+        return row.exists
+    }
     /// To the end of a panel. The first swipe may only open it whole, and what is further down is not there until it is near.
     private func down(to id: String) {
         XCTAssertTrue(find("plan-guardar").appears(within: patience)); for _ in 0..<6 where !(find(id).exists && find(id).isHittable) { app.swipeUp(); _ = find(id).settles(within: 1) }
@@ -223,7 +230,7 @@ final class FlowTests: XCTestCase {
     func testDaysOpenAtTheirStart() {
         launch(); find("horas").swipeUp(velocity: .fast); tap("dia-2026-12-24"); XCTAssertTrue(find("bloque-j1").settles(within: patience))
         let gift = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Cumpleaños de Marta'")).firstMatch; XCTAssertTrue(gift.appears(within: patience)); Thread.sleep(forTimeInterval: 0.6); XCTAssertTrue(gift.isHittable, "cumple"); picture("jueves")
-        app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(find("completar-c").appears(within: patience)); bar("Día")
+        app.buttons["Preparar la presentación de Estudio"].firstMatch.tap(); XCTAssertTrue(listed("completar-c")); bar("Día")
         tap("hoy"); XCTAssertTrue(find("pausar").settles(within: patience))
         bar("Apuntar"); find("campo").typeText("Dentista a las 17"); wait("destino", "Llamar al gestor pasa a las 18:00"); over()
         // The day goes to what was written down: back to now before touching anything.
@@ -250,7 +257,7 @@ final class FlowTests: XCTestCase {
     }
     func testAnswerFromTheList() {
         launch(); bar("Tareas"); let gift = app.buttons["Apuntar el regalo"].firstMatch; XCTAssertTrue(gift.appears(within: patience)); picture("lista-franja")
-        XCTAssertLessThan(gift.frame.maxY, find("tarea-c").frame.minY, "before the tasks"); gift.tap(); XCTAssertTrue(gift.leaves(within: patience))
+        XCTAssertLessThan(gift.frame.maxY, find("tarea-k2").frame.minY, "before the tasks"); gift.tap(); XCTAssertTrue(gift.leaves(within: patience))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Comprar el regalo de Marta'")).firstMatch.appears(within: patience)); picture("lista-apuntado")
         tap("deshacer"); XCTAssertTrue(gift.appears(within: patience))
     }
@@ -282,8 +289,8 @@ final class FlowTests: XCTestCase {
         due("Hoy", "Hoy"); XCTAssertFalse(app.datePickers.firstMatch.exists)
         tap("prioridad"); app.buttons["Alta"].firstMatch.tap(); wait("prioridad", "alta")
         find("tarea-titulo").tap(); find("tarea-titulo").typeText(" y ensayarla\n"); picture("tarea")
-        tap("listo"); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, Notion, hoy")
-        tap("tarea-c"); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("tarea-c").appears(within: patience))
+        tap("listo"); XCTAssertTrue(listed("tarea-c")); wait("tarea-c", "Preparar la presentación de Estudio y ensayarla, prioridad alta, Estudio, siguiente, hoy")
+        tap("tarea-c"); tap("ficha-Borrar"); XCTAssertTrue(find("tarea-c").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(listed("tarea-c")); app.swipeDown()
         tap("tarea-b"); tap("ficha-Poner hora"); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected)
         tap("plan-guardar"); XCTAssertTrue(find("plan-guardar").leaves(within: patience))
         bar("Día")
@@ -315,11 +322,19 @@ final class FlowTests: XCTestCase {
         let left = y.withOffset(CGVector(dx: right ? 5 : -48, dy: 0)), end = y.withOffset(CGVector(dx: 310, dy: 0))
         (right ? left : end).press(forDuration: 0.02, thenDragTo: right ? end : left, withVelocity: .fast, thenHoldForDuration: 0)
     }
+    /// Where each task stands, as on the Mac: the one under way with its time, what is for later folded, and its state from its sheet.
+    func testTheBoardInOneHand() {
+        launch("ejemplo", folded: true); bar("Tareas"); XCTAssertTrue(find("tareas-pausar").appears(within: patience)); wait("tarea-k2", "En curso"); XCTAssertTrue(find("tarea-b").exists); XCTAssertFalse(find("tarea-e").exists); picture("tablero-1")
+        tap("tareas-pausar"); wait("tareas-pausar", "Seguir"); picture("tablero-2-pausa"); tap("tareas-pausar"); wait("tareas-pausar", "Pausar")
+        launch(); bar("Tareas"); XCTAssertTrue(find("tarea-f").appears(within: patience)); app.swipeUp(); picture("tablero-3-mas-tarde")
+        app.swipeDown(); tap("tarea-f"); wait("tarea-estado", "Siguiente"); picture("tablero-4-ficha"); tap("tarea-estado"); app.buttons["Más tarde…"].firstMatch.tap()
+        tap("para-manana"); title("Mañana"); XCTAssertTrue(listed("tarea-f")); wait("tarea-f", "con fecha"); tap("deshacer"); app.swipeDown(velocity: .fast); wait("tarea-f", "siguiente")
+    }
     /// What is done every day, in one gesture each.
     func testOneGesture() {
         launch(); bar("Tareas")
-        slide("tarea-b", right: true); title("¿Qué haces a las 13:00?"); XCTAssertTrue(find("elegir-b").isSelected); tap("cancelar")
-        slide("tarea-d", right: false); title("Borrada"); tap("deshacer"); XCTAssertTrue(find("tarea-d").appears(within: patience))
+        slide("tarea-b", right: true); title("A En curso"); wait("tarea-b", "en curso"); tap("deshacer"); wait("tarea-b", "siguiente")
+        slide("tarea-b", right: false); XCTAssertTrue(find("para-algun-dia").appears(within: patience)); picture("para-cuando"); tap("para-algun-dia"); title("Sin fecha"); XCTAssertTrue(listed("tarea-b")); wait("tarea-b", "sin fecha"); tap("deshacer"); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); wait("tarea-b", "siguiente")
         tap("completar-f"); title("Hecha"); tap("deshacer"); XCTAssertTrue(find("tarea-f").appears(within: patience))
         bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let half = app.buttons["30 min"].firstMatch
         // Only what fits in that hour is offered.
@@ -441,7 +456,7 @@ final class FlowTests: XCTestCase {
             if place == "buscar" { bar("Buscar"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: patience)); app.searchFields.firstMatch.typeText("otoño") }
             tap(circle); XCTAssertTrue(find("deshacer").appears(within: patience), place); XCTAssertTrue(find(circle).exists, "\(place): still there with its tick")
             app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]; app.launch()
-            bar("Tareas"); XCTAssertTrue(find("completar-c").appears(within: patience)); XCTAssertFalse(find("completar-b").exists, "\(place): it was kept")
+            bar("Tareas"); XCTAssertTrue(find("completar-f").appears(within: patience)); XCTAssertFalse(find("completar-b").exists, "\(place): it was kept")
         }
         // Taken back while it is still leaving: it is there, to do, and it can be completed again.
         launch("ejemplo", ["-despedida", "60"]); bar("Tareas"); tap("completar-b"); tap("deshacer"); XCTAssertTrue(find("deshacer").leaves(within: patience))
@@ -474,5 +489,34 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Comprar pan'")).firstMatch.appears(within: patience)); picture("lista-grande")
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tarea-' AND label CONTAINS 'Comprar pan'")).firstMatch.tap(); XCTAssertTrue(find("ficha-Poner hora").appears(within: patience)); picture("ficha-grande"); tap("listo")
         bar("Día"); picture("dia-grande")
+    }
+
+    /// What takes days: over them in the week, over the hours of each, and the list by what each thing is for.
+    func testWhatTakesDays() {
+        launch("planes"); picture("planes-1-hoy")
+        tap("dia-2026-12-25"); XCTAssertTrue(app.staticTexts["Oporto"].firstMatch.appears(within: patience)); XCTAssertTrue(find("plan-hecha-p1").settles(within: patience)); picture("planes-2-dia")
+        tap("plan-hecha-p1"); XCTAssertTrue(find("plan-hecha-p1").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("plan-hecha-p1").appears(within: patience))
+        tap("dia-2026-12-23"); XCTAssertTrue(app.staticTexts["Ana"].firstMatch.appears(within: patience))
+        bar("Tareas"); XCTAssertTrue(listed("tarea-p2")); picture("planes-3-tareas")
+        tap("tarea-p2"); tap("tarea-para"); app.buttons["Nada en concreto"].firstMatch.tap(); wait("tarea-para", "nada en concreto"); picture("planes-4-ficha"); tap("listo")
+        bar("Día"); tap("dia-2026-12-25"); XCTAssertTrue(find("plan-hecha-p1").settles(within: patience)); XCTAssertFalse(find("plan-hecha-p2").exists)
+    }
+
+    /// Said whole: what he says is kept, and then each thing is in its place. Badly understood, it goes back to his words.
+    func testSaidWhole() {
+        launch("ejemplo", ["-entiende", "1.5", "-dicho", "Tengo que pensar lo de Lisboa porque me voy el jueves a una cena y no sé cómo ir ni si me quedo a dormir"])
+        bar("Apuntar"); XCTAssertTrue(find("hablar").settles(within: patience)); picture("entero-1-micro")
+        tap("hablar"); XCTAssertTrue(app.buttons["Terminar"].firstMatch.appears(within: patience)); Thread.sleep(forTimeInterval: 1.2); picture("entero-2-hablando")
+        XCTAssertTrue(find("entendiendo").appears(within: patience)); picture("entero-3-leyendo")
+        XCTAssertTrue(find("entendido-plan").appears(within: patience)); XCTAssertTrue(find("entendido-Cena en Alfama").exists); XCTAssertTrue(find("entendido-Cómo ir").exists); picture("entero-4-en-su-sitio")
+        tap("deshacer-apuntado"); XCTAssertTrue(find("entendido-plan").leaves(within: patience)); XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tengo que pensar lo de Lisboa'")).firstMatch.appears(within: patience))
+        tap("apuntar-cerrar")
+    }
+
+    /// With the sheet closed before it is read, it is put in its places all the same. Typed, the same as said.
+    func testSaidWholeAndGone() {
+        launch("ejemplo", ["-entiende", "2"]); bar("Apuntar"); XCTAssertTrue(find("campo").appears(within: patience))
+        find("campo").typeText("Me voy a Lisboa el jueves a una cena y no sé cómo ir ni tampoco si me quedo a dormir\n\n")
+        XCTAssertTrue(app.staticTexts["Lisboa, 3 cosas"].firstMatch.appears(within: patience)); tap("dia-2026-12-24"); XCTAssertTrue(app.staticTexts["Lisboa"].firstMatch.appears(within: patience)); picture("entero-5-su-dia")
     }
 }

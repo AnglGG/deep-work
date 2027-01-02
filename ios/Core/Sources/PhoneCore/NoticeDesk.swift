@@ -110,5 +110,5 @@ extension Agenda {
 }
 extension PlannedNotice {
     /// Its buttons, by the name of their group.
-    public var buttons: String { ahead != nil ? AheadPlan.prefix + asks : alone.map { $0.moves ? "vence" : "entrega" } ?? block.map { $0.join != nil ? "reunion" : later ? "bloque" : "bloque-justo" } ?? "" }
+    public var buttons: String { ahead != nil ? AheadPlan.prefix + asks : nudge != nil ? (nudge!.task == nil ? "sigue-varias" : "sigue") : alone.map { $0.moves ? "vence" : "entrega" } ?? block.map { $0.join != nil ? "reunion" : later ? "bloque" : "bloque-justo" } ?? "" }
 }

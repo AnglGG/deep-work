@@ -1,5 +1,6 @@
 import PhoneCore
 import SwiftUI
+import TasksDomain
 
 /// A task: everything about it is changed here, and kept as it changes.
 struct TaskSheet: View {
@@ -68,6 +69,16 @@ struct TaskSheet: View {
     }
     /// Each thing in its row, what it is at one end and what it says at the other: a value is not mistaken for something to press.
     @ViewBuilder private var rows: some View {
+        let bucket = model.bucket(task)
+        if model.held(task) { row("Estado", "circle.fill", "En curso", mark: .doing, arrow: nil).accessibilityElement(children: .ignore).accessibilityLabel("Estado, En curso").accessibilityIdentifier("tarea-estado") }
+        else {
+            Menu {
+                Button("Siguiente", systemImage: bucket == .next ? "checkmark" : "arrow.right") { model.place(task, .next) }
+                Button("En curso", systemImage: bucket == .doing ? "checkmark" : "play.fill") { model.place(task, .doing) }
+                Button("Más tarde…", systemImage: TaskBucket.later.contains(bucket) ? "checkmark" : "clock") { model.askLater(task) }
+            } label: { row("Estado", "circle.fill", bucket.name, mark: bucket.color, arrow: "chevron.up.chevron.down") }.accessibilityLabel("Estado, " + bucket.name).accessibilityIdentifier("tarea-estado")
+        }
+        Divider().padding(.leading, 50)
         let due = task.due.map { Spanish.when($0, today: model.today, model.calendar).capitalizedFirst }, urgency = task.priority.map { ["Alta", "Media", "Baja"][max(0, min(2, $0 - 1))] }
         if task.repeats == true, let due {
             // Its day is set by what it repeats: another one here would be only this time, and it is not said.
@@ -83,6 +94,14 @@ struct TaskSheet: View {
             }
         }
         Divider().padding(.leading, 50)
+        if !model.plans.isEmpty {
+            let plan = model.agenda.plan(of: task.id)
+            Menu {
+                ForEach(model.plans) { one in Button(one.title + ", " + PlanDays.text(one, model), systemImage: one.id == plan?.id ? "checkmark" : "calendar") { model.put(task, in: one) } }
+                if plan != nil { Button("Nada en concreto", systemImage: "minus") { model.put(task, in: nil) } }
+            } label: { row("Para", "flag", plan?.title ?? "Nada en concreto", mark: plan == nil ? nil : .amber, arrow: "chevron.up.chevron.down") }.accessibilityLabel("Para, " + (plan?.title ?? "nada en concreto")).accessibilityIdentifier("tarea-para")
+            Divider().padding(.leading, 50)
+        }
         Menu { Picker("Prioridad", selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() } }
             label: { row("Prioridad", "exclamationmark", urgency ?? "Ninguna", mark: task.priority == nil ? nil : .orange, arrow: "chevron.up.chevron.down") }
             .accessibilityLabel(urgency.map { "Prioridad " + $0.lowercased() } ?? "Sin prioridad").accessibilityIdentifier("prioridad")

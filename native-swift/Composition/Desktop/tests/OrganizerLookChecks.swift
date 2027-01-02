@@ -243,7 +243,7 @@ private func mainDays() -> [PlannerItem] {
         let sections = view.column.listing.sections
         try check("look bandeja\(dark ? "-oscuro" : ""): «En curso», then by priority (\(sections.map { $0.title ?? "" }))",
                   sections.first?.title == "En curso" && sections[0].items.map(\.id) == ["p3"] && sections.last?.title == "Hecho · 2"
-                    && sections.map { $0.title ?? "" } == ["En curso", "P1", "P2", "P3", "Sin prioridad", "Más adelante · 3 ▸", "Hecho · 2"])
+                    && sections.map { $0.title ?? "" } == ["En curso", "Siguiente", "Más tarde · 3 ▸", "Hecho · 2"])
         try check("look bandeja\(dark ? "-oscuro" : ""): the running block lists its other task inside it (the one it is titled by is its title)",
                   view.planner.state.items.first { $0.id == "b-p3" }?.parts.map(\.id) == ["p3-dos"])
     }

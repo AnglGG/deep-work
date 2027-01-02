@@ -17,6 +17,8 @@ public struct PlannedNotice: Equatable, Sendable {
     /// A date that is still to come, and what its buttons do. `asks`: which ones they are.
     public var ahead: AheadOffer?
     var asks = ""
+    /// Something pending that comes back, and what its buttons do.
+    public var nudge: Nudge?
     public var block: BlockNotice?
     /// «En 15 min» has where to put it.
     public var later = false

@@ -628,6 +628,12 @@ public enum SyncResult: Equatable, Sendable {
         case let .setPriority(id, _, from, to):
             guard let task = host.task(id) else { return made.contains(id) ? .perform : .stop(.refused("La tarea ya no existe")) }
             return task.priority == to ? .already : task.priority == from ? .perform : .stop(.conflict("En el Mac tiene otra prioridad"))
+        case let .placeTask(id, _, from, to):
+            guard let task = host.task(id) else { return made.contains(id) ? .perform : .stop(.refused("La tarea ya no existe")) }
+            guard let now = task.bucket, now != from else { return task.bucket == to ? .already : .perform }
+            if now == to { return .already }
+            // Time and work move a task by themselves among the others; only he puts it in these two.
+            return undoing || !["waiting", "someday"].contains(now) ? .perform : .stop(.conflict(now == "waiting" ? "En el Mac está en «Esperando»" : "En el Mac está en «Algún día»"))
         case let .editBlock(id, at, from, to):
             guard let block = host.block(id, near: at) else { return made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe")) }
             guard block.own else { return .stop(.refused("Este bloque no se puede cambiar")) }
@@ -666,6 +672,8 @@ public enum SyncResult: Equatable, Sendable {
             return undoing || (host.block(id, near: at) ?? host.block(id, near: nil)) != nil || made.contains(id) ? .perform : .stop(.refused("El bloque ya no existe"))
         // Time worked is always taken, whatever happened to its block.
         case .correctTime, .describePause, .pauseWork, .finishWork, .logWork, .unlogWork, .addReminder, .removeReminder, .note: return .perform
+        // Only what differs changes, over whatever is there.
+        case .setPlan: return .perform
         }
     }
     static func day(_ due: SyncDue) -> String {

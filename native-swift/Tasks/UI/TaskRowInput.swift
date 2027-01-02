@@ -24,7 +24,9 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
 
     var actions: [TaskAction] {
         guard !look.placeholder, !look.free else { return [] }
-        let base = TaskActions.available(item)
+        var base = TaskActions.available(item)
+        // Where it does not stand yet; its origin knows nothing of these two.
+        if look.plain, !item.completed, !look.active { base.insert(contentsOf: [TaskAction.doing, .next].filter { $0 == .doing ? look.bucket != .doing : look.bucket != .next }, at: 1) }
         return onPlan != nil && !item.completed ? [.plan] + base : base
     }
     func perform(_ action: TaskAction) {
@@ -32,6 +34,8 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         case .plan: onPlan?()
         case .edit: beginEditing()
         case .date: showDates()
+        case .doing: onPlace(.doing)
+        case .next: onPlace(.next)
         default:
             guard let changes = TaskActions.changes(action, item), !changes.isEmpty else { return }
             changes.contains(.delete) ? onAnswer { onEdit(item.id, changes) } : onEdit(item.id, changes)
@@ -56,7 +60,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         return menu
     }
 
-    /// The actions, with «Fecha ▸» and «Añadir a un bloque ▸» (each block not ended yet).
+    /// The actions, with «Fecha ▸» and «Añadir a ▸» (what is ahead in the calendar, and each block not ended yet).
     func rowMenu(bar: Bool = false) -> NSMenu {
         let menu = TaskActions.menu(actions) { [weak self] in self?.perform($0) }
         if openButton != nil { menu.insertItem(TaskMenuAction(title: "Abrir enlace", keyEquivalent: "") { [weak self] in self.map { $0.onOpenLink($0.item.id) } }, at: 0) }
@@ -66,7 +70,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         }
         let blocks = blockOptions()
         if !blocks.isEmpty {
-            let parent = NSMenuItem(title: "Añadir a un bloque", action: nil, keyEquivalent: ""), submenu = NSMenu(title: parent.title)
+            let parent = NSMenuItem(title: "Añadir a", action: nil, keyEquivalent: ""), submenu = NSMenu(title: parent.title)
             submenu.autoenablesItems = false
             for block in blocks { submenu.addItem(TaskMenuAction(title: block.label, keyEquivalent: "") { [weak self] in self?.onAddToBlock(block.id) }) }
             parent.submenu = submenu
@@ -171,13 +175,15 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
 
     public override func keyDown(with event: NSEvent) {
         // Held down, only ⇥ and the arrows go on: the focus moves to the next task, and a held ⌫ would take one after another.
-        if event.isARepeat, ![48, 125, 126].contains(event.keyCode) { return }
+        if event.isARepeat, ![48, 123, 124, 125, 126].contains(event.keyCode) { return }
         if look.placeholder, ![125, 126].contains(event.keyCode) { super.keyDown(with: event); return }
         switch event.keyCode {
         case 36, 76, 49 where look.free: onClick()
         case 36, 76: look.filling ? onClick() : beginEditing()
         case 49: look.filling ? onClick() : (item.completed ? toggleComplete() : onAnswer(toggleComplete))
         case 53: if editor != nil { endEditing() } else if !onEscape() { super.keyDown(with: event) }
+        case 123 where !event.modifierFlags.contains(.command): onLane(-1)
+        case 124 where !event.modifierFlags.contains(.command): onLane(1)
         case 125 where !event.modifierFlags.contains(.option): onMove(1)
         case 126 where !event.modifierFlags.contains(.option): onMove(-1)
         default:

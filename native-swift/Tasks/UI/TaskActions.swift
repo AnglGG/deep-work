@@ -4,7 +4,7 @@ import AppKit
 /// to «Algún día» or «Esperando a alguien», change its priority, edit it or delete it. Each one becomes the origin changes the
 /// composition writes as one unit (one undo).
 enum TaskAction: Equatable {
-    case plan, date, inbox, someday, waiting, edit, delete
+    case plan, date, doing, next, inbox, someday, waiting, edit, delete
     /// 1 (most urgent) … 4 (none), keys 1–4.
     case priority(Int)
 
@@ -13,8 +13,10 @@ enum TaskAction: Equatable {
         switch self {
         case .plan: "Planificar…"
         case .date: "Fecha"
-        case .inbox: "Sin fecha"
-        case .someday: "Algún día"
+        case .doing: "En curso"
+        case .next: "Siguiente"
+        case .inbox: "Quitar fecha"
+        case .someday: "Más tarde, sin fecha"
         case .waiting: "Esperando a alguien"
         case .edit: "Editar"
         case .delete: "Eliminar"
@@ -25,6 +27,8 @@ enum TaskAction: Equatable {
         switch self {
         case .plan: "p"
         case .date: "f"
+        case .doing: "c"
+        case .next: "s"
         case .inbox: "b"
         case .someday: "a"
         case .waiting: "w"
@@ -44,7 +48,6 @@ enum TaskActions {
         var actions: [TaskAction] = [.date]
         if day != nil || someday || waiting { actions.append(.inbox) }
         if !someday { actions.append(.someday) }
-        if !waiting { actions.append(.waiting) }
         actions += (1...4).filter { $0 != item.priority }.map(TaskAction.priority)
         return actions + [.edit, .delete]
     }
@@ -67,7 +70,7 @@ enum TaskActions {
         case .waiting: return bucket(TaskLabels.waiting)
         case .delete: return [.delete]
         case let .priority(value): return [.setPriority(value)]
-        case .plan, .date, .edit: return nil
+        case .plan, .date, .edit, .doing, .next: return nil
         }
     }
 
@@ -77,6 +80,8 @@ enum TaskActions {
         switch characters.lowercased() {
         case "p": return .plan
         case "f": return .date
+        case "c": return .doing
+        case "s": return .next
         case "b": return .inbox
         case "a": return .someday
         case "w": return .waiting
@@ -96,7 +101,7 @@ enum TaskActions {
         for action in actions {
             let group: Int = switch action {
             case .plan, .date: 0
-            case .inbox, .someday, .waiting: 1
+            case .doing, .next, .inbox, .someday, .waiting: 1
             case .priority: 2
             case .edit, .delete: 3
             }

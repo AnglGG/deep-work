@@ -30,6 +30,8 @@ import Foundation
         ("deadline-flags", organizerDeadlineFlagChecks),
         ("projects", organizerProjectChecks),
         ("free", organizerFreeChecks),
+        ("board", organizerBoardChecks),
+        ("plans", organizerPlanChecks),
         ("day-plan", organizerDayPlanChecks),
         ("today", organizerTodayChecks),
         ("focus", organizerFocusChecks),

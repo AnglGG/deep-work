@@ -203,7 +203,7 @@ extension CalendarController {
     /// The organizer's edit: own events, with guests or not. One occurrence keeps its undo; a series change has none.
     @discardableResult public func update(_ expected: CalendarEvent, to fields: CalendarEvent, scope: CalendarScope = .this) throws -> CalendarEvent {
         try validateOwned(expected); try validateFields(fields)
-        if fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
+        if !expected.allDay, fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
         do {
             if scope != .this, expected.recurrent {
                 let saved = try service.saveSeries(fields, occurrence: expected, scope: scope)
@@ -229,7 +229,7 @@ extension CalendarController {
                                    done: @escaping (Error?) -> Void) throws -> Bool {
         try validateOwned(expected); try validateFields(fields)
         guard service.savesInBackground, !expected.recurrent || service.editsOccurrences else { return false }
-        if fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
+        if !expected.allDay, fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
         let startsSeries = !expected.recurrent && !fields.recurrence.isEmpty
         var optimistic = fields
         optimistic.eventID = expected.eventID; optimistic.seriesID = expected.seriesID; optimistic.originalStart = expected.originalStart
@@ -261,7 +261,7 @@ extension CalendarController {
         if scope == .this || !expected.recurrent {
             return try updateInBackground(expected, to: fields, done: done)
         }
-        if fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
+        if !expected.allDay, fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
         guard try service.saveSeriesInBackground(fields, occurrence: expected, scope: scope, completion: { [weak self] result in
             guard let self else { return }
             switch result {

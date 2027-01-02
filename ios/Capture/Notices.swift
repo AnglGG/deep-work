@@ -35,7 +35,7 @@ import UserNotifications
         center.delegate = self
         let start = UNNotificationAction(identifier: "empezar", title: "Empezar", options: [.foreground]), later = UNNotificationAction(identifier: "luego", title: "En 15 min", options: [])
         let join = UNNotificationAction(identifier: "unirse", title: "Unirse", options: [.foreground])
-        center.setNotificationCategories(Set(Self.due + Self.ahead + [UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
+        center.setNotificationCategories(Set(Self.due + Self.ahead + Self.nudges + [UNNotificationCategory(identifier: "bloque", actions: [start, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: "bloque-justo", actions: [start], intentIdentifiers: []),
             UNNotificationCategory(identifier: "reunion", actions: [join], intentIdentifiers: [])]))
     }
@@ -103,6 +103,7 @@ import UserNotifications
         if !notice.things.isEmpty { content.userInfo = ["cosas": notice.things.map(\.id)] }
         if let thing = notice.alone, let data = try? JSONEncoder().encode(thing) { content.userInfo["cosa"] = data }
         if let ahead = notice.ahead, let data = try? JSONEncoder().encode(ahead) { content.userInfo = ["antes": data] }
+        if let nudge = notice.nudge, let data = try? JSONEncoder().encode(nudge) { content.userInfo = ["sigue": data] }
         if let block = notice.block, let data = try? JSONEncoder().encode(block) { content.userInfo = ["bloque": data]; content.interruptionLevel = level }
         return content
     }

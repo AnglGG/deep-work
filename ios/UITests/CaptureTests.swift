@@ -6,14 +6,14 @@ final class CaptureTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
     private func find(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func tab(_ name: String) { let b = app.tabBars.buttons[name].firstMatch; XCTAssertTrue(b.appears(within: patience), name); b.tap() }
-    private func there(_ title: String) -> XCUIElement { app.buttons[title].firstMatch }
+    private func there(_ title: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ", ")).firstMatch }
     /// In the list, however far down: it is lazy, and what is not near is not there.
     private func listed(_ row: XCUIElement) -> Bool {
         _ = row.appears(within: 3); for _ in 0..<8 where !row.exists { app.swipeUp(velocity: .slow); _ = row.appears(within: 1) }
         return row.exists
     }
     private func picture(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
-    private let same = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES"]
+    private let same = ["-ahora", "2026-12-21T11:42:00", "-sinPermisos", "YES", "-mas-tarde", "YES"]
     private func launch() {
         app.launchArguments = ["-datos", "ejemplo"] + same; app.launch()
         // Right after installing, the system may have opened it by itself, without these arguments.
@@ -27,7 +27,7 @@ final class CaptureTests: XCTestCase {
         app.launchArguments = same; app.launch(); tab("Tareas")
         XCTAssertTrue(listed(there("Comprar bombillas"))); XCTAssertTrue(listed(there("Llamar al fonta"))); picture("tras-morir")
         app.terminate(); app.launch(); tab("Tareas"); XCTAssertTrue(listed(there("Llamar al fonta")))
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Llamar al fonta'")).count, 1, "once, however many times it is opened")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Llamar al fonta'")).count, 1, "once, however many times it is opened")
     }
     /// Pulled down, it is saved: each line goes up in its shape, several in a sentence are several, and they can be changed or taken back.
     func testPulledDownItIsSaved() {
@@ -75,7 +75,7 @@ final class CaptureTests: XCTestCase {
         let card = system.staticTexts["3 cosas apuntadas"].firstMatch; card.tap(); if !app.wait(for: .runningForeground, timeout: 4) { card.tap() }
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: patience)); XCTAssertTrue(find("campo").appears(within: patience)); XCTAssertEqual(find("campo").value as? String, "Pan y pilas", "one goes on where one was"); XCTAssertTrue(find("deshacer-apuntado").exists)
         find("campo").typeText("\n\n"); tab("Tareas"); XCTAssertTrue(listed(there("Pan y pilas")))
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Pan y pilas'")).count, 1)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pan y pilas'")).count, 1)
     }
     /// A notice of the block about to begin would cover the title in the picture.
     private func quiet() {
@@ -86,10 +86,10 @@ final class CaptureTests: XCTestCase {
     func testWhatIsNotClearIsAskedLater() {
         launch(); open(); find("campo").typeText("Cena el viernes 14\nDentista el lunes o el martes\n\n"); tab("Tareas")
         XCTAssertTrue(there("Cena el viernes 14").appears(within: patience)); XCTAssertFalse(find("aclarar-1").exists, "not at that moment")
-        app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T16:00:00", "-sinPermisos", "YES"]; app.launch(); tab("Tareas")
+        app.terminate(); app.launchArguments = ["-ahora", "2026-12-21T16:00:00", "-sinPermisos", "YES", "-mas-tarde", "YES"]; app.launch(); tab("Tareas")
         let first = find("aclarar-1"); XCTAssertTrue(first.appears(within: patience)); XCTAssertTrue(first.label.contains("14 ene")); quiet(); picture("aclarar-1"); first.tap()
         XCTAssertTrue(first.soon(patience) { !first.label.contains("14 ene") }, "the next one"); picture("aclarar-2"); find("aclarar-no").tap()
-        XCTAssertTrue(first.leaves(within: patience), "no more"); XCTAssertTrue(listed(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cena, '")).firstMatch)); XCTAssertTrue(listed(there("Dentista el lunes o el martes"))); picture("aclarado")
+        XCTAssertTrue(first.leaves(within: patience), "no more"); XCTAssertTrue(listed(there("Dentista el lunes o el martes"))); XCTAssertTrue(listed(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cena, '")).firstMatch)); picture("aclarado")
     }
     func testWithTheLargestText() {
         app.launchArguments = ["-datos", "ejemplo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] + same; app.launch(); open()

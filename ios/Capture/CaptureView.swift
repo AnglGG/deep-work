@@ -106,7 +106,7 @@ struct CaptureField: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> Field {
         let view = Field(usingTextLayoutManager: true)
-        view.backgroundColor = .clear; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0; view.isScrollEnabled = false
+        view.backgroundColor = .clear; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0; view.isScrollEnabled = many
         view.tintColor = .white; view.returnKeyType = many ? .default : .done; view.keyboardAppearance = .dark; view.autocapitalizationType = .sentences; view.delegate = context.coordinator
         view.accessibilityLabel = "Apunta lo que sea"; view.accessibilityIdentifier = "campo"
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -130,6 +130,8 @@ struct CaptureField: UIViewRepresentable {
     }
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Field, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
-        return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        // Long dictations scroll inside the editor, keeping the destination and actions visible.
+        return CGSize(width: width, height: many ? min(height, 150) : height)
     }
 }

@@ -35,6 +35,31 @@ import Foundation
     p.world.free["f"] = nil; let lateClaim = try p.phone.perform([.claimTask(id: "f", title: "Libre", backlog: false, taken: true)]); await p.round()
     try checks.check("somebody else took it first: refused with why, and not in his list", p.phone.outcome(of: lateClaim.id) == .conflict("Ya la tiene otra persona") && !p.phone.picture.tasks.contains { $0.id == "f" })
 
+    // Where a task stands: moved on the phone, taken back, and put aside on the Mac meanwhile.
+    p = try Pair(); p.world.tasks["a"]?.bucket = "next"; await p.desk.sync(); await p.phone.sync()
+    let placed = try p.phone.perform([.placeTask(id: "a", title: "A", from: "next", to: "doing")])
+    try checks.check("moved on the phone it is there at once", p.phone.picture.tasks.first { $0.id == "a" }?.bucket == "doing")
+    await p.round(); let moved = p.world.tasks["a"]?.bucket
+    try p.phone.undo(placed.id); await p.round()
+    try checks.check("and on the Mac, and back", moved == "doing" && p.world.tasks["a"]?.bucket == "next" && p.phone.outcome(of: placed.id) == .done)
+    p.world.tasks["a"]?.bucket = "doing"; try p.phone.perform([.placeTask(id: "a", title: "A", from: "next", to: "someday")]); await p.round()
+    try checks.check("work moves a task by itself: that is no disagreement", p.world.tasks["a"]?.bucket == "someday" && p.phone.notices.isEmpty)
+    p.world.tasks["a"]?.bucket = "waiting"; try p.phone.perform([.placeTask(id: "a", title: "A", from: "someday", to: "doing")]); await p.round()
+    try checks.check("put in «Esperando» on the Mac, it stays and the phone is told", p.world.tasks["a"]?.bucket == "waiting" && p.phone.notices.first?.reason == "En el Mac está en «Esperando»")
+    try p.phone.retry(p.phone.notices[0].id); await p.round()
+    try checks.check("insisting moves it", p.world.tasks["a"]?.bucket == "doing" && p.phone.notices.isEmpty)
+
+    // A plan: what each one changed of it stays, whoever came first.
+    func inside(_ ids: String...) -> [SyncBlockTask] { ids.map { SyncBlockTask(id: $0, title: $0) } }
+    let trip = SyncReminder(id: "event:m", title: "Bilbao", due: SyncDue(day: "2027-01-07"), tasks: inside("a", "b"))
+    var longer = trip; longer.until = "2027-01-08"; longer.tasks = inside("b", "c")
+    var there = trip; there.title = "Bilbao con Luis"; there.tasks = inside("a", "b", "z")
+    let joined = longer.merged(into: there, from: trip)
+    try checks.check("a plan changed on both keeps what each one did", joined.title == "Bilbao con Luis" && joined.until == "2027-01-08" && joined.tasks?.map(\.id) == ["b", "z", "c"])
+    var drawn = SyncPicture(days: SyncSpan(start: Date(timeIntervalSince1970: 0), end: Date(timeIntervalSince1970: 1)), tasks: [SyncTask(id: "a", title: "A")])
+    drawn.apply(.setPlan(from: nil, to: trip), at: Date()); drawn.apply(.completeTask(id: "a", done: true), at: Date()); drawn.apply(.setPlan(from: trip, to: longer), at: Date())
+    try checks.check("and it is drawn at once", drawn.reminders.first?.until == "2027-01-08" && drawn.reminders.first?.tasks?.map(\.id) == ["b", "c"] && SyncOp.setPlan(from: nil, to: trip).inverse(at: Date()) == .setPlan(from: trip, to: nil))
+
     // Both change the same.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.tasks["a"]?.due = SyncDue(day: "2026-12-28")

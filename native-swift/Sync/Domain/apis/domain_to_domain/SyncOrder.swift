@@ -11,6 +11,8 @@ public enum SyncOp: Codable, Hashable, Sendable {
     case setTitle(task: String, from: String, to: String)
     /// 1 (most urgent) … 4 (none).
     case setPriority(task: String, title: String, from: Int, to: Int)
+    /// Where it stands (`SyncTask.bucket`). «dated» is as its date says; another day is `setDue`.
+    case placeTask(id: String, title: String, from: String, to: String)
     /// He takes a task of nobody's (`SyncPicture.free`), or gives it back: its undo. `backlog`: where it was, to put it back there.
     case claimTask(id: String, title: String, backlog: Bool, taken: Bool)
     /// The undo of `createTask`.
@@ -34,18 +36,21 @@ public enum SyncOp: Codable, Hashable, Sendable {
     case describePause(block: String, start: Date, from: String?, to: String?, register: Bool)
     case addReminder(SyncReminder)
     case removeReminder(SyncReminder)
+    /// A plan of the calendar and what is inside: made (`from` nil), changed, or taken away (`to` nil). Of its tasks, only what differs between both changes.
+    case setPlan(from: SyncReminder?, to: SyncReminder?)
     /// What he answered to a notice that came before its date, for a phone that begins again. Only the phone reads it.
     case note(key: String, value: String)
 
     /// What it acts on: orders that share something keep their order even if one of them has to wait.
     public var touches: [String] {
         switch self {
-        case let .createTask(id, _, _, _), let .completeTask(id, _), let .setDue(id, _, _), let .deleteTask(id, _, _), let .setTitle(id, _, _), let .setPriority(id, _, _, _), let .claimTask(id, _, _, _): [id]
+        case let .createTask(id, _, _, _), let .completeTask(id, _), let .setDue(id, _, _), let .deleteTask(id, _, _), let .setTitle(id, _, _), let .setPriority(id, _, _, _), let .claimTask(id, _, _, _), let .placeTask(id, _, _, _): [id]
         case let .createBlock(id, _, _, tasks), let .removeBlock(id, _, _, tasks): [id] + tasks.map(\.id)
         case let .changeBlock(id, _, _), let .correctTime(id, _, _, _), let .describePause(id, _, _, _, _): [id]
         case let .editBlock(id, _, from, to): [id] + (from.tasks + to.tasks).map(\.id)
         case let .startWork(id, _), let .pauseWork(id, _, _, _), let .finishWork(id, _, _, _), let .logWork(id, _, _), let .unlogWork(id, _, _): [id, "work"]
         case let .addReminder(reminder), let .removeReminder(reminder): [reminder.id]
+        case let .setPlan(from, to): Array(Set([from, to].compactMap { $0 }.flatMap { [$0.id] + ($0.tasks ?? []).map(\.id) })).sorted()
         case let .note(key, _): ["aviso:" + key]
         }
     }
@@ -58,6 +63,7 @@ public enum SyncOp: Codable, Hashable, Sendable {
         case let .setTitle(task, from, to): .setTitle(task: task, from: to, to: from)
         case let .setPriority(task, title, from, to): .setPriority(task: task, title: title, from: to, to: from)
         case let .claimTask(id, title, backlog, taken): .claimTask(id: id, title: title, backlog: backlog, taken: !taken)
+        case let .placeTask(id, title, from, to): .placeTask(id: id, title: title, from: to, to: from)
         case let .editBlock(id, at, from, to): .editBlock(id: id, at: at, from: to, to: from)
         case let .correctTime(id, from, start, end):
             .correctTime(block: id, from: SyncStretch(session: from.session, index: from.index, start: start, end: end), start: from.start, end: from.end)
@@ -72,6 +78,7 @@ public enum SyncOp: Codable, Hashable, Sendable {
         case let .unlogWork(block, title, span): .logWork(block: block, title: title, span: span)
         case let .addReminder(reminder): .removeReminder(reminder)
         case let .removeReminder(reminder): .addReminder(reminder)
+        case let .setPlan(from, to): .setPlan(from: to, to: from)
         }
     }
     /// What Ángel would call it.
@@ -79,9 +86,10 @@ public enum SyncOp: Codable, Hashable, Sendable {
         switch self {
         case let .createTask(_, title, _, _), let .deleteTask(_, title, _), let .createBlock(_, title, _, _), let .removeBlock(_, title, _, _),
              let .pauseWork(_, title, _, _), let .finishWork(_, title, _, _), let .logWork(_, title, _), let .unlogWork(_, title, _),
-             let .setTitle(_, _, title), let .setPriority(_, title, _, _), let .claimTask(_, title, _, _): title
+             let .setTitle(_, _, title), let .setPriority(_, title, _, _), let .claimTask(_, title, _, _), let .placeTask(_, title, _, _): title
         case let .editBlock(_, _, _, to): to.title
         case let .addReminder(reminder), let .removeReminder(reminder): reminder.title
+        case let .setPlan(from, to): to?.title ?? from?.title
         default: nil
         }
     }
@@ -95,6 +103,17 @@ public struct SyncBlockText: Codable, Hashable, Sendable {
     public func merged(into list: [SyncBlockTask], from old: SyncBlockText) -> [SyncBlockTask] {
         let had = Set(old.tasks.map(\.id)), has = Set(tasks.map(\.id)), kept = list.filter { has.contains($0.id) || !had.contains($0.id) }
         return kept + tasks.filter { new in !had.contains(new.id) && !kept.contains { $0.id == new.id } }
+    }
+}
+
+extension SyncReminder {
+    /// `old` with what this one changed of `from`, and nothing else.
+    public func merged(into old: SyncReminder, from: SyncReminder) -> SyncReminder {
+        var new = old
+        if title != from.title { new.title = title }
+        if due != from.due || until != from.until { new.due = due; new.until = until }
+        new.tasks = SyncBlockText(title: title, tasks: tasks ?? []).merged(into: old.tasks ?? [], from: SyncBlockText(title: from.title, tasks: from.tasks ?? []))
+        return new
     }
 }
 

@@ -1,3 +1,4 @@
+import CaptureDomain
 import Foundation
 import SyncAdapter
 import SyncDomain
@@ -163,6 +164,7 @@ import TasksDomain
             case let .createTask(id, _, _, _), let .claimTask(id, _, _, _): [id]
             case let .createBlock(id, _, _, tasks): [id] + tasks.map(\.id)
             case let .addReminder(reminder): [reminder.id]
+            case .setPlan(nil, _): op.touches
             case .note: op.touches
             default: nil
             }
@@ -191,6 +193,7 @@ import TasksDomain
                 case let .setTitle(_, _, title), let .claimTask(_, title, _, _): say(title)
                 case let .editBlock(_, _, _, text): say(text.title)
                 case let .addReminder(reminder), let .removeReminder(reminder): say(reminder.title)
+                case let .setPlan(from, to): say(to?.title ?? from?.title)
                 case .note: say("Tu respuesta a un aviso")
                 default: for id in op.touches { say(new.task(id)?.title ?? old.task(id)?.title ?? new.block(id)?.title ?? old.block(id)?.title) }
                 }
@@ -348,6 +351,11 @@ import TasksDomain
                 continue
             }
             if task.due != before.due { rest.append(.setDue(task: task.id, from: seenDue(before), to: moved(task, before))) }
+            // Moved by hand, or back where it was. With another day and nothing else, the day says it.
+            if task.bucket != before.bucket, task.due == before.due || task.bucket != nil {
+                let was = old.bucket(before, at: now, calendar), to = task.bucket ?? new.bucket(task, at: now, calendar)
+                rest.append(.placeTask(id: task.id, title: task.title, from: was.rawValue, to: to.rawValue))
+            }
             if task.title != before.title { rest.append(.setTitle(task: task.id, from: before.title, to: task.title)) }
             if task.priority != before.priority { rest.append(.setPriority(task: task.id, title: task.title, from: before.priority ?? 4, to: task.priority ?? 4)) }
             if task.done != before.done { rest.append(.completeTask(id: task.id, done: task.done)) }
@@ -429,6 +437,16 @@ import TasksDomain
             }
         }
         func reminder(_ r: Reminder) -> SyncReminder { SyncReminder(id: r.id, title: r.title, due: SyncDue(day: r.day.description, time: r.minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }), yearly: r.yearly) }
+        func whole(_ plan: Reminder, _ agenda: Agenda) -> SyncReminder {
+            var day = reminder(plan); day.until = plan.until?.description
+            day.tasks = (plan.tasks ?? []).map { id in agenda.task(id).map { SyncBlockTask(id: id, title: $0.title, done: $0.done) } ?? SyncBlockTask(id: id, title: "", done: true) }
+            return day
+        }
+        func plans(_ agenda: Agenda) -> [Reminder] { (agenda.reminders + (agenda.further ?? [])).filter(\.isPlan) }
+        let were = Dictionary(plans(old).map { ($0.id, $0) }) { a, _ in a }, are = Dictionary(plans(new).map { ($0.id, $0) }) { a, _ in a }
+        rest += were.keys.sorted().filter { are[$0] == nil && gone.contains($0) }.map { .setPlan(from: whole(were[$0]!, old), to: nil) }
+        rest += are.keys.sorted().filter { were[$0] != are[$0] }.map { .setPlan(from: were[$0].map { whole($0, old) }, to: whole(are[$0]!, new)) }
+        let old = old.withoutPlans, new = new.withoutPlans
         rest += old.reminders.filter { old in !new.reminders.contains(old) && (gone.contains(old.id) || new.reminders.contains { $0.id == old.id }) }.map { .removeReminder(reminder($0)) } + new.reminders.filter { !old.reminders.contains($0) }.map { .addReminder(reminder($0)) }
         // Also the ones from before the Mac kept them; to one that does not, nothing.
         // What he says of a contact's birthday stays on this phone.
@@ -447,7 +465,9 @@ import TasksDomain
     /// yesterday's moved to today is nowhere until the Mac answers.
     static func agenda(_ picture: SyncPicture, over mine: Agenda, waiting: Set<String> = [], now: Date, _ calendar: Calendar) -> Agenda {
         func entry(_ task: SyncTask) -> TaskEntry {
-            TaskEntry(id: task.id, title: task.title, project: task.project, due: task.due.flatMap { Day($0.day) }, priority: task.priority < 4 ? task.priority : nil, done: task.done, link: task.link.flatMap(URL.init), repeats: task.repeats, time: task.due?.time, origin: task.origin)
+            var entry = TaskEntry(id: task.id, title: task.title, project: task.project, due: task.due.flatMap { Day($0.day) }, priority: task.priority < 4 ? task.priority : nil, done: task.done, link: task.link.flatMap(URL.init), repeats: task.repeats, time: task.due?.time, origin: task.origin)
+            entry.bucket = task.bucket.flatMap(TaskBucket.init(rawValue:)); entry.worked = task.worked
+            return entry
         }
         var tasks = picture.tasks.filter { !$0.later }.map(entry)
         let blocks = picture.blocks.map { b -> Block in
@@ -510,14 +530,17 @@ import TasksDomain
             if there == nil, !waiting.contains(id) { task.done = true }
             tasks.append(task)
         }
-        func dates(_ list: [SyncReminder]) -> [Reminder] { list.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly) } } }
+        func dates(_ list: [SyncReminder]) -> [Reminder] { list.compactMap { r in Day(r.due.day).map { Reminder(id: r.id, title: r.title, day: $0, minutes: r.due.time.flatMap(CaptureParserReader.minutes), yearly: r.yearly, until: r.until.flatMap { Day($0) }, tasks: r.yearly ? nil : r.tasks?.map(\.id)) } } }
         // How often, only the phone that wrote it knows. Whether it does come back, its origin says.
         for i in tasks.indices { tasks[i].rule = mine.task(tasks[i].id)?.rule }
         var agenda = Agenda(tasks: tasks, blocks: blocks + beyond, reminders: dates(picture.reminders))
         agenda.free = picture.free.map { list in list.filter { one in !tasks.contains { $0.id == one.id } }.map { FreeTask(task: entry($0), backlog: $0.backlog == true, about: $0.about, page: $0.page.flatMap(URL.init)) } }
+        // Done, it is no longer among the open ones, and its plan still says it was for that.
+        for one in (picture.reminders + (picture.further ?? [])).flatMap({ $0.tasks ?? [] }) where one.done && agenda.task(one.id) == nil { agenda.tasks.append(TaskEntry(id: one.id, title: one.title, done: true)) }
         agenda.further = picture.further.map(dates); agenda.unclear = mine.unclear; agenda.later = mine.later; agenda.recovered = mine.recovered
         // The phone's own go first: the Mac only gives them back to one that began again.
         agenda.answers = picture.answers.map { $0.compactMapValues(AheadAnswer.init(code:)).merging(mine.answers ?? [:]) { $1 } }.flatMap { $0.isEmpty ? nil : $0 } ?? mine.answers
+        agenda.reader = picture.reader.map { CaptureReader(url: $0.url, key: $0.key) } ?? mine.reader
         agenda.mac = picture.alerts?.map { MacNotice(block: $0.block, start: $0.start, given: $0.given, since: $0.since) }
         if let work = picture.work, let since = work.since, !picture.blocks.contains(where: { $0.id == work.block }) {
             // One that only counts up says no end: three hours, so that a Mac gone quiet does not silence the day.
@@ -525,4 +548,8 @@ import TasksDomain
         }
         return agenda
     }
+}
+private extension Agenda {
+    /// What is said one by one: the plans go whole (`setPlan`).
+    var withoutPlans: Agenda { var agenda = self; agenda.reminders.removeAll(where: \.isPlan); return agenda }
 }

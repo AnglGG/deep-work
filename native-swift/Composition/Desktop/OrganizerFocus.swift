@@ -56,6 +56,7 @@ extension DesktopOrganizer {
         let limit = now().addingTimeInterval(-30 * 86400)
         state.focusSwitches = state.focusSwitches.filter { $0.value.last.map { $0.at > limit } ?? false }
         state.tasksDone = state.tasksDone.filter { $0.value > limit }
+        state.placed = state.placed.filter { $0.value.at > limit || tasks.item(id: $0.key)?.completed == false }
     }
 
     // MARK: Drop = start

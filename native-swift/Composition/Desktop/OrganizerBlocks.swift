@@ -78,7 +78,12 @@ extension DesktopOrganizer {
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es_ES"); formatter.calendar = calendar; formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "EEEE, d 'de' MMMM"
         let day = formatter.string(from: start).capitalizedFirstLetter
-        if allDay { return day + " · Todo el día" }
+        if allDay {
+            guard let last = calendar.date(byAdding: .day, value: -1, to: end), last > start else { return day + " · Todo el día" }
+            formatter.dateFormat = calendar.isDate(start, equalTo: last, toGranularity: .month) ? "EEEE d" : "EEEE d 'de' MMMM"
+            let first = formatter.string(from: start).capitalizedFirstLetter; formatter.dateFormat = "EEEE d 'de' MMMM"
+            return first + " a " + formatter.string(from: last)
+        }
         formatter.dateFormat = "H:mm"
         return day + " · " + formatter.string(from: start) + " – " + formatter.string(from: end)
     }

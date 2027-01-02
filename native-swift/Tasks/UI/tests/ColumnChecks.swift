@@ -52,6 +52,7 @@ func columnChecks(_ checks: Checks) throws {
     context.blocks = [TaskBlockOption(id: "b1", label: "Hoy 16:00 · Estudiar")]
     context.memos = [TaskMemo(id: "cumple", title: "Cumpleaños de Marta", day: "2026-11-12", daysLeft: 3, yearly: true)]
     column.projects = TaskProjects(list: projectList, of: projectOf)
+    column.toggleParked()
     column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let window = host(column), essay = column.rows["essay"]!, gift = column.rows["gift"]!
 
@@ -61,17 +62,17 @@ func columnChecks(_ checks: Checks) throws {
     try checks.check("A row's buttons are drawn, not built of views (\(built.reduce(0, +)) in \(built.count) buttons)", !built.isEmpty && built.allSatisfy { $0 == 0 })
 
     let bare = column.rows["gestor"]!, soon = column.rows["later"]!
-    try checks.check("Grouped by priority, every dated row shows its day (including today)",
+    try checks.check("Every dated row shows its day (including today)",
         essay.shownDate == "hoy 9:30" && bare.shownDate == "hoy" && bare.dateText == "hoy" && !bare.dateButton.isHidden && bare.dateButton.accessibilityLabel()?.contains("hoy") == true && soon.shownDate == soon.dateText)
     window.makeFirstResponder(bare)
     column.update(items: dayItems(), today: calendar.date(byAdding: .day, value: 1, to: today)!, states: dayStates, context: context)
     try checks.check("Midnight: the task with the keyboard updates its day and keeps focus", window.firstResponder === bare && column.rows["gestor"] === bare
-        && column.listing.sections.contains { $0.title == "Sin prioridad" && ids($0).contains("gestor") } && bare.shownDate == "de ayer"
+        && column.listing.sections.contains { $0.title == "Siguiente" && ids($0).contains("gestor") } && bare.shownDate == "de ayer"
         && column.rows["practice"]?.dateButton.title == "del domingo")
     window.makeFirstResponder(nil); column.update(items: dayItems(), today: today, states: dayStates, context: context)
     let read = (column.document.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
     let headings = read.filter { $0.accessibilityRole()?.rawValue == "AXHeading" }.compactMap { $0.accessibilityLabel() }, titles = column.listing.sections.filter { $0.kind != .parked }.compactMap(\.title)
-    try checks.check("The groups' names are headings, in their place (\(headings) for \(titles))", titles.contains("P1") && Array(headings.prefix(titles.count)) == titles)
+    try checks.check("The groups' names are headings, in their place (\(headings) for \(titles))", titles.contains("Con fecha") && Array(headings.prefix(titles.count)) == titles)
     try checks.check("Under the title, project and origin; the project's workspace is not said twice", essay.look.meta == ["Universidad", "Todoist"] && column.rows["roadmap"]!.look.meta == ["Bazar", "Notion"]
         && column.rows["article"]!.look.meta == ["Lecturas", "Notion"] && column.rows["later"]!.look.meta == ["Todoist"])
     let spoken = (essay.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }.first { $0.accessibilityRole() == .checkBox }
@@ -119,7 +120,7 @@ func columnChecks(_ checks: Checks) throws {
     try checks.check("Choosing a day writes it; «Quitar» takes it off (\(recorder.edits))", recorder.edits.map(\.1) == [[.setDue(TaskDue(date: "2026-11-10"))], [.setDue(nil)]])
     let menu = gift.rowMenu()
     try checks.check("The row's menu has the date and the blocks as submenus", menu.items.first { $0.title == "Fecha" }?.submenu?.items.first?.title.hasPrefix("Hoy") == true
-        && menu.items.first { $0.title == "Añadir a un bloque" }?.submenu?.items.map(\.title) == ["Hoy 16:00 · Estudiar"])
+        && menu.items.first { $0.title == "Añadir a" }?.submenu?.items.map(\.title) == ["Hoy 16:00 · Estudiar"])
     column.keepsDates = { $0 != bazar }
     try checks.check("A board without dates says so and VoiceOver is not offered them", column.rows["roadmap"]!.dateItems().count == 1
         && column.rows["roadmap"]!.accessibilityCustomActions()?.contains { $0.name.hasPrefix("Fecha") } == false && gift.accessibilityCustomActions()?.contains { $0.name == "Fecha: Lunes" } == true)
@@ -170,8 +171,9 @@ func columnChecks(_ checks: Checks) throws {
         && window.firstResponder === column.rows["gift"])
     column.clearResult(); filter("Todo")
     try checks.check("«Todo» shows every project again", column.projects.filter.isEmpty && column.filterButton.title == "Todo" && column.rows["gift"] != nil)
+    column.parkedToggle.handler(); let folded = column.rows["quote"] == nil && column.parkedToggle.accessibilityLabel() == "Más tarde · 5, plegado"
     column.parkedToggle.handler()
-    try checks.check("«Más adelante» unfolds in place", column.rows["quote"] != nil && column.parkedToggle.accessibilityLabel() == "Más adelante · 2, desplegado")
+    try checks.check("«Más tarde» folds and unfolds in place", folded && column.rows["quote"] != nil && column.parkedToggle.accessibilityLabel() == "Más tarde · 5, desplegado")
 
     column.layoutSubtreeIfNeeded()
     let ordered = column.orderedRows, shown = descendants(column).compactMap { $0 as? TaskButton }.filter { !$0.isHidden }
@@ -251,6 +253,7 @@ func fillingChecks(_ checks: Checks) throws {
 func editorChecks(_ root: URL, _ checks: Checks) throws {
     let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 900), today: today, calendar: calendar), recorder = Recorder()
     recorder.attach(column)
+    column.toggleParked()
     column.update(items: dayItems(), today: today)
     let window = host(column), essay = column.rows["essay"]!, other = column.rows["gift"]!
     func enter() { command(essay.editor!.title, #selector(NSResponder.insertNewline(_:))) }
@@ -337,6 +340,64 @@ func performanceChecks(_ checks: Checks) throws {
     _ = window
 }
 
+/// A drag over the column, as AppKit tells it.
+private final class Drag: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    let draggingDestinationWindow: NSWindow?, draggingLocation: NSPoint
+    init(_ id: String, _ window: NSWindow, _ at: NSPoint) { draggingDestinationWindow = window; draggingLocation = at; super.init(); draggingPasteboard.setString(id, forType: TasksUI.dragType) }
+    deinit { draggingPasteboard.releaseGlobally() }
+    var draggingSourceOperationMask: NSDragOperation { [.copy, .generic] }
+    var draggedImageLocation: NSPoint { draggingLocation }
+    var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { 1 }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    var draggingFormation = NSDraggingFormation.default, animatesToDestination = false, numberOfValidItemsForDrop = 1
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions = [], for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func resetSpringLoading() {}
+}
+
+/// The board: where each task stands, and putting it somewhere else.
+func boardChecks(_ checks: Checks) throws {
+    let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 1100, height: 800), today: today, calendar: calendar)
+    var placed: [(String, TaskBucket, String?)] = [], paused = 0
+    column.onPlace = { placed.append(($0, $1, $2)) }; column.onPause = { paused += 1 }
+    column.board = true; column.heading = "Tareas"
+    var context = TaskColumnContext(activeID: "meeting"); context.running = ["meeting"]; context.worked = ["essay": 80, "meeting": 10]; context.placed = ["later": .next]
+    column.update(items: dayItems(), today: today, context: context); column.clock = "42:10"
+    let window = host(column)
+    func x(_ id: String) -> CGFloat { column.rows[id]!.frame.minX }
+    let rows = column.orderedRows
+    try checks.check("Board: three columns side by side, nothing folded, and no row over another", x("essay") < x("meeting") && x("meeting") < x("gym") && x("gym") == x("rust") && column.rows["quote"] != nil && column.parkedToggle.isHidden
+        && rows.allSatisfy { a in column.document.bounds.contains(a.frame) && rows.allSatisfy { $0 === a || !$0.frame.intersects(a.frame) } })
+    let running = column.rows["meeting"]!
+    running.pauseButton?.performClick(nil)
+    try checks.check("Board: the task in progress says what is left and pauses there; the rest, what was worked", running.clock == "42:10" && paused == 1 && column.rows["essay"]!.pauseButton == nil
+        && column.rows["essay"]!.metaText == "Universidad · 1 h 20" && running.metaText == "Producto")
+    try checks.check("Board: a day ahead among the next ones is when it is due", column.rows["later"]!.shownDate == "vence 20 nov" && column.rows["gym"]!.shownDate == "mañana 8:00" && column.rows["essay"]!.shownDate == "hoy 9:30")
+    column.drop("essay", on: .doing, at: .zero); column.rows["essay"]!.perform(.doing); column.rows["gym"]!.perform(.next)
+    try checks.check("Board: dropped, or from its menu, a task goes where he says", placed.map(\.0) == ["essay", "essay", "gym"] && placed.map(\.1) == [.doing, .doing, .next])
+    func over(_ bucket: TaskBucket, _ id: String) -> Drag {
+        let zone = column.document.zones.first { $0.bucket == bucket }!.rect
+        return Drag(id, window, column.document.convert(NSPoint(x: zone.midX, y: zone.minY + 20), to: nil))
+    }
+    placed = []
+    let there = over(.someday, "essay"), home = over(.next, "essay")
+    let lights = column.draggingEntered(there) == .generic && column.document.over?.bucket == .someday, refuses = column.draggingUpdated(home) == [] && column.document.over == nil
+    try checks.check("Board: dragged over a place it lights up, and its own does not take it", lights && refuses && !column.performDragOperation(home) && placed.isEmpty)
+    try checks.check("Board: let go there, it goes there", column.performDragOperation(there) && placed.map(\.0) == ["essay"] && placed.map(\.1) == [.someday] && column.document.over == nil)
+    let days = column.dayItems(dayItems().first { $0.id == "gift" }!, at: .zero)
+    (days.first as? TaskMenuAction)?.runAction()
+    try checks.check("Board: «Con fecha» asks for a day to come, never today's", days.map(\.title) == ["Mañana", "Viernes", "Lunes", "Elegir día…"] && placed.last?.0 == "gift" && placed.last?.1 == .dated && placed.last?.2 == "2026-11-10")
+    try checks.check("Board: every place takes what is dropped, down to the foot in the first two", column.document.zones.map(\.bucket) == [.next, .doing, .dated, .someday]
+        && column.document.zones[1].rect.maxY == column.document.frame.height && zip(column.document.zones, column.document.zones.dropFirst()).allSatisfy { !$0.rect.intersects($1.rect.insetBy(dx: 0, dy: 1)) })
+    window.makeFirstResponder(column.rows["essay"]!); key(column.rows["essay"]!, 124, "")
+    try checks.check("Board: → goes to the next column", window.firstResponder === running)
+    column.filling = calendar.date(bySettingHour: 13, minute: 0, second: 0, of: today)
+    try checks.check("Board: choosing for an hour goes back to the one list", !column.boardShown && column.rows["essay"]!.frame.minX == column.rows["gift"]!.frame.minX)
+}
+
 /// The column as the organizer shows it (320 px, on its canvas), dark as the app is.
 func visualChecks(_ root: URL, _ checks: Checks) throws {
     func render(_ name: String, width: CGFloat = 320, _ prepare: (TaskColumnView) -> Void = { _ in }) throws {
@@ -360,15 +421,23 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         column.update(items: items, today: today); hover(column.rows["essay"]!, true); settle()
     }
     try render("dark-states") { column in
-        var busy = TaskColumnContext(activeID: "meeting"); busy.running = ["meeting", "gestor"]; busy.runningLabel = "bloque de 10:00 a 11:00"
+        var busy = TaskColumnContext(activeID: "meeting"); busy.running = ["meeting", "gestor"]
         column.update(items: dayItems(), today: today, states: dayStates, context: busy)
     }
     try render("dark-filling") { $0.filling = calendar.date(bySettingHour: 13, minute: 0, second: 0, of: today) }
+    func board(_ name: String, _ width: CGFloat, items: [TaskItem] = dayItems()) throws {
+        try render(name, width: width) { column in
+            column.board = true; column.heading = "Tareas"; column.subheading = nil; column.clock = "42:10"
+            var context = TaskColumnContext(activeID: "meeting"); context.running = ["meeting"]; context.started = ["roadmap"]; context.worked = ["roadmap": 50]; context.placed = ["later": .next]
+            column.update(items: items, today: today, context: context)
+        }
+    }
+    try board("board", 1384); try board("board-960", 904); try board("board-empty", 1104, items: [])
     try render("dark-edit") { $0.rows["practice"]!.beginEditing() }
 }
 
 private extension TaskRowView {
     func metaBefore(_ button: NSView) -> Bool {
-        Self.textX + textWidth <= bounds.width - Self.trailing + 0.5 && (button.isHidden || Self.textX + metaWidth <= button.frame.minX + 6)
+        Self.textX + textWidth <= bounds.width - Self.trailing + 0.5 && (button.isHidden || metaX + metaWidth <= button.frame.minX + 6)
     }
 }

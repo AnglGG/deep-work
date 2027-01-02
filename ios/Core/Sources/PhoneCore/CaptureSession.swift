@@ -6,8 +6,10 @@ import TasksDomain
 /// One line, one thing. A sentence with several is several only when each says what to do by itself («llamar a Marta, comprar pan y pagar la
 /// luz»): one too many together is better than one badly cut.
 public enum CaptureLines {
+    /// What is read whole is not cut here: whoever reads it knows better where one thing ends.
+    nonisolated(unsafe) public static var whole: @Sendable (String) -> Bool = { _ in false }
     public static func split(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).flatMap { phrases(bare(String($0))) }.filter { !$0.isEmpty }
+        text.split(whereSeparator: \.isNewline).flatMap { line in let line = bare(String(line)); return whole(line) ? [line] : phrases(line) }.filter { !$0.isEmpty }
     }
     /// Without the mark of a list: «- pan», «2. luz».
     private static func bare(_ line: String) -> String {
@@ -51,12 +53,18 @@ public enum CaptureLines {
 /// What is being written down, from the first letter: kept on this phone as it is typed, and each line in the list as soon as it is finished.
 /// Writing on over a line changes what it made; it does not make another.
 public struct CaptureSession: Codable, Equatable, Sendable {
-    public struct Made: Codable, Equatable, Sendable, Identifiable { public var id: String, line: String, title: String, place: String }
+    public struct Made: Codable, Equatable, Sendable, Identifiable {
+        public var id: String, line: String, title: String, place: String
+        /// Read whole (`understood`): all it became, and for what plan. `waits`: it is being read.
+        public var parts: [String]?, plan: String?, waits: Bool?
+    }
     public var text: String
     public private(set) var made: [Made] = []
     /// The line as it was, while one that was finished is being changed.
     public private(set) var changing: String?
     public init(_ text: String = "") { self.text = text }
+    /// All that there is of it in the agenda.
+    public var ids: [String] { made.flatMap { $0.parts ?? [$0.id] } }
     public var isEmpty: Bool { made.isEmpty && text.allSatisfy(\.isWhitespace) }
 
     /// Brings `agenda` to what is written. `finished`: nothing more is coming. Until then the line under the cursor waits, kept only in the session: half
@@ -69,20 +77,21 @@ public struct CaptureSession: Codable, Equatable, Sendable {
         var next: [Made] = [], cards: [CapturePreview] = []
         for (i, line) in lines.enumerated() {
             if let same = kept[i] { next.append(same); continue }
-            let what = reader.whole(line, now: now, calendar: calendar, projects: agenda.projects)
+            // To be read whole, it is kept with every word: what the field would take out of it may be what matters.
+            let what = CaptureLines.whole(line) ? Understanding(title: line, project: "", target: .list(nil), parts: []) : reader.whole(line, now: now, calendar: calendar, projects: agenda.projects)
             if i == open { if !left.isEmpty { next.append(left.removeFirst()) }; continue }
             // What this line was before being changed. Its task goes on being the same one.
             let old = left.isEmpty ? nil : left.removeFirst()
             // How often is said only when it is made: said another way, it is made again. One that he made repeat somewhere else stays, on its own day.
             // Of another project it is another task too: nothing changes the project of one that the Mac has already.
-            if let old, case .list(let due) = what.target, let task = agenda.task(old.id), !task.done, what.repeats == task.rule, task.rule == nil || task.repeats == true,
+            if let old, old.parts == nil, case .list(let due) = what.target, let task = agenda.task(old.id), !task.done, what.repeats == task.rule, task.rule == nil || task.repeats == true,
                task.rule == nil && task.repeats == true || reader.whole(old.line, now: now, calendar: calendar, projects: agenda.projects).project == what.project {
                 agenda.rename(old.id, what.title); if task.repeats != true { agenda.setDue(old.id, due) }
                 agenda.note(unclear: line, old.id, now: now, calendar, with: reader)
                 let card = CapturePreview(list: due, repeats: task.rule.flatMap(TaskRule.init), now: now, calendar)
                 next.append(Made(id: old.id, line: line, title: what.title, place: card.saved)); cards.append(card); continue
             }
-            if let old { agenda.drop(old.id) }
+            if let old { agenda.drop(old) }
             let had = agenda.ids, card = agenda.capture(what, now: now, calendar), before = next.last?.id
             // A block that carries a task is two: the block is what was written.
             guard let id = agenda.blocks.last(where: { !had.contains($0.id) })?.id ?? agenda.ids.subtracting(had).first else { continue }
@@ -93,7 +102,7 @@ public struct CaptureSession: Codable, Equatable, Sendable {
             }
             next.append(Made(id: id, line: line, title: what.title, place: card.saved)); cards.append(card)
         }
-        for gone in left { agenda.drop(gone.id) }
+        for gone in left { agenda.drop(gone) }
         made = next
         return cards
     }
@@ -131,12 +140,25 @@ public struct CaptureSession: Codable, Equatable, Sendable {
     /// What the line under the cursor would be, said as it is written.
     public func preview(over agenda: Agenda, with reader: CaptureReading, now: Date, _ calendar: Calendar) -> [(jotted: Jotted, card: CapturePreview)] {
         var copy = agenda, line = CaptureSession(current)
-        for one in made.dropFirst(finished.count) { copy.drop(one.id) }
+        for one in made.dropFirst(finished.count) { copy.drop(one) }
         let cards = line.write(to: &copy, finished: true, with: reader, now: now, calendar)
         return zip(line.made, cards).compactMap { one, card in copy.jotted(one.id, now: now, calendar).map { ($0, card) } }
     }
+    /// It has been read: each thing where it goes, in place of the line.
+    public mutating func understood(_ id: String, _ result: Agenda.Sensed?) {
+        guard let i = made.firstIndex(where: { $0.id == id }) else { return }
+        made[i].waits = nil
+        guard let result else { return }
+        made[i].id = result.parts.first ?? id; made[i].parts = result.parts; made[i].plan = result.plan; made[i].title = result.title; made[i].place = result.said
+    }
+    public mutating func waits(_ id: String) { if let i = made.firstIndex(where: { $0.id == id }) { made[i].waits = true } }
+    /// Badly understood: as he said it, one thing. `id`: the one it has now in the list.
+    public mutating func asSaid(_ one: Made, _ id: String) {
+        guard let i = made.firstIndex(where: { $0.id == one.id }) else { return }
+        made[i].id = id; made[i].parts = nil; made[i].plan = nil; made[i].title = one.line; made[i].place = ""
+    }
     /// «Llamar a Marta. Al calendario…», or how many.
-    public var said: String { made.count == 1 ? made[0].place : "\(made.count) cosas apuntadas" }
+    public var said: String { made.count == 1 ? made[0].place.isEmpty ? "Apuntado" : made[0].place : "\(ids.count) cosas apuntadas" }
 }
 extension CaptureReading {
     /// Never nothing: «mañana», alone, is kept as it was written.
@@ -200,9 +222,10 @@ private extension Array {
     func windows(of size: Int) -> [[Element]] { size > count ? [] : (0...(count - size)).map { Array(self[$0..<$0 + size]) } }
 }
 extension Agenda {
+    public mutating func drop(_ one: CaptureSession.Made) { (one.parts ?? [one.id]).forEach { drop($0) } }
     /// Takes away what was written down, whatever it became.
     public mutating func drop(_ id: String) {
-        if let block = block(id) { let own = block.tasks.filter { task($0)?.title == block.title }; removeBlock(id); own.forEach { removeTask($0) } }
+        if plan(id) != nil { removePlan(id) } else if let block = block(id) { let own = block.tasks.filter { task($0)?.title == block.title }; removeBlock(id); own.forEach { removeTask($0) } }
         else if task(id) != nil { removeTask(id) } else if reminders.contains(where: { $0.id == id }) { removeReminder(id) }
     }
 }

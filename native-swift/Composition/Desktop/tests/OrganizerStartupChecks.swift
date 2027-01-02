@@ -54,7 +54,7 @@ import TasksDomain
     let locked = ConfigurationProbe(locked: true), second = try OrganizerFixture(folder, configured: locked)
     try second.app.start()
     try check("The next launch shows the saved tasks in its first frame, before the keychain answers", words(second) == nil
-        && second.organizer.screen.column.rows.count == 5 && locked.onMain == nil)
+        && second.organizer.screen.column.rows.count == 4 && second.organizer.screen.column.items.count == 5 && locked.onMain == nil)
     second.organizer.complete(second.taskID("t1"))
     let kept = TaskStore(directory: second.directory)
     try check("A task completed that early is on disk with the keychain still locked, and nothing is refused", spin { (try? kept.load()) != nil && kept.units.count == 1 }

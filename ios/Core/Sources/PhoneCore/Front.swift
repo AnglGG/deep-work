@@ -17,7 +17,9 @@ extension Agenda {
     /// Brief: what went by or is today, then what can be dealt with now, then what comes in three days.
     public func front(now: Date, _ calendar: Calendar, most: Int = 3) -> Front {
         let today = Day(now, calendar), soon = strangers(from: today, calendar).map { (reminder: $0, day: $0.next(from: today, calendar)) }.filter { $0.day.days(since: today, calendar) <= 3 }
-        let dates = soon.isEmpty ? upcoming(from: today, calendar) : (upcoming(from: today, calendar) + soon).sorted { ($0.day, $0.reminder.id) < ($1.day, $1.reminder.id) }, over = dates.prefix { $0.day <= today }.prefix(most)
+        // A plan with something to do is in the list with it, under «Más tarde», until its day comes.
+        let own = upcoming(from: today, calendar).filter { !$0.reminder.isPlan || $0.reminder.takes(today) || pending($0.reminder, at: now).isEmpty }
+        let dates = soon.isEmpty ? own : (own + soon).sorted { ($0.day, $0.reminder.id) < ($1.day, $1.reminder.id) }, over = dates.prefix { $0.day <= today }.prefix(most)
         let asks = asking(now: now, calendar).prefix(most - over.count), keys = Set(asks.map(\.offer.key))
         // The same one with its button is enough.
         func key(_ title: String, _ day: Day, date: Bool, contact: String? = nil) -> String? { Ahead.read(title, date: date).map { Ahead(kind: $0, title: title, day: day, contact: contact).key } }

@@ -13,6 +13,9 @@ final class TaskSourceFake: TaskSource {
     /// Whether what is made in it can come back by itself.
     var comesBack = false
     func repeats(_ origin: TaskOrigin) -> Bool { comesBack }
+    /// Whether it has where to say «Algún día» and «Esperando».
+    var labels = true
+    func keepsLabel(_ label: String, _ origin: TaskOrigin) -> Bool { labels }
     let cursorKey: String, origin: TaskOrigin
     // The engine writes off the main thread while a check waits reading them.
     private let lock = NSLock()

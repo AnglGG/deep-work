@@ -27,6 +27,11 @@ final class TaskStyle {
     var control: NSColor { Theme.controlOutline }
     /// A done task's disc: quieter than an open one's title, still ≥ 3:1 under the pointer and on the card.
     let done = Theme.night(0x6E6E73, high: 0x7A7A80)
+    /// Where a task stands: «Siguiente», «En curso» and what is for later.
+    let next = Theme.night(0x68C2FA), doing = Theme.night(0xFFB154), later = Theme.night(0xB39AF5)
+    func bucket(_ bucket: TaskBucket) -> NSColor { switch bucket { case .next: next; case .doing: doing; case .waiting, .dated, .someday: later } }
+    /// A place of the board with a task over it.
+    func drop(_ bucket: TaskBucket) -> NSColor { self.bucket(bucket).withAlphaComponent(0.12) }
     var danger: NSColor { Theme.error }
     /// The colour of an hour of the day, as the calendar paints it (the night's lightened enough for text on black).
     func hour(_ hour: Double) -> NSColor {

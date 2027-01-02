@@ -40,7 +40,7 @@ import MotionSystem
         && organizer.navigation(for: key("2", code: 19, flags: [.command, .shift])) == nil)
     let menu = organizer.viewMenuItems()
     try check("«Visualización» lists Ir a hoy ⌘T, Anterior, Siguiente, Día ⌘1, 3 días ⌘2, Semana ⌘3",
-        menu.filter { !$0.isSeparatorItem }.map(\.title) == ["Ir a hoy", "Anterior", "Siguiente", "Día", "3 días", "Semana"]
+        menu.filter { !$0.isSeparatorItem }.map(\.title) == ["Ir a hoy", "Anterior", "Siguiente", "Día", "3 días", "Semana", "Tablero"]
         && menu.first?.keyEquivalent == "t" && menu.first { $0.title == "Semana" }?.keyEquivalent == "3")
     shell.view.frame.size = NSSize(width: 1440, height: 900); shell.view.layoutSubtreeIfNeeded()
     let mainMenu = shell.makeMenu()
@@ -67,8 +67,8 @@ import MotionSystem
 
     // 2. One list by priority, within each by date.
     organizer.render()
-    try check("One list: by priority («P1»…«P3», «Sin prioridad»), within each by date", column.listing.sections.map(\.title) == ["P2", "Sin prioridad"]
-        && column.listing.sections.map { $0.items.map(\.originID) } == [["t2"], ["t3", "t1", "t4", "t5"]])
+    try check("One list: «Siguiente» by priority, within each by date, and the day ahead under «Más tarde»", column.listing.sections.map(\.title) == ["Siguiente", "Más tarde · 1 ▸"]
+        && column.listing.sections.map { $0.items.map(\.originID) } == [["t2", "t3", "t1", "t5"], []])
     let all = column.listing.sections.flatMap(\.items).map(\.id)
     try check("No task is listed twice in the Bandeja", all.count == Set(all).count)
     try render("bandeja-unica.png")

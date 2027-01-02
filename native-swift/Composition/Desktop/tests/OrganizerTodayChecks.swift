@@ -109,6 +109,7 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
     _ = try fixture.start()
     let t1 = fixture.taskID("t1"), t2 = fixture.taskID("t2"), t3 = fixture.taskID("t3"), t5 = fixture.taskID("t5")
     func bandeja() -> [String] { column.listing.sections.flatMap(\.items).map(\.id) }
+    column.toggleParked()
     try check("Without Gestor's list the column is the origin's tasks", bandeja().count == 5 && organizer.gestorToday == nil)
     let before = bandeja()
 

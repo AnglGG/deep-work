@@ -22,13 +22,16 @@ extension SyncPicture {
             for block in blocks.indices { for index in blocks[block].tasks.indices where blocks[block].tasks[index].id == id {
                 blocks[block].tasks[index].done = done
             } }
+            plans { plan in for index in (plan.tasks ?? []).indices where plan.tasks![index].id == id { plan.tasks![index].done = done } }
         case let .setDue(id, _, to):
-            if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].due = to }
+            if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].due = to; if to != nil || tasks[index].bucket == "dated" { tasks[index].bucket = nil } }
         case let .setTitle(id, _, to):
             if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].title = to }
             for block in blocks.indices { for index in blocks[block].tasks.indices where blocks[block].tasks[index].id == id { blocks[block].tasks[index].title = to } }
         case let .setPriority(id, _, _, to):
             if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].priority = to }
+        case let .placeTask(id, _, _, to):
+            if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].bucket = to }
         case let .editBlock(id, _, from, to):
             guard let index = blocks.firstIndex(where: { $0.id == id }) else { return }
             if from.title != to.title { blocks[index].title = to.title }
@@ -44,6 +47,7 @@ extension SyncPicture {
         case let .deleteTask(id, _, _):
             tasks.removeAll { $0.id == id }
             for block in blocks.indices { blocks[block].tasks.removeAll { $0.id == id } }
+            plans { $0.tasks?.removeAll { $0.id == id } }
         case let .createBlock(id, title, span, list):
             guard !blocks.contains(where: { $0.id == id }) else { return }
             let project = list.compactMap { entry in tasks.first { $0.id == entry.id }?.project }.first ?? ""
@@ -84,6 +88,13 @@ extension SyncPicture {
             guard !reminders.contains(where: { $0.id == reminder.id }) else { return }
             reminders.append(reminder); reminders.sort { ($0.due.day, $0.id) < ($1.due.day, $1.id) }
         case let .removeReminder(reminder): reminders.removeAll { $0.id == reminder.id }
+        case let .setPlan(from, to):
+            guard let to else { reminders.removeAll { $0.id == from?.id }; further?.removeAll { $0.id == from?.id }; return }
+            guard let from else {
+                guard !(reminders + (further ?? [])).contains(where: { $0.id == to.id }) else { return }
+                reminders.append(to); reminders.sort { ($0.due.day, $0.id) < ($1.due.day, $1.id) }; return
+            }
+            plans { if $0.id == to.id { $0 = to.merged(into: $0, from: from) } }
         case let .correctTime(id, from, start, end):
             guard let i = blocks.firstIndex(where: { $0.id == id }),
                   let j = blocks[i].stretches?.firstIndex(of: from) else { return }
@@ -106,6 +117,11 @@ extension SyncPicture {
             }
         case let .note(key, value): answers = (answers ?? [:]).merging([key: value]) { $1 }
         }
+    }
+
+    private mutating func plans(_ edit: (inout SyncReminder) -> Void) {
+        for index in reminders.indices { edit(&reminders[index]) }
+        for index in (further ?? []).indices { edit(&further![index]) }
     }
 
     /// Seconds worked in a block when the stretch that began at `since` ends at `at`. The Mac does not start a session it knows has already ended, so its

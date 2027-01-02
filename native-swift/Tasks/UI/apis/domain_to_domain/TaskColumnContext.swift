@@ -6,12 +6,18 @@ public struct TaskColumnContext: Equatable {
     public var activeID: String?
     /// The pending tasks of the block in progress, in its order: «En curso» on top of the list.
     public var running: [String] = []
-    /// The block in progress as «En curso» names it: «bloque de 14:00 a 15:00».
-    public var runningLabel: String?
+    /// The session of the block in progress is paused.
+    public var paused = false
+    /// Where he put tasks by hand, and those started since (worked on, or so in their board): `TaskBucket.of`.
+    public var placed: [String: TaskPlacement.Kind] = [:], started: Set<String> = []
+    /// Minutes worked on each task that is not the one in progress.
+    public var worked: [String: Int] = [:]
     /// Tasks waiting in a block that has not ended: they leave the list until then.
     public var planned: Set<String> = []
     /// Own blocks not ended yet (today and tomorrow), in time order: «Añadir a un bloque ▸» on a row.
     public var blocks: [TaskBlockOption] = []
+    /// What is ahead in the calendar and what has to be done for each: «Más tarde» is grouped by them.
+    public var plans: [TaskPlan] = []
     /// «Que no se te olvide», at the end of the list (`TaskMemo.upcoming`).
     public var memos: [TaskMemo] = []
     /// Where the «done» of each of them is, asked for and not answered yet or refused; none: it is open.
@@ -25,6 +31,14 @@ public struct TaskColumnContext: Equatable {
         self.activeID = activeID; self.today = today; self.switching = switching
     }
 
+    /// Where an open task of his stands, here and on the iPhone.
+    public func bucket(of item: TaskItem, today key: String) -> TaskBucket {
+        if activeID == item.id || running.contains(item.id) { return .doing }
+        let bucket = TaskBucket.of(item, placed: placed[item.id], started: started.contains(item.id), plan: plan(of: item.id)?.day, today: key)
+        // Gestor's list for the day brings its parked tasks back.
+        return [.waiting, .someday].contains(bucket) && today?.order.contains(item.id) == true ? .next : bucket
+    }
+    public func plan(of id: String) -> TaskPlan? { plans.first { $0.tasks.contains(id) } }
     /// What there is to do today, in the list's order, for the notch: without the tasks of later days nor the parked ones.
     public func agenda(_ items: [TaskItem], today: Date, calendar: Calendar, first: (TaskItem) -> Bool) -> [TaskItem] {
         let key = TaskText.dayKey(today, calendar)
@@ -57,6 +71,15 @@ public struct TaskBlockOption: Equatable {
     public var id: String
     public var label: String
     public init(id: String, label: String) { self.id = id; self.label = label }
+}
+
+/// Something of the calendar that takes days («Bilbao», «jueves 7»), with the tasks that are for it.
+public struct TaskPlan: Equatable {
+    public var id: String, title: String, when: String
+    /// Its first day, "yyyy-MM-dd".
+    public var day: String
+    public var tasks: [String]
+    public init(id: String, title: String, when: String, day: String, tasks: [String]) { self.id = id; self.title = title; self.when = when; self.day = day; self.tasks = tasks }
 }
 
 /// A work block being composed in the column («¿Qué haces a las 13:00?»): multiple tasks checked, custom duration,

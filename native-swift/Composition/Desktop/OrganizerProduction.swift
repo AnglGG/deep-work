@@ -3,6 +3,7 @@ import TasksDomain
 import TasksAdapter
 import CaptureUI
 import CaptureAdapter
+import CaptureDomain
 import PowerAdapter
 
 /// The organizer's real services and the process that lives with the app (⌥Space). Built only by
@@ -47,6 +48,20 @@ import PowerAdapter
         }
         services.frontPage = { FrontPage.reader() }
         services.frontPermits = SystemFrontPermits()
+        // Put there by `integrations/entender/encender.py`; without it, the field understands what it can by itself.
+        if let data = try? Data(contentsOf: home.appendingPathComponent(".config/deep-work/entender.json")), let reader = try? JSONDecoder().decode(CaptureReader.self, from: data) {
+            services.reader = reader
+            services.ask = { body in
+                guard let request = reader.request(body), let (data, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+                return data
+            }
+        }
+        let ear = CaptureEar()
+        services.listen = CaptureListening(start: { heard in
+            do { try await ear.listen(heard); return nil }
+            catch CaptureEar.Trouble.notAllowed { return "Deja usar el micrófono en Ajustes del Sistema › Privacidad y seguridad" }
+            catch { return "No he podido escuchar. Prueba otra vez" }
+        }, stop: { ear.stop() })
         self.services = services
     }
 

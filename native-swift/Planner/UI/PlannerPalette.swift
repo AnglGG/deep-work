@@ -35,6 +35,9 @@ struct PlannerPalette {
         NSGraphicsContext.restoreGraphicsState()
     }
     var soft: NSColor { Theme.soft }
+    /// A plan with something still to be done, and its words.
+    var asks: NSColor { Theme.warnText }
+    var onAsks: NSColor { Theme.black }
     var runningGround: NSColor { Theme.running }
     var gap: NSColor { Theme.gap }
     var unmeasured: NSColor { Theme.unmeasured }

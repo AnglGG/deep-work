@@ -53,9 +53,9 @@ final class PhoneCoreTests: XCTestCase {
 
     /// The order and the rule are `TasksDomain`'s, with their own checks: here, that the phone feeds them well.
     func testListOrderAndFirstThing() {
-        XCTAssertEqual(sample.pending(at: now).map(\.id), ["f", "b", "a", "c", "d", "i", "k2", "k3", "g", "h", "e"])
+        XCTAssertEqual(sample.pending(at: now).map(\.id), ["b", "g", "f", "a", "c", "d", "i", "k2", "k3", "h", "e"])
         var a = sample
-        a.setPriority("e", 1)
+        a.setPriority("e", 1); a.setPriority("b", 2)
         XCTAssertEqual(a.pending(at: now).first?.id, "e", "higher priority comes first even without a date")
         XCTAssertEqual(a.first(now: now, calendar)?.why, "Lo primero, era para el viernes")
         a.place("f", in: DateInterval(start: at(13), end: at(14)))

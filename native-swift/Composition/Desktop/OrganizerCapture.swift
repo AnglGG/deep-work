@@ -33,6 +33,9 @@ extension DesktopOrganizer {
     func connectCapture() {
         if let data = try? Data(contentsOf: draftURL), let draft = try? JSONDecoder().decode(CaptureDraft.self, from: data) { capture.draft = draft }
         capture.onDraft = { [weak self] in self?.keepDraft($0) }
+        connectSense()
+        screen.column.onSpeak = services.listen == nil ? nil : { [weak self] in self?.openCapture(); self?.capture.listen() }
+        capture.onListen = services.listen
         capture.unready = { [weak self] in self?.unready($0) }
         screen.column.onNewTask = { [weak self] in self?.openCapture() }
         screen.column.keepsDates = { [weak self] origin in self?.source(origin)?.keepsDates(origin) ?? true }
@@ -312,6 +315,7 @@ extension DesktopOrganizer {
         if resultReturn == nil { resultReturn = (mode, anchor, column.position, planner.position) }
         planner.closeDetail()
         if followDate, let day = item.due.flatMap({ RoutineDays.date($0.date, calendar) }) { anchor = day; mode = .day }
+        board = false
         render()
         if !column.reveal(item.id), let date = OrganizerDeadlines.due(item, calendar: calendar) { showSlot(date) }
     }

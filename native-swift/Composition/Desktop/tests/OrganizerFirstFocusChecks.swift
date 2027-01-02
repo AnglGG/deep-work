@@ -36,7 +36,7 @@ import TasksDomain
     try check("⇥ goes from the calendar to the date, the first task, «Nueva tarea» and round again (\(round.map { String(describing: $0.map { type(of: $0) }) }))",
         round.first! === screen.title && round[1] === rows.first && !rows.isEmpty && round.contains { $0 === screen.column.newTask } && round.contains { $0 === grid })
     window.makeFirstResponder(rows.last); press("\t", 48)
-    try check("Any task is the same stop: one ⇥ leaves the list", window.firstResponder === screen.column.newTask)
+    try check("Any task is the same stop: one ⇥ leaves the list", window.firstResponder === screen.column.parkedToggle)
     press("\t", 48, .shift); press("\t", 48, .shift); press("\t", 48, .shift)
     try check("⇧⇥ goes back the same way", window.firstResponder === grid)
 
@@ -44,7 +44,7 @@ import TasksDomain
     window.makeFirstResponder(second); window.makeFirstResponder(grid); press("\t", 48); press("\t", 48)
     try check("⇥ comes back to the last task that had the keyboard", window.firstResponder === second)
     window.makeFirstResponder(second.checkbox); press("\t", 48)
-    try check("From a button of a task, ⇥ leaves the list too", window.firstResponder === screen.column.newTask)
+    try check("From a button of a task, ⇥ leaves the list too", window.firstResponder === screen.column.parkedToggle)
 
     // Answered with a key, the next task takes the keyboard; the key still held down answers nothing.
     window.makeFirstResponder(second); press(" ", 49)

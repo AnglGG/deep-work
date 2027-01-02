@@ -89,6 +89,9 @@ public final class NotionSource: TaskSource {
 
     public func keepsDates(_ origin: TaskOrigin) -> Bool { mapped(origin)?.dateProperty != nil }
     public func openStatus(_ origin: TaskOrigin) -> String? { mapped(origin)?.openValue }
+    public func keepsLabel(_ label: String, _ origin: TaskOrigin) -> Bool {
+        mapped(origin).map { (label == TaskLabels.someday ? $0.somedayValue : label == TaskLabels.waiting ? $0.waitingValue : nil) != nil } ?? false
+    }
     private func mapped(_ origin: TaskOrigin) -> NotionDatabaseMapping? {
         if case let .notion(_, database) = origin { mapping(database) } else { nil }
     }

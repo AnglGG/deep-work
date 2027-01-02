@@ -148,6 +148,11 @@ enum TaskText {
         else { text = short }
         return due.time.map { text + " " + clock($0) } ?? text
     }
+    /// One that can be done now and has a day ahead: «vence el lunes», «vence 18 ene».
+    static func deadline(_ due: TaskDue, today: Date, calendar: Calendar) -> String {
+        let text = when(due, today: today, calendar: calendar)
+        return "vence " + (weekdays.contains { text.hasPrefix($0) } ? "el " : "") + text
+    }
     static func weekday(_ key: String, _ calendar: Calendar) -> String? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return nil }
