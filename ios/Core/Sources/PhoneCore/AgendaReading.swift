@@ -4,6 +4,8 @@ import TasksDomain
 
 public struct DayNotice: Hashable, Identifiable, Sendable {
     public var id: String, title: String, detail: String, urgent: Bool
+    /// One of his plans: what is inside it, done or not, is under it.
+    public var plan = false
 }
 
 extension Agenda {
@@ -28,7 +30,7 @@ extension Agenda {
     public func bucket(_ task: TaskEntry, at now: Date, _ calendar: Calendar) -> TaskBucket {
         if let block = running(at: now), !block.isEvent, block.tasks.contains(task.id) { return .doing }
         let today = Day(now, calendar), own = task.bucket == .dated ? nil : task.bucket
-        return own ?? TaskBucket.of(task.item, today: today.description)
+        return own ?? TaskBucket.of(task.item, plan: plan(of: task.id)?.day.description, today: today.description)
     }
     /// The open tasks of each place, each in the order of the Mac; in «En curso», the one of the block under way first.
     public func board(at now: Date, _ calendar: Calendar) -> [TaskBucket: [TaskEntry]] {
@@ -45,13 +47,17 @@ extension Agenda {
     /// The card above the hours: what has a date that day, plus birthdays up to three days ahead when it is today.
     public func notices(on day: Day, now: Date, _ calendar: Calendar) -> [DayNotice] {
         let today = Day(now, calendar)
+        let own = plans(from: min(day, today)).filter { $0.takes(day) }.map { DayNotice(id: $0.id, title: $0.title, detail: $0.until == nil ? "" : "hasta el \(Spanish.weekday($0.last, calendar)) \($0.last.day)", urgent: false, plan: true) }
         let dated = reminders.compactMap { r -> (Int, DayNotice)? in
+            guard !r.isPlan else { return nil }
             let left = r.next(from: min(day, today), calendar).days(since: day, calendar)
             guard left == 0 || (day == today && r.yearly && (1...3).contains(left)) else { return nil }
             let detail = left > 0 ? Spanish.inDays(left) : r.minutes.map(Spanish.clock(minutes:)) ?? (day == today ? "hoy" : "")
             return (r.yearly ? 1 : 0, DayNotice(id: r.id, title: r.title, detail: detail, urgent: r.yearly))
         }.sorted { $0.0 < $1.0 }.map(\.1)
-        return dated + pending(at: now).filter { $0.due == day }.map {
+        // What is inside one of those is already under it.
+        let inside = Set(own.compactMap { plan($0.id)?.tasks }.flatMap { $0 })
+        return own + dated + pending(at: now).filter { $0.due == day && !inside.contains($0.id) }.map {
             DayNotice(id: $0.id, title: $0.title, detail: day == today ? "para hoy" : "", urgent: false)
         }
     }

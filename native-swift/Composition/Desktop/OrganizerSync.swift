@@ -74,8 +74,8 @@ extension DesktopOrganizer {
 
     private unowned let organizer: DesktopOrganizer
     private(set) var desk: SyncDesk!
-    private var memory = Memory(), store: SyncFile, blocks: [SyncBlock]?, allDay: [SyncReminder] = []
-    private var far: (day: Date, read: Date, list: [SyncReminder])?
+    private var memory = Memory(), store: SyncFile, blocks: [SyncBlock]?, allDay: [CalendarEvent] = []
+    private var far: (day: Date, read: Date, list: [CalendarEvent])?
     /// Tasks of the blocks that go to the clients as events: there they are in the list.
     private var withGuests: Set<String> = []
     private let local: [FolderSyncTransport]
@@ -182,8 +182,9 @@ extension DesktopOrganizer {
         // Without an answer from Google the last blocks stay: an empty day would be a lie.
         if blocks == nil || !["loading", "error"].contains(status) {
             let reading = organizer.read(range)
-            let day = drawn(reading, now: now); blocks = day.blocks; withGuests = day.withGuests; allDay = Self.allDay(reading, calendar, in: range)
+            let day = drawn(reading, now: now); blocks = day.blocks; withGuests = day.withGuests; allDay = Self.allDay(reading, in: range)
         }
+        let days = reminders(allDay)
         let blocks = blocks ?? [], items = organizer.tasks.items, ids = Set(items.map(\.id))
         let inBlocks = Set(blocks.flatMap { $0.tasks.map(\.id) }), context = organizer.columnContext(now: now)
         let open = organizer.workTasks.filter { !$0.completed && $0.repeats != TaskRepeat.yearly && !($0.parentID.map(ids.contains) ?? false) }
@@ -192,9 +193,11 @@ extension DesktopOrganizer {
             guard item.completed, let at = organizer.state.tasksDone[item.id] ?? item.completedAt.flatMap(OriginTime.instant), today.contains(at) else { return nil }
             return SyncDone(id: item.id, title: item.title, project: project(item), at: at, due: Self.due(item.due), priority: item.priority)
         }
-        return SyncPicture(days: SyncSpan(start: range.start, end: range.end),
+        var picture = SyncPicture(days: SyncSpan(start: range.start, end: range.end),
             tasks: open.map { task($0, in: context) }, blocks: blocks, work: work(),
-            reminders: organizer.columnMemos(now).map(memo) + allDay, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts(), further: further(now), answers: memory.answers ?? [:], repeats: true, free: free)
+            reminders: organizer.columnMemos(now).map(memo) + days, doneToday: done.sorted { ($0.at, $0.id) < ($1.at, $1.id) }, alerts: alerts(), further: further(now, besides: days), answers: memory.answers ?? [:], repeats: true, free: free)
+        picture.reader = organizer.services.reader.map { SyncReader(url: $0.url, key: $0.key) }
+        return picture
     }
     /// nil while no board of his has any.
     private var free: [SyncTask]? {
@@ -209,18 +212,20 @@ extension DesktopOrganizer {
     func free(_ id: String) -> Bool { organizer.tasks.freeItem(id: id) != nil }
     /// The yearly dates and the days of the calendar of the next ten weeks that the phone does not get yet: papers are said eight before. From what this
     /// Mac keeps of the calendar, once an hour.
-    private func further(_ now: Date) -> [SyncReminder] {
+    private func further(_ now: Date, besides shown: [SyncReminder]) -> [SyncReminder] {
         let start = calendar.startOfDay(for: now)
         if far.map({ $0.day != start || now.timeIntervalSince($0.read) >= 3600 || now < $0.read }) ?? true {
             let from = calendar.date(byAdding: .day, value: Self.days, to: start)!, to = calendar.date(byAdding: .day, value: Self.far, to: start)!
             let own = organizer.runtime.calendar, query = own.events(in: CalendarRange(start: from, end: to))
             if query.status == "ready" {
                 var reading = OrganizerReading(); reading.events = query.events; reading.kinds = Dictionary(query.events.map { ($0.eventID, own.workKind($0)) }, uniquingKeysWith: { a, _ in a })
-                far = (start, now, Self.allDay(reading, calendar, in: DateInterval(start: from, end: to)))
+                far = (start, now, Self.allDay(reading, in: DateInterval(start: from, end: to)))
             }
         }
-        let shown = Set(organizer.columnMemos(now).map(\.id))
-        return TaskMemo.upcoming(organizer.tasks.items.filter { $0.repeats == TaskRepeat.yearly && !shown.contains($0.id) }, today: start, calendar: calendar, yearly: Self.far).map(memo) + (far?.list ?? []).filter { one in !allDay.contains { $0.id == one.id } }
+        let memos = Set(organizer.columnMemos(now).map(\.id)), here = Set(shown.map(\.id)), plans = organizer.plans(now), own = Set(plans.map(\.eventID))
+        // His plans as they are this minute, with what is inside; the rest, as they were that hour.
+        let days = reminders((plans + (far?.list ?? []).filter { !own.contains($0.eventID) && !organizer.isPlan($0) }).sorted { ($0.start, $0.eventID) < ($1.start, $1.eventID) })
+        return TaskMemo.upcoming(organizer.tasks.items.filter { $0.repeats == TaskRepeat.yearly && !memos.contains($0.id) }, today: start, calendar: calendar, yearly: Self.far).map(memo) + days.filter { !here.contains($0.id) }
     }
     /// The notices of blocks this Mac keeps for itself, by the ids clients know.
     private func alerts() -> [SyncAlert]? {
@@ -326,12 +331,24 @@ extension DesktopOrganizer {
         return SyncReminder(id: memo.id, title: memo.title, due: SyncDue(day: memo.day, time: item?.due?.date == memo.day ? item?.due?.time : nil), yearly: item?.repeats == TaskRepeat.yearly)
     }
     /// Of those days and no others: the calendar may answer with more than was asked, and one of far would be told twice.
-    private static func allDay(_ reading: OrganizerReading, _ calendar: Calendar, in range: DateInterval) -> [SyncReminder] {
-        reading.events.filter { $0.allDay && !$0.cancelled && !$0.declined && !$0.isSegment && reading.kinds[$0.eventID] != "hidden" }.compactMap { event in
-            guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), start < range.end, end > range.start else { return nil }
-            return SyncReminder(id: "event:" + event.eventID, title: event.title, due: SyncDue(day: RoutineDays.key(start, calendar)), yearly: event.recurrence.contains { $0.contains("FREQ=YEARLY") })
+    private static func allDay(_ reading: OrganizerReading, in range: DateInterval) -> [CalendarEvent] {
+        reading.events.filter { event in
+            guard event.allDay, !event.cancelled, !event.declined, !event.isSegment, reading.kinds[event.eventID] != "hidden",
+                  let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return false }
+            return start < range.end && end > range.start
+        }
+    }
+    private func reminders(_ events: [CalendarEvent]) -> [SyncReminder] {
+        events.compactMap { event in
+            guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
+            let first = RoutineDays.key(start, calendar), last = RoutineDays.key(calendar.date(byAdding: .day, value: -1, to: end) ?? start, calendar)
+            let inside = organizer.isPlan(event) ? organizer.checklist(event).compactMap { organizer.tasks.item(id: $0) }.map { SyncBlockTask(id: $0.id, title: $0.title, done: $0.completed) } : nil
+            return SyncReminder(id: Self.dayID + clientID(event), title: event.title, due: SyncDue(day: first), yearly: event.recurrence.contains { $0.contains("FREQ=YEARLY") }, until: last > first ? last : nil, tasks: inside)
         }.sorted { ($0.due.day, $0.id) < ($1.due.day, $1.id) }
     }
+    func plan(_ event: CalendarEvent) -> SyncReminder? { reminders([event]).first }
+    /// How a day of the calendar is told from a reminder.
+    private static let dayID = "event:"
     /// A session without a block still has a name to pause and end it by.
     private static func sessionID(_ record: SessionRecord) -> String { "session:" + record.id }
 
@@ -592,6 +609,7 @@ extension DesktopOrganizer {
         case let .describePause(id, start, from, name, register):
             guard let event = event(id, begun: start) else { return .refused("El bloque ya no está disponible") }
             result = organizer.describePause(event.eventID, start: start, from: from, title: name ?? "", register: register)
+        case let .setPlan(from, to): result = plan(from, to, step)
         case let .note(key, value): remember { $0.answers = ($0.answers ?? [:]).merging([key: value]) { $1 } }; result = .done
         }
         // Drawn before answering: the photo that says «done» has it.
@@ -1026,6 +1044,78 @@ extension DesktopOrganizer {
         // Its session ends with it, its time kept, as in the window.
         if result == .done, let open = organizer.openSession, organizer.sessionBlock(open) == event.eventID { try? runtime.commands.finish() }
         return result
+    }
+
+    // MARK: Plans
+
+    private func planEvent(_ id: String, _ days: SyncReminder) -> CalendarEvent? {
+        let raw = String(id.dropFirst(Self.dayID.count)), known = organizer.plans(now)
+        func own(_ event: CalendarEvent) -> Bool { event.eventID == raw || clientID(event) == raw }
+        if let found = known.first(where: own) { return found }
+        guard let day = RoutineDays.date(days.due.day, calendar) else { return nil }
+        return organizer.read(organizer.visibleRange(mode: .day, anchor: day)).events.first { organizer.isPlan($0) && own($0) }
+    }
+    /// Made, changed or taken away: its name and its days are Google's, what is inside is kept here.
+    private func plan(_ from: SyncReminder?, _ to: SyncReminder?, _ step: SyncStep) -> SyncResult {
+        guard let id = (to ?? from)?.id, id.hasPrefix(Self.dayID) else { return .refused("Actualiza Deep Work en el iPhone") }
+        if let off = calendarOff { return off }
+        let runtime = organizer.runtime, raw = String(id.dropFirst(Self.dayID.count)), there = planEvent(id, (from ?? to)!)
+        func keep(_ tasks: [SyncBlockTask], in event: CalendarEvent) {
+            let ids = Set(tasks.map(\.id)), old = organizer.state.blockTasks[event.eventID] ?? []
+            // In one place only.
+            for other in organizer.plans(now) where other.eventID != event.eventID { for id in ids { organizer.leavePlan(id, other.eventID) } }
+            let list = tasks.map { entry in old.first { $0.taskID == entry.id } ?? BlockTask(taskID: entry.id, minutes: 0) }
+            for entry in list where !old.contains(entry) && organizer.state.placed[entry.taskID]?.kind != .doing { organizer.state.placed[entry.taskID] = nil }
+            organizer.state.blockTasks[event.eventID] = list.isEmpty ? nil : list
+            if list.isEmpty { organizer.state.blockDays[event.eventID] = nil } else { organizer.noteBlockDay(event.eventID, start: CalendarDates.parse(event.start)) }
+            organizer.saveState(); organizer.forgetPlans()
+        }
+        guard let to else {
+            guard let there else { return .done }
+            let tasks = organizer.state.blockTasks[there.eventID], day = organizer.state.blockDays[there.eventID]
+            return google(step) { answered in
+                let queued = try CalendarAsker.$step.withValue(step.id) { try runtime.calendar.removeInBackground(there, done: { [weak self] error in
+                    if error != nil { self?.organizer.state.blockTasks[there.eventID] = tasks; self?.organizer.state.blockDays[there.eventID] = day; self?.organizer.saveState() }
+                    self?.organizer.forgetPlans(); answered(error); self?.organizer.render()
+                }) }
+                if !queued { try runtime.calendar.remove(there, scope: .this) }
+                organizer.googleCache.removeAll { $0.eventID == there.eventID }; keep([], in: there)
+                return queued
+            }
+        }
+        guard let from, let there else {
+            guard from == nil else { return .refused("«\(from!.title)» ya no está en el calendario") }
+            if let there { keep(to.tasks ?? [], in: there); return .done }
+            guard let fields = organizer.planEvent(to.title, from: to.due.day, to: to.until, mark: Self.blockURL + raw), let start = CalendarDates.parse(fields.start) else { return .refused("Ese día no existe") }
+            var made: CalendarEvent?
+            func note(_ event: CalendarEvent) {
+                made = event; remember { $0.names[event.eventID] = .init(id: raw, start: start) }
+                organizer.keepShown(event); keep(to.tasks ?? [], in: event)
+            }
+            return google(step) { answered in
+                let write = { try runtime.calendar.createInBackground(fields, kind: "personal", done: { [weak self] error in
+                    if error != nil, let made { self?.drop(made.eventID) }
+                    self?.organizer.forgetPlans(); answered(error); self?.organizer.render()
+                }) }
+                guard let shown = try CalendarAsker.$step.withValue(step.id, operation: write) else { note(try runtime.calendar.create(fields, kind: "personal")); return false }
+                note(shown); return true
+            }
+        }
+        let old = (organizer.state.blockTasks[there.eventID] ?? []).map { SyncBlockTask(id: $0.taskID, title: "") }
+        let new = to.merged(into: SyncReminder(id: to.id, title: there.title, due: from.due, until: from.until, tasks: old), from: from)
+        var fields = there
+        if from.title != to.title { fields.title = to.title }
+        if from.due != to.due || from.until != to.until {
+            guard let moved = organizer.planEvent(to.title, from: to.due.day, to: to.until) else { return .refused("Ese día no existe") }
+            fields.start = moved.start; fields.end = moved.end
+        }
+        guard fields != there else { keep(new.tasks ?? [], in: there); return .done }
+        return google(step) { answered in
+            let queued = try CalendarAsker.$step.withValue(step.id) { try runtime.calendar.updateInBackground(there, to: fields, done: { [weak self] error in self?.organizer.forgetPlans(); answered(error); self?.organizer.render() }) }
+            if !queued { try runtime.calendar.update(there, to: fields, scope: .this) }
+            keep(new.tasks ?? [], in: there)
+            return queued
+        }
     }
 
     // MARK: Work

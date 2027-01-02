@@ -5,6 +5,12 @@ public struct CaptureDraft: Codable, Equatable {
     public var text: String, priority: Int?, url: String?, linkTitle: String?
 }
 
+/// How the field listens: `start` ends when he has finished, with what went wrong, if anything.
+public struct CaptureListening {
+    public var start: @MainActor (@escaping @MainActor (String) -> Void) async -> String?, stop: @MainActor () -> Void
+    public init(start: @escaping @MainActor (@escaping @MainActor (String) -> Void) async -> String?, stop: @escaping @MainActor () -> Void) { self.start = start; self.stop = stop }
+}
+
 /// The ⌘K / ⌥Space panel: one field. What is understood in it (a day, an hour, a birthday, «#project») lights up as it is
 /// typed, and the line under it says where it will go before saving. The project is also picked from its chip (⇥ moves
 /// through them) and stays for the next one; the priority (⌘1–4) is per task. «/» (or ⌘F) searches
@@ -27,6 +33,12 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var onCreateBlock: (CaptureBlock) -> Void = { _ in }
     public var onCreateBirthday: (CaptureBirthday) -> Void = { _ in }
     public var onOpenResult: (CaptureRow) -> Void = { _ in }
+    /// Whether what is written says several things, or is for something of the calendar: it goes whole to `onSay`, and is put in its places apart.
+    public var reads: (String) -> Bool = { _ in false }
+    public var onSay: (String) -> Void = { _ in }
+    /// nil: no microphone.
+    public var onListen: CaptureListening? { didSet { micButton.isHidden = onListen == nil; refresh() } }
+    private(set) var listening = false
     public var onDismiss: () -> Void = {}
     /// At each change; nil: there is nothing written.
     public var onDraft: (CaptureDraft?) -> Void = { _ in }
@@ -54,6 +66,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     let projectChip = EditorChip(noProject, label: "Proyecto")
     let priorityChip = EditorChip("Prioridad", mark: .flag(priority: 4), label: "Prioridad")
     lazy var saveButton = SystemButton("Guardar") { [weak self] in self?.save() }.prominent()
+    lazy var micButton = CaptureMic { [weak self] in self?.listen() }
     lazy var linkChip = CaptureLinkChip { [weak self] in self?.removeLink() }
     let footer = CaptureLabel("", font: CaptureStyle.detailFont)
     private(set) var lines: [CaptureLine] = []
@@ -76,7 +89,8 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         field.delegate = self
         field.setAccessibilityLabel("Qué hay que hacer, o / para buscar")
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Apuntar")
-        for view in [field, outcomeView, projectChip, priorityChip, linkChip, saveButton, footer] as [NSView] { addSubview(view) }
+        for view in [field, outcomeView, projectChip, priorityChip, linkChip, saveButton, micButton, footer] as [NSView] { addSubview(view) }
+        micButton.isHidden = true
         projectChip.items = { [weak self] in self?.projectItems() ?? [] }
         priorityChip.items = { [weak self] in self?.priorityItems() ?? [] }
         refresh()
@@ -86,6 +100,22 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     public func focusField() { window?.makeFirstResponder(field) }
 
+    /// What he says is written in the field as if he typed it, after what there was; over, it waits there for ↵, as what is typed. Pressed again, it is over.
+    public func listen() {
+        guard let onListen else { return }
+        guard !listening else { onListen.stop(); return }
+        let before = text.hasPrefix("/") ? "" : text.trimmingCharacters(in: .whitespaces)
+        listening = true; micButton.on = true; footer.text = "Te escucho…"; focusField()
+        Task { [weak self] in
+            let why = await onListen.start { heard in
+                guard let self, self.listening else { return }
+                self.text = before.isEmpty ? heard : before + " " + heard; self.goOn()
+            }
+            guard let self else { return }
+            listening = false; micButton.on = false; refresh()
+            if let why { footer.text = why; NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: why]) }
+        }
+    }
     /// Clears the title, the priority and the link; the project stays.
     public func reset() { old = false; field.stringValue = ""; found = nil; link = nil; chosenPriority = nil }
 
@@ -180,6 +210,11 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     func confirm() { if let selection { perform(lines[selection]) } else { save() } }
 
     func save() {
+        if listening { onListen?.stop() }
+        // Read whole: what it takes to understand it is not waited for here. A page or a project of its own is for one thing only.
+        if canSave, link == nil, chosenProject == nil, parse.project == nil, chosenPriority == nil, reads(text) {
+            let whole = text.trimmingCharacters(in: .whitespacesAndNewlines); reset(); onDismiss(); onSay(whole); return
+        }
         if let why = unready(parse.intent) { footer.text = why; NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: why]); return }
         switch parse.intent {
         case var .createTask(task): task.priority = chosenPriority; task.link = link; onCreateTask(task)
@@ -289,6 +324,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         parse = CaptureParser.parse(field.stringValue, context: context, project: chosenProject)
         lines = CapturePresentation.lines(text: field.stringValue, parse: parse, index: index, blocks: blocks, context: context)
         outcomeView.outcome = CapturePresentation.outcome(parse, context: context)
+        if canSave, link == nil, chosenProject == nil, parse.project == nil, chosenPriority == nil, reads(text) { outcomeView.outcome = CaptureOutcome(place: "Cada cosa a su sitio", detail: "Lo separo al guardarlo", tint: .day) }
         while rowViews.count < lines.count {
             let position = rowViews.count
             let row = CaptureRowView(line: lines[position]) { [weak self] in
@@ -311,7 +347,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         projectChip.isEnabled = isTask; priorityChip.isEnabled = isTask
         saveButton.isEnabled = canSave
         linkChip.link = link
-        footer.text = showsControls ? (showsLink ? "⌘L quita el enlace" : "⌘F busca") : lines.isEmpty ? "Busca en tus tareas, bloques y citas" : "↑↓ elegir · ↵ confirmar · esc cerrar"
+        footer.text = listening ? "Te escucho…" : showsControls ? (showsLink ? "⌘L quita el enlace" : "⌘F busca") : lines.isEmpty ? "Busca en tus tareas, bloques y citas" : "↑↓ elegir · ↵ confirmar · esc cerrar"
         layoutContent()
         light()
         let now = draft
@@ -352,16 +388,18 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     /// The lines the title takes: a long one goes on below, so its first words stay in sight. From five on, it scrolls.
     var titleLines: Int {
-        let text = field.stringValue as NSString, room = NSSize(width: bounds.width - 2 * Self.inset - 8, height: .greatestFiniteMagnitude)
+        let text = field.stringValue as NSString, room = NSSize(width: bounds.width - 2 * Self.inset - 8 - micRoom, height: .greatestFiniteMagnitude)
         let height = text.boundingRect(with: room, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: CaptureStyle.fieldFont]).height
         return max(1, min(4, Int((height / Self.fieldLine).rounded())))
     }
+    private var micRoom: CGFloat { micButton.isHidden ? 0 : CaptureMic.side + 10 }
     private static let fieldLine = NSLayoutManager().defaultLineHeight(for: CaptureStyle.fieldFont)
 
     private func layoutContent() {
         applyStyle()
         let width = bounds.width, inset = Self.inset, tall = Self.fieldHeight + ceil(CGFloat(titleLines - 1) * Self.fieldLine)
-        field.frame = NSRect(x: inset + 2, y: Self.fieldTop, width: width - 2 * inset - 4, height: tall)
+        field.frame = NSRect(x: inset + 2, y: Self.fieldTop, width: width - 2 * inset - 4 - micRoom, height: tall)
+        micButton.frame = NSRect(x: width - inset - CaptureMic.side, y: Self.fieldTop + (Self.fieldHeight - CaptureMic.side) / 2, width: CaptureMic.side, height: CaptureMic.side)
         var y = Self.fieldTop + tall
         let controls = showsControls
         for view in [outcomeView, projectChip, priorityChip, saveButton] as [NSView] { view.isHidden = !controls }

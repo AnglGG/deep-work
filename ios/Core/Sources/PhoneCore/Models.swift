@@ -1,3 +1,4 @@
+import CaptureDomain
 import Foundation
 import TasksDomain
 
@@ -172,8 +173,12 @@ public struct Reminder: Codable, Hashable, Identifiable, Sendable {
     public var day: Day
     public var minutes: Int?
     public var yearly: Bool
-    public init(id: String = UUID().uuidString, title: String, day: Day, minutes: Int? = nil, yearly: Bool = false) {
-        self.id = id; self.title = title; self.day = day; self.minutes = minutes; self.yearly = yearly
+    /// The last day, if it takes several.
+    public var until: Day?
+    /// One of his own in the calendar (`isPlan`): what has to be done for it. nil: somebody else's, a birthday, a delivery.
+    public var tasks: [String]?
+    public init(id: String = UUID().uuidString, title: String, day: Day, minutes: Int? = nil, yearly: Bool = false, until: Day? = nil, tasks: [String]? = nil) {
+        self.id = id; self.title = title; self.day = day; self.minutes = minutes; self.yearly = yearly; self.until = until; self.tasks = tasks
     }
     /// An all-day event of Google: it is not done nor taken away from here.
     public var isEvent: Bool { id.hasPrefix("event:") }
@@ -230,16 +235,18 @@ public struct Agenda: Codable, Equatable, Sendable {
     public var answers: [String: AheadAnswer]?
     /// «Sin asignar». nil: he shares no board, or the Mac is from before and could not take one.
     public var free: [FreeTask]?
+    /// Where what he says whole is read, as the Mac gives it. nil: nowhere; it stays as he said it.
+    public var reader: CaptureReader?
     /// The birthdays of his contacts (`Person`), put in each time it is read. nil: not known, and what was said of them stays. Not a key: it is never written.
     public var people: [Reminder]?
     /// All there is in the file. A new one goes here too, or it would be lost on closing the app (`testEverythingButTheContactsIsKept`).
-    enum CodingKeys: String, CodingKey, CaseIterable { case version, tasks, blocks, reminders, lost, alone, recovered, removed, takenBack, mac, macWorksUntil, unclear, later, further, answers, free }
+    enum CodingKeys: String, CodingKey, CaseIterable { case version, tasks, blocks, reminders, lost, alone, recovered, removed, takenBack, mac, macWorksUntil, unclear, later, further, answers, free, reader }
     mutating func note(removed id: String) { if removed?.contains(id) != true { removed = (removed ?? []) + [id] } }
     public init(tasks: [TaskEntry] = [], blocks: [Block] = [], reminders: [Reminder] = []) {
         self.tasks = tasks; self.blocks = blocks; self.reminders = reminders
     }
     /// The same to the eye: `removed` is only for the Mac, and `takenBack` for `Connection`.
-    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.recovered == b.recovered && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers && a.free == b.free }
+    public static func == (a: Agenda, b: Agenda) -> Bool { a.version == b.version && a.tasks == b.tasks && a.blocks == b.blocks && a.reminders == b.reminders && a.unclear == b.unclear && a.later == b.later && a.lost == b.lost && a.alone == b.alone && a.recovered == b.recovered && a.mac == b.mac && a.macWorksUntil == b.macWorksUntil && a.further == b.further && a.answers == b.answers && a.free == b.free && a.reader == b.reader }
 }
 
 public struct WorkStretch: Codable, Hashable, Sendable {

@@ -75,6 +75,7 @@ def package(project, app, identity, log=None, profile=None):
         'LSMinimumSystemVersion': '27.0', 'NSHighResolutionCapable': True,
         'NSSupportsAutomaticTermination': False, ICON_SOURCE_KEY: icon_source_hash(project),
         'NSAppleEventsUsageDescription': 'Deep Work guarda con la tarea la página, el correo o el archivo que tienes delante al apuntarla.',
+        'NSMicrophoneUsageDescription': 'Deep Work escribe lo que dices al apuntar. Se convierte en texto en este Mac y el sonido no se guarda.',
         'NSCalendarsFullAccessUsageDescription': 'Deep Work guarda las sesiones en el calendario que elijas y elimina su evento cuando borras una sesión.',
         'NSRemindersFullAccessUsageDescription': 'Deep Work muestra las tareas de tu lista «Deep Work» de Recordatorios y las marca como hechas cuando las completas.',
         'NSRemindersUsageDescription': 'Deep Work muestra las tareas de tu lista «Deep Work» de Recordatorios y las marca como hechas cuando las completas.'}))

@@ -253,9 +253,10 @@ extension DesktopOrganizer {
     /// «Añadir a un bloque ▸» from a row: the block may be on a day not on screen, so it is looked up among every
     /// event known; then it is the same as dropping the task on it.
     func addToBlock(_ id: String, _ blockID: String) {
-        guard let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), tasks.item(id: id) != nil else { return }
+        guard let event = event(blockID) ?? (knownEvents + plans(now())).first(where: { $0.eventID == blockID }), tasks.item(id: id) != nil else { return }
         // «Añadir» only assigns, also to the block under way: it never starts, resumes or switches the timer (dropping
         // on the grid, whose preview says «Empezar ahora», and «Cambiar a esta» do that).
+        if isPlan(event) { putInPlan(id, event); return }
         if alreadyAssigned(id, to: event) { shell?.notify("Ya está en ese bloque."); return }
         addBlockTask(blockID, task: id, in: event)
     }
@@ -419,7 +420,8 @@ extension DesktopOrganizer {
     func createTaskInBlock(_ blockID: String, title: String, minutes: Int) {
         guard let event = event(blockID), let start = CalendarDates.parse(event.start) else { return }
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
-        let making = createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil), id = making.id
+        // What a plan needs is for before it, and nobody knows when: its day is the plan's.
+        let making = createTask(title: title, due: isPlan(event) ? nil : TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil), id = making.id
         // In the block from the first moment, on disk with it, and with its «Deshacer»: its list may take minutes to answer.
         let before = state.blockTasks[blockID]
         addBlockTask(blockID, task: id, undo: false)

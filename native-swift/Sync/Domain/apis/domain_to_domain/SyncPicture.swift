@@ -108,7 +108,13 @@ public struct SyncWork: Codable, Hashable, Sendable {
 /// «Que no se te olvide»: a birthday, a renewal, an all-day event, a delivery.
 public struct SyncReminder: Codable, Hashable, Sendable, Identifiable {
     public var id: String, title: String, due: SyncDue, yearly: Bool
-    public init(id: String, title: String, due: SyncDue, yearly: Bool = false) { self.id = id; self.title = title; self.due = due; self.yearly = yearly }
+    /// The last day of one that takes several («Ana», from the 4th to the 6th).
+    public var until: String?
+    /// A plan: one of his own in the calendar, that may hold what has to be done for it. nil: somebody else's, or an older Mac.
+    public var tasks: [SyncBlockTask]?
+    public init(id: String, title: String, due: SyncDue, yearly: Bool = false, until: String? = nil, tasks: [SyncBlockTask]? = nil) {
+        self.id = id; self.title = title; self.due = due; self.yearly = yearly; self.until = until; self.tasks = tasks
+    }
 }
 
 /// A task done, and when.
@@ -129,6 +135,11 @@ public struct SyncAlert: Codable, Hashable, Sendable {
     /// On the Mac's screen since then, later than its hour (a session ended): the iPhone holds its own from here. An older one does not know, and speaks too.
     public var since: Date?
     public init(block: String, start: Date, given: Bool = false) { self.block = block; self.start = syncSecond(start); self.given = given }
+}
+/// The address and the key of who reads what he says (`integrations/entender`).
+public struct SyncReader: Codable, Hashable, Sendable {
+    public var url: String, key: String
+    public init(url: String, key: String) { self.url = url; self.key = key }
 }
 /// A day as somebody read it, to act on it only if it is still so.
 public struct SyncReading: Codable, Hashable, Sendable {
@@ -154,6 +165,8 @@ public struct SyncPicture: Codable, Equatable, Sendable {
     public var doneToday: [SyncDone]
     /// nil: none, or a Mac that does not know of them.
     public var alerts: [SyncAlert]?
+    /// Where what he says is read, for the phone to ask by itself: the Mac may be asleep. nil: nowhere, or an older Mac.
+    public var reader: SyncReader?
     /// «Sin asignar»: nobody's of the boards he shares, that he may take. nil: none is shared, or a Mac that would not know how to take one.
     public var free: [SyncTask]?
     public init(days: SyncSpan, tasks: [SyncTask] = [], blocks: [SyncBlock] = [], work: SyncWork? = nil, reminders: [SyncReminder] = [],

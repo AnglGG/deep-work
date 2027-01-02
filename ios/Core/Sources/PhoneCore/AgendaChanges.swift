@@ -308,6 +308,7 @@ public struct AgendaUndo: Equatable, Sendable {
             agenda.blocks[i].work!.pauses.append(Pause(start: ended, end: now)); agenda.blocks[i].work!.onMac = nil; agenda.blocks[i].end = old.end.addingTimeInterval(now.timeIntervalSince(ended))
         }
         Self.revert(&agenda.reminders, before.reminders, after.reminders)
+        if var far = agenda.further { Self.revert(&far, before.further ?? [], after.further ?? []); agenda.further = far }
         // What he had answered to a date still to come: unanswered, it asks again.
         for key in Set((before.answers ?? [:]).keys).union((after.answers ?? [:]).keys) where before.answers?[key] != after.answers?[key] && agenda.answers?[key] == after.answers?[key] {
             agenda.answers?[key] = before.answers?[key]

@@ -67,6 +67,8 @@ struct OrganizerState: Codable, Equatable {
     var anchor: Date
     /// «Tablero» instead of the day; every opening starts on the day.
     var board = false
+    /// What is ahead in the calendar that takes days (`plans`).
+    var plansKept: PlansKept?
     /// The work counted for the board, and what it was counted from (`workedTasks`).
     var workedKept: WorkedTasks?
     var state = OrganizerState()
@@ -454,8 +456,9 @@ struct OrganizerState: Codable, Equatable {
     }
     func flushRender() { if renderPending, renderHeld == 0 { render() } }
     private func readAgain() {
-        let range = visibleRange(), now = now()
+        let range = visibleRange(), now = now(), before = reading.events
         reading = read(range)
+        if before != reading.events { forgetPlans() }
         // Today's events stay known whatever day is on screen: the block in progress, the notch and the bandeja use them.
         todayReading = range.contains(now) ? reading : read(visibleRange(mode: .day, anchor: now))
         // Each step of a gesture is followed, not only the last: a session reopened and set going in one turn would otherwise
@@ -500,6 +503,7 @@ struct OrganizerState: Codable, Equatable {
         let planned = OrganizerPlan.items(reading, now: now, within: range)
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)), calendar: calendar)
         planner.allDay = OrganizerPlan.allDayItems(reading)
+        for event in reading.events where event.allDay && isPlan(event) && !pending(event).isEmpty { if let index = planner.allDay.firstIndex(where: { $0.id == event.eventID }) { planner.allDay[index].asks = true } }
         if !blockWrites.isEmpty {
             for index in planner.items.indices {
                 planner.items[index].writeStatus = blockWrites[planner.items[index].id]?.status
@@ -583,7 +587,7 @@ struct OrganizerState: Codable, Equatable {
         // A block already worked and ended (before its hour too) gives its pending tasks back at once.
         let ended = endedBlocks()
         for event in known.values where event.eventID != running && !ended.contains(event.eventID) {
-            guard let end = CalendarDates.parse(event.end), end > now else { continue }
+            guard !event.allDay, let end = CalendarDates.parse(event.end), end > now else { continue }
             context.planned.formUnion(checklist(event))
         }
         // «Añadir a un bloque ▸» (the keyboard and VoiceOver way to drop a task on a block): the own blocks that have not
@@ -602,6 +606,7 @@ struct OrganizerState: Codable, Equatable {
             let title = Self.blockName(event, tasks)
             return (start, TaskBlockOption(id: event.eventID, label: Self.blockLabel(start, now: now, calendar: calendar) + " · " + title))
         }.sorted { $0.0 < $1.0 }.map(\.1)
+        context.blocks = context.plans.map { TaskBlockOption(id: $0.id, label: $0.title + " · " + $0.when) } + context.blocks
         // Blocks of later days not read yet: the day noted with their tasks says they are still ahead.
         let today = RoutineDays.key(now, calendar)
         for (id, list) in state.blockTasks where known[id] == nil && (state.blockDays[id] ?? "") > today

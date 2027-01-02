@@ -120,7 +120,7 @@ func columnChecks(_ checks: Checks) throws {
     try checks.check("Choosing a day writes it; «Quitar» takes it off (\(recorder.edits))", recorder.edits.map(\.1) == [[.setDue(TaskDue(date: "2026-11-10"))], [.setDue(nil)]])
     let menu = gift.rowMenu()
     try checks.check("The row's menu has the date and the blocks as submenus", menu.items.first { $0.title == "Fecha" }?.submenu?.items.first?.title.hasPrefix("Hoy") == true
-        && menu.items.first { $0.title == "Añadir a un bloque" }?.submenu?.items.map(\.title) == ["Hoy 16:00 · Estudiar"])
+        && menu.items.first { $0.title == "Añadir a" }?.submenu?.items.map(\.title) == ["Hoy 16:00 · Estudiar"])
     column.keepsDates = { $0 != bazar }
     try checks.check("A board without dates says so and VoiceOver is not offered them", column.rows["roadmap"]!.dateItems().count == 1
         && column.rows["roadmap"]!.accessibilityCustomActions()?.contains { $0.name.hasPrefix("Fecha") } == false && gift.accessibilityCustomActions()?.contains { $0.name == "Fecha: Lunes" } == true)
@@ -384,13 +384,13 @@ func boardChecks(_ checks: Checks) throws {
     }
     placed = []
     let there = over(.someday, "essay"), home = over(.next, "essay")
-    let lights = column.draggingEntered(there) == .generic && column.document.over == .someday, refuses = column.draggingUpdated(home) == [] && column.document.over == nil
+    let lights = column.draggingEntered(there) == .generic && column.document.over?.bucket == .someday, refuses = column.draggingUpdated(home) == [] && column.document.over == nil
     try checks.check("Board: dragged over a place it lights up, and its own does not take it", lights && refuses && !column.performDragOperation(home) && placed.isEmpty)
     try checks.check("Board: let go there, it goes there", column.performDragOperation(there) && placed.map(\.0) == ["essay"] && placed.map(\.1) == [.someday] && column.document.over == nil)
     let days = column.dayItems(dayItems().first { $0.id == "gift" }!, at: .zero)
     (days.first as? TaskMenuAction)?.runAction()
     try checks.check("Board: «Con fecha» asks for a day to come, never today's", days.map(\.title) == ["Mañana", "Viernes", "Lunes", "Elegir día…"] && placed.last?.0 == "gift" && placed.last?.1 == .dated && placed.last?.2 == "2026-11-10")
-    try checks.check("Board: every place takes what is dropped, down to the foot in the first two", column.document.zones.map(\.bucket) == [.next, .doing, .waiting, .dated, .someday]
+    try checks.check("Board: every place takes what is dropped, down to the foot in the first two", column.document.zones.map(\.bucket) == [.next, .doing, .dated, .someday]
         && column.document.zones[1].rect.maxY == column.document.frame.height && zip(column.document.zones, column.document.zones.dropFirst()).allSatisfy { !$0.rect.intersects($1.rect.insetBy(dx: 0, dy: 1)) })
     window.makeFirstResponder(column.rows["essay"]!); key(column.rows["essay"]!, 124, "")
     try checks.check("Board: → goes to the next column", window.firstResponder === running)

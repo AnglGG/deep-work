@@ -9,7 +9,9 @@
   "frameworks": [
     "Foundation",
     "AppKit",
-    "ApplicationServices"
+    "ApplicationServices",
+    "AVFoundation",
+    "Speech"
   ],
   "kind": "adapter",
   "tests": {

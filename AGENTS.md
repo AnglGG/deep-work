@@ -40,6 +40,8 @@ Cada carpeta de `native-swift/` con `module.json` es una biblioteca Swift: ahí 
 | La lista de tareas, el Tablero y sus filas | `Tasks/UI`; dónde está cada tarea, `TaskBucket` en `Tasks/Domain` y `OrganizerBoard` |
 | Todoist, Notion, Recordatorios, escrituras y deshacer | `Tasks/Adapter`, `Tasks/Domain` (`TaskSyncEngine`) |
 | «Sin asignar»: lo que nadie tiene en Notion y «Asignarme» | `TaskClaim` y `TaskChange.take` en `Tasks/Domain`; `OrganizerTasks.free` es el único sitio que las separa de las suyas; `OrganizerFree`, `Tasks/UI` (`TaskSwitch`, `TaskListing(free:)`) y `ios/App/FreeScreen` |
+| Los planes: lo que ocupa días enteros («Bilbao, el 7») y lo que hay que hacer para ello | Un plan es un evento propio de todo el día; sus tareas, en `OrganizerState.blockTasks`. `OrganizerPlans`; encima de los días, `PlannerAllDayStrip`; en la lista, `TaskListing`; en el iPhone, `PhoneCore/Plans.swift`; la orden, `SyncOp.setPlan` |
+| Decirlo entero: una frase con varias cosas | Cuándo se pregunta y qué se acepta, `CaptureSense` en `Capture/Domain`; el Mac, `OrganizerSense`; el iPhone, `App/Sense.swift` y `DayModel.understand`; quien lo lee, `integrations/entender` en el servidor. Las palabras se guardan antes de preguntar |
 | El proyecto de una tarea, también a otro servicio (se copia allí, se comprueba y solo entonces se quita de aquí, con el mismo id local) | `TaskChange.move`, `TaskRelocation` en `Tasks/Domain`; qué se ofrece, `OrganizerMoving`; `TaskRowEditor` |
 | La captura ⌥Espacio / ⌘K | `Capture/UI`, `Capture/Domain`; la página o el archivo que hay delante, `Capture/Adapter` (nunca pide permiso); qué enlace se guarda, `TaskLink` en `Tasks/Domain` |
 | Google Calendar: lectura, cola en disco, series, OAuth | `Calendar/Adapter` (`GoogleCalendarBackend`, `…Outbox`, `…Cache`) |
@@ -82,6 +84,7 @@ dominios. Los servicios reales se construyen solo en `DesktopProduction`/`Organi
 | `…/Deep Work/Organizer/editor.json`: lo escrito en el editor de un bloque y sin guardar | `OrganizerDrafts` |
 | `…/Deep Work/Organizer/tasks.json`: caché de tareas y escrituras pendientes | `TaskStore` |
 | `…/Deep Work/Organizer/tasks-en-camino.json`: lo que se acaba de hacer y el motor aún no ha recogido | `OrganizerTasks` |
+| `…/Deep Work/Organizer/dicho.json`: lo dicho entero que aún no se ha leído; al abrir, va a la lista como se dijo | `OrganizerSense` |
 | `…/Deep Work/Organizer/captura.json`: lo escrito en ⌥Espacio y sin guardar | `OrganizerCapture` |
 | `…/Deep Work/Organizer/sync/`: órdenes recibidas y ya aplicadas; borrarlo puede repetir las que estén en camino | `SyncDesk`, `OrganizerSync` |
 | `…/Deep Work/Organizer/descartada.json`: la última sesión descartada, para deshacerlo | `OrganizerDiscard` |

@@ -33,6 +33,11 @@ import Foundation
         _ = try store.update { $0.answer(offer, button, now: now(), calendar) }
         _ = sync(); await saved()
     }
+    /// «Hecho» and «Luego», of what comes back by itself.
+    public func settle(_ nudge: Nudge, _ answer: NudgeAnswer, saved: () async -> Void) async throws {
+        _ = try store.update { $0.answer(nudge, answer, now: now(), calendar) }
+        _ = sync(); await saved()
+    }
     /// «Hecha» and «Mañana» do not open it either.
     public func settle(_ thing: DueThing, _ answer: DueAnswer, saved: () async -> Void) async throws {
         let agenda = try store.update { $0.answer(thing, answer, now: now(), calendar) }

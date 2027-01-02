@@ -174,6 +174,7 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
         switch operation {
         case "assistant_apply": return json(try await apply(request))
         case "assistant_note": return json(try await note(request))
+        case "assistant_gather": return json(try await gather(request))
         case "assistant_change": return json(try await amend(request))
         case "assistant_complete": return json(try await complete(request))
         case "assistant_work": return json(try await work(request))
@@ -322,13 +323,20 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
                 "en_marcha": running, "bloques": blocks, "eventos": events,
                 "huecos": gaps.map { ["inicio": clock($0.start), "fin": clock($0.end), "minutos": Int($0.duration / 60)] as [String: Any?] },
                 "tareas": list, "tareas_sin_mostrar": open.count > shown.count ? open.count - shown.count : nil,
-                "avisos": some(notices), "antes_sin_medir": day.key == today ? lately() : nil,
+                "avisos": some(notices), "planes": some(ahead()), "antes_sin_medir": day.key == today ? lately() : nil,
                 "hecho": ["tareas": done.map { ["tarea": $0.id, "titulo": $0.title] as [String: Any?] },
                           "sesiones": worked.map { ["titulo": $0.title, "inicio": clock($0.start, in: day.range), "minutos": minutes($0)] as [String: Any?] },
                           "trabajado_min": worked.reduce(0) { $0 + minutes($1) }] as [String: Any?],
                 "problemas": some(problems)]
     }
 
+    /// What is ahead in the calendar that takes days, and what each lacks: also weeks away, or it would be found out the week it comes.
+    private func ahead() -> [[String: Any?]] {
+        organizer.plans(now).prefix(20).compactMap { event in
+            guard let plan = organizer.orderedPlan(event) else { return nil }
+            return ["titulo": event.title, "fecha": plan.due.day, "hasta": plan.until, "falta": some((plan.tasks ?? []).filter { !$0.done }.map { ["tarea": $0.id, "titulo": $0.title] as [String: Any?] })]
+        }
+    }
     /// Which origins could not be read. Not read is not empty: the AI would say that there is nothing, or write a task down twice.
     private func unread() -> [String] {
         var problems = tasks.sourceErrors.sorted { $0.key < $1.key }.map { "\($0.key): no se pudo actualizar (\($0.value)); sus tareas pueden estar atrasadas." }
@@ -740,6 +748,25 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
     private static func noteID(_ key: String) -> String {
         // FNV-1a: the same in every launch.
         "apuntar-" + String(key.utf8.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }, radix: 16) + "-"
+    }
+
+    /// Something that takes days, with what has to be done for it; or more to do for one that is there already, by its name.
+    private func gather(_ request: AssistantRequest) async throws -> [String: Any?] {
+        let what = "Apuntar un plan", name = try name(request.titulo, what), things = try (request.tareas ?? []).map { try self.name($0, what) }, today = RoutineDays.key(now, calendar)
+        let first = try request.fecha.map(dayKey), last = try request.hasta.map(dayKey), known = organizer.plans(now).first { CaptureSense.same($0.title, name) }
+        guard things.count <= 30 else { throw AssistantProblem("demasiadas", "\(what): como mucho 30 tareas.") }
+        guard first != nil || known != nil else { throw AssistantProblem("falta_fecha", "No hay ningún plan «\(name)» en el calendario: di «fecha» para crearlo.") }
+        if let first, max(first, last ?? "") < today { throw AssistantProblem("dia_pasado", "El \(first) ya pasó. Di un día de hoy en adelante.") }
+        if let first, let last, last < first { throw AssistantProblem("fechas_al_reves", "«hasta» no puede ser antes que «fecha».") }
+        guard things.isEmpty || organizer.services.createIn != nil else { throw AssistantProblem("sin_origen", "No hay dónde guardar tareas. Dile a Ángel que conecte Todoist, Notion o Recordatorios en Ajustes.") }
+        // Asked again because its answer was lost: what is inside already is not written twice.
+        let inside = known.flatMap(organizer.orderedPlan)?.tasks?.map(\.title) ?? [], fresh = things.filter { thing in !inside.contains { CaptureSense.same($0, thing) } }
+        let sense = CaptureSense(plans: first.map { [.init(name: known?.title ?? name, day: $0, until: last)] } ?? [], tasks: fresh.map { .init(title: $0, plan: known?.title ?? name) })
+        let ops = organizer.ops(sense)
+        guard !ops.isEmpty else { return ["apuntado": known?.title ?? name, "repetido": true, "siguiente": "Ya estaba así: no se ha escrito otra vez."] }
+        let (receipt, waiting) = try await run(ops, title: "«\(known?.title ?? name)» en el calendario", about: known?.title ?? name)
+        return ["apuntado": known?.title ?? name, "donde": "calendario, todo el día", "fecha": first, "hasta": last, "dentro": some(fresh), "ya_estaban": some(things.filter { !fresh.contains($0) }), "pendiente": waiting, "cambio": receipt.id,
+                "siguiente": waiting != nil ? Self.onItsWay : "Hecho. El iPhone le recordará lo que falta antes de ese día. Para quitarlo, deshacer."]
     }
 
     /// One field, as in the app: with an hour it goes to the calendar; with a day, to the list with its date; with neither, to the list.

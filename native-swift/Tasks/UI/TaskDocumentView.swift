@@ -14,15 +14,16 @@ final class TaskDocumentView: NSView {
         var rect: NSRect { NSRect(x: x, y: y, width: width, height: size > 20 ? 28 : 18) }
     }
     var sections: [Title] = []
-    /// The places of the board, to drop a task on.
-    var zones: [(bucket: TaskBucket, rect: NSRect)] = []
+    /// The places of the board, to drop a task on. `plan`: what is of the calendar, where it goes inside.
+    struct Zone: Equatable { var bucket: TaskBucket, plan: String?, rect: NSRect }
+    var zones: [Zone] = []
     /// The one with a task over it.
-    var over: TaskBucket? { didSet { if over != oldValue { showOver() } } }
+    var over: Zone? { didSet { if over != oldValue { showOver() } } }
     private let glow = NSView()
     private func showOver() {
-        guard let over, let zone = zones.first(where: { $0.bucket == over }) else { glow.removeFromSuperview(); return }
+        guard let zone = over else { glow.removeFromSuperview(); return }
         glow.wantsLayer = true; glow.layer?.cornerRadius = 16; glow.layer?.cornerCurve = .continuous
-        glow.layer?.backgroundColor = Theme.cgColor(style.drop(over), for: effectiveAppearance); glow.frame = zone.rect
+        glow.layer?.backgroundColor = Theme.cgColor(style.drop(zone.bucket), for: effectiveAppearance); glow.frame = zone.rect
         if glow.superview == nil { addSubview(glow, positioned: .below, relativeTo: nil) }
     }
     var empty: String?, emptyDetail: String?

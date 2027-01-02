@@ -6,7 +6,7 @@ Aprobado por Ángel el 21/12/2026. Medidas, textos y comportamiento exactos: `do
 
 **Para qué.** Un segundo cerebro simple: apuntar al momento, ver el día, reajustarlo sin esfuerzo, no olvidar nada y medir lo
 trabajado. Si algo no se usa casi a diario o añade un concepto que aprender, no entra: nada de ajustes nuevos, rachas,
-paneles, etiquetas ni IA dentro.
+paneles, etiquetas ni IA dentro, salvo la que separa lo que dice («Recordar», abajo).
 
 1. **Siempre oscuro.** Fondo `#000`, tinta `#F5F5F7`, secundario `#98989D`, superficies y eventos de otros `#1C1C1E`.
 2. **El color es la hora** (`DayColor`). Hecho: relleno. Previsto: contorno de 1 px y título del color de la hora en que empieza, con un 16 % de él detrás: un solo tono (votado, 24/12/2026).
@@ -38,3 +38,13 @@ paneles, etiquetas ni IA dentro.
 
 Antes de crear un control, color o animación, usa los de `Shared/Motion` (`SystemControls`, `EditorKit`, `Theme`, `Motion`).
 Los textos dicen qué pasó y qué hacer, en español llano, sin nombres internos.
+
+## Recordar (aprobado por Ángel el 02/01/2027)
+
+El papel de la app es que no se le olvide, no resolver: no pregunta ni pide que decida.
+
+- **Un plan** ocupa uno o varios días y sale una sola vez encima de todos. Ámbar mientras le quede algo por hacer; gris si solo es para saberlo. El color no dice nada más.
+- **Lo que hay que hacer para él va dentro.** En «Más tarde», los planes primero, con su nombre y sus días; después «Con fecha» y «Sin fecha». «Esperando» se lee en «Sin fecha».
+- **Un campo, escrito o hablado.** El micro es un disco ámbar: encima del teclado en el iPhone, al final de «Nueva tarea» y en el campo en el Mac. Lo que dice varias cosas se reparte solo; un «Deshacer» lo devuelve como lo dijo.
+- **Los avisos solo recuerdan:** «Hecho» y «Luego», que no pide día. Una mañana, un aviso como mucho. Un plan avisa 21, 7, 4, 2 y 1 días antes de lo que le falta, y el mismo día dice sus horas. Lo que no tiene fecha vuelve los domingos, de una en una.
+- La única IA es la que separa lo dicho. No escribe, no aconseja y no decide.

@@ -23,6 +23,7 @@ import TasksDomain
     ("midnight", midnightChecks),
     ("note", noteChecks),
     ("amend", amendChecks),
+    ("gather", gatherChecks),
     ("work", workChecks),
     ("regret", regretChecks),
     ("unread", unreadChecks),
@@ -512,6 +513,26 @@ extension StoredValue {
         next?["dia"]?.text == OrganizerFixture.day(door.fixture.today, 1) && next?["bloques"]?.list.first?["se_puede_mover"]?.flag == false)
     try check("Yesterday can be read but not organized", try door.ask("assistant_day", ["dia": "ayer"]).value?["es_hoy"]?.flag == false
         && door.plan([["accion": "crear", "titulo": "Ayer", "inicio": "23:50"]], day: "ayer").error == "dia_pasado")
+}
+
+/// «Me voy el jueves a Bilbao y no sé cómo ir»: something of whole days, with what it lacks.
+@MainActor private func gatherChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let door = try Door(root, prepare: afternoon), service = door.fixture.service
+    defer { door.mailbox.stop() }
+    let day = OrganizerFixture.day(door.fixture.today, 5), next = OrganizerFixture.day(door.fixture.today, 6)
+    let made = try door.ask("assistant_gather", ["titulo": "Bilbao", "fecha": day, "tareas": ["Cómo ir", "Dónde duermo"]])
+    func plan() -> CalendarEvent? { service.events.first { $0.title == "Bilbao" } }
+    func inside() -> [String] { plan().map { door.organizer.checklist($0) }?.compactMap { door.organizer.tasks.item(id: $0)?.title } ?? [] }
+    try check("gather: it is in the calendar with what it lacks (\(made.error ?? "ok"))", made.error == nil && plan()?.allDay == true && inside() == ["Cómo ir", "Dónde duermo"])
+    let more = try door.ask("assistant_gather", ["titulo": "bilbao", "tareas": ["Llevar el cargador", "cómo ir"]])
+    try check("gather: more for the same one goes inside, and nothing twice (\(more.error ?? "ok"))", service.events.filter { $0.title == "Bilbao" }.count == 1 && inside() == ["Cómo ir", "Dónde duermo", "Llevar el cargador"])
+    let seen = try door.ask("assistant_day", [:]).value?["planes"]?.list.first
+    try check("gather: and the day tells it days before", seen?["titulo"]?.text == "Bilbao" && seen?["falta"]?.list.count == 3)
+    _ = try door.ask("assistant_undo")
+    let moved = try door.ask("assistant_gather", ["titulo": "Bilbao", "fecha": next])
+    try check("gather: undone, only what it added goes; with another day, it goes there (\(moved.error ?? "ok"))", inside() == ["Cómo ir", "Dónde duermo"] && plan().flatMap { CalendarDates.parse($0.start) } == door.fixture.today.addingTimeInterval(6 * 86400) || door.organizer.orderedPlan(plan()!)?.due.day == next)
+    let wrong = try [["titulo": "Lisboa"], ["titulo": "Lisboa", "fecha": "2026-01-01"], ["titulo": "Lisboa", "fecha": next, "hasta": day], ["fecha": day]].map { try door.ask("assistant_gather", $0).error }
+    try check("gather: what cannot be is said (\(wrong))", wrong == ["falta_fecha", "dia_pasado", "fechas_al_reves", "falta_titulo"] && !service.events.contains { $0.title == "Lisboa" })
 }
 
 /// «Apúntame llamar a Marta» … «ponla urgente, mañana a las cinco»: what is said once it is noted.

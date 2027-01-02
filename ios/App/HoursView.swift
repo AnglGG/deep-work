@@ -107,7 +107,8 @@ struct HoursView: View {
                         HStack { if f.again { Button("Repetir") { model.answer(f, retry: true) } }; Button("Descartar") { model.answer(f, retry: false) } }.buttonStyle(.bordered).controlSize(.small).padding(.vertical, 6)
                     }.padding(.top, 6).padding(.horizontal, 20)
                 }
-                ForEach(dates) { row($0, symbol: $0.urgent ? "gift" : "bell") }
+                ForEach(dates.filter(\.plan)) { PlanHead(notice: $0, gutter: gutter, shown: model.day == day) }
+                ForEach(dates.filter { !$0.plan }) { row($0, symbol: $0.urgent ? "gift" : "bell") }
                 // All that is due that day, in one line that opens the list. Its circle completes the first, and the next one comes.
                 if let first = due.first {
                     Button {
@@ -373,6 +374,35 @@ struct HoldAndDrag: UIGestureRecognizerRepresentable {
         case .ended: c.stop(); ended(false)
         case .cancelled, .failed: c.stop(); ended(true)
         default: break
+        }
+    }
+}
+
+/// A plan over the hours of each of its days: its name, in amber while it lacks something, and what has to be done for it.
+private struct PlanHead: View {
+    @Environment(DayModel.self) private var model
+    var notice: DayNotice, gutter: CGFloat, shown: Bool
+    @State private var all = false
+    static let most = 4
+    var body: some View {
+        if let plan = model.drawn.plan(notice.id) {
+            let open = model.drawn.pending(plan, at: model.now), tasks = all ? open : Array(open.prefix(open.count > Self.most + 1 ? Self.most : open.count))
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(plan.title).font(.title3.weight(.bold)).foregroundStyle(open.isEmpty ? Color.ink : .amber).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    if !notice.detail.isEmpty { Text(notice.detail).font(.subheadline).foregroundStyle(Color.second) }
+                }.frame(minHeight: 34).contentShape(.rect).accessibilityElement(children: .combine).accessibilityIdentifier(shown ? "plan-\(plan.id)" : "plan-oculto")
+                    .contextMenu { Button("Quitar del calendario", systemImage: "trash", role: .destructive) { model.remove(plan: plan) } }
+                ForEach(tasks) { task in
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Button { model.finish(task) } label: { Check(on: model.leaving.contains(task.id), ring: .quiet.opacity(0.7)).font(.body).imageScale(.large).frame(width: gutter - 10, alignment: .trailing).padding(.trailing, 24).contentShape(.rect.inset(by: -6)) }.buttonStyle(.plain)
+                            .accessibilityLabel("Completar \(task.title)").accessibilityIdentifier(shown ? "plan-hecha-\(task.id)" : "plan-hecha-oculta")
+                        Button { model.openTask(task.id) } label: { Text(task.title).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain)
+                    }.padding(.leading, -20).frame(minHeight: 34).opacity(model.leaving.contains(task.id) ? 0.4 : 1)
+                }
+                if open.count > tasks.count { Button("y \(open.count - tasks.count) más") { withAnimation(Move.smooth) { all = true } }.font(.subheadline).foregroundStyle(Color.second).buttonStyle(.plain).frame(minHeight: 32) }
+            }.padding(.horizontal, 20).padding(.bottom, 4)
         }
     }
 }

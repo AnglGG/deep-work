@@ -5,6 +5,8 @@ INSTRUCTIONS = """Deep Work es la app de Ángel en su Mac: su día (bloques prop
 - Para «¿qué tengo hoy?» basta una llamada a ver_dia. Responde con horas y títulos, sin ids.
 - Al apuntar algo sin día ni prioridad: apúntalo ya, para que no se pierda, y pregunta lo que falte en una sola frase corta («Apuntado. ¿Para cuándo, y es urgente?»). Con la respuesta, \
 cambiar. Si dice que da igual, déjalo así. No preguntes lo que ya ha dicho ni lo que se entiende solo.
+- Lo que haya que recordar otro día va aquí y no a tu memoria ni a un hilo programado: si ibas a ofrecer «lo guardo y te aviso el día X», apúntalo con esa fecha y dilo.
+- Un viaje, una visita o cualquier cosa de días enteros, con sus dudas y pendientes, es un plan: apuntar_plan.
 - Para organizar: ver_dia → organizar (vista previa, no cambia nada) → enseña cómo queda → aplicar_plan cuando Ángel esté \
 de acuerdo. Si ya te pidió que lo hicieras sin preguntar, aplica directamente y cuéntale el resultado.
 - Para «¿en qué se me ha ido el tiempo?», ver_tiempo: di lo medido y también lo que quedó sin medir.
@@ -77,6 +79,14 @@ TOOLS = [
              "prioridad": {"type": "integer", "minimum": 1, "maximum": 4, "description": "1 urgente … 4 ninguna."},
              "otra_igual": {"type": "boolean", "description": "true solo si Ángel quiere dos iguales: lo mismo en diez minutos se escribe una vez."},
          })),
+    tool("apuntar_plan", "assistant_gather", "Apuntar un plan",
+         "Algo que ocupa uno o varios días enteros —un viaje, una visita, una boda— con lo que hay que hacer o decidir para él: «me voy el 7 a Bilbao y no sé cómo ir ni dónde dormir». "
+         "Sale encima de esos días en el calendario, y el iPhone le recuerda lo que falta antes de que llegue. Si ya hay un plan con ese nombre (ver_dia los da en «planes»), añade las tareas dentro; "
+         "con «fecha», además, lo cambia de día. Las dudas son tareas, cortas y con sus palabras: «Cómo ir». Lo que tenga hora, aparte y con apuntar.",
+         schema({"titulo": {"type": "string", "maxLength": 180, "description": "Corto: «Bilbao», «Ana», «Boda de Luis»."},
+                 "fecha": {"type": "string", "description": "AAAA-MM-DD, «hoy» o «mañana»: el primer día. Solo se puede omitir si el plan ya existe."},
+                 "hasta": {"type": "string", "description": "AAAA-MM-DD: el último día, si son varios."},
+                 "tareas": {"type": "array", "maxItems": 30, "items": {"type": "string", "maxLength": 180}, "description": "Lo que hay que hacer, decidir o averiguar para ese plan."}}, ["titulo"])),
     tool("cambiar", "assistant_change", "Cambiar una tarea",
          "Cambia el título, el día, la hora o la prioridad de una tarea que ya existe, solo lo que digas y todo junto: para «ponla urgente», «mejor el viernes», «a las cinco» o cuando "
          "Ángel contesta a lo que faltaba al apuntarla. Con hora le hace un bloque en el calendario; si ya tiene uno, muévelo con organizar.",

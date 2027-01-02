@@ -43,6 +43,8 @@ public struct PlannerItem: Equatable {
     public var active: Bool
     /// The second line when the caller words it («Notion · 1 h 30»); nil: the default.
     public var subtitle: String?
+    /// Of several days or one: something has to be done for it still.
+    public var asks = false
     /// Another project's block while the column is filtered (Proyectos): drawn at 35 %, still taking its slot.
     public var dimmed = false
     /// The Google colour chosen for this block or event: kept and editable, never painted («el color es la hora»).

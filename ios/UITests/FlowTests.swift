@@ -334,7 +334,7 @@ final class FlowTests: XCTestCase {
     func testOneGesture() {
         launch(); bar("Tareas")
         slide("tarea-b", right: true); title("A En curso"); wait("tarea-b", "en curso"); tap("deshacer"); wait("tarea-b", "siguiente")
-        slide("tarea-b", right: false); XCTAssertTrue(find("para-esperando").appears(within: patience)); picture("para-cuando"); tap("para-esperando"); title("A Esperando"); wait("tarea-b", "esperando"); tap("deshacer"); wait("tarea-b", "siguiente")
+        slide("tarea-b", right: false); XCTAssertTrue(find("para-algun-dia").appears(within: patience)); picture("para-cuando"); tap("para-algun-dia"); title("Sin fecha"); XCTAssertTrue(listed("tarea-b")); wait("tarea-b", "sin fecha"); tap("deshacer"); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); wait("tarea-b", "siguiente")
         tap("completar-f"); title("Hecha"); tap("deshacer"); XCTAssertTrue(find("tarea-f").appears(within: patience))
         bar("Día"); Thread.sleep(forTimeInterval: 1); find("hueco-13:00").press(forDuration: 0.8); let half = app.buttons["30 min"].firstMatch
         // Only what fits in that hour is offered.
@@ -489,5 +489,34 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Comprar pan'")).firstMatch.appears(within: patience)); picture("lista-grande")
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tarea-' AND label CONTAINS 'Comprar pan'")).firstMatch.tap(); XCTAssertTrue(find("ficha-Poner hora").appears(within: patience)); picture("ficha-grande"); tap("listo")
         bar("Día"); picture("dia-grande")
+    }
+
+    /// What takes days: over them in the week, over the hours of each, and the list by what each thing is for.
+    func testWhatTakesDays() {
+        launch("planes"); picture("planes-1-hoy")
+        tap("dia-2026-12-25"); XCTAssertTrue(app.staticTexts["Oporto"].firstMatch.appears(within: patience)); XCTAssertTrue(find("plan-hecha-p1").settles(within: patience)); picture("planes-2-dia")
+        tap("plan-hecha-p1"); XCTAssertTrue(find("plan-hecha-p1").leaves(within: patience)); tap("deshacer"); XCTAssertTrue(find("plan-hecha-p1").appears(within: patience))
+        tap("dia-2026-12-23"); XCTAssertTrue(app.staticTexts["Ana"].firstMatch.appears(within: patience))
+        bar("Tareas"); XCTAssertTrue(listed("tarea-p2")); picture("planes-3-tareas")
+        tap("tarea-p2"); tap("tarea-para"); app.buttons["Nada en concreto"].firstMatch.tap(); wait("tarea-para", "nada en concreto"); picture("planes-4-ficha"); tap("listo")
+        bar("Día"); tap("dia-2026-12-25"); XCTAssertTrue(find("plan-hecha-p1").settles(within: patience)); XCTAssertFalse(find("plan-hecha-p2").exists)
+    }
+
+    /// Said whole: what he says is kept, and then each thing is in its place. Badly understood, it goes back to his words.
+    func testSaidWhole() {
+        launch("ejemplo", ["-entiende", "1.5", "-dicho", "Tengo que pensar lo de Lisboa porque me voy el jueves a una cena y no sé cómo ir ni si me quedo a dormir"])
+        bar("Apuntar"); XCTAssertTrue(find("hablar").settles(within: patience)); picture("entero-1-micro")
+        tap("hablar"); XCTAssertTrue(app.buttons["Terminar"].firstMatch.appears(within: patience)); Thread.sleep(forTimeInterval: 1.2); picture("entero-2-hablando")
+        XCTAssertTrue(find("entendiendo").appears(within: patience)); picture("entero-3-leyendo")
+        XCTAssertTrue(find("entendido-plan").appears(within: patience)); XCTAssertTrue(find("entendido-Cena en Alfama").exists); XCTAssertTrue(find("entendido-Cómo ir").exists); picture("entero-4-en-su-sitio")
+        tap("deshacer-apuntado"); XCTAssertTrue(find("entendido-plan").leaves(within: patience)); XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tengo que pensar lo de Lisboa'")).firstMatch.appears(within: patience))
+        tap("apuntar-cerrar")
+    }
+
+    /// With the sheet closed before it is read, it is put in its places all the same. Typed, the same as said.
+    func testSaidWholeAndGone() {
+        launch("ejemplo", ["-entiende", "2"]); bar("Apuntar"); XCTAssertTrue(find("campo").appears(within: patience))
+        find("campo").typeText("Me voy a Lisboa el jueves a una cena y no sé cómo ir ni tampoco si me quedo a dormir\n\n")
+        XCTAssertTrue(app.staticTexts["Lisboa, 3 cosas"].firstMatch.appears(within: patience)); tap("dia-2026-12-24"); XCTAssertTrue(app.staticTexts["Lisboa"].firstMatch.appears(within: patience)); picture("entero-5-su-dia")
     }
 }

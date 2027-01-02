@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a task stands (GTD): what he is on, what can be done now, and the three ways of being for later.
-public enum TaskBucket: String, Codable, CaseIterable {
+public enum TaskBucket: String, Codable, CaseIterable, Sendable {
     case next, doing, waiting, dated, someday
     public static let later: [TaskBucket] = [.waiting, .dated, .someday]
 }
@@ -18,8 +18,9 @@ public struct TaskPlacement: Codable, Equatable {
 extension TaskBucket {
     /// `today`: "yyyy-MM-dd". `started`: worked on, or so in its board, since it was last put anywhere.
     /// A future date keeps a task for that day, unless he put it among the next ones: then it is when it is due.
-    public static func of(_ item: TaskItem, placed: TaskPlacement.Kind? = nil, started: Bool = false, today: String) -> TaskBucket {
-        let ahead = item.due.map { $0.date > today } ?? false
+    /// `plan`: the first day of what it is for («Bilbao», in the calendar). With no day of its own, it has that one.
+    public static func of(_ item: TaskItem, placed: TaskPlacement.Kind? = nil, started: Bool = false, plan: String? = nil, today: String) -> TaskBucket {
+        let ahead = (item.due?.date ?? plan).map { $0 > today } ?? false
         // One that repeats is done until its next day.
         if ahead, item.repeats != nil { return .dated }
         if started { return .doing }
@@ -30,7 +31,7 @@ extension TaskBucket {
         case .someday: return .someday
         case .later, nil: break
         }
-        if item.due == nil || ahead {
+        if item.due == nil && plan == nil || ahead {
             if item.labels.contains(TaskLabels.waiting) { return .waiting }
             if item.labels.contains(TaskLabels.someday), !ahead { return .someday }
         }

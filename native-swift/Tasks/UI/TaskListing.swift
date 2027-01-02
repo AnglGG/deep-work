@@ -10,16 +10,19 @@ struct TaskSection: Equatable {
     /// Under the title, for one that says something rather than names a group.
     var detail: String?
     var bucket: TaskBucket?
+    /// What these are for, in place of its own group: «Bilbao», and «jueves 7» beside it.
+    var plan: TaskPlan?
 }
 
 /// The list, top to bottom: the suggestion while filling a gap, «En curso» (the block in progress and what was started), «Siguiente»
-/// (what can be done now), «Más tarde» (folded: waiting, with a day, someday) and today's done ones. In each, by priority and on the same
+/// (what can be done now), «Más tarde» (folded: by what each is for, «Bilbao», and then with a day and without one) and today's done ones. In each, by priority and on the same
 /// one by day. On the board the same groups stand side by side, without the done ones, and empty ones stay: they are places to drop on.
 /// Placing a task in a planned block keeps it where it is until completed. A subtask whose parent is listed goes inside the parent's
 /// row; yearly reminders are memos.
 struct TaskListing {
     static let noneTitle = "Sin prioridad", parkedTitle = "Más tarde"
-    static let titles: [TaskBucket: String] = [.doing: "En curso", .next: "Siguiente", .waiting: "Esperando", .dated: "Con fecha", .someday: "Algún día"]
+    /// What waits for somebody has no day either: they are read together.
+    static let titles: [TaskBucket: String] = [.doing: "En curso", .next: "Siguiente", .waiting: "Sin fecha", .dated: "Con fecha", .someday: "Sin fecha"]
     static let priorityTitles: [(level: Int, title: String)] = [(1, "P1"), (2, "P2"), (3, "P3"), (4, noneTitle)]
     var sections: [TaskSection] = []
     var children: [String: [TaskItem]] = [:]
@@ -81,12 +84,21 @@ struct TaskListing {
         func add(_ kind: TaskSection.Kind, _ title: String?, _ items: [TaskItem], _ bucket: TaskBucket? = nil) {
             if !items.isEmpty || board { sections.append(TaskSection(kind: kind, title: title, items: items, bucket: bucket)) }
         }
-        let later = TaskBucket.later.map { ($0, group($0)) }
+        // What is for something of the calendar is read under its name; what he can do now or is doing stays where that is.
+        var parked: [TaskSection] = []
+        for plan in context.plans {
+            let own = Set(plan.tasks), items = TaskOrder.byPriority(TaskBucket.later.flatMap { groups[$0] ?? [] }.filter { own.contains($0.id) }, first: first)
+            guard !items.isEmpty else { continue }
+            for bucket in TaskBucket.later { groups[bucket]?.removeAll { own.contains($0.id) } }
+            parked.append(TaskSection(kind: .later, title: plan.title, items: items, plan: plan))
+        }
+        groups[.someday, default: []] += groups.removeValue(forKey: .waiting) ?? []
+        for bucket in [TaskBucket.dated, .someday] where board || groups[bucket]?.isEmpty == false { parked.append(TaskSection(kind: .later, title: Self.titles[bucket], items: group(bucket), bucket: bucket)) }
         if board {
             add(.pending, Self.titles[.next], group(.next), .next)
             add(.running, Self.titles[.doing], running + group(.doing), .doing)
             add(.parked, Self.parkedTitle, [])
-            for (bucket, items) in later { add(.later, Self.titles[bucket], items, bucket) }
+            sections += parked
             return
         }
         if let suggestion { add(.suggestion, nil, roots.filter { $0.id == suggestion && !$0.completed && !seen.contains($0.id) }) }
@@ -95,10 +107,10 @@ struct TaskListing {
             add(.running, Self.titles[.doing], running + group(.doing), .doing)
             add(.pending, Self.titles[.next], group(.next), .next)
         }
-        let count = later.reduce(0) { $0 + $1.1.count }
+        let count = parked.reduce(0) { $0 + $1.items.count }
         if count > 0 {
             sections.append(TaskSection(kind: .parked, title: "\(Self.parkedTitle) · \(count)" + (parkedOpen ? " ▾" : " ▸"), items: []))
-            if parkedOpen { for (bucket, items) in later { add(.later, Self.titles[bucket], items, bucket) } }
+            if parkedOpen { sections += parked }
         }
         let done = roots.filter { $0.completed && $0.due?.date == key }
         if !filling { add(.done, "Hecho · \(done.count)", done) }

@@ -21,7 +21,7 @@ struct RootView: View {
         .tabViewBottomAccessory(isEnabled: model.toast != nil) { if let toast = model.toast { ToastView(toast: toast) } }
         .sheet(item: $model.sheet, onDismiss: { covered = model.sheet != nil; model.closed() }) { sheet in
             switch sheet {
-            case .capture: JotView(agenda: model.saved, now: model.now, session: $model.session, recent: model.recent, typed: model.typed, done: model.close, takeBack: model.takeBack, leave: model.leaveCapture, undo: model.undo)
+            case .capture: JotView(agenda: model.saved, now: model.now, session: $model.session, recent: model.recent, typed: model.typed, done: model.close, takeBack: model.takeBack, leave: model.leaveCapture, undo: model.undo, speak: model.speak, hearing: model.hearing, levels: model.levels, asSaid: model.asSaid)
             case .task(let id): if let task = model.saved.task(id) { TaskSheet(task: task) }
             case .later(let id): if let task = model.saved.task(id) { LaterSheet(task: task) }
             case .free(let id): if let one = model.saved.free?.first(where: { $0.id == id }) { FreeSheet(one: one) }
@@ -117,9 +117,14 @@ private struct DayCell: View {
                     .frame(width: 36, height: 36).background(on ? (today ? Color.hour(hour) : .white) : .clear, in: .circle)
                 // How the day is before opening it: its blocks, in the colour of their hour.
                 HStack(spacing: 3) { ForEach(blocks.filter { !$0.isEvent }.prefix(4)) { Circle().fill(Color.hour($0.start.hour)).frame(width: 5, height: 5) } }.frame(height: 6)
+                // What takes whole days is one line over all of them.
+                let plan = model.plan(on: day)
+                UnevenRoundedRectangle(topLeadingRadius: plan?.day == day ? 2 : 0, bottomLeadingRadius: plan?.day == day ? 2 : 0, bottomTrailingRadius: plan?.last == day ? 2 : 0, topTrailingRadius: plan?.last == day ? 2 : 0)
+                    .fill(plan.map { model.agenda.pending($0, at: model.now).isEmpty ? Color.quiet : .amber } ?? .clear).frame(height: 4)
+                    .padding(.leading, plan?.day == day ? 10 : 0).padding(.trailing, plan?.last == day ? 10 : 0)
             }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect).transaction(value: on) { $0.animation = nil } // Fading, the number went through black on black.
         }.buttonStyle(.plain)
-            .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue(blocks.isEmpty ? (model.agenda.alone == true ? "" : "Libre") : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques")
+            .accessibilityLabel(Spanish.title(day, model.calendar) + (today ? ", hoy" : "")).accessibilityValue((model.plan(on: day).map { $0.title + ", " } ?? "") + (blocks.isEmpty ? (model.agenda.alone == true ? "" : "Libre") : blocks.count == 1 ? "1 bloque" : "\(blocks.count) bloques"))
             .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("dia-\(day)")
     }
 }

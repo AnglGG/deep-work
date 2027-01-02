@@ -1,4 +1,6 @@
 import Foundation
+import CaptureDomain
+import CaptureUI
 import CaptureAdapter
 import CaptureDomain
 import TasksDomain
@@ -39,6 +41,11 @@ public struct OrganizerServices {
     public var frontPage: @MainActor () -> (@Sendable () async -> CaptureLink?)? = { nil }
     /// The permissions `frontPage` needs, for Ajustes; nil in fixtures.
     public var frontPermits: (any FrontPermitting)?
+    /// Who reads what he says whole, and how it is asked: nil, or no answer, and it stays as he said it. nil in fixtures.
+    public var reader: CaptureReader?
+    public var ask: @Sendable (Data) async -> Data? = { _ in nil }
+    /// Listens until it is over, with all that has been said each time; `stop` from the same button. nil: there is no microphone here.
+    public var listen: CaptureListening?
     /// Reminders' access in words for Ajustes when it is not granted; nil when it is (or in fixtures).
     public var remindersStatus: () -> String? = { nil }
     /// Notion workspaces of `organizer.json` (one token field each in Ajustes); empty when Notion is not configured.

@@ -591,7 +591,7 @@ private final class Slate: SyncStore { var data: Data?; func load() throws -> Da
     // Weeks before they are shown, for the notices that come in time; from what is kept here, and no further.
     // By days, not hours: this one is the eve of the clocks going back.
     func on(_ days: Int) -> Date { organizer.calendar.date(byAdding: .day, value: days, to: fixture.today)! }
-    var trip = fixture.event("Viaje a Lisboa", on(40), on(43)), remote = fixture.event("Muy lejos", on(90), on(91)); trip.allDay = true; remote.allDay = true; service.events += [trip, remote]
+    var trip = fixture.event("Viaje a Lisboa", on(40), on(43)), remote = fixture.event("Muy lejos", on(90), on(91), foreign: true); trip.allDay = true; remote.allDay = true; service.events += [trip, remote]
     let distant = try again.perform([.addReminder(SyncReminder(id: "lejos", title: "Cumpleaños de Luis", due: SyncDue(day: OrganizerFixture.day(hour(9), 45)), yearly: true))]); stand(at: 23.4); organizer.render(); pass()
     let ahead = again.picture.further ?? [], near = again.picture.reminders.map(\.title)
     try check("sync: what is weeks ahead goes too, apart, and only what is dated (\(ahead.map { $0.title + " " + $0.due.day + ($0.yearly ? " anual" : "") }), cerca \(near), se espera \(OrganizerFixture.day(hour(9), 40)))", Set(ahead.map(\.title)) == ["Viaje a Lisboa", "Cumpleaños de Luis"] && !near.contains("Viaje a Lisboa") && !near.contains("Cumpleaños de Luis")

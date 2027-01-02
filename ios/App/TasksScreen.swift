@@ -13,7 +13,7 @@ struct TasksScreen: View {
         let tasks = model.listed.filter { !all.tasks.contains($0.id) }
         // As on the Mac: where each one stands, and in each place by priority and by day.
         let shown = Set(tasks.map(\.id)), board = model.board.mapValues { $0.filter { shown.contains($0.id) } }, doing = board[.doing] ?? [], next = board[.next] ?? []
-        let after = TaskBucket.later.map { ($0, board[$0] ?? []) }.filter { !$0.1.isEmpty }
+        let after = model.drawn.later(at: model.now, model.calendar).map { var group = $0; group.tasks.removeAll { !shown.contains($0.id) }; return group }.filter { !$0.tasks.isEmpty }
         let unclear = model.unclear
         // With nothing of his left to do, the first ones of nobody's.
         let offered = tasks.isEmpty && model.agenda.alone != true ? Array(model.agenda.nobodys(backlog: false).prefix(3)) : []
@@ -33,10 +33,14 @@ struct TasksScreen: View {
                 }
                 if !next.isEmpty { heading("Siguiente", first: front.isEmpty && doing.isEmpty, .next); ForEach(next) { TaskRow(task: $0, bucket: .next) } }
                 if !after.isEmpty {
-                    LaterFold(count: after.reduce(0) { $0 + $1.1.count }, open: $unfolded)
-                    if unfolded { ForEach(after, id: \.0) { bucket, tasks in
-                        Text(bucket.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.second).padding(.top, 8).accessibilityAddTraits(.isHeader).listRowInsets(.vertical, 0).listRowBackground(Color.black).listRowSeparator(.hidden)
-                        ForEach(tasks) { TaskRow(task: $0, bucket: bucket) }
+                    LaterFold(count: after.reduce(0) { $0 + $1.tasks.count }, open: $unfolded)
+                    if unfolded { ForEach(after) { group in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(group.plan?.title ?? group.bucket.name).font(group.plan == nil ? .subheadline.weight(.medium) : .headline).foregroundStyle(group.plan == nil ? Color.second : .ink)
+                            if let plan = group.plan { Spacer(minLength: 8); Text(PlanDays.text(plan, model)).font(.subheadline).foregroundStyle(Color.second) }
+                        }.padding(.top, group.plan == nil ? 8 : 12).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader).accessibilityIdentifier("grupo-" + group.id)
+                            .listRowInsets(.vertical, 0).listRowBackground(Color.black).listRowSeparator(.hidden)
+                        ForEach(group.tasks) { TaskRow(task: $0, bucket: group.bucket) }
                     } }
                 }
                 if !later.isEmpty { heading("Que no se te olvide", first: tasks.isEmpty && front.isEmpty, .second); ForEach(later) { if case let .date(r, day) = $0 { reminder(r, day) } } }
@@ -131,7 +135,8 @@ struct LaterSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) { Text(task.title).font(.title2.weight(.semibold)); Text("¿Para cuándo?").foregroundStyle(Color.second) }.padding(.horizontal, 8).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
-                    choice("Esperando a alguien", "", "esperando") { model.place(task, .waiting) }
+                    // What it is for, before when: with that it has its time.
+                    ForEach(model.plans.prefix(4)) { plan in if plan.tasks?.contains(task.id) != true { choice("Para " + plan.title, PlanDays.text(plan, model), "plan-" + plan.id) { model.put(task, in: plan) } } }
                     if dated {
                         choice("Mañana", day(model.today.adding(1, model.calendar)), "manana") { model.postpone(task, to: model.today.adding(1, model.calendar)) }
                         if friday > model.today.adding(1, model.calendar) { choice("Viernes", day(friday), "viernes") { model.postpone(task, to: friday) } }
@@ -142,7 +147,7 @@ struct LaterSheet: View {
                                        in: model.today.adding(1, model.calendar).start(model.calendar)..., displayedComponents: .date).datePickerStyle(.graphical).tint(Color.later).transition(.opacity)
                         }
                     }
-                    choice("Algún día", "", "algun-dia") { model.place(task, .someday) }
+                    choice("Sin fecha", "", "algun-dia") { model.place(task, .someday) }
                 }
             }.padding(.horizontal, 14).padding(.top, 26).padding(.bottom, 8).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
         }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden).presentationDetents([.height(tall)]).presentationDragIndicator(.visible).presentationBackground(Color.surface)
@@ -155,8 +160,18 @@ struct LaterSheet: View {
     }
 }
 extension TaskBucket {
-    var name: String { switch self { case .next: "Siguiente"; case .doing: "En curso"; case .waiting: "Esperando"; case .dated: "Con fecha"; case .someday: "Algún día" } }
+    var name: String { switch self { case .next: "Siguiente"; case .doing: "En curso"; case .dated: "Con fecha"; case .waiting, .someday: "Sin fecha" } }
     var color: Color { switch self { case .next: .next; case .doing: .doing; case .waiting, .dated, .someday: .later } }
+}
+
+/// «hoy», «jueves 7», «lun 4 a mié 6», «5 jun».
+@MainActor enum PlanDays {
+    static func text(_ plan: Reminder, _ model: DayModel) -> String {
+        let left = plan.day.days(since: model.today, model.calendar), far = left > 20
+        func short(_ day: Day) -> String { far ? "\(day.day) \(Spanish.shortMonth(day))" : "\(Spanish.weekday(day, model.calendar).prefix(3)) \(day.day)" }
+        if plan.last > plan.day { return short(plan.day) + " a " + short(plan.last) }
+        return left == 0 ? "hoy" : left == 1 ? "mañana" : far ? short(plan.day) : "\(Spanish.weekday(plan.day, model.calendar)) \(plan.day.day)"
+    }
 }
 
 /// At the end of the list, once: with either answer it goes for good.

@@ -15,8 +15,8 @@ enum TaskAction: Equatable {
         case .date: "Fecha"
         case .doing: "En curso"
         case .next: "Siguiente"
-        case .inbox: "Sin fecha"
-        case .someday: "Algún día"
+        case .inbox: "Quitar fecha"
+        case .someday: "Más tarde, sin fecha"
         case .waiting: "Esperando a alguien"
         case .edit: "Editar"
         case .delete: "Eliminar"
@@ -48,7 +48,6 @@ enum TaskActions {
         var actions: [TaskAction] = [.date]
         if day != nil || someday || waiting { actions.append(.inbox) }
         if !someday { actions.append(.someday) }
-        if !waiting { actions.append(.waiting) }
         actions += (1...4).filter { $0 != item.priority }.map(TaskAction.priority)
         return actions + [.edit, .delete]
     }

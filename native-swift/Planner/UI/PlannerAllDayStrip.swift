@@ -18,7 +18,7 @@ final class PlannerAllDayStrip: NSView, NSViewToolTipOwner {
         var rect: NSRect, item: PlannerItem, more: [PlannerItem] = []
         var title: String { more.isEmpty ? item.title : "+\(more.count) más" }
         var help: String { "Todo el día · " + (more.isEmpty ? item.title : more.map(\.title).joined(separator: " · ")) }
-        var spoken: String { more.isEmpty ? item.title + ", todo el día" : "\(more.count) más, todo el día: " + more.map(\.title).joined(separator: ", ") }
+        var spoken: String { more.isEmpty ? item.title + ", todo el día" + (item.asks ? ", falta algo" : "") : "\(more.count) más, todo el día: " + more.map(\.title).joined(separator: ", ") }
     }
     static let rows = 3
     private(set) var pills: [Pill] = []
@@ -33,17 +33,31 @@ final class PlannerAllDayStrip: NSView, NSViewToolTipOwner {
     }
     private var elements: [Element] = []
 
-    func height(for geometry: PlannerGeometry) -> CGFloat {
-        guard !items.isEmpty else { return 0 }
-        var maxRows = 0
-        for day in geometry.days {
-            let next = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86400)
-            let count = items.filter { $0.start < next && $0.end > day }.count
-            maxRows = max(maxRows, min(count, Self.rows))
+    /// Each item over the days on screen that it takes, in the first row free all along; `rest`: those with no row, day by day.
+    private func arrange(_ geometry: PlannerGeometry) -> (placed: [(item: PlannerItem, days: ClosedRange<Int>, row: Int)], rest: [Int: [PlannerItem]], rows: Int) {
+        let days = geometry.days
+        func ends(_ index: Int) -> Date { Calendar.current.date(byAdding: .day, value: 1, to: days[index]) ?? days[index].addingTimeInterval(86400) }
+        // The long ones first, or a short one would cut them.
+        let spans = items.compactMap { item -> (item: PlannerItem, days: ClosedRange<Int>)? in
+            let on = days.indices.filter { item.start < ends($0) && item.end > days[$0] }
+            return on.first.map { (item, $0...on.last!) }
+        }.enumerated().sorted { ($0.element.days.lowerBound, -$0.element.days.count, $0.offset) < ($1.element.days.lowerBound, -$1.element.days.count, $1.offset) }.map(\.element)
+        var taken = days.map { _ in Set<Int>() }, placed: [(PlannerItem, ClosedRange<Int>, Int)] = []
+        for span in spans {
+            let row = (0...).first { row in span.days.allSatisfy { !taken[$0].contains(row) } }!
+            span.days.forEach { taken[$0].insert(row) }; placed.append((span.item, span.days, row))
         }
-        guard maxRows > 0 else { return 0 }
-        return Self.top * 2 + CGFloat(maxRows) * Self.rowHeight + CGFloat(max(0, maxRows - 1)) * Self.rowGap
+        // A day with more than fits says how many in its last row.
+        let crowded = Set(days.indices.filter { (taken[$0].max() ?? -1) >= Self.rows })
+        var rest: [Int: [PlannerItem]] = [:]
+        placed = placed.filter { item, span, row in
+            guard row >= Self.rows - 1, span.contains(where: crowded.contains) else { return true }
+            span.forEach { rest[$0, default: []].append(item) }; return false
+        }
+        return (placed, rest, max(placed.map { $0.2 + 1 }.max() ?? 0, rest.isEmpty ? 0 : Self.rows))
     }
+    func height(for geometry: PlannerGeometry) -> CGFloat { items.isEmpty ? 0 : Self.height(arrange(geometry).rows) }
+    private static func height(_ rows: Int) -> CGFloat { rows == 0 ? 0 : top * 2 + CGFloat(rows) * rowHeight + CGFloat(rows - 1) * rowGap }
 
     private func refresh() {
         pills = []
@@ -53,20 +67,15 @@ final class PlannerAllDayStrip: NSView, NSViewToolTipOwner {
             needsDisplay = true
             return
         }
-        var maxRows = 0
-        for (index, day) in columns.days.enumerated() {
-            let next = columns.days.indices.contains(index + 1) ? columns.days[index + 1] : day.addingTimeInterval(86400)
-            let dayItems = items.filter { $0.start < next && $0.end > day }
-            maxRows = max(maxRows, min(dayItems.count, Self.rows))
-            let x = columns.columnX(index) + Self.inset
-            let width = max(20, columns.itemSpan(index).width - Self.inset * 2)
-            let shown = dayItems.count > Self.rows ? Self.rows - 1 : dayItems.count
-            for (row, item) in dayItems.prefix(shown + 1).enumerated() {
-                let y = Self.top + CGFloat(row) * (Self.rowHeight + Self.rowGap)
-                pills.append(Pill(rect: NSRect(x: x, y: y, width: width, height: Self.rowHeight), item: item, more: row < shown ? [] : Array(dayItems.dropFirst(shown))))
-            }
+        let (placed, rest, rows) = arrange(columns)
+        func rect(_ days: ClosedRange<Int>, _ row: Int) -> NSRect {
+            let x = columns.columnX(days.lowerBound) + Self.inset, last = columns.columnX(days.upperBound) + columns.itemSpan(days.upperBound).width
+            return NSRect(x: x, y: Self.top + CGFloat(row) * (Self.rowHeight + Self.rowGap), width: max(20, last - x - Self.inset), height: Self.rowHeight)
         }
-        preferredHeight = maxRows == 0 ? 0 : Self.top * 2 + CGFloat(maxRows) * Self.rowHeight + CGFloat(max(0, maxRows - 1)) * Self.rowGap
+        pills = placed.map { Pill(rect: rect($0.days, $0.row), item: $0.item) }
+            + rest.sorted { $0.key < $1.key }.map { day, items in Pill(rect: rect(day...day, Self.rows - 1), item: items[0], more: items.count > 1 ? items : []) }
+        pills.sort { ($0.rect.minX, $0.rect.minY) < ($1.rect.minX, $1.rect.minY) }
+        preferredHeight = Self.height(rows)
         removeAllToolTips()
         // AppKit does not keep the owner: a text made here would be gone when the pointer asks for it.
         for pill in pills { addToolTip(pill.rect, owner: self, userData: nil) }
@@ -127,9 +136,11 @@ final class PlannerAllDayStrip: NSView, NSViewToolTipOwner {
         guard !pills.isEmpty else { return }
         for pill in pills {
             let path = NSBezierPath(continuousRect: pill.rect.insetBy(dx: 0.5, dy: 0.5), radius: 6)
-            palette.soft.setFill(); path.fill()
+            // Of his colour while something has to be done for it; once all is, it is only to be known.
+            let asks = pill.more.isEmpty ? pill.item.asks : pill.more.contains(where: \.asks)
+            (asks ? palette.asks : palette.soft).setFill(); path.fill()
             let title = PlannerText.compactTitle(pill.title, width: max(1, pill.rect.width - 14), font: Self.font)
-            PlannerText.draw(title, x: pill.rect.minX + 7, top: pill.rect.minY, height: pill.rect.height, font: Self.font, color: pill.item.kind == .event || !pill.more.isEmpty ? palette.muted : palette.foreground)
+            PlannerText.draw(title, x: pill.rect.minX + 7, top: pill.rect.minY, height: pill.rect.height, font: Self.font, color: asks ? palette.onAsks : pill.item.editable ? palette.foreground : palette.muted)
         }
     }
 }

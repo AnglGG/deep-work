@@ -94,6 +94,14 @@ struct TaskSheet: View {
             }
         }
         Divider().padding(.leading, 50)
+        if !model.plans.isEmpty {
+            let plan = model.agenda.plan(of: task.id)
+            Menu {
+                ForEach(model.plans) { one in Button(one.title + ", " + PlanDays.text(one, model), systemImage: one.id == plan?.id ? "checkmark" : "calendar") { model.put(task, in: one) } }
+                if plan != nil { Button("Nada en concreto", systemImage: "minus") { model.put(task, in: nil) } }
+            } label: { row("Para", "flag", plan?.title ?? "Nada en concreto", mark: plan == nil ? nil : .amber, arrow: "chevron.up.chevron.down") }.accessibilityLabel("Para, " + (plan?.title ?? "nada en concreto")).accessibilityIdentifier("tarea-para")
+            Divider().padding(.leading, 50)
+        }
         Menu { Picker("Prioridad", selection: Binding { task.priority ?? 4 } set: { model.setPriority(task, $0 == 4 ? nil : $0) }) { PriorityNames() } }
             label: { row("Prioridad", "exclamationmark", urgency ?? "Ninguna", mark: task.priority == nil ? nil : .orange, arrow: "chevron.up.chevron.down") }
             .accessibilityLabel(urgency.map { "Prioridad " + $0.lowercased() } ?? "Sin prioridad").accessibilityIdentifier("prioridad")

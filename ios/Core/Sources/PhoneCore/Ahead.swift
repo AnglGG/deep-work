@@ -136,6 +136,8 @@ extension Agenda {
         func add(_ one: Ahead) { if one.day >= today, keys.insert(one.key).inserted { all.append(one) } }
         // His own words before the calendar's: both may say the same birthday.
         for r in (reminders + (further ?? [])).sorted(by: { !$0.id.hasPrefix("event:") && $1.id.hasPrefix("event:") }) where r.yearly || r.id.hasPrefix("event:") {
+            // With what it needs inside, that is what is said of it (`NudgePlan`).
+            if r.isPlan, r.tasks?.isEmpty == false { continue }
             if let kind = Ahead.read(r.title, date: true) {
                 var one = Ahead(kind: kind, title: r.title, day: r.next(from: today, calendar))
                 if case .birthday = kind { one.also = contacts(of: r, from: today, calendar).map { "\($0)-\(one.day.year)" }; one.answered = one.also.first { answers?[$0] != nil } }

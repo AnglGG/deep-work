@@ -60,7 +60,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         return menu
     }
 
-    /// The actions, with «Fecha ▸» and «Añadir a un bloque ▸» (each block not ended yet).
+    /// The actions, with «Fecha ▸» and «Añadir a ▸» (what is ahead in the calendar, and each block not ended yet).
     func rowMenu(bar: Bool = false) -> NSMenu {
         let menu = TaskActions.menu(actions) { [weak self] in self?.perform($0) }
         if openButton != nil { menu.insertItem(TaskMenuAction(title: "Abrir enlace", keyEquivalent: "") { [weak self] in self.map { $0.onOpenLink($0.item.id) } }, at: 0) }
@@ -70,7 +70,7 @@ extension TaskRowView: NSDraggingSource, PointerCursor {
         }
         let blocks = blockOptions()
         if !blocks.isEmpty {
-            let parent = NSMenuItem(title: "Añadir a un bloque", action: nil, keyEquivalent: ""), submenu = NSMenu(title: parent.title)
+            let parent = NSMenuItem(title: "Añadir a", action: nil, keyEquivalent: ""), submenu = NSMenu(title: parent.title)
             submenu.autoenablesItems = false
             for block in blocks { submenu.addItem(TaskMenuAction(title: block.label, keyEquivalent: "") { [weak self] in self?.onAddToBlock(block.id) }) }
             parent.submenu = submenu

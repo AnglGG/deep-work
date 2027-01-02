@@ -53,6 +53,7 @@ extension DesktopOrganizer {
     /// Where each task was put, which are started and what was worked on each.
     func placeTasks(_ context: inout TaskColumnContext, now: Date) {
         let worked = workedTasks(now)
+        context.plans = planColumn(now)
         context.placed = state.placed.mapValues(\.kind)
         for (id, seconds) in worked.seconds { context.worked[id] = Int((seconds / 60).rounded()) }
         for (id, last) in worked.last where last > state.placed[id]?.at ?? .distantPast { context.started.insert(id) }
@@ -110,6 +111,8 @@ extension DesktopOrganizer {
         guard let item = tasks.item(id: id), !item.completed else { return }
         defer { render() }
         if bucket == .dated, day == nil { return }
+        // Put by hand among the others of later: it is no longer for that.
+        if TaskBucket.later.contains(bucket), let plan = planColumn(now()).first(where: { $0.tasks.contains(id) }) { leavePlan(id, plan.id) }
         let (changes, kind) = moving(item, to: bucket, day: day)
         let name = "A \(TaskColumnView.name(bucket))."
         if changes.isEmpty { keepPlace(id, kind, name) }

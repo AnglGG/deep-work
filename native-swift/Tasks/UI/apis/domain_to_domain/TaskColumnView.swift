@@ -82,6 +82,8 @@ public final class TaskColumnView: NSView {
     public var onOpenLink: (String) -> Void = { _ in }
     public var onPlan: ((String) -> Void)?
     /// «Añadir a un bloque ▸» on a row (task id, block id): the same as dropping the task on that block.
+    /// Beside «Nueva tarea»: the same field, listening. nil: no microphone.
+    public var onSpeak: (() -> Void)? { didSet { speak.press = onSpeak ?? {}; speak.isHidden = onSpeak == nil; needsLayout = true } }
     public var onAddToBlock: ((String, String) -> Void)?
     /// A task put by hand where it stands now; with `date`, among those with a day.
     public var onPlace: (_ id: String, _ bucket: TaskBucket, _ date: String?) -> Void = { _, _, _ in }
@@ -101,7 +103,7 @@ public final class TaskColumnView: NSView {
     let headingView = TaskHeading()
     /// The fades where rows slide under the heading and over the foot.
     let edge = TaskScrollEdge(bottom: false), footEdge = TaskScrollEdge(bottom: true)
-    let newTask: TaskButton, filterButton: TaskButton, emptyAction: TaskButton, parkedToggle: TaskButton
+    let speak = TaskMic(), newTask: TaskButton, filterButton: TaskButton, emptyAction: TaskButton, parkedToggle: TaskButton
     static let durationPresets: [(minutes: Int, label: String)] = [(30, "30 min"), (60, "1 h"), (90, "1 h 30"), (120, "2 h"), (180, "3 h")]
     private(set) var composeDurationPills: [TaskButton] = []
     let composeCancel: TaskButton, composeCommit: TaskButton
@@ -152,7 +154,7 @@ public final class TaskColumnView: NSView {
         scrollToken = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView,
                                                              queue: .main) { [weak self] _ in self?.followDetail(); self?.scrolled() }
         headingView.paint = { [weak self] in self?.drawHeading() }
-        for view in [headingView, scroll, edge, footEdge, freeSwitch, newTask, filterButton, composeCancel, composeCommit] + composeDurationPills as [NSView] {
+        for view in [headingView, scroll, edge, footEdge, freeSwitch, newTask, speak, filterButton, composeCancel, composeCommit] + composeDurationPills as [NSView] {
             addSubview(view)
         }
         registerForDraggedTypes([TasksUI.dragType])
@@ -228,7 +230,7 @@ public final class TaskColumnView: NSView {
         filterButton.isHidden = projects.list.isEmpty; filterButton.title = projects.label
         filterButton.tint = projects.filter.isEmpty ? nil : style.foreground
         filterButton.setAccessibilityLabel("Filtrar por proyecto: " + projects.label)
-        newTask.isHidden = emptyHint != nil
+        newTask.isHidden = emptyHint != nil; speak.isHidden = newTask.isHidden || onSpeak == nil
 
         let isComposing = composing != nil
         composeCancel.isHidden = !isComposing; composeCommit.isHidden = !isComposing
@@ -391,6 +393,7 @@ public final class TaskColumnView: NSView {
         let filter = filterButton.isHidden ? 0 : min(width * 0.6, filterButton.fittingWidth)
         filterButton.frame = NSRect(x: Self.inset + width - filter, y: foot + 2, width: filter, height: Self.footHeight - 4)
         newTask.frame = NSRect(x: Self.inset + TaskRowView.leading - 10, y: foot + 2, width: min(newTask.fittingWidth, width - filter - 4), height: Self.footHeight - 4)
+        speak.frame = NSRect(x: newTask.frame.maxX + 6, y: newTask.frame.midY - TaskMic.side / 2, width: TaskMic.side, height: TaskMic.side)
         if composing != nil {
             let barY = foot + Self.footHeight + 6, barH: CGFloat = 28
             let cancelW = max(68, composeCancel.fittingWidth)
@@ -421,6 +424,7 @@ public final class TaskColumnView: NSView {
         parkedToggle.isHidden = !listing.sections.contains { [.parked, .backlog].contains($0.kind) && $0.title != nil }  // Once: hidden and back, it would lose the keyboard.
         for section in listing.sections {
             if section.kind == .offer { document.said = (section.title ?? "", section.detail ?? "", y); y += 54 } else { open(section.title, color(of: section), folds: [.parked, .backlog].contains(section.kind)) }
+            if let plan = section.plan { titles.append(day(of: plan, right: Self.inset + inner - TaskRowView.leading, y: y - Self.sectionTitle)) }
             if [.parked, .backlog].contains(section.kind), let title = section.title {
                 parkedToggle.frame = NSRect(x: Self.inset + 4, y: y - Self.sectionTitle - 4, width: inner - 8, height: Self.sectionTitle + 4)
                 parkedToggle.setAccessibilityLabel(title.dropLast(2) + ((showsFree ? backlogOpen : parkedOpen) ? ", desplegado" : ", plegado"))
@@ -453,14 +457,19 @@ public final class TaskColumnView: NSView {
         updateEdges()
     }
 
-    private func color(of section: TaskSection) -> NSColor? { section.kind == .parked ? style.later : section.kind == .later ? nil : section.bucket.map(style.bucket) }
+    private func color(of section: TaskSection) -> NSColor? { section.kind == .parked ? style.later : section.kind == .later ? section.plan == nil ? nil : style.foreground : section.bucket.map(style.bucket) }
+    /// When it is, at the other end of its name.
+    private func day(of plan: TaskPlan, right: CGFloat, y: CGFloat) -> TaskDocumentView.Title {
+        let width = ceil((plan.when as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 8
+        return .init(text: plan.when, x: right - width, y: y, width: width, color: nil, hint: true)
+    }
 
     static let laneGap: CGFloat = 28, laneTitle: CGFloat = 38, laneMost: CGFloat = 440
     /// Three columns under one scroll: «Siguiente», «En curso» and «Más tarde» with its three groups.
     private func layoutBoard() {
         let width = scroll.contentSize.width > 0 ? scroll.contentSize.width : bounds.width
         let lane = min(Self.laneMost, ((width - 2 * Self.inset - 2 * Self.laneGap) / 3).rounded(.down))
-        var bottoms: [CGFloat] = [0, 0, 0], titles: [TaskDocumentView.Title] = [], zones: [(bucket: TaskBucket, rect: NSRect)] = []
+        var bottoms: [CGFloat] = [0, 0, 0], titles: [TaskDocumentView.Title] = [], zones: [TaskDocumentView.Zone] = []
         document.said = nil; document.empty = nil; document.emptyDetail = nil
         parkedToggle.isHidden = true; emptyAction.isHidden = true
         for memo in memoRows { memo.isHidden = true }
@@ -473,7 +482,10 @@ public final class TaskColumnView: NSView {
             }
             switch section.kind {
             case .offer: document.said = (section.title ?? "", section.detail ?? "", y); y += 54
-            case .later: y += 4; title(section.title ?? "", 13, 24, nil)
+            case .later:
+                y += 4
+                if let plan = section.plan { titles.append(day(of: plan, right: x + lane - TaskRowView.leading, y: y)) }
+                title(section.title ?? "", 13, 24, color(of: section))
             default: title(section.title ?? "", 22, Self.laneTitle, color(of: section))
             }
             for item in section.items {
@@ -483,40 +495,43 @@ public final class TaskColumnView: NSView {
             }
             if section.items.isEmpty, let bucket = section.bucket, let hint = Self.hints[bucket], list.missing == .nothing { title(hint, 13, 26, nil, hint: true) }
             bottoms[column] = y + (section.kind == .later ? 14 : 0)
-            if let bucket = section.bucket { zones.append((bucket, NSRect(x: x, y: max(0, top - 2), width: lane, height: y - top + 6))) }
+            if section.bucket != nil || section.plan != nil { zones.append(.init(bucket: section.bucket ?? .dated, plan: section.plan?.id, rect: NSRect(x: x, y: max(0, top - 2), width: lane, height: y - top + 6))) }
         }
         if let nothing = list.missing == .nothing ? nil : list.nothing() { titles.append(.init(text: nothing, x: Self.inset + TaskRowView.leading, y: bottoms[0], width: lane, color: nil, hint: true)); bottoms[0] += 26 }
         let height = max(bottoms.max()! + 16, scroll.contentSize.height - scroll.contentInsets.bottom)
         // The last place of each column goes down to the foot: there is no need to aim.
-        for (index, zone) in zones.enumerated() where ![.waiting, .dated].contains(zone.bucket) { zones[index].rect.size.height = height - zone.rect.minY }
+        for (index, zone) in zones.enumerated() where zone.bucket != .dated { zones[index].rect.size.height = height - zone.rect.minY }
         document.sections = titles; document.zones = zones
         document.frame = NSRect(x: 0, y: 0, width: width, height: height)
         document.layoutTitles()
         updateEdges()
     }
     public static func name(_ bucket: TaskBucket) -> String { TaskListing.titles[bucket] ?? "" }
-    static let hints: [TaskBucket: String] = [.next: "Nada a la espera de hacerse.", .doing: "Arrastra aquí lo que empieces.", .waiting: "Nadie te debe nada.",
+    static let hints: [TaskBucket: String] = [.next: "Nada a la espera de hacerse.", .doing: "Arrastra aquí lo que empieces.",
                                               .dated: "Nada con fecha.", .someday: "Ideas sin fecha."]
 
     // MARK: Dropping on the board
 
-    private func place(_ info: NSDraggingInfo) -> (id: String, bucket: TaskBucket)? {
+    private func place(_ info: NSDraggingInfo) -> (id: String, zone: TaskDocumentView.Zone)? {
         guard boardShown, let id = info.draggingPasteboard.string(forType: TasksUI.dragType), let now = listing.buckets[id] else { return nil }
         let point = document.convert(info.draggingLocation, from: nil)
-        guard scroll.frame.contains(convert(info.draggingLocation, from: nil)), let bucket = document.zones.first(where: { $0.rect.contains(point) })?.bucket,
-              bucket != now || bucket == .dated else { return nil }
-        return (id, bucket)
+        guard scroll.frame.contains(convert(info.draggingLocation, from: nil)), let zone = document.zones.first(where: { $0.rect.contains(point) }) else { return nil }
+        if let plan = zone.plan { return context.plan(of: id)?.id == plan ? nil : (id, zone) }
+        // What waits is read among those without a day.
+        return zone.bucket != (now == .waiting ? .someday : now) || zone.bucket == .dated || context.plan(of: id) != nil ? (id, zone) : nil
     }
     public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
     public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let bucket = place(sender)?.bucket
-        document.over = bucket
-        return bucket == nil ? [] : .generic
+        let zone = place(sender)?.zone
+        document.over = zone
+        return zone == nil ? [] : .generic
     }
     public override func draggingExited(_ sender: NSDraggingInfo?) { document.over = nil }
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         document.over = nil
-        guard let (id, bucket) = place(sender) else { return false }
+        guard let (id, zone) = place(sender) else { return false }
+        if let plan = zone.plan { onAddToBlock?(id, plan); return true }
+        let bucket = zone.bucket
         drop(id, on: bucket, at: convert(sender.draggingLocation, from: nil))
         return true
     }
@@ -618,7 +633,7 @@ public final class TaskColumnView: NSView {
     /// the first; ↑ ↓ go through the rest) and what follows it.
     public var keyStops: [NSView] {
         let list: [NSView] = [lastFocus.flatMap { rows[$0] } ?? orderedRows.first].compactMap { $0 } + memoRows.filter { !$0.isHidden }
-        let after: [NSView] = [parkedToggle, emptyAction, freeSwitch, newTask, filterButton]
+        let after: [NSView] = [parkedToggle, emptyAction, freeSwitch, newTask, speak, filterButton]
         let base = list + after.filter { !$0.isHidden }
         guard composing != nil else { return base }
         return base + ([composeCancel, composeCommit] + composeDurationPills).filter { !$0.isHidden && $0.isEnabled }
@@ -664,7 +679,7 @@ public final class TaskColumnView: NSView {
     public override func accessibilityChildren() -> [Any]? {
         let title = question.map { $0.text + " " + $0.hour } ?? (showsFree ? ["Sin asignar", "Notion"] : [heading, subheading]).compactMap { $0 }.joined(separator: " ")
         let text = title.isEmpty ? [] : [NSAccessibilityElement.element(withRole: .staticText, frame: NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight), label: title, parent: self)]
-        let controls: [NSView] = composeDurationPills + [scroll, freeSwitch, newTask, filterButton, composeCancel, composeCommit]
+        let controls: [NSView] = composeDurationPills + [scroll, freeSwitch, newTask, speak, filterButton, composeCancel, composeCommit]
         return text + controls.filter { !$0.isHidden }
     }
 

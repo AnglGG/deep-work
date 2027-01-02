@@ -60,7 +60,7 @@ import WidgetKit
     private var backs: [String: JottedUndo] = [:], dropped: AgendaUndo?
     /// What each save of this time did, and only that: the Mac may change other things while one writes.
     private var steps: [JottedUndo] = []
-    private var without: Agenda { JottedUndo.without(session.made.map(\.id), steps, in: saved) }
+    private var without: Agenda { JottedUndo.without(session.ids, steps, in: saved) }
     private var began: Agenda?, left: Date?, forgets: Task<Void, Never>?, goodbye: Task<Void, Never>?
     /// The system's undo: shaking the phone, or three fingers to the left.
     weak var system: UndoManager?
@@ -141,9 +141,12 @@ import WidgetKit
         connection?.looked()
         reload(); tick()
         Task { await readPeople() }
+        for one in Sense.waiting where reading[one.id] == nil { if saved.task(one.id)?.done == false || saved.block(one.id) != nil { understand(one.id, one.line) } else { Sense.forget(one.id) } }
         sync()
     }
     private func sync() {
+        // What is being read goes out once it is known what it is: as he said it, it would be written in his lists and taken away again.
+        if let since = reading.values.min(), since.timeIntervalSinceNow > -12 { return }
         Task { await synced() }
     }
     /// It asks the system for a moment more: what is written just before leaving the app still goes out.
@@ -351,6 +354,21 @@ import WidgetKit
     var listed: [TaskEntry] { drawn.pending(at: now) }
     /// The same, by where each one stands.
     var board: [TaskBucket: [TaskEntry]] { drawn.board(at: now, calendar) }
+    /// What is ahead in his calendar that takes days, for what there is to do.
+    var plans: [Reminder] { agenda.plans(from: today) }
+    func put(_ task: TaskEntry, in plan: Reminder?) {
+        if sheet == .later(task.id) { close() }
+        guard agenda.plan(of: task.id)?.id != plan?.id else { return }
+        change(plan.map { "Para " + $0.title } ?? "Ya no es para nada en concreto") { $0.put(task.id, in: plan?.id) }; Haptic.settle(); askForNotices()
+    }
+    /// The one a day is for: with something left before one only to be known, and then the shortest.
+    func plan(on day: Day) -> Reminder? {
+        let own = agenda.plans(from: min(day, today)).filter { $0.takes(day) }
+        guard own.count > 1 else { return own.first }
+        let keys = own.map { (agenda.pending($0, at: now).isEmpty ? 1 : 0, $0.last.days(since: $0.day, calendar)) }
+        return own.indices.min { keys[$0] < keys[$1] }.map { own[$0] }
+    }
+    func remove(plan: Reminder) { change("Quitado: \(plan.title)") { $0.removePlan(plan.id) } }
     /// Late or for today.
     var urgent: Int { pending.count { $0.due.map { $0 <= today } ?? false } }
     func openTask(_ id: String) { Haptic.pick(light: true); sheet = .task(id) }
@@ -409,7 +427,7 @@ import WidgetKit
     func place(_ task: TaskEntry, _ bucket: TaskBucket) {
         if sheet == .later(task.id) { close() }
         guard self.bucket(task) != bucket else { return }
-        change("A " + bucket.name) { $0.place(task.id, bucket) }; Haptic.settle()
+        change(bucket == .someday ? bucket.name : "A " + bucket.name) { $0.place(task.id, bucket) }; Haptic.settle()
     }
     /// «Con fecha»: that day, and not before.
     func postpone(_ task: TaskEntry, to day: Day) {
@@ -549,7 +567,7 @@ import WidgetKit
     // MARK: Capture
 
     /// Always blank: what was being written before is in its place already.
-    func openCapture() { finishCapture(); sheet = .capture }
+    func openCapture() { finishCapture(); Sense.ready(saved); sheet = .capture }
     /// A letter more. It is on this phone at once; it goes to the list, and out to the Mac, when the line is finished, the sheet is closed or the app is left: never «Llam».
     func typed(_ finished: Bool) {
         keepDraft()
@@ -567,7 +585,67 @@ import WidgetKit
         // One at a time it is known who moved for whom.
         let new = next.made.filter { !before.ids.contains($0.id) }, step = JottedUndo(new.map(\.id), before: before, after: saved); steps.append(step)
         if new.count == 1 { backs[new[0].id] = step }
-        session = next; keepDraft(); return true
+        session = next
+        for one in new where CaptureLines.whole(one.line) { session.waits(one.id); understand(one.id, one.line) }
+        keepDraft(); return true
+    }
+
+    // MARK: Said whole
+
+    /// What is being read, since when.
+    @Shown private var reading: [String: Date] = [:]
+    /// It is in the list as he said it; read, each thing is in its place. Also with the sheet closed meanwhile, or the phone put away.
+    private func understand(_ id: String, _ line: String) {
+        reading[id] = .now; Sense.keep(id, line)
+        let time = Moment()
+        Task {
+            let sense = await Sense.read(line, saved); var result: Agenda.Sensed?, before = saved
+            reading[id] = nil
+            if let sense {
+                Sense.forget(id)
+                change(undoable: false) { before = $0; result = $0.apply(sense, insteadOf: id, line, now: now, calendar) }
+            } else { sync() }
+            let here = session.made.contains { $0.id == id }
+            withAnimation(Move.smooth) { session.understood(id, result) }
+            if here { if result != nil { Haptic.settle() } } else if let result {
+                for i in recents.indices where recents[i].id == id { recents[i].parts = result.parts; recents[i].plan = result.plan; recents[i].title = result.title; recents[i].place = result.said; recents[i].id = result.parts.first ?? id }
+                say(result.said, undo: AgendaUndo(before: before, after: saved)); askForNotices()
+            }
+            if sheet == .capture { keepDraft() }
+            time.over()
+        }
+    }
+    /// Badly understood: it is back as he said it, and nobody reads it again.
+    func asSaid(_ one: CaptureSession.Made) {
+        let task = TaskEntry(title: one.line)
+        guard change(undoable: false, { $0.drop(one); $0.tasks.insert(task, at: 0) }) else { return }
+        withAnimation(Move.smooth) { session.asSaid(one, task.id) }; keepDraft(); Haptic.pick(light: true)
+    }
+
+    // MARK: Said aloud, in the field
+
+    @Shown private(set) var hearing = false
+    @Shown private(set) var levels: [Double] = []
+    func speak() {
+        guard !hearing else { Dictation.shared.stop(); return }
+        let before = session.current.trimmingCharacters(in: .whitespaces)
+        hearing = true; levels = []
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        Task {
+            let why = await Dictation.shared.hear { [self] text, level in
+                guard hearing, sheet == .capture else { return }
+                levels = level
+                let said = (before.isEmpty ? "" : before + " ") + text
+                if session.current != said { session.current = said; keepDraft() }
+            }
+            hearing = false; levels = []
+            if let why { say(why, undo: nil); return }
+            guard sheet == .capture else { return }
+            // One thing of several sentences is one; several things, each its line.
+            let lines = session.current.components(separatedBy: ". ")
+            if !CaptureLines.whole(session.current) { session.current = Spoken.written(session.current) }
+            if lines.contains(where: { !$0.isEmpty }), session.finishLine() { typed(true) }
+        }
     }
     /// The app goes to the back, or may: whatever is written is finished. The sheet stays, for who only went to look something up.
     func leaving(_ phase: ScenePhase) {
@@ -576,8 +654,8 @@ import WidgetKit
             guard sheet == .capture else { return }
             left = left ?? .now; write(finished: true)
             if phase == .inactive, !session.made.isEmpty {
-                Place.shelf.says(JottedUndo(session.made.map(\.id), before: began == nil ? nil : without, after: saved))
-                JottedActivity.show(session.made.compactMap { saved.jotted($0.id, now: now, calendar) })
+                Place.shelf.says(JottedUndo(session.ids, before: began == nil ? nil : without, after: saved))
+                JottedActivity.show(session.ids.compactMap { saved.jotted($0, now: now, calendar) })
             }
             if phase == .background { let time = Moment(); Task { await JottedActivity.leave(after: 60); time.over() } }
         } else if let left {
@@ -605,7 +683,7 @@ import WidgetKit
         recents = made; forgets?.cancel(); forgets = Task { [weak self] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { self?.recents = [] } }
         if let lost { say("Sin apuntar lo último", undo: lost) } else { say(said, undo: before.map { AgendaUndo(before: $0, after: saved) }) }
         Haptic.settle()
-        let blocks = made.compactMap { saved.block($0.id) }
+        let blocks = made.filter { $0.parts == nil }.compactMap { saved.block($0.id) }
         // One thing with its hour: there it is. With several, one stays where one was.
         if made.count == 1, let block = blocks.first { together(nil) { day = Day(block.start, calendar); target = Target(day: day, hour: block.start.hour) } }
         if !blocks.isEmpty || made.contains(where: { one in saved.task(one.id)?.due != nil || saved.reminders.contains { $0.id == one.id } }) { askForNotices() }

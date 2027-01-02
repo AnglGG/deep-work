@@ -49,6 +49,17 @@ import Foundation
     try p.phone.retry(p.phone.notices[0].id); await p.round()
     try checks.check("insisting moves it", p.world.tasks["a"]?.bucket == "doing" && p.phone.notices.isEmpty)
 
+    // A plan: what each one changed of it stays, whoever came first.
+    func inside(_ ids: String...) -> [SyncBlockTask] { ids.map { SyncBlockTask(id: $0, title: $0) } }
+    let trip = SyncReminder(id: "event:m", title: "Bilbao", due: SyncDue(day: "2027-01-07"), tasks: inside("a", "b"))
+    var longer = trip; longer.until = "2027-01-08"; longer.tasks = inside("b", "c")
+    var there = trip; there.title = "Bilbao con Luis"; there.tasks = inside("a", "b", "z")
+    let joined = longer.merged(into: there, from: trip)
+    try checks.check("a plan changed on both keeps what each one did", joined.title == "Bilbao con Luis" && joined.until == "2027-01-08" && joined.tasks?.map(\.id) == ["b", "z", "c"])
+    var drawn = SyncPicture(days: SyncSpan(start: Date(timeIntervalSince1970: 0), end: Date(timeIntervalSince1970: 1)), tasks: [SyncTask(id: "a", title: "A")])
+    drawn.apply(.setPlan(from: nil, to: trip), at: Date()); drawn.apply(.completeTask(id: "a", done: true), at: Date()); drawn.apply(.setPlan(from: trip, to: longer), at: Date())
+    try checks.check("and it is drawn at once", drawn.reminders.first?.until == "2027-01-08" && drawn.reminders.first?.tasks?.map(\.id) == ["b", "c"] && SyncOp.setPlan(from: nil, to: trip).inverse(at: Date()) == .setPlan(from: trip, to: nil))
+
     // Both change the same.
     p = try Pair(); await p.desk.sync(); await p.phone.sync()
     p.world.tasks["a"]?.due = SyncDue(day: "2026-12-28")
