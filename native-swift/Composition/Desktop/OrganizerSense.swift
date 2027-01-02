@@ -68,8 +68,9 @@ extension DesktopOrganizer {
         return rest == 0 ? "«\(plan)», en el calendario" : "«\(plan)»: \(things)"
     }
     /// In the order they are done: what has to be done exists before it goes inside something.
-    func ops(_ sense: CaptureSense) -> [SyncOp] {
-        var ops: [SyncOp] = [], inside: [String: [SyncBlockTask]] = [:]
+    /// `brought`: tasks there are already, that go `into` that plan and out of any other.
+    func ops(_ sense: CaptureSense, into: String = "", _ brought: [SyncBlockTask] = []) -> [SyncOp] {
+        var ops: [SyncOp] = [], inside: [String: [SyncBlockTask]] = brought.isEmpty ? [:] : [into: brought]
         for task in sense.tasks {
             let id = UUID().uuidString
             ops.append(.createTask(id: id, title: task.title, due: task.day.map { SyncDue(day: $0) }))
@@ -90,6 +91,11 @@ extension DesktopOrganizer {
                 to.tasks = (from.tasks ?? []) + tasks
                 if to != from { ops.append(.setPlan(from: from, to: to)) }
             } else if let new { ops.append(.setPlan(from: nil, to: SyncReminder(id: "event:" + UUID().uuidString, title: new.name, due: SyncDue(day: new.day), until: new.until, tasks: tasks))) }
+        }
+        for event in brought.isEmpty ? [] : there where !CaptureSense.same(event.title, into) {
+            let from = shown(event); var to = from
+            to.tasks = from.tasks?.filter { task in !brought.contains { $0.id == task.id } }
+            if to != from { ops.append(.setPlan(from: from, to: to)) }
         }
         return ops
     }

@@ -752,20 +752,24 @@ private func some<T>(_ list: [T]) -> [T]? { list.isEmpty ? nil : list }
 
     /// Something that takes days, with what has to be done for it; or more to do for one that is there already, by its name.
     private func gather(_ request: AssistantRequest) async throws -> [String: Any?] {
-        let what = "Apuntar un plan", name = try name(request.titulo, what), things = try (request.tareas ?? []).map { try self.name($0, what) }, today = RoutineDays.key(now, calendar)
+        let what = "Apuntar un plan", name = try name(request.titulo, what), said = try (request.tareas ?? []).map { try self.name($0, what) }, today = RoutineDays.key(now, calendar)
+        // A task there is already, by its «tarea»: it goes inside as it is, and is not written again.
+        var seen = Set<String>()
+        let there = said.compactMap { organizer.tasks.item(id: $0) }.filter { seen.insert($0.id).inserted }, things = said.filter { organizer.tasks.item(id: $0) == nil }
         let first = try request.fecha.map(dayKey), last = try request.hasta.map(dayKey), known = organizer.plans(now).first { CaptureSense.same($0.title, name) }
-        guard things.count <= 30 else { throw AssistantProblem("demasiadas", "\(what): como mucho 30 tareas.") }
+        guard said.count <= 30 else { throw AssistantProblem("demasiadas", "\(what): como mucho 30 tareas.") }
         guard first != nil || known != nil else { throw AssistantProblem("falta_fecha", "No hay ningún plan «\(name)» en el calendario: di «fecha» para crearlo.") }
         if let first, max(first, last ?? "") < today { throw AssistantProblem("dia_pasado", "El \(first) ya pasó. Di un día de hoy en adelante.") }
         if let first, let last, last < first { throw AssistantProblem("fechas_al_reves", "«hasta» no puede ser antes que «fecha».") }
         guard things.isEmpty || organizer.services.createIn != nil else { throw AssistantProblem("sin_origen", "No hay dónde guardar tareas. Dile a Ángel que conecte Todoist, Notion o Recordatorios en Ajustes.") }
         // Asked again because its answer was lost: what is inside already is not written twice.
-        let inside = known.flatMap(organizer.orderedPlan)?.tasks?.map(\.title) ?? [], fresh = things.filter { thing in !inside.contains { CaptureSense.same($0, thing) } }
+        let plan = known.flatMap(organizer.orderedPlan), inside = plan?.tasks?.map(\.title) ?? [], fresh = things.filter { thing in !inside.contains { CaptureSense.same($0, thing) } }
         let sense = CaptureSense(plans: first.map { [.init(name: known?.title ?? name, day: $0, until: last)] } ?? [], tasks: fresh.map { .init(title: $0, plan: known?.title ?? name) })
-        let ops = organizer.ops(sense)
+        let brought = there.filter { task in plan?.tasks?.contains { $0.id == task.id } != true }
+        let ops = organizer.ops(sense, into: known?.title ?? name, brought.map { SyncBlockTask(id: $0.id, title: $0.title) })
         guard !ops.isEmpty else { return ["apuntado": known?.title ?? name, "repetido": true, "siguiente": "Ya estaba así: no se ha escrito otra vez."] }
         let (receipt, waiting) = try await run(ops, title: "«\(known?.title ?? name)» en el calendario", about: known?.title ?? name)
-        return ["apuntado": known?.title ?? name, "donde": "calendario, todo el día", "fecha": first, "hasta": last, "dentro": some(fresh), "ya_estaban": some(things.filter { !fresh.contains($0) }), "pendiente": waiting, "cambio": receipt.id,
+        return ["apuntado": known?.title ?? name, "donde": "calendario, todo el día", "fecha": first, "hasta": last, "dentro": some(brought.map(\.title) + fresh), "ya_estaban": some(there.filter { task in !brought.contains { $0.id == task.id } }.map(\.title) + things.filter { !fresh.contains($0) }), "pendiente": waiting, "cambio": receipt.id,
                 "siguiente": waiting != nil ? Self.onItsWay : "Hecho. El iPhone le recordará lo que falta antes de ese día. Para quitarlo, deshacer."]
     }
 

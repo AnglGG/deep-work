@@ -86,7 +86,7 @@ TOOLS = [
          schema({"titulo": {"type": "string", "maxLength": 180, "description": "Corto: «Bilbao», «Ana», «Boda de Luis»."},
                  "fecha": {"type": "string", "description": "AAAA-MM-DD, «hoy» o «mañana»: el primer día. Solo se puede omitir si el plan ya existe."},
                  "hasta": {"type": "string", "description": "AAAA-MM-DD: el último día, si son varios."},
-                 "tareas": {"type": "array", "maxItems": 30, "items": {"type": "string", "maxLength": 180}, "description": "Lo que hay que hacer, decidir o averiguar para ese plan."}}, ["titulo"])),
+                 "tareas": {"type": "array", "maxItems": 30, "items": {"type": "string", "maxLength": 180}, "description": "Lo que hay que hacer, decidir o averiguar para ese plan. Si una ya está apuntada, su valor «tarea» (de ver_dia o buscar) en vez del texto: entra tal cual, sin repetirse."}}, ["titulo"])),
     tool("cambiar", "assistant_change", "Cambiar una tarea",
          "Cambia el título, el día, la hora o la prioridad de una tarea que ya existe, solo lo que digas y todo junto: para «ponla urgente», «mejor el viernes», «a las cinco» o cuando "
          "Ángel contesta a lo que faltaba al apuntarla. Con hora le hace un bloque en el calendario; si ya tiene uno, muévelo con organizar.",

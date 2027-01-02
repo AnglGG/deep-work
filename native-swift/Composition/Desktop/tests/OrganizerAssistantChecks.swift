@@ -531,6 +531,16 @@ extension StoredValue {
     _ = try door.ask("assistant_undo")
     let moved = try door.ask("assistant_gather", ["titulo": "Bilbao", "fecha": next])
     try check("gather: undone, only what it added goes; with another day, it goes there (\(moved.error ?? "ok"))", inside() == ["Cómo ir", "Dónde duermo"] && plan().flatMap { CalendarDates.parse($0.start) } == door.fixture.today.addingTimeInterval(6 * 86400) || door.organizer.orderedPlan(plan()!)?.due.day == next)
+    // What was noted before its plan: it goes inside as it is, and from one plan to another.
+    let note = try door.ask("assistant_note", ["titulo": "Comprar el billete"]), old = note.value?["tarea"]?.text ?? ""
+    let brought = try door.ask("assistant_gather", ["titulo": "Bilbao", "tareas": [old, old, "Cómo ir"]]), again = try door.ask("assistant_gather", ["titulo": "Bilbao", "tareas": [old]])
+    try check("gather: a task there is already goes inside once, and is not written again (\(brought.error ?? "ok"))", !old.isEmpty && inside() == ["Cómo ir", "Dónde duermo", "Comprar el billete"]
+        && brought.value?["dentro"]?.list.count == 1 && again.value?["cambio"]?.text == nil && door.fixture.source.items.values.filter { $0.title == "Comprar el billete" }.count == 1)
+    let other = try door.ask("assistant_gather", ["titulo": "Getxo", "fecha": next, "tareas": [old]])
+    try check("gather: and for another plan, it leaves the first (\(other.error ?? "ok"))", inside() == ["Cómo ir", "Dónde duermo"]
+        && service.events.first { $0.title == "Getxo" }.map { door.organizer.checklist($0) } == [old])
+    _ = try door.ask("assistant_undo")
+    try check("gather: undone, it is back in the first", inside().contains("Comprar el billete") && !service.events.contains { $0.title == "Getxo" })
     let wrong = try [["titulo": "Lisboa"], ["titulo": "Lisboa", "fecha": "2026-01-01"], ["titulo": "Lisboa", "fecha": next, "hasta": day], ["fecha": day]].map { try door.ask("assistant_gather", $0).error }
     try check("gather: what cannot be is said (\(wrong))", wrong == ["falta_fecha", "dia_pasado", "fechas_al_reves", "falta_titulo"] && !service.events.contains { $0.title == "Lisboa" })
 }
